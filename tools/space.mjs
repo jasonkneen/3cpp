@@ -57,3 +57,19 @@ await build({
   outfile: out + "/play.js",
 });
 copyFileSync("examples/play.html", out + "/play.html");
+// Space resolves its PBR atlases relative to the bundled script.
+for (const set of [
+  "ship_hull_used",
+  "used_universe",
+  "structure_metal_gritty",
+  "painted_metal_light",
+  "painted_metal_dark",
+]) {
+  const dir = "assets/textures/" + set;
+  mkdirSync("dist/" + dir, { recursive: true });
+  for (const map of ["albedo", "normal", "orm"])
+    copyFileSync(
+      "../space/" + dir + "/" + map + ".webp",
+      "dist/" + dir + "/" + map + ".webp",
+    );
+}

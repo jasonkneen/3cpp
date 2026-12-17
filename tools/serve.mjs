@@ -10,6 +10,15 @@ const files = new Map([
   ["/earcut.LICENSE", "text/plain"],
 ]);
 export function serve(port = 0) {
+  for (const set of [
+    "ship_hull_used",
+    "used_universe",
+    "structure_metal_gritty",
+    "painted_metal_light",
+    "painted_metal_dark",
+  ])
+    for (const map of ["albedo", "normal", "orm"])
+      files.set("/assets/textures/" + set + "/" + map + ".webp", "image/webp");
   for (const file of [
     "index.html",
     "play.html",

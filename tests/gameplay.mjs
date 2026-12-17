@@ -26,6 +26,7 @@ try {
   });
   // Advance the animation clock by 150 ms per rendered frame.
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, "getGamepads", { value: () => [] });
     const raf = window.requestAnimationFrame.bind(window);
     let ms = 0;
     window.requestAnimationFrame = (cb) => raf(() => cb((ms += 150)));
@@ -46,6 +47,7 @@ try {
       const T = await import("/space/3cpp.js");
       const render = T.WebGLRenderer.prototype.render;
       T.WebGLRenderer.prototype.render = function (scene, camera) {
+        if (!scene.isScene) return render.call(this, scene, camera);
         const rover = scene.getObjectByName("rover-tyres");
         const actor = scene.getObjectByName("survey-explorer");
         const forward = new T.Vector3(0, 0, -1).applyQuaternion(
@@ -105,9 +107,13 @@ try {
       await page.keyboard.press("e");
       await wait("#mode", "eva");
 
-      if (!(await page.locator("[data-key=e]").innerText()).includes("Collect"))
+      if (
+        !(
+          await page.locator("[data-key=e]:not([data-air])").innerText()
+        ).includes("Collect")
+      )
         await page.keyboard.press("f");
-      await wait("[data-key=e]", "Collect");
+      await wait("[data-key=e]:not([data-air])", "Collect");
       await page.keyboard.press("e");
       await wait("#credits", String(total));
       if (total === 120) {

@@ -20,7 +20,8 @@
     "reference": "node tools/reference.mjs",
     "compare:space": "node tools/reference.mjs && node tests/parity.mjs --space --compare",
     "test:exports": "npm run audit:space && node tests/exports.mjs",
-    "test:gameplay": "node tests/gameplay.mjs"
+    "test:gameplay": "node tests/gameplay.mjs",
+    "test:flight": "node tests/flight.mjs"
   },
   "dependencies": {
     "earcut": "^3.2.5",

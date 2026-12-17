@@ -1,4 +1,10 @@
+import { createOrdnance } from "./ordnance.js";
+import { controller } from "./controller.js";
 import * as T from "three";
+import { createShip } from "./ship.js";
+import { createFlight } from "./flight.js";
+import { home } from "./planet.js";
+import { createWalker } from "./boots.js";
 import { createSurfaceContact } from "../../space/src/game/surfaceContact.js";
 import {
   createSurfaceTraversal,
@@ -14,7 +20,7 @@ import { surfaceQuery, addVale, groundHeight } from "./vale.js";
 const renderer = new T.WebGLRenderer({ antialias: true });
 document.body.append(renderer.domElement);
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(59, 1, 0.08, 500);
+  camera = new T.PerspectiveCamera(59, 1, 0.16, 60000);
 const orbit = new T.OrbitControls(camera, renderer.domElement);
 orbit.enablePan = false;
 orbit.enableDamping = true;
@@ -64,17 +70,41 @@ const key = new T.DirectionalLight(0xffebcc, 4);
 key.position.set(-5, 7, -3);
 const rover = createSurfaceRover({ bake: true }),
   eva = createSurfaceExplorer();
+const walkPose = createWalker(eva, surfaceQuery);
+const ship = createShip();
+scene.add(ship.group);
+const weapons = createOrdnance(scene, ship.group);
 eva.group.name = "survey-explorer";
-scene.add(key, new T.AmbientLight(0xc5deff, 1.9), rover.group, eva.group);
+scene.add(
+  key,
+  new T.HemisphereLight(0xd7eeff, 0xf4a879, 1.35),
+  new T.AmbientLight(0xc5deff, 0.8),
+  rover.group,
+  eva.group,
+);
 const $ = (id) => document.getElementById(id);
-const t = createSurfaceTraversal({ surfaceScale: 1 }),
+const discoveries = new Set();
+const t = createSurfaceTraversal({
+    surfaceScale: 1,
+    hasDiscovery: (id) => discoveries.has(id),
+  }),
   keys = new Set();
 let credits = 0,
   auto = false,
   previous,
   elapsed = 0,
   messageUntil = 0;
+const pad = controller(orbit, press);
+const flight = createFlight(ship, camera, orbit, keys, pad.input);
 function reset() {
+  home();
+  flight.reset();
+  discoveries.clear();
+  credits = 0;
+  deploy();
+}
+function deploy() {
+  orbit.maxDistance = 27;
   cameraMode = null;
   roverTravel = steer = 0;
   t.reset();
@@ -85,23 +115,36 @@ function reset() {
     shipOrientation: new T.Quaternion(),
   });
   t.surfaceAction({ surfaceQuery });
-  credits = 0;
   auto = false;
   messageUntil = 0;
   keys.clear();
 }
 reset();
 const view = t.getView(),
-  updateVale = addVale(scene, camera, view);
-function press(k) {
-  keys.add(k);
+  updateVale = addVale(scene, camera, view, ship.group, renderer, key);
+function press(k, fromPad = false) {
+  if (!fromPad) keys.add(k);
   if (k === "r") reset();
+  if (k === "b" && !flight.active) {
+    auto = false;
+    flight.board();
+    return;
+  }
+  if (flight.active) {
+    if (k === "l") flight.land();
+    if (k === "n") flight.toggleGear();
+    if (k === "c") flight.recenter();
+    return;
+  }
   if (k === "c") cameraMode = null;
   if (k === "f") auto = !auto && !!t.getView().activeSurvey;
   else auto = false;
   if (k === "e") {
     const result = t.surfaceAction({ surfaceQuery });
-    if (result.reward) credits += result.reward;
+    if (result.reward) {
+      credits += result.reward;
+      discoveries.add(result.siteId);
+    }
     if (!result.ok || result.reward) {
       $("notice").textContent = result.ok
         ? result.label + "  +" + result.reward + " CR"
@@ -110,19 +153,32 @@ function press(k) {
     }
   }
 }
-const aliases = {
-  arrowup: "w",
-  arrowdown: "s",
-  arrowleft: "a",
-  arrowright: "d",
-};
-const keyName = (e) => aliases[e.key.toLowerCase()] ?? e.key.toLowerCase();
+const arrowKeys = ["arrowup", "arrowdown", "arrowleft", "arrowright"];
+const keyName = (e) => e.key.toLowerCase();
 addEventListener("keydown", (e) => {
   if (
     !e.repeat &&
     !e.metaKey &&
     !e.ctrlKey &&
-    ["w", "a", "s", "d", "shift", " ", "r", "c", "e", "f"].includes(keyName(e))
+    [
+      "w",
+      "a",
+      "s",
+      "d",
+      "shift",
+      " ",
+      "r",
+      "c",
+      "e",
+      "f",
+      "b",
+      "l",
+      "q",
+      "x",
+      "n",
+      "m",
+      ...arrowKeys,
+    ].includes(keyName(e))
   ) {
     e.preventDefault();
     press(keyName(e));
@@ -168,23 +224,29 @@ function walkRelativeToCamera(frame, input, dt) {
     right.crossVectors(forward, walk).dot(up),
     forward.dot(walk),
   );
-  const step = Math.max(-dt * 10, Math.min(dt * 10, angle));
+  const step = Math.max(-dt * 2.5, Math.min(dt * 2.5, angle));
   walk.copy(forward).applyAxisAngle(up, step).normalize();
   // Keep the traversal's acceleration and obstacle handling while turning
   // the actor independently of the camera, including a full reversal on S.
   const aligned = Math.max(0, Math.cos(angle - step));
   t.carryEva(position, walk, up, frame.speed * aligned);
+  const requestedTurn = input.turn;
   input.turn = 0;
-  input.forward = aligned;
+  input.forward =
+    aligned * Math.min(1, Math.hypot(input.forward, requestedTurn));
 }
 function tick(dt) {
   const frame = t.getFrame(),
     site = t.getView().activeSurvey;
   const input = {
-    forward: Number(keys.has("w")) - Number(keys.has("s")),
-    turn: Number(keys.has("d")) - Number(keys.has("a")),
-    boost: keys.has("shift"),
-    brake: keys.has(" "),
+    forward:
+      Number(keys.has("w") || keys.has("arrowup") || keys.has("arrowright")) -
+        Number(
+          keys.has("s") || keys.has("arrowdown") || keys.has("arrowleft"),
+        ) || pad.input.forward,
+    turn: Number(keys.has("d")) - Number(keys.has("a")) || pad.input.turn,
+    boost: keys.has("shift") || pad.input.boost,
+    brake: keys.has("x") || keys.has(" ") || pad.input.brake,
   };
   if (!auto && frame.mode === "eva" && (input.forward || input.turn))
     walkRelativeToCamera(frame, input, dt);
@@ -272,6 +334,59 @@ renderer.setAnimationLoop((ms) => {
   let dt = Math.min(0.2, (ms - (previous ?? ms)) / 1000);
   previous = ms;
   elapsed += dt;
+  pad.poll(dt, flight.active);
+  if (pad.input.forward || pad.input.turn || pad.input.brake) auto = false;
+  if (document.body.classList.contains("pad"))
+    $("pad").textContent = flight.active
+      ? "LS Pitch / yaw  ·  RS Roll  ·  RT / LT Throttle  ·  B Boost  ·  A Fire  ·  X Missile  ·  D-pad down Land"
+      : "LS Move   ·   RS Look   ·   A " +
+        (t.getView().mode === "rover" ? "Exit" : "Collect / Board") +
+        "   ·   X Fly   ·   B Boost";
+  if (flight.active) {
+    flight.update(dt);
+    if (!flight.active) deploy();
+  }
+  weapons(
+    dt,
+    flight.active,
+    keys.has(" ") || pad.input.fire,
+    keys.has("m") || pad.input.missile,
+  );
+  document.body.classList.toggle("flight", flight.active);
+  rover.group.visible = !flight.active;
+  eva.group.visible = false;
+  if (flight.active) {
+    ship.update(elapsed, Math.min(1, 0.28 + flight.speed / 80));
+    updateVale(true);
+    renderer.render(scene, camera);
+    $("marker").hidden = true;
+    $("mode").textContent = "Arrow";
+    $("speed").textContent = Math.round(flight.speed);
+    $("credits").textContent =
+      flight.altitude > 1300 ? "Low orbit" : "Altitude";
+    $("samples").textContent =
+      Math.round(flight.altitude).toLocaleString("en-US") + " m";
+    $("notice").textContent = flight.settled
+      ? "Touchdown"
+      : flight.landing
+        ? "Autoland  ·  Gear down"
+        : flight.altitude < 20 && flight.throttle === 0
+          ? document.body.classList.contains("pad")
+            ? "RT for throttle  ·  Pull back to climb"
+            : "Arrow up for throttle  ·  S pitches up"
+          : "";
+    buttons[0].lastChild.textContent = "Pitch";
+    $("instruments").textContent =
+      "Throttle " +
+      flight.throttle +
+      "%   /   Pitch " +
+      flight.pitch +
+      "°   /   Gear " +
+      (flight.gear ? "down" : "up");
+    for (const b of buttons)
+      b.classList.toggle("active", keys.has(b.dataset.key));
+    return;
+  }
   while (dt > 0) {
     const step = Math.min(0.025, dt);
     tick(step);
@@ -298,20 +413,11 @@ renderer.setAnimationLoop((ms) => {
     steering: steer,
     speed: driving ? view.speed : 0,
     driving,
-    braking: driving && keys.has(" "),
+    braking: driving && (keys.has(" ") || pad.input.brake),
   });
   eva.group.visible = !driving;
-  if (!driving) {
-    eva.group.position.copy(view.evaPosition).addScaledVector(view.evaUp, -0.1);
-    eva.group.quaternion.copy(view.evaOrientation);
-    eva.update({
-      elapsed,
-      moving: frame.moving,
-      speed: frame.speed,
-      forwardSpeed: view.evaForwardSpeed,
-      rightSpeed: view.evaRightSpeed,
-    });
-  }
+  if (!driving) walkPose(view, frame, elapsed);
+  ship.update(elapsed, 0);
   follow(frame, driving);
   updateVale();
   renderer.render(scene, camera);

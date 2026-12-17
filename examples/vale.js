@@ -1,21 +1,8 @@
+import { shipShadow } from "./shadows.js";
+import { addRocks } from "./rocks.js";
 import * as T from "three";
 const { sin, cos, hypot } = Math;
-export function height(x, z) {
-  const r = hypot(x, z + 35),
-    ridge = Math.max(0, Math.min(1, (r - 83) / 36));
-  return (
-    0.085 * sin(x * 1.25 + z * 0.87) * cos(z * 0.68) +
-    0.08 * sin(z * 1.54 + x * 0.31) +
-    0.56 * sin(x * 0.12) * sin(z * 0.09) +
-    0.22 * cos(x * 0.19 + z * 0.15) +
-    ridge *
-      (18 +
-        6 * sin(x * 0.16 + z * 0.1) +
-        5 * cos(z * 0.2 - x * 0.09) +
-        3 * sin(z * 0.56 + x * 0.3) +
-        sin(x * 1.7 + z * 1.2))
-  );
-}
+import { height, terrainGrid, terrainVertex, globe } from "./planet.js";
 // Interpolate the same diagonal split as the indexed terrain mesh.
 export function groundHeight(x, z) {
   const i = Math.floor(x),
@@ -28,14 +15,15 @@ export function groundHeight(x, z) {
     (u > v ? (u - v) * height(i + 1, j) : (v - u) * height(i, j + 1))
   );
 }
-export function surfaceQuery(p, o) {
+export function surfaceQuery(p, o, options) {
+  const e = options?.normalEps === undefined ? 2 : 0.15;
   const { x, y, z } = p,
     h = groundHeight(x, z);
   o.normal
     .set(
-      height(x - 2, z) - height(x + 2, z),
-      4,
-      height(x, z - 2) - height(x, z + 2),
+      groundHeight(x - e, z) - groundHeight(x + e, z),
+      2 * e,
+      groundHeight(x, z - e) - groundHeight(x, z + e),
     )
     .normalize();
   o.direction.copy(o.normal);
@@ -49,30 +37,44 @@ float n(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
 return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
 float fb(vec2 p){return .54*n(p)+.26*n(p*2.09)+.13*n(p*4.17)+.07*n(p*8.2);}
 `;
-function paint(geometry, uniforms, fragment) {
+function paint(geometry, uniforms, fragment, vertex) {
   return new T.Mesh(
     geometry,
     new T.ShaderMaterial({
       side: T.DoubleSide,
       uniforms,
-      vertexShader: `varying vec3 point;
+      vertexShader:
+        vertex ??
+        `varying vec3 point;
 void main(){point=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: "varying vec3 point;\n" + noise + fragment,
     }),
   );
 }
-export function addVale(scene, camera, view) {
+export function addVale(scene, camera, view, ship, renderer, key) {
+  const shadow = shipShadow(renderer, ship, key);
+  const car = new T.Vector3(),
+    walker = new T.Vector3();
   const sky = paint(
-    new T.SphereGeometry(420, 48, 32),
-    {},
+    new T.SphereGeometry(41000, 64, 48),
+    { eye: { value: camera.position }, ...globe },
     `
+uniform vec3 eye;
+uniform vec3 east;
+uniform vec3 zenith;
+uniform vec3 south;
 void main(){
  vec3 ray=normalize(point);
- vec2 p=vec2(atan(ray.x,-ray.z),asin(ray.y));
- vec3 col=mix(vec3(1.,.755,.56),vec3(.49,.34,.5),smoothstep(-.02,.33,p.y));
- col=mix(col,vec3(.045,.079,.19),smoothstep(.18,.64,p.y));
+ vec3 stars=mat3(east,zenith,south)*ray;
+ vec2 p=vec2(atan(stars.x,-stars.z),asin(stars.y));
+ float space=smoothstep(70.,1250.,eye.y);
+ float elevation=asin(ray.y)+acos(5200./max(5200.,5200.+eye.y));
+ vec3 col=mix(vec3(1.,.755,.56),vec3(.49,.34,.5),smoothstep(-.02,.33,elevation));
+ col=mix(col,vec3(.045,.079,.19),smoothstep(.18,.64,elevation));
  col+=.09*(fb(p*vec2(5.,42.))-.4);
- col+=smoothstep(.994,1.,hash(floor(p*360.)))*smoothstep(.16,.5,p.y);
+ col=mix(col,vec3(.012,.02,.063)+vec3(.18,.09,.23)*pow(fb(p*vec2(3.,8.)),3.),space);
+ col+=vec3(.37,.66,1.)*space*exp(-50.*abs(elevation));
+ col+=smoothstep(.994,1.,hash(floor(p*360.)))*max(space,smoothstep(.16,.5,elevation));
  vec2 q=p-vec2(-.32,.293);q=mat2(.96,-.28,.28,.96)*q;
  float r=length(q),ring=length(q*vec2(1.,5.));
  col+=vec3(.31,.54,.72)*exp(-abs(r-.19)*43.);
@@ -81,7 +83,7 @@ void main(){
  vec3 norm=vec3(q/.19,sqrt(1.-r*r/.0361));
  float lit=smoothstep(-.1,.5,dot(norm,normalize(vec3(-.85,.55,-.2))));
  vec3 planet=mix(vec3(.11,.13,.27),mix(vec3(.12,.54,.71),vec3(.87,.96,1.),b),lit);
- col=mix(col,planet+pow(r/.19,8.)*vec3(.22,.44,.5),smoothstep(.04,.38,p.y));
+ col=mix(col,planet+pow(r/.19,8.)*vec3(.22,.44,.5),max(space,smoothstep(.04,.38,elevation)));
  }
  if(ring>.234&&ring<.38&&(r>.19||q.y<0.)){
  col=mix(col,vec3(1.,.9,.75),(.28+.38*n(vec2(ring*530.)))*(1.-smoothstep(.32,.38,ring))*(1.-smoothstep(.001,.004,abs(ring-.3))*.48));}
@@ -89,52 +91,31 @@ void main(){
 }`,
   );
   scene.add(sky);
-  const verts = [],
-    indices = [];
-  for (let j = 0; j <= 320; j++)
-    for (let i = 0; i <= 320; i++) {
-      const x = i - 160,
-        z = j - 195,
-        k = j * 321 + i;
-      verts.push(x, height(x, z), z);
-      if (i * j) indices.push(k - 322, k - 1, k, k - 322, k, k - 321);
-    }
-  let seed = 321;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 4200; i++) {
-    const x = random() * 210 - 105,
-      z = random() * 210 - 140,
-      y = height(x, z),
-      size = 0.06 + random() ** 5 * 0.9;
-    if (hypot(x, z) < 7) continue;
-    const k = verts.length / 3;
-    verts.push(x, y + size * 0.72, z);
-    for (let j = 0; j < 6; j++) {
-      const a = (j * Math.PI) / 3 + i,
-        s = size * (0.6 + random() * 0.6);
-      verts.push(x + cos(a) * s, y - size * 0.13, z + sin(a) * s * 0.7);
-      indices.push(k, k + 1 + ((j + 1) % 6), k + 1 + j);
-    }
-  }
+  sky.frustumCulled = false;
+  const { verts, indices } = terrainGrid();
+  const updateRocks = addRocks(scene, camera);
   const ground = new T.BufferGeometry();
   ground.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
   ground.setIndex(indices);
-  scene.add(
-    paint(
-      ground,
-      {
-        eye: { value: camera.position },
-        car: { value: view.roverPosition },
-        walker: { value: view.evaPosition },
-        heading: { value: view.roverForward },
-      },
-      `
+  const terrain = paint(
+    ground,
+    {
+      ...globe,
+      shipPos: { value: ship.position },
+      eye: { value: camera.position },
+      car: { value: car },
+      walker: { value: walker },
+      heading: { value: view.roverForward },
+    },
+    `
 uniform vec3 eye;
+varying vec3 world;
+uniform vec3 shipPos;
 uniform vec3 car;
 uniform vec3 walker;
 uniform vec3 heading;
 void main(){
- vec2 p=point.xz;
+ vec2 p=world.xz;
  vec3 norm=normalize(cross(dFdx(point),dFdy(point)));
  float grain=fb(p*1.1),s=fb(p*.14);
  float light=max(0.,dot(norm,normalize(vec3(-1.,.72,-.4))));
@@ -143,18 +124,43 @@ void main(){
  float cliff=smoothstep(.05,.27,1.-norm.y);
  vec3 rock=mix(vec3(.29,.15,.17),vec3(.68,.34,.23),grain+.14*sin(point.y*6.+s*5.));
  vec3 col=mix(sand,rock,cliff)*(.55+.79*light)+vec3(.075,.056,.11);
- vec2 v=p-car.xz;
+ vec2 v=point.xz-car.xz;
  vec2 local=vec2(dot(v,heading.xz),dot(v,vec2(-heading.z,heading.x)))/vec2(2.95,1.7);
  vec2 tyre=abs(local*vec2(2.95,1.7));
  tyre=vec2(min(tyre.x,abs(tyre.x-1.72)),tyre.y-1.48);
  col*=.28+.72*smoothstep(.08,.55,length(tyre*vec2(.74,1.2)));
  col*=.38+.62*smoothstep(.18,1.24,length(local));
- col*=1.-.48*(1.-smoothstep(.12,.82,length(p-walker.xz)))*step(.1,walker.y-point.y);
+ col*=1.-.48*(1.-smoothstep(.12,.82,length(point.xz-walker.xz)))*step(.025,walker.y-point.y);
  float d=distance(point,eye);
- gl_FragColor=vec4(mix(col,vec3(1.,.735,.59),smoothstep(12.,184.,d)*.93),1.);
+ vec3 sunlight=normalize(vec3(-5.,7.,-3.));
+ vec3 ax=normalize(cross(vec3(0.,1.,0.),sunlight));
+ vec3 rel=point-shipPos;
+ vec2 shadowUV=.5+vec2(dot(ax,rel),dot(cross(sunlight,ax),rel))/20.;
+ if(all(lessThan(abs(shadowUV-.5),vec2(.5)))&&dot(rel,sunlight)<0.){
+ float occlusion=0.;
+ float spread=.002+max(0.,-dot(rel,sunlight))*.00028;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
+ occlusion+=texture(baseMap,shadowUV+vec2(i,j)*spread).r;
+ col*=1.-.57*occlusion/9.*(1.-smoothstep(45.,155.,length(rel)));
+ }
+ float space=smoothstep(80.,1600.,eye.y);
+ vec3 globeNormal=normalize(point+vec3(0.,5200.,0.));
+ float day=dot(globeNormal,normalize(vec3(-1.,.46,-.48)));
+ float terrain=.52*fb(world.xz*.0027)+.26*fb(world.yx*.004)+.22*fb(world.zy*.008);
+ float density=.5*fb(world.zx*.0013)+.5*fb(world.zy*.0018);
+ vec3 rusty=mix(vec3(.44,.135,.11),vec3(1.,.70,.43),terrain);
+ rusty+=.064*sin(length(point+vec3(0.,5200.,0.))*.058);
+ rusty=mix(rusty,vec3(.99,.86,.71),smoothstep(.57,.8,density));
+ rusty*=.19+.86*smoothstep(-.24,.72,day)+.2*light;
+ float edge=pow(1.-max(0.,dot(globeNormal,normalize(eye-point))),4.);
+ rusty=mix(rusty,vec3(.44,.74,1.),edge*.81);
+ col=mix(col,vec3(1.,.735,.59),smoothstep(12.,184.+max(0.,eye.y)*3.,d)*.93);
+ gl_FragColor=vec4(mix(col,rusty,space),1.);
 }`,
-    ),
+    terrainVertex,
   );
+  terrain.material.map = shadow.texture;
+  scene.add(terrain);
   const markers = view.surveySites.map((site) => {
     const group = new T.Group();
     group.position.copy(site.position);
@@ -169,8 +175,17 @@ void main(){
     scene.add(group);
     return group;
   });
-  return () => {
+  return (flying = false) => {
     sky.position.copy(camera.position);
-    markers.forEach((m, i) => (m.visible = !view.surveySites[i].collected));
+    updateRocks();
+    shadow.update(camera);
+    if (flying) car.setScalar(1e5);
+    else car.copy(view.roverPosition);
+    if (flying || view.mode !== "eva") walker.setScalar(1e5);
+    else walker.copy(view.evaPosition);
+    markers.forEach((m, i) => {
+      m.visible = !flying && !view.surveySites[i].collected;
+      m.position.copy(view.surveySites[i].position);
+    });
   };
 }

@@ -168,6 +168,68 @@
           font-size: 9px;
         }
       }
+      [data-air],
+      .flight [data-key="f"],
+      .flight [data-key="e"]:not([data-air]),
+      .flight [data-key="b"],
+      .flight #radar {
+        display: none;
+      }
+      .flight [data-air] {
+        display: block;
+      }
+      [data-key="b"] {
+        border-color: #a8ffe5;
+        color: #bcfff0;
+      }
+      .flight header strong:first-of-type {
+        color: #e6fffc;
+      }
+      canvas {
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      #pad,
+      .pad nav {
+        display: none;
+      }
+      .pad #pad {
+        display: block;
+        background: #0e1936ad;
+        padding: 10px 18px;
+        border-radius: 8px;
+        white-space: pre-wrap;
+        text-align: center;
+      }
+      #instruments {
+        display: none;
+        align-self: center;
+        position: absolute;
+        top: 5vh;
+        white-space: pre;
+        font-variant-numeric: tabular-nums;
+      }
+      .flight #instruments {
+        display: block;
+      }
+      .flight [data-key="s"]:not([data-air]) {
+        display: none;
+      }
+      .flight nav button {
+        padding: 7px 8px;
+        font-size: 12px;
+      }
+      @media (max-width: 760px) {
+        .flight #instruments {
+          top: 12vh;
+          font-size: 11px;
+        }
+        .flight #notice {
+          top: 18vh;
+        }
+      }
     </style>
   </head>
   <body>
@@ -182,10 +244,12 @@
           ><strong id="samples">0 / 2 samples</strong>
         </div>
       </header>
+      <div id="instruments"></div>
       <div id="notice">Preparing the rover…</div>
       <div id="marker"></div>
       <footer>
         <div><small id="mode">Rover</small><span id="speed">0.0</span> m/s</div>
+        <div id="pad"></div>
         <nav>
           <button data-key="w"><b>W</b>Drive</button
           ><button data-key="a">A</button><button data-key="s">S</button
@@ -195,6 +259,17 @@
           ><button data-key="e">E · Exit</button
           ><button data-key="c">C · Camera</button
           ><button data-key="r">R · Reset</button>
+          <button data-key="b">B · Fly Arrow</button>
+          <button data-air data-key="s">S · Up</button
+          ><button data-air data-key="q">Q · Roll</button
+          ><button data-air data-key="e">E · Roll</button
+          ><button data-air data-key="arrowup">↑ Throttle</button
+          ><button data-air data-key="arrowdown">↓</button
+          ><button data-air data-key="x">X · Brake</button
+          ><button data-air data-key="n">N · Gear</button
+          ><button data-air data-key=" ">Space · Fire</button
+          ><button data-air data-key="m">M</button
+          ><button data-air data-key="l">L · Land</button>
         </nav>
         <div id="radar"><i></i><i></i></div>
       </footer>

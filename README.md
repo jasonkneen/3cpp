@@ -88,3 +88,25 @@ After `npm run build:space` and `npm start`, open [Aster Vale](http://127.0.0.1:
 - Collect both samples for 280 credits. R restarts the survey.
 
 Run `npm run test:gameplay` for the Chrome interaction test. It checks camera movement, wheel travel, walking, collection, reset and the WebAssembly request.
+
+### Arrow flight test
+
+Press B to enter the Arrow. This test combines boarding and launch. The ship rises into a hover. Hold the up arrow to build throttle and briefly press S to pitch up. Release both to maintain the climb. Throttle and pitch persist until changed. L starts autoland, which looks for a flatter site and deploys the gear. After touchdown the rover and sample sites are placed near the new landing spot. Collected sample credits persist until reset.
+
+| Action | Keyboard | Standard gamepad |
+| --- | --- | --- |
+| Surface movement | WASD | Left stick |
+| Interact with rover or sample | E | A |
+| Board and launch | B | X on surface |
+| Pitch down / up | W / S | Left stick forward / back |
+| Yaw and roll | A / D and Q / E | Left and right sticks horizontally |
+| Throttle up / down | Up / down arrows | RT / LT |
+| Boost | Shift | B |
+| Flight brake | X | Reduce throttle with LT |
+| Guns / missile | Space / M | A / X in flight |
+| Landing gear | N | Automatic on landing |
+| Autoland | L | D-pad down |
+
+This is a flight and surface test. Projectiles are visual, with no combat targets. Flight is assisted relative to the local horizon. The 5.2 km radius sphere uses procedural terrain and an altitude-dependent sky. It has no orbital gravity simulation. The Arrow's WebGL shading uses the game's hull textures, packed occlusion, roughness and metalness, normal maps, and an approximate sky reflection. The gear uses standard materials in place of the Seeker plating shader.
+
+Run `npm run test:flight` for the keyboard and simulated gamepad round trip. Run `node tests/pbr.mjs`, `node tests/framebuffer.mjs` and `node tests/static-glb.mjs` for the renderer checks.
