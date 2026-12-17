@@ -119,6 +119,8 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       pad.throttle;
     const turn = Number(keys.has("d")) - Number(keys.has("a")) + pad.turn;
     const rise = Number(keys.has("s")) - Number(keys.has("w")) + pad.pitch;
+    const levelTurn =
+      !landing && !launching && rise === 0 && (turn !== 0 || pad.trim !== 0);
     const twist = Number(keys.has("e")) - Number(keys.has("q")) + pad.roll;
     const boost = keys.has("shift") || pad.boost;
     const stop = keys.has("x");
@@ -134,6 +136,12 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     } else {
       throttle = stop ? 0 : clamp(throttle + change * dt * 0.65, 0, 1);
       pitch = clamp(pitch + rates.pitch * dt, -1.45, 1.45);
+      // Hold altitude as soon as the pilot steers sideways. Ease the nose
+      // back separately so a previous climb cannot feed thrust into the turn.
+      if (levelTurn) {
+        pitch *= Math.exp(-dt * 8);
+        if (Math.abs(pitch) < 0.001) pitch = 0;
+      }
       roll += rates.roll * dt;
       roll = Math.atan2(Math.sin(roll), Math.cos(roll));
       yaw += dt * rates.yaw;
@@ -166,7 +174,8 @@ export function createFlight(ship, camera, orbit, keys, pad) {
         : launching
           ? Math.max(10, verticalThrust)
           : verticalThrust;
-    v += (vertical - v) * (1 - Math.exp(-dt * 6));
+    if (levelTurn) v = 0;
+    else v += (vertical - v) * (1 - Math.exp(-dt * 6));
     height = clamp(
       height + dt * v,
       floor + (landing ? 0 : launching ? 2 : 4),

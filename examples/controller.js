@@ -80,7 +80,11 @@ export function controller(orbit, press) {
     input.turn = x;
     input.boost = !!buttons[1];
     input.throttle = throttle;
-    input.pitch = y;
+    // A radial dead zone lets vertical stick noise through at full yaw.
+    // Gate pitch independently while preserving deliberate diagonal input.
+    const vertical = pad.axes[1] || 0;
+    input.pitch =
+      Math.sign(vertical) * Math.max(0, (Math.abs(vertical) - 0.16) / 0.84);
     input.roll = rx;
     input.trim = Number(!!buttons[5]) - Number(!!buttons[4]);
     input.fire = !!buttons[0];

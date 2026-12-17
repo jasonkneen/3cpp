@@ -80,6 +80,7 @@ try {
           samples.push({
             alt: ship.position.y,
             pitch: forward(ship).y,
+            heading: forward(ship).x,
             cam: aim.y,
             visible: ship.position
               .clone()
@@ -94,7 +95,18 @@ try {
           if (n === 46) sim.axes[2] = 1;
           if (n === 59) sim.axes[2] = -1;
           if (n === 72) sim.axes[2] = 0;
+          // Start a powered climb, then turn both ways with off-axis noise.
           if (n === 84) {
+            sim.buttons[7] = { pressed: true, value: 1 };
+            sim.axes[1] = 1;
+          }
+          if (n === 89) {
+            sim.buttons[7] = { pressed: false, value: 0 };
+            sim.axes = [-1, 0.12, 0, 0];
+          }
+          if (n === 99) sim.axes = [1, -0.1, 0, 0];
+          if (n === 109) {
+            sim.axes = [0, 0, 0, 0];
             proto.render = render;
             resolve(samples);
           }
@@ -110,6 +122,15 @@ try {
     assert(lag(32) < lag(45) - 0.12);
     assert(Math.abs(lag(45)) < 0.2);
     assert(trace.every((frame) => frame.visible > 0.99));
+    assert(trace[88].pitch > 0.5);
+    assert(Math.abs(trace[98].heading - trace[88].heading) > 0.5);
+    assert(Math.abs(trace[108].heading - trace[98].heading) > 0.5);
+    assert(
+      trace
+        .slice(89)
+        .every((frame) => Math.abs(frame.alt - trace[88].alt) < 0.01),
+    );
+    assert(Math.abs(trace[108].pitch) < 0.001);
     await p.keyboard.press("n");
     await wait(() =>
       document.getElementById("instruments").textContent.includes("Gear down"),
