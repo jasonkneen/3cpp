@@ -22,3 +22,13 @@ globalThis.__tick = (time) => {
     fn?.(time);
   }
 };
+globalThis.URL = class URL {
+  constructor(path, base) {
+    this.href = __resolveURL(String(path), base ? String(base) : "");
+    if (!this.href) throw new TypeError("Invalid URL");
+  }
+  toString() {
+    return this.href;
+  }
+};
+globalThis.navigator = { userAgent: "3cpp/Metal" };

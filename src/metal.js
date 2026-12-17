@@ -13,3 +13,4 @@ export const WebGLRenderer = makeRenderer(() => {
     },
   };
 });
+export { ShaderChunk } from "three-core/src/renderers/shaders/ShaderChunk.js";

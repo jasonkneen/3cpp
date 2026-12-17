@@ -55,3 +55,7 @@ bash ports/globe/build.sh ../battleworld-native
 ```
 
 Generated packs, SDKs and binaries stay out of Git.
+
+## Space test bed
+
+The [roadmap and test instructions](ROADMAP.md) track compatibility against the sibling Space game. With both projects installed, run `npm run build:space`, `npm run test:space` and `npm start`. Compare [3cpp](http://127.0.0.1:5830/space/) and [stock Three.js](http://127.0.0.1:5830/space/stock.html) or launch `npm run desktop:space`. The first fixture uses the game's animated rover. Run `npm run audit:space` for full-source API usage and missing methods.

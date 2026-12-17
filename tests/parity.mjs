@@ -5,6 +5,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+const space = process.argv.includes("--space");
+const out = space ? "dist/space" : "dist";
 const server = serve();
 await once(server, "listening");
 let browser;
@@ -43,7 +45,7 @@ try {
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
-    if (stock) {
+    if (stock && !space) {
       const bundle = await build({
         stdin: {
           contents: "export * from 'three-core'",
@@ -60,7 +62,17 @@ try {
         }),
       );
     }
-    await page.goto("http://127.0.0.1:" + server.address().port);
+    // Keep suspension and wheel history identical to the first native frame.
+    if (space)
+      await page.addInitScript(() => {
+        const schedule = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (fn) => schedule(() => fn(0));
+      });
+    await page.goto(
+      "http://127.0.0.1:" +
+        server.address().port +
+        (space ? "/space/" + (stock ? "stock.html" : "") : "/"),
+    );
     await page.waitForFunction(
       () => globalThis.demo?.renderer.info.render.frame >= 2,
       null,
@@ -82,10 +94,36 @@ try {
         }
       return { encoded: btoa(s), stats: renderer.info.render };
     });
-    assert.equal(stats.calls, 8);
-    assert.equal(stats.triangles, 34464);
+    console.log(
+      stock ? "Three.js" : "3cpp",
+      stats.calls,
+      "draws",
+      stats.triangles,
+      "triangles",
+    );
+    if (space) assert.ok(stats.calls > 0 && stats.calls <= (stock ? 14 : 85));
+    else assert.equal(stats.calls, 8);
+    assert.equal(stats.triangles, space ? 15212 : 34464);
     const rgb = Buffer.from(encoded, "base64");
-    assert.ok(rgb.filter((x) => x > 140).length > 60000);
+    assert.ok(rgb.filter((x) => x > 140).length > (space ? 15000 : 60000));
+    if (space) {
+      await page.screenshot({
+        path: out + (stock ? "/stock.png" : "/web.png"),
+      });
+      assert.ok(
+        await page.evaluate(() => {
+          const { rover, draw } = demo;
+          const meshes = [];
+          rover.group.traverse((o) => {
+            if (o.isInstancedMesh) meshes.push(o.instanceMatrix);
+          });
+          const versions = meshes.map((a) => a.version);
+          draw(160);
+          return meshes.some((a, i) => a.version > versions[i]);
+        }),
+        "Rover motion did not update any instance buffers",
+      );
+    }
     if (!stock) {
       assert.ok(
         await page.evaluate(() =>
@@ -133,13 +171,20 @@ try {
   }
   const web = await render(false);
   if (process.platform === "darwin" && !process.env.WEB_ONLY) {
-    execFileSync("./dist/3cpp", ["--test"], { stdio: "inherit" });
-    const ppm = readFileSync("dist/frame.ppm");
+    execFileSync(out + "/3cpp", ["--test", out + "/frame.ppm"], {
+      stdio: "inherit",
+    });
+    const ppm = readFileSync(out + "/frame.ppm");
     const header = Buffer.from("P6\n960 640\n255\n");
     assert.ok(ppm.subarray(0, header.length).equals(header));
-    assert.ok(compare(web, ppm.subarray(header.length), "WebGL vs Metal") < 1);
+    assert.ok(
+      compare(web, ppm.subarray(header.length), "WebGL vs Metal") <
+        (space ? 0.25 : 1),
+    );
   }
-  assert.ok(compare(web, await render(true), "WebGL vs Three.js") < 10);
+  assert.ok(
+    compare(web, await render(true), "WebGL vs Three.js") < (space ? 3.5 : 10),
+  );
 } finally {
   await browser?.close();
   server.close();

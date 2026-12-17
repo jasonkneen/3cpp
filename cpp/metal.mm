@@ -166,6 +166,9 @@ int main(int argc, char **argv) {
  [cmd commit];if(test){[cmd waitUntilCompleted];check(cmd.status==MTLCommandBufferStatusCompleted,cmd.error.localizedDescription);}cmd=nil;
  }
 };
+js[@"__resolveURL"] = ^NSString *(NSString *path, NSString *base) {
+  return [NSURL URLWithString:path relativeToURL:[NSURL URLWithString:base]].absoluteURL.absoluteString;
+};
 js[@"print"] = ^(JSValue *s) {
   NSLog(@"%@", s);
 };
@@ -192,7 +195,7 @@ check(target != nil, @"Scene did not render");
        bytesPerRow:w * 4
         fromRegion:MTLRegionMake2D(0, 0, w, h)
        mipmapLevel:0];
-  auto f = fopen("dist/frame.ppm", "wb");
+  auto f = fopen(argc>2?argv[2]:"dist/frame.ppm", "wb");
   check(f);
   fprintf(f, "P6\n%lu %lu\n255\n", w, h);
   for (size_t j = 0; j < buf.size(); j += 4) {

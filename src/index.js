@@ -55,3 +55,4 @@ function web(canvas, opts) {
   };
 }
 export const WebGLRenderer = makeRenderer(web);
+export { ShaderChunk } from "three-core/src/renderers/shaders/ShaderChunk.js";

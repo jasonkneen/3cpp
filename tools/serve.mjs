@@ -9,8 +9,26 @@ const files = new Map([
   ["/three.LICENSE", "text/plain"],
 ]);
 export function serve(port = 0) {
+  for (const file of [
+    "index.html",
+    "stock.html",
+    "demo.js",
+    "stock.js",
+    "stock.LICENSE",
+  ])
+    files.set(
+      "/space/" + file,
+      file.endsWith(".html")
+        ? "text/html"
+        : file.endsWith(".js")
+          ? "text/javascript"
+          : "text/plain",
+    );
   const server = createServer(async (req, res) => {
-    const path = req.url.split("?")[0];
+    let path = req.url.split("?")[0];
+    if (path === "/space/") path = "/space/index.html";
+    if (path === "/space/three.js" || path === "/space/engine.wasm")
+      path = path.slice(6);
     if (path === "/favicon.ico") return res.writeHead(204).end();
     if (!files.has(path)) return res.writeHead(404).end();
     try {

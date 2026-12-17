@@ -12,7 +12,11 @@
     "build": "node tools/build.mjs",
     "start": "node tools/serve.mjs",
     "desktop": "./dist/3cpp",
-    "test": "node tests/parity.mjs"
+    "test": "node tests/parity.mjs",
+    "build:space": "npm run build && node tools/space.mjs",
+    "test:space": "node tests/parity.mjs --space",
+    "desktop:space": "./dist/space/3cpp",
+    "audit:space": "node tools/space-audit.mjs"
   },
   "dependencies": {
     "three-core": "npm:three@0.187.0"
