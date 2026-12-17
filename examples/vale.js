@@ -66,10 +66,12 @@ export function addVale(scene, camera, view, ship, renderer, key) {
   const ground = new T.BufferGeometry();
   ground.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
   ground.setIndex(indices);
+  const clock = { value: 0 };
   const terrain = paint(
     ground,
     {
       ...globe,
+      clock,
       shipPos: { value: ship.position },
       eye: { value: camera.position },
       car: { value: car },
@@ -96,6 +98,7 @@ export function addVale(scene, camera, view, ship, renderer, key) {
     return group;
   });
   return (flying = false) => {
+    clock.value = performance.now() * .001;
     sky.position.copy(camera.position);
     updateRocks();
     shadow.update(camera);

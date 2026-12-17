@@ -250,6 +250,19 @@ export class Sphere {
   isEmpty() {
     return this.radius < 0;
   }
+  distanceToPoint(point) {
+    return this.center.distanceTo(point) - this.radius;
+  }
+  clampPoint(point, out) {
+    out.copy(point);
+    if (point.distanceToSquared(this.center) > this.radius * this.radius)
+      out
+        .sub(this.center)
+        .normalize()
+        .multiplyScalar(this.radius)
+        .add(this.center);
+    return out;
+  }
   setFromPoints(points, center) {
     if (center) this.center.copy(center);
     else new Box3().setFromPoints(points).getCenter(this.center);

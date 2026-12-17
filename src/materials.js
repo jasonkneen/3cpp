@@ -7,6 +7,7 @@ layout(location=2) in vec3 tint;
 layout(location=3) in vec2 uv;
 #include <common>
 void main(){
+ vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
  #include <beginnormal_vertex>
  #include <uv_vertex>
  #include <begin_vertex>
@@ -35,7 +36,9 @@ void main(){
  #include <map_fragment>
  float metalnessFactor=ambient.w;
  vec3 totalEmissiveRadiance=emission.rgb;
- vec3 normal=normalize(viewNormal)*(gl_FrontFacing?1.:-1.);
+ float faceDirection=gl_FrontFacing?1.:-1.;
+ float roughness=emission.w;
+ vec3 normal=normalize(viewNormal)*faceDirection;
  float indirectAO=1.;
  vec3 geometryNormal=normal;
  #include <color_fragment>
@@ -98,7 +101,7 @@ const projection = `
  gl_PointSize=options.w;
  viewNormal=mat3(normalMatrix)*objectNormal;
  vViewPosition=-mv.xyz;
- vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
+ vec4 mvPosition=mv;
  baseUV=vMapUv;`;
 
 export const drawFloats = 256;
@@ -111,7 +114,7 @@ function sources(shader, metal) {
  vec4 materialColor,emission,ambient,sun,direction,fog,options,coating;
  mat4 modelMatrix;
  vec4 extra[8];
- ${metal ? "vec4 lights[32];" : "vec4 reserved[32];"}
+ ${metal ? "vec4 lights[32];" : "mat4 instanceMatrix,objectToWorld; vec4 reserved[24];"}
 };\n`;
   const attributes = [];
   const varyings = new Map(),
@@ -132,6 +135,22 @@ function sources(shader, metal) {
     }
     if (!shader.custom)
       text = text.replace(/\bnormalMatrix\b/g, "mat3(normalMatrix)");
+    if (!shader.custom && !metal) {
+      text = text
+        .replace(/\bmap\b/g, "baseMap")
+        .replace(/\bvColor\b/g, "vertexTint")
+        .replace(/\bNUM_DIR_LIGHTS\b/g, "1")
+        .replace(/directionalLights\[0\]\.direction/g, "direction.xyz");
+      if (vert && text.includes("instanceMatrix")) {
+        // The draw transform already folds in the instance. Shader hooks
+        // also need access to the original object and instance separately.
+        text = text
+          .replace(/\bmodelMatrix\b/g, "objectToWorld")
+          .replace(/\bmodelViewMatrix\b/g, "(viewMatrix*objectToWorld)");
+      }
+    }
+    if (!shader.custom)
+      text = text.replace(/\bmodelViewMatrix\b/g, "modelView");
     const log = shader.logDepth && !metal;
     if (!vert && text.includes("#include <colorspace_fragment>")) {
       text =

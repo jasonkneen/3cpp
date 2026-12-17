@@ -1017,6 +1017,11 @@ export function makeRenderer(connect) {
             });
             if (o.isInstancedMesh) {
               o.getMatrixAt(i, matrix);
+              // WebGL has uploaded lights into its own block before the draw.
+              if (backend.lights) {
+                d.set(matrix.elements, 128);
+                d.set(o.matrixWorld.elements, 144);
+              }
               matrix.premultiply(o.matrixWorld);
             } else matrix.copy(o.matrixWorld);
             o.modelViewMatrix.multiplyMatrices(view, matrix);

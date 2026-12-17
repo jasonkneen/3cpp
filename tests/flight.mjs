@@ -250,7 +250,9 @@ try {
           const top = new T.Vector3(0, 1, 0).applyQuaternion(q);
           frames.push({ pitch: nose.y, up: top.y });
           const n = frames.length;
-          if (n === 9) sim.axes[1] = 0;
+          // The throttle wait can end at different climb angles. Level by
+          // measured pitch before checking inversion against the horizon.
+          if (nose.y <= 0.08 && n <= 12) sim.axes[1] = 0;
           if (n === 13) {
             sim.axes[2] = 0;
             sim.buttons[4].pressed = true;

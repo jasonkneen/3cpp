@@ -675,6 +675,13 @@ export class Plane {
   }
 }
 export class Frustum {
+  planes = Array.from({ length: 6 }, () => new Plane());
+  copy(source) {
+    source.planes.forEach(({ normal, constant }, i) =>
+      this.planes[i].set(normal, constant),
+    );
+    return this;
+  }
   setFromProjectionMatrix(m) {
     const e = m.elements;
     this.planes = [0, 1, 2].flatMap((row) =>

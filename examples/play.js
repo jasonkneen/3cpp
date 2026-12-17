@@ -3,7 +3,7 @@ import { controller } from "./controller.js";
 import * as T from "three";
 import { createShip } from "./ship.js";
 import { createFlight } from "./flight.js";
-import { home } from "./planet.js";
+import { home, earth } from "./planet.js";
 import { createWalker } from "./boots.js";
 import { createSurfaceContact } from "../../space/src/game/surfaceContact.js";
 import {
@@ -425,3 +425,8 @@ renderer.setAnimationLoop((ms) => {
   renderer.render(scene, camera);
   hud(frame, driving);
 });
+
+if (earth) {
+  document.title = "Space • Terra | 3cpp";
+  document.querySelector("header strong").textContent = "Terra";
+}

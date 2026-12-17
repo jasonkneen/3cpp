@@ -1,3 +1,4 @@
+import { Sphere } from "../src/spatial.js";
 import assert from "node:assert/strict";
 import {
   Matrix4,
@@ -28,7 +29,10 @@ for (const order of ["XYZ", "YZX", "ZXY", "ZYX", "XZY", "YXZ"]) {
 }
 const offset = new Matrix4().makeScale(2, 3, 4);
 offset.setPosition(1, 2, 3).setPosition(new Vector3(5, 6, 7));
-assert.deepEqual(new Vector3(1, 1, 1).applyMatrix4(offset).toArray(), [7, 9, 11]);
+assert.deepEqual(
+  new Vector3(1, 1, 1).applyMatrix4(offset).toArray(),
+  [7, 9, 11],
+);
 
 assert.equal(new Quaternion().clone().isQuaternion, true);
 const clip = new Frustum().setFromProjectionMatrix(new Matrix4());
@@ -44,3 +48,12 @@ for (const axis of ["x", "y", "z"]) {
   max[axis] = -1.01;
   assert(!clip.intersectsBox({ min, max }));
 }
+
+const copied = new Frustum().copy(clip);
+copied.planes[0].normal.setScalar(0);
+assert.equal(clip.planes[0].normal.length(), 1);
+const sphere = new Sphere(new Vector3(5, 0, 0), 2);
+const outside = new Vector3(5, 4, 0);
+assert.equal(sphere.distanceToPoint(outside), 2);
+assert.deepEqual(sphere.clampPoint(outside, outside).toArray(), [5, 2, 0]);
+assert.equal(sphere.distanceToPoint(sphere.center), -2);

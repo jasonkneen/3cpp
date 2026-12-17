@@ -70,6 +70,8 @@ Install dependencies in both sibling checkouts. Run `npm run check:campaign` to 
 
 Space supplies the game logic. The campaign and survey share terrain code in `../space/src/planet/vale`. The game and scene adapter remain JavaScript. The browser graphics backend runs C++ via WebAssembly.
 
+Try [Paleglass Torus](http://127.0.0.1:5831/?landscape=torus) for a fresh start 120 m over the interior. This preview builds the terrain before starting flight. Normal campaign flights prepare the same terrain during approach. Run `node tests/campaign-torus.mjs` against the server to verify active ground draws. Use `PORT` to target another server.
+
 Linking checks exports only. Start a new game to test orbit or open [Aster Vale approach](http://127.0.0.1:5831/?landscape=regional) to test terrain. Arrow Up applies thrust. W controls pitch. The WebGL path supports directional shadows and filtered cubemap lighting. The bloom pass rolls off bright highlights and normalizes the five blur weights to preserve contrast over sunlit terrain. Shader coverage and visual parity are incomplete. The separate browser checks `npm run test:title`, `npm run test:skin` and `npm run test:interior` exercise the original title, astronaut animation and compressed ship interior after a build. These checks do not establish campaign parity.
 
 Selected GLSL shaders and SMAA lookup images in `src/shaders` carry the [Three.js MIT license](THREE-LICENSE). The glTF decoder uses Google's Apache-2.0 licensed draco3dgltf package.
@@ -91,6 +93,8 @@ See [the roadmap](ROADMAP.md) for the outstanding renderer and addon work.
 ### Play the Aster Vale survey
 
 After `npm run build:space` and `npm start`, open [Aster Vale](http://127.0.0.1:5830/space/play.html). This browser mission combines Space's surface traversal, six-wheel contact solver, rover and explorer with a 3cpp terrain and HUD. It runs separately from the campaign entry and needs no stock renderer.
+
+Aster Vale has a dry survey basin, dune fields, saltwater basins and scattered succulents. Add `?planet=earth` to the survey URL or `&planet=earth` to the regional campaign preview for the [Terra survey](http://127.0.0.1:5830/space/play.html?planet=earth) and [temperate approach](http://127.0.0.1:5831/?landscape=regional&planet=earth). This replaces the surface for that session. Water has a level contact surface with animated shading. Rocks and vegetation are scenery.
 
 - Drag to orbit, scroll to zoom and press C to recenter.
 - Drive with WASD. Hold Shift to boost or Space to brake. F navigates to the nearest remaining sample.
