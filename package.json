@@ -1,0 +1,24 @@
+{
+  "name": "3cpp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Three.js scene compatibility with C++ WebGL 2 and native Metal backends",
+  "exports": {
+    ".": "./src/index.js",
+    "./core": "./src/renderer.js"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "start": "node tools/serve.mjs",
+    "desktop": "./dist/3cpp",
+    "test": "node tests/parity.mjs"
+  },
+  "dependencies": {
+    "three-core": "npm:three@0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0"
+  }
+}

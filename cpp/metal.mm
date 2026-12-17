@@ -1,0 +1,212 @@
+#include "abi.hpp"
+#import <JavaScriptCore/JavaScriptCore.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#include <SDL3/SDL.h>
+#include <vector>
+using namespace cpp3;
+static void check(bool ok, NSString *msg = @"Invalid renderer input") {
+  if (!ok) {
+    fprintf(stderr, "%s\n", msg.UTF8String);
+    exit(1);
+  }
+}
+static NSString *readFile(NSString *file) {
+  NSError *err = nil;
+  auto s = [NSString
+      stringWithContentsOfFile:[NSBundle.mainBundle.executablePath
+                                       .stringByDeletingLastPathComponent
+                                   stringByAppendingPathComponent:file]
+                      encoding:NSUTF8StringEncoding
+                         error:&err];
+  check(s != nil, err.localizedDescription);
+  return s;
+}
+static NSData *bytes(JSValue *a, JSTypedArrayType type) {
+  auto ctx = a.context.JSGlobalContextRef;
+  check(JSValueGetTypedArrayType(ctx, a.JSValueRef, nullptr) == type);
+  auto obj = JSValueToObject(ctx, a.JSValueRef, nullptr);
+  auto len = JSObjectGetTypedArrayByteLength(ctx, obj, nullptr);
+  auto offset = JSObjectGetTypedArrayByteOffset(ctx, obj, nullptr);
+  check(offset == 0);
+  auto p = JSObjectGetTypedArrayBytesPtr(ctx, obj, nullptr);
+  check(p || !len);
+  return [NSData dataWithBytes:p length:len];
+}
+int main(int argc, char **argv) {
+  @autoreleasepool {
+    bool test = argc > 1 && !strcmp(argv[1], "--test");
+    auto gpu = MTLCreateSystemDefaultDevice();
+    check(gpu != nil, @"Metal unavailable");
+    auto queue = [gpu newCommandQueue];
+    SDL_Window *win = nullptr;
+    SDL_MetalView surface = nullptr;
+    CAMetalLayer *layer = nil;
+    if (!test) {
+      check(SDL_Init(SDL_INIT_VIDEO), @(SDL_GetError()));
+      win = SDL_CreateWindow("3cpp  /  Metal", 960, 640, SDL_WINDOW_METAL);
+      check(win != nullptr, @(SDL_GetError()));
+      surface = SDL_Metal_CreateView(win);
+      check(surface != nullptr);
+      layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(surface);
+      layer.device = gpu;
+      layer.framebufferOnly = NO;
+      layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    }
+    NSError *error = nil;
+    auto lib = [gpu newLibraryWithSource:readFile(@"shaders.metal")
+                                 options:nil
+                                   error:&error];
+    check(lib != nil, error.localizedDescription);
+    auto pipelines = [NSMutableArray array], depths = [NSMutableArray array];
+    for (int i = 0; i < 2; i++) {
+      auto p = [MTLRenderPipelineDescriptor new];
+      p.vertexFunction = [lib newFunctionWithName:@"vs"];
+      p.fragmentFunction = [lib newFunctionWithName:@"fs"];
+      p.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+      auto c = p.colorAttachments[0];
+      c.pixelFormat = MTLPixelFormatBGRA8Unorm;
+      c.blendingEnabled = i;
+      c.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+      c.destinationRGBBlendFactor = c.destinationAlphaBlendFactor =
+          MTLBlendFactorOneMinusSourceAlpha;
+      auto state = [gpu newRenderPipelineStateWithDescriptor:p error:&error];
+      check(state != nil, error.localizedDescription);
+      [pipelines addObject:state];
+    }
+    for (int i = 0; i < 4; i++) {
+      auto d = [MTLDepthStencilDescriptor new];
+      d.depthCompareFunction =
+          i & 1 ? MTLCompareFunctionAlways : MTLCompareFunctionLessEqual;
+      d.depthWriteEnabled = i == 0;
+      [depths addObject:[gpu newDepthStencilStateWithDescriptor:d]];
+    }
+    auto vertices = [NSMutableDictionary dictionary],
+         indices = [NSMutableDictionary dictionary],
+         textures = [NSMutableDictionary dictionary];
+    __block id<MTLTexture> target = nil, z = nil;
+    __block id<MTLCommandBuffer> cmd = nil;
+    __block id<MTLRenderCommandEncoder> enc = nil;
+    auto js = [JSContext new];
+    js.exceptionHandler = ^(JSContext *ctx, JSValue *e) {
+      NSLog(@"%@ %@", e, e[@"stack"]);
+      exit(1);
+    };
+    js[@"__metal"] = @{
+      @"name" : @"Metal",
+      @"begin" : ^(int w, int h, double r, double g, double b, double alpha){
+          check(w > 0 && h > 0 && w <= 16384 && h <= 16384 && !enc);
+    if (target.width != w || target.height != h) {
+      auto desc = [MTLTextureDescriptor
+          texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                       width:w
+                                      height:h
+                                   mipmapped:NO];
+      desc.usage = MTLTextureUsageRenderTarget;
+      desc.storageMode = test ? MTLStorageModeShared : MTLStorageModePrivate;
+      target = [gpu newTextureWithDescriptor:desc];
+      desc.pixelFormat = MTLPixelFormatDepth32Float;
+      desc.storageMode = MTLStorageModePrivate;
+      z = [gpu newTextureWithDescriptor:desc];
+      check(target && z);
+      if (layer) {
+        SDL_SetWindowSize(win, w, h);
+        layer.drawableSize = CGSizeMake(w, h);
+      }
+    }
+    cmd = [queue commandBuffer];
+    auto pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    auto color = pass.colorAttachments[0];
+    color.texture = target;
+    color.loadAction = MTLLoadActionClear;
+    color.storeAction = MTLStoreActionStore;
+    color.clearColor = MTLClearColorMake(r, g, b, alpha);
+    pass.depthAttachment.texture = z;
+    pass.depthAttachment.loadAction = MTLLoadActionClear;
+    pass.depthAttachment.clearDepth = 1;
+    enc = [cmd renderCommandEncoderWithDescriptor:pass];
+  }
+  ,
+ @"upload":^(unsigned i,JSValue *v,JSValue *ix){
+ auto a=bytes(v,kJSTypedArrayTypeFloat32Array),b=bytes(ix,kJSTypedArrayTypeUint32Array);
+ check(a.length%sizeof(Vertex)==0);
+ if(!b.length)return;
+ for(size_t j=0;j<b.length/4;j++)check(((const unsigned*)b.bytes)[j]<a.length/sizeof(Vertex));
+ vertices[@(i)]=[gpu newBufferWithBytes:a.bytes length:a.length options:MTLResourceStorageModeShared];
+ indices[@(i)]=[gpu newBufferWithBytes:b.bytes length:b.length options:MTLResourceStorageModeShared];
+ },
+ @"texture":^(unsigned i,unsigned w,unsigned h,JSValue *v,bool srgb){
+ auto a=bytes(v,kJSTypedArrayTypeUint8Array);check(w&&h&&w<=16384&&h<=16384&&a.length==4ull*w*h);
+ auto desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:srgb?MTLPixelFormatRGBA8Unorm_sRGB:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:YES];
+ desc.storageMode=MTLStorageModeShared;
+ auto t=[gpu newTextureWithDescriptor:desc];check(t!=nil);
+ [t replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:a.bytes bytesPerRow:w*4];
+ if(t.mipmapLevelCount>1){auto upload=[queue commandBuffer];auto blit=[upload blitCommandEncoder];[blit generateMipmapsForTexture:t];[blit endEncoding];[upload commit];}
+ textures[@(i)]=t;
+ },
+ @"draw":^(unsigned i,unsigned tex,JSValue *v,unsigned flags,unsigned mode,unsigned start,unsigned n){
+ auto data=bytes(v,kJSTypedArrayTypeFloat32Array);
+ id<MTLBuffer> ib=indices[@(i)];
+ check(enc&&ib&&textures[@(tex)]&&mode<=Strip&&validRange(start,n,ib.length/4)&&data.length==sizeof(Draw));
+ [enc setRenderPipelineState:pipelines[flags&1]];[enc setDepthStencilState:depths[(flags>>1)&3]];
+ [enc setCullMode:flags&Double?MTLCullModeNone:flags&Back?MTLCullModeFront:MTLCullModeBack];
+ [enc setFrontFacingWinding:flags&Flip?MTLWindingClockwise:MTLWindingCounterClockwise];
+ [enc setVertexBuffer:vertices[@(i)] offset:0 atIndex:0];
+ [enc setVertexBytes:data.bytes length:data.length atIndex:1];[enc setFragmentBytes:data.bytes length:data.length atIndex:1];
+ [enc setFragmentTexture:textures[@(tex)] atIndex:0];
+ static constexpr MTLPrimitiveType modes[]={MTLPrimitiveTypeTriangle,MTLPrimitiveTypeLine,MTLPrimitiveTypePoint,MTLPrimitiveTypeLineStrip};
+ [enc drawIndexedPrimitives:modes[mode] indexCount:n indexType:MTLIndexTypeUInt32 indexBuffer:ib indexBufferOffset:start*4];
+ },
+ @"release":^(unsigned i,bool tex){if(tex)textures[@(i)]=nil;else {vertices[@(i)]=nil;indices[@(i)]=nil;}},
+ @"dispose":^{[textures removeAllObjects];[vertices removeAllObjects];[indices removeAllObjects];},
+ @"end":^{
+ [enc endEncoding];enc=nil;
+ if(layer){auto drawable=[layer nextDrawable];if(drawable&&drawable.texture.width==target.width&&drawable.texture.height==target.height){
+ auto blit=[cmd blitCommandEncoder];[blit copyFromTexture:target toTexture:drawable.texture];[blit endEncoding];[cmd presentDrawable:drawable];}}
+ [cmd commit];if(test){[cmd waitUntilCompleted];check(cmd.status==MTLCommandBufferStatusCompleted,cmd.error.localizedDescription);}cmd=nil;
+ }
+};
+js[@"print"] = ^(JSValue *s) {
+  NSLog(@"%@", s);
+};
+[js evaluateScript:readFile(@"host.js")];
+[js evaluateScript:readFile(@"scene.js")];
+auto start = SDL_GetTicks();
+do {
+  @autoreleasepool {
+    SDL_Event event;
+    while (!test && SDL_PollEvent(&event))
+      if (event.type == SDL_EVENT_QUIT ||
+          (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE))
+        goto done;
+    [js[@"__tick"] callWithArguments:@[ @(test ? 0 : SDL_GetTicks() - start) ]];
+    if (!test)
+      SDL_Delay(1);
+  }
+} while (!test);
+check(target != nil, @"Scene did not render");
+{
+  auto w = target.width, h = target.height;
+  std::vector<unsigned char> buf(w * h * 4);
+  [target getBytes:buf.data()
+       bytesPerRow:w * 4
+        fromRegion:MTLRegionMake2D(0, 0, w, h)
+       mipmapLevel:0];
+  auto f = fopen("dist/frame.ppm", "wb");
+  check(f);
+  fprintf(f, "P6\n%lu %lu\n255\n", w, h);
+  for (size_t j = 0; j < buf.size(); j += 4) {
+    fputc(buf[j + 2], f);
+    fputc(buf[j + 1], f);
+    fputc(buf[j], f);
+  }
+  fclose(f);
+  printf("Metal %s %lux%lu\n", gpu.name.UTF8String, w, h);
+}
+done : if (surface) SDL_Metal_DestroyView(surface);
+if (win)
+  SDL_DestroyWindow(win);
+if (!test)
+  SDL_Quit();
+}
+}
