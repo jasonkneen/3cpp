@@ -1,5 +1,9 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 export const MathUtils = {
+  smootherstep(x, a, b) {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  },
   lerp: (x, y, t) => x + (y - x) * t,
   smoothstep(x, min, max) {
     const t = Math.min(1, Math.max(0, (x - min) / (max - min)));
@@ -10,6 +14,16 @@ export const MathUtils = {
   radToDeg: (x) => (x * 180) / Math.PI,
 };
 export class Vector2 {
+  fromBufferAttribute(a, i) {
+    return this.set(a.getX(i), a.getY(i));
+  }
+  applyMatrix3(m) {
+    const e = m.elements;
+    return this.set(
+      e[0] * this.x + e[3] * this.y + e[6],
+      e[1] * this.x + e[4] * this.y + e[7],
+    );
+  }
   constructor(x = 0, y = 0) {
     this.set(x, y);
   }
@@ -210,6 +224,18 @@ export class Quaternion {
   }
 }
 export class Matrix3 {
+  identity() {
+    mat3.identity(this.elements);
+    return this;
+  }
+  clone() {
+    const out = new Matrix3();
+    mat3.copy(out.elements, this.elements);
+    return out;
+  }
+  equals(m) {
+    return mat3.exactEquals(this.elements, m.elements);
+  }
   elements = mat3.identity([]);
   setFromMatrix4(m) {
     mat3.fromMat4(this.elements, m.elements);
@@ -221,9 +247,18 @@ export class Matrix3 {
   }
 }
 export class Matrix4 {
-  makeRotationX(angle){mat4.fromXRotation(this.elements,angle);return this}
-  makeRotationY(angle){mat4.fromYRotation(this.elements,angle);return this}
-  makeRotationZ(angle){mat4.fromZRotation(this.elements,angle);return this}
+  makeRotationX(angle) {
+    mat4.fromXRotation(this.elements, angle);
+    return this;
+  }
+  makeRotationY(angle) {
+    mat4.fromYRotation(this.elements, angle);
+    return this;
+  }
+  makeRotationZ(angle) {
+    mat4.fromZRotation(this.elements, angle);
+    return this;
+  }
   makeScale(x, y, z) {
     mat4.fromScaling(this.elements, [x, y, z]);
     return this;

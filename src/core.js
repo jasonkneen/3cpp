@@ -418,6 +418,42 @@ export class InstancedMesh extends Mesh {
   }
 }
 export class Texture extends Events {
+  source = { data: null };
+  get image() {
+    return this.source.data;
+  }
+  set image(image) {
+    this.source.data = image;
+  }
+  matrix = new Matrix3();
+  channel = 0;
+  mapping = UVMapping;
+  rotation = 0;
+  matrixAutoUpdate = true;
+  updateMatrix() {
+    const { x: u, y: v } = this.center,
+      { x: s, y: t } = this.repeat,
+      c = Math.cos(this.rotation),
+      r = Math.sin(this.rotation);
+    this.matrix.elements = [
+      s * c,
+      -t * r,
+      0,
+      s * r,
+      t * c,
+      0,
+      u + this.offset.x - s * (c * u + r * v),
+      v + this.offset.y + t * (r * u - c * v),
+      1,
+    ];
+  }
+  clone() {
+    const out = Object.assign(new this.constructor(), this);
+    for (const key of ["repeat", "center", "offset", "matrix"])
+      out[key] = this[key].clone();
+    out.userData = { ...this.userData };
+    return out;
+  }
   repeat = new Vector2(1, 1);
   offset = new Vector2();
   center = new Vector2();
