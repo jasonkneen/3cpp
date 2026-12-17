@@ -108,7 +108,7 @@ Start over Aster Vale. Terra is straight ahead and Rime is to starboard. Hold Up
 | Walk or board rover | E | A |
 | Relaunch | B | X |
 
-Run `npm run test:system` after building for Chrome flight, landing and traversal checks with a simulated controller. Use `npm run test:flight` for the single-planet benchmark.
+Run `npm run test:system` after building for Chrome flight, landing and traversal checks with a simulated controller. Use `npm run test:flight` for the single-planet benchmark. Run `node tests/system-perf.mjs` separately to measure real-time frame gaps at 1460 × 1075 during Terra approach, landing, relaunch and low flight. The benchmark uses browser animation timestamps and includes the rover handoff.
 
 ### Play the Aster Vale survey
 

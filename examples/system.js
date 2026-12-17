@@ -41,12 +41,32 @@ export function createSystem() {
     frame.identity();
     sync();
   }
-  function move(height, yaw, speed, v, dt, landing) {
+  const right = new T.Vector3(1, 0, 0);
+  const axis = new T.Vector3();
+  const rotation = new T.Quaternion();
+  function steer(turn, pull, height) {
+    // The unbanked pilot frame owns both the nose and the direction of
+    // travel. Never derive steering from the rolled visual mesh.
+    axis.copy(vertical).applyQuaternion(frame);
+    const alignment = axis.y;
+    const influence =
+      (1 - T.MathUtils.smoothstep(height, 400, 2200)) *
+      T.MathUtils.smoothstep(Math.abs(alignment), 0.12, 0.6);
+    axis
+      .multiplyScalar(1 - influence)
+      .addScaledVector(vertical, Math.sign(alignment) * influence)
+      .normalize();
+    frame
+      .premultiply(rotation.setFromAxisAngle(axis, turn))
+      .multiply(rotation.setFromAxisAngle(right, pull))
+      .normalize();
+  }
+  function move(height, speed, v, dt, landing, bearing) {
     position.copy(bodies[current].center).addScaledVector(up, radius + height);
-    drift
-      .set(-Math.sin(yaw) * speed, v, -Math.cos(yaw) * speed)
-      .applyQuaternion(frame);
+    drift.set(0, 0, -speed).applyQuaternion(frame);
+    drift.y += v;
     if (landing) drift.set(0, v, 0);
+    const driftY = drift.y;
     position
       .addScaledVector(east, dt * drift.x)
       .addScaledVector(up, dt * drift.y)
@@ -62,30 +82,34 @@ export function createSystem() {
     radial.subVectors(position, bodies[current].center);
     const altitude = radial.length() - radius;
     radial.normalize();
-    // Keep the pilot and camera inertial in vacuum. Ease into the local
-    // horizon together through the upper atmosphere, independent of roll.
+    // Cancel only this step's tangent rotation in vacuum. In low flight
+    // follow curvature without ever pulling an existing attitude to level.
     local(radial, drift);
     transport.setFromUnitVectors(vertical, drift);
-    frame.premultiply(transport.invert()).normalize();
+    const inertial = T.MathUtils.smoothstep(altitude, 400, 2200);
+    frame
+      .premultiply(transport.invert().slerp(identity, 1 - inertial))
+      .normalize();
     transport.setFromUnitVectors(up, radial);
     east.applyQuaternion(transport).normalize();
     up.copy(radial);
     south.crossVectors(east, up).normalize();
     east.crossVectors(up, south).normalize();
-    if (landing) frame.slerp(identity, 1 - Math.exp(-dt * 3));
-    else if (altitude < 300) frame.identity();
-    else if (altitude < 1800)
+    if (landing)
       frame.slerp(
-        identity,
-        1 -
-          Math.exp(-dt * 5 * (1 - T.MathUtils.smoothstep(altitude, 300, 1800))),
+        rotation.setFromAxisAngle(vertical, bearing),
+        1 - Math.exp(-dt * 3),
       );
-    return altitude;
+    // A tangent Euler step adds a speed-dependent climb. Integrate
+    // radial speed exactly in surface flight, retaining the inertial
+    // straight-line trajectory in space.
+    return altitude + (height + driftY * dt - altitude) * (1 - inertial);
   }
   const vertical = new T.Vector3(0, 1, 0),
     identity = new T.Quaternion();
   return {
     reset,
+    steer,
     move,
     sync,
     frame,

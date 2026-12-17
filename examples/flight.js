@@ -30,11 +30,18 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
   // Pitch and steering are horizon-relative, even halfway through a barrel roll.
   const heading = new T.Quaternion();
   const tilt = new T.Quaternion();
+  const nose = new T.Vector3();
+  let chaseLag = 0,
+    cameraLift = 0;
   function horizon(angle = pitch) {
+    if (system)
+      return heading
+        .copy(system.frame)
+        .multiply(tilt.setFromAxisAngle(right, angle - pitch));
     heading
       .setFromAxisAngle(up, yaw)
       .multiply(tilt.setFromAxisAngle(right, angle));
-    return system ? heading.premultiply(system.frame) : heading;
+    return heading;
   }
   let maneuver,
     cameraPitch = 0,
@@ -55,18 +62,20 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
     let best = Infinity,
       choice;
     for (let i = 0; i < (system ? 2900 : 1300); i++) {
-      const distance = i < 1300 ? 7 * Math.sqrt(i) : 252 + (i - 1300) ** 2 * 0.006,
+      const distance =
+          i < 1300 ? 7 * Math.sqrt(i) : 252 + (i - 1300) ** 2 * 0.006,
         angle = i * 2.39996323;
-      if (distance * .00085 >= best) break;
+      if (distance * 0.00085 >= best) break;
       const chord = radius * Math.sin(distance / radius);
       const x = -Math.sin(angle) * chord,
         z = -Math.cos(angle) * chord;
       // Over open ocean, fly to the nearest dry region first and then
       // evaluate the actual feet in the new tangent frame.
       if (distance > 250) {
-        const bed = elevation(x,z) + radius*(1-Math.cos(distance/radius));
+        const bed =
+          elevation(x, z) + radius * (1 - Math.cos(distance / radius));
         if (bed < seaLevel + 14) continue;
-        return choice ?? {distance, angle, survey:true};
+        return choice ?? { distance, angle, survey: true };
       }
       const gear = elevation(x - 10, z - 14),
         rover = elevation(x, z - 3);
@@ -95,6 +104,7 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
     return choice;
   }
   function recenter() {
+    cameraLift = chaseLag = 0;
     orbit.clearMotion();
     // Orbit input operates in the chase frame, independent of the rendered pose.
     orbit.object = boom;
@@ -107,6 +117,7 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
     maneuver = chase.update(0);
   }
   function board() {
+    if (system) system.frame.setFromAxisAngle(up, yaw);
     ship.liftoff();
     gear = false;
     ship.setLandingGear(false);
@@ -170,15 +181,23 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
     } else {
       throttle = stop ? 0 : clamp(throttle + change * dt * 0.65, 0, 1);
       // A positive gamepad Y always means pull up in the local horizon frame.
-      pitch = clamp(pitch + clamp(rise, -1, 1) * 1.55 * dt, -1.45, 1.45);
+      const pitchStep = clamp(rise, -1, 1) * 1.55 * dt;
+      const turnStep = (Math.tan(targetBank) - flatYaw) * 1.1 * dt;
+      if (system) {
+        system.steer(turnStep, pitchStep, height);
+        chaseLag = clamp(chaseLag - pitchStep, -0.44, 0.44);
+      } else {
+        pitch = clamp(pitch + pitchStep, -1.45, 1.45);
+        yaw += turnStep;
+      }
       roll -= clamp(twist, -1, 1) * 2.4 * dt;
       roll = Math.atan2(Math.sin(roll), Math.cos(roll));
-      yaw += (Math.tan(targetBank) * 1.1 - flatYaw * 1.1) * dt;
     }
     const cruise = Math.min(2000, 36 + alt * 0.65);
     const wanted = landing || stop ? 0 : (boost ? 1.85 : throttle) * cruise;
     speed +=
-      (wanted * Math.cos(pitch) - speed) * (1 - Math.exp(-dt * (stop ? 6 : 3)));
+      (wanted * (system ? 1 : Math.cos(pitch)) - speed) *
+      (1 - Math.exp(-dt * (stop ? 6 : 3)));
     if (!system) advance(yaw, (speed * dt * radius) / (radius + height));
     if (landing && alt < 300 && Math.abs(speed) < 2) {
       approach ??= landingZone();
@@ -189,14 +208,19 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
       }
       const distance = Math.min(
         approach.distance,
-        dt * Math.min(system ? (approach.survey ? 640 : 125) : 65, 8 + approach.distance * 2),
+        dt *
+          Math.min(
+            system ? (approach.survey ? 640 : 125) : 65,
+            8 + approach.distance * 2,
+          ),
       );
       advance(approach.angle, distance);
       approach.distance -= distance;
       if (
         system &&
         !approach.distance &&
-        (approach.survey || Math.min(elevation(-10, -14), elevation(0, 0)) < seaLevel + 2)
+        (approach.survey ||
+          Math.min(elevation(-10, -14), elevation(0, 0)) < seaLevel + 2)
       )
         approach = null;
     }
@@ -206,7 +230,7 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
     const reposition =
       landing && alt < 300 && (!approach || approach.distance > 0);
     const verticalThrust =
-      wanted * Math.sin(pitch) +
+      (system ? 0 : wanted * Math.sin(pitch)) +
       (stop ? 0 : clamp(rise, -1, 1) * 12 * (1 - clamp(wanted / 16, 0, 1)));
     const vertical = reposition
       ? clamp(((approach?.distance > 350 ? 200 : 35) - alt) * 2, -40, 80)
@@ -217,15 +241,20 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
         : launching
           ? Math.max(10, verticalThrust)
           : verticalThrust;
-    if (levelTurn && !pad.lift) v = 0;
+    if (!system && levelTurn && !pad.lift) v = 0;
     else if (pad.lift && !landing)
       v +=
         ((levelTurn ? 0 : verticalThrust) + pad.lift * 24 - v) *
         (1 - Math.exp(-dt * 6));
     else v += (vertical - v) * (1 - Math.exp(-dt * 6));
     const next = system
-      ? system.move(height, yaw, speed, v, dt, landing)
+      ? system.move(height, speed, v, dt, landing, yaw)
       : height + dt * v;
+    if (system) {
+      nose.set(0, 0, -1).applyQuaternion(system.frame);
+      pitch = Math.asin(clamp(nose.y, -1, 1));
+      chaseLag *= Math.exp(-4 * dt);
+    }
     const floor = groundHeight(-10, -14);
     height = clamp(
       next,
@@ -282,13 +311,17 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
       yaw: 0,
     });
   }
-  function follow() {
+  function follow(dt = 0) {
     orbit.update();
-    if (steering && boom.position.z < boom.position.length() * 0.65) {
+    if (
+      !system &&
+      steering &&
+      boom.position.z < boom.position.length() * 0.65
+    ) {
       orbit.clearMotion();
       boom.position.copy(rest);
     }
-    const orientation = horizon(cameraPitch);
+    const orientation = horizon(system ? pitch + chaseLag : cameraPitch);
     const { lookOffset } = maneuver;
     // Space's rest anchor (6 back, 1.5 up) scaled for this 12 m Arrow.
     const scale = 3.5;
@@ -300,6 +333,7 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
     const p = camera.position;
     // Lift the boom enough to clear the whole sight line over a crest.
     const origin = craft.position;
+    const freeY = p.y;
     for (let i = 1; i <= 16; i++) {
       const t = i / 16;
       const floor = groundHeight(
@@ -307,6 +341,11 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
         origin.z + t * offset.z,
       );
       p.y = Math.max(p.y, origin.y + (floor + 1 - origin.y) / t);
+    }
+    if (system) {
+      // Keep hard clearance going up, ease off a crest on the way down.
+      cameraLift = Math.max(p.y - freeY, cameraLift * Math.exp(-dt * 6));
+      p.y = freeY + cameraLift;
     }
     const manual = T.MathUtils.smoothstep(boom.position.distanceTo(rest), 0, 9);
     // Bound the framing offset in screen angle even when terrain lifts
@@ -331,12 +370,13 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
       settle = Math.max(0, settle - dt);
       return;
     }
+    const frameTime = dt;
     while (dt > 1e-6 && active) {
       const d = Math.min(0.025, dt);
       step(d);
       dt -= d;
     }
-    if (active) follow();
+    if (active) follow(frameTime);
   }
   return {
     reset,
@@ -364,6 +404,16 @@ export function createFlight(ship, camera, orbit, keys, pad, system) {
       if (settle) return;
       approach = null;
       landing = !landing;
+      if (system && landing) {
+        // Level for touchdown around the pilot’s current bearing.
+        nose.set(0, 0, -1).applyQuaternion(system.frame);
+        if (Math.hypot(nose.x, nose.z) > 0.001)
+          yaw = Math.atan2(-nose.x, -nose.z);
+        else {
+          axisX.copy(right).applyQuaternion(system.frame);
+          yaw = Math.atan2(-axisX.z, axisX.x);
+        }
+      }
       launching = false;
       gearInhibited = false;
       stoppedFor = 0;

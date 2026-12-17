@@ -4,6 +4,10 @@ import * as T from "three";
 // samples it at the surface point, so the shadow drapes over local relief.
 export function shipShadow(renderer, ship, light) {
   let initialized = false;
+  const previousPose = new T.Quaternion(),
+    previousSun = new T.Vector3();
+  const nose = ship.getObjectByName("nose-strut");
+  let previousFold;
   const target = new T.WebGLRenderTarget(384, 384);
   const camera = new T.OrthographicCamera(-10, 10, 10, -10, 0.1, 70);
   const mask = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide });
@@ -42,8 +46,21 @@ export function shipShadow(renderer, ship, light) {
       view.updateWorldMatrix(true, false);
       sky.set(0, 1, 0).transformDirection(view.matrixWorldInverse);
       if (ship.position.y > 260 && initialized) return;
-      initialized = true;
       direction.copy(light.position).normalize();
+      // The orthographic mask is ship-relative. Translation doesn't
+      // invalidate it. Refresh on movement of the silhouette or the sun.
+      const fold = nose?.rotation.z;
+      if (
+        initialized &&
+        fold === previousFold &&
+        Math.abs(previousPose.dot(ship.quaternion)) > 0.99999995 &&
+        previousSun.distanceToSquared(direction) < 0.000001
+      )
+        return;
+      previousFold = fold;
+      previousPose.copy(ship.quaternion);
+      previousSun.copy(direction);
+      initialized = true;
       camera.position.copy(ship.position).addScaledVector(direction, 30);
       camera.lookAt(ship.position);
       const before = renderer.getRenderTarget();

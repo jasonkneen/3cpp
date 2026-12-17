@@ -29,6 +29,7 @@ const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(59, 1, 0.16, system ? 250000 : 60000);
 const composer = system && new T.EffectComposer(renderer);
 const dust = system && createAtmosphere();
+const antialias = system && new T.ShaderPass(T.FXAAShader);
 if (system) {
   document.body.classList.add("system");
   document.title = "Space / Flight";
@@ -44,6 +45,7 @@ if (system) {
       0.85,
     ),
   );
+  composer.addPass(antialias);
 }
 function draw() {
   if (!system) return renderer.render(scene, camera);
@@ -93,6 +95,7 @@ function resize() {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   composer?.setSize(innerWidth, innerHeight);
+  antialias?.uniforms.resolution.value.set(1 / innerWidth, 1 / innerHeight);
 }
 resize();
 addEventListener("resize", resize);
@@ -112,6 +115,17 @@ scene.add(
   rover.group,
   eva.group,
 );
+// Submit the traversal meshes before launch so their first GPU upload
+// does not block the landing-to-rover handoff.
+if (system) {
+  const target = new T.WebGLRenderTarget(16, 16);
+  camera.position.set(0, 3, 10);
+  camera.lookAt(new T.Vector3());
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  target.dispose();
+}
 const $ = (id) => document.getElementById(id);
 const discoveries = new Set();
 const t = createSurfaceTraversal({

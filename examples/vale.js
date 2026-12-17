@@ -62,7 +62,7 @@ export function addVale(scene, camera, view, ship, renderer, key, system) {
     prefix + skyFragment,
   );
   sky.material.depthWrite = false;
-  sky.renderOrder = -100;
+  sky.renderOrder = system ? 100 : -100;
   scene.add(sky);
   sky.frustumCulled = false;
   const { verts, indices } = terrainGrid();
@@ -122,9 +122,10 @@ export function addVale(scene, camera, view, ship, renderer, key, system) {
     if (system) {
       system.sync();
       key.position.copy(system.sun).multiplyScalar(9);
-      planets.forEach(
-        (mesh, i) => (mesh.geometry = i === system.current ? ground : distant),
-      );
+      planets.forEach((mesh, i) => {
+        mesh.geometry = i === system.current ? ground : distant;
+        mesh.renderOrder = i === system.current ? 0 : 1;
+      });
     }
     sky.position.copy(camera.position);
     updateRocks(system && (!flying || landing));

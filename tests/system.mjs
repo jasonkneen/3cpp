@@ -102,6 +102,18 @@ try {
     await until(() => planet() === "Terra");
     controls();
     await until(() => altitude() < 1550);
+    // A centreline dive should stay on target even below the old
+    // atmosphere correction threshold.
+    let previousAltitude = altitude();
+    while (previousAltitude > 450) {
+      await frames();
+      const forward = new T.Vector3(0, 0, -1).applyQuaternion(ship.quaternion);
+      check(
+        forward.y < -0.995 && altitude() < previousAltitude,
+        "Atmosphere deflection",
+      );
+      previousAltitude = altitude();
+    }
     await land();
     controls([], [0, -1, 0, 0]);
     await frames(9);
@@ -127,6 +139,13 @@ try {
     check(
       cameraArm().distanceTo(arm) > 5 && Math.abs(wing().y) < 0.01,
       "Camera orbit",
+    );
+    controls([5]);
+    await frames(4);
+    check(
+      cameraArm().dot(new T.Vector3(0, 0, 1).applyQuaternion(ship.quaternion)) <
+        4,
+      "Steering reset camera",
     );
     controls([11], [0, 0, 1, -1]);
     const base = altitude();
