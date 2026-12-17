@@ -72,3 +72,4 @@ export * from "./spatial.js";
 export * from "./animation.js";
 export * from "./objects.js";
 export * from "./resources.js";
+export { OrbitControls } from "./orbit.js";

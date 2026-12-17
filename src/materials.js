@@ -92,7 +92,7 @@ const projection = `
  viewNormal=mat3(normalMatrix)*normal;
  vViewPosition=-mv.xyz;
  vertexTint=mix(vec3(1.),tint,sun.w);
- baseUV=uv;`;
+ baseUV=vMapUv;`;
 
 export const drawFloats = 256;
 function sources(shader, metal) {
@@ -131,27 +131,27 @@ function sources(shader, metal) {
     const sampler = vert
       ? ""
       : (metal ? "layout(binding=0) " : "") + "uniform sampler2D baseMap;\n";
+    // Instance data grows backwards from the end of the light block.
+    if (vert)
+      text = text.replace(
+        /attribute\s+(float|vec[234])\s+(\w+)\s*;/g,
+        (_, type, name) => {
+          const slot = attributes.length,
+            size = type === "float" ? 1 : Number(type[3]);
+          if (slot >= 32) throw Error("Too many instanced attributes");
+          attributes.push({ name, size });
+          return (
+            "\n#define " +
+            name +
+            " lights[" +
+            (31 - slot) +
+            "]." +
+            "xyzw".slice(0, size) +
+            "\n"
+          );
+        },
+      );
     if (shader.custom) {
-      // Custom programs can reuse the light block for per-instance data.
-      if (vert)
-        text = text.replace(
-          /attribute\s+(float|vec[234])\s+(\w+)\s*;/g,
-          (_, type, name) => {
-            const slot = attributes.length,
-              size = type === "float" ? 1 : Number(type[3]);
-            if (slot >= 32) throw Error("Too many instanced attributes");
-            attributes.push({ name, size });
-            return (
-              "\n#define " +
-              name +
-              " lights[" +
-              slot +
-              "]." +
-              "xyzw".slice(0, size) +
-              "\n"
-            );
-          },
-        );
       const prefix = vert
         ? vertex.slice(0, vertex.indexOf("#include"))
         : "layout(location=0) out vec4 resultColor;\n";
@@ -209,6 +209,7 @@ function sources(shader, metal) {
       "\n" +
       sampler +
       body
+        .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
         .replace(
           "#include <project_vertex>",
           projection +
@@ -234,7 +235,9 @@ export function materialPrograms(backend) {
       const shader = {
         uniforms: material.uniforms ?? {},
         defines: material.defines,
-        vertexShader: material.vertexShader ?? vertex,
+        vertexShader:
+          material.vertexShader ??
+          (material.map ? "#define USE_MAP\n" : "") + vertex,
         fragmentShader: material.fragmentShader ?? fragment,
       };
       if (material.isLineDashedMaterial)

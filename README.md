@@ -77,3 +77,14 @@ Run `npm run test:exports` after `npm run build:space` with the sibling game ins
 | Targets and probes | DepthTexture and WebGLRenderTarget describe resources and resizing. PMREMGenerator can prefilter small CPU probes from RGBA data or flat scene colors. It does not capture the fully shaded scene or bind an environment texture to the lighting pipeline. |
 
 See [the roadmap](ROADMAP.md) for the outstanding renderer and addon work.
+
+### Play the Aster Vale survey
+
+After `npm run build:space` and `npm start`, open [Aster Vale](http://127.0.0.1:5830/space/play.html). This browser mission combines Space's surface traversal, six-wheel contact solver, rover and explorer with a 3cpp terrain and HUD. It runs separately from the campaign entry and needs no stock renderer.
+
+- Drag to orbit, scroll to zoom and press C to recenter.
+- Drive with WASD. Hold Shift to boost or Space to brake. F navigates to the nearest remaining sample.
+- Press E to exit, collect a nearby sample or board again. On foot, WASD follows the camera. S turns the astronaut toward you.
+- Collect both samples for 280 credits. R restarts the survey.
+
+Run `npm run test:gameplay` for the Chrome interaction test. It checks camera movement, wheel travel, walking, collection, reset and the WebAssembly request.

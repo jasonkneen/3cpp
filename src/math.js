@@ -1,5 +1,10 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 export const MathUtils = {
+  lerp: (x, y, t) => x + (y - x) * t,
+  smoothstep(x, min, max) {
+    const t = Math.min(1, Math.max(0, (x - min) / (max - min)));
+    return t * t * (3 - 2 * t);
+  },
   clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
   degToRad: (x) => (x * Math.PI) / 180,
   radToDeg: (x) => (x * 180) / Math.PI,
@@ -23,6 +28,13 @@ export class Vector2 {
   }
 }
 export class Vector3 {
+  lerp(v, t) {
+    return this.set(
+      this.x + (v.x - this.x) * t,
+      this.y + (v.y - this.y) * t,
+      this.z + (v.z - this.z) * t,
+    );
+  }
   isVector3 = true;
   constructor(x = 0, y = 0, z = 0) {
     this.set(x, y, z);
@@ -122,6 +134,9 @@ export class Vector3 {
   applyMatrix3(m) {
     return this.fromArray(vec3.transformMat3([], this.toArray(), m.elements));
   }
+  applyAxisAngle(axis, angle) {
+    return this.applyQuaternion(new Quaternion().setFromAxisAngle(axis, angle));
+  }
   applyQuaternion(q) {
     return this.fromArray(vec3.transformQuat([], this.toArray(), q.toArray()));
   }
@@ -130,6 +145,12 @@ export class Vector3 {
   }
 }
 export class Quaternion {
+  equals(q) {
+    return this.x === q.x && this.y === q.y && this.z === q.z && this.w === q.w;
+  }
+  normalize() {
+    return this.set(...quat.normalize([], this.toArray()));
+  }
   constructor(x = 0, y = 0, z = 0, w = 1) {
     this.set(x, y, z, w);
   }
@@ -148,6 +169,12 @@ export class Quaternion {
   }
   identity() {
     return this.set(0, 0, 0, 1);
+  }
+  setFromRotationMatrix(m) {
+    return this.set(...quat.fromMat3([], mat3.fromMat4([], m.elements)));
+  }
+  invert() {
+    return this.set(...quat.invert([], this.toArray()));
   }
   setFromAxisAngle(v, a) {
     return this.set(...quat.setAxisAngle([], v.toArray(), a));
@@ -194,6 +221,14 @@ export class Matrix3 {
   }
 }
 export class Matrix4 {
+  makeScale(x, y, z) {
+    mat4.fromScaling(this.elements, [x, y, z]);
+    return this;
+  }
+  makeTranslation(x, y, z) {
+    mat4.fromTranslation(this.elements, x?.isVector3 ? x.toArray() : [x, y, z]);
+    return this;
+  }
   elements = mat4.identity([]);
   identity() {
     mat4.identity(this.elements);
@@ -205,6 +240,13 @@ export class Matrix4 {
   }
   clone() {
     return new Matrix4().copy(this);
+  }
+  makeBasis(a, b, c) {
+    this.identity();
+    a.toArray(this.elements, 0);
+    b.toArray(this.elements, 4);
+    c.toArray(this.elements, 8);
+    return this;
   }
   copyPosition(m) {
     for (let j = 12; j < 15; j++) this.elements[j] = m.elements[j];

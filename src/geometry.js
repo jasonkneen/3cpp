@@ -59,6 +59,14 @@ export class BufferAttribute {
   getW(i) {
     return this.getComponent(i, 3);
   }
+  setX(i, x) {
+    this.array[i * this.itemSize] = x;
+    return this;
+  }
+  setY(i, y) {
+    this.array[i * this.itemSize + 1] = y;
+    return this;
+  }
   setXY(i, x, y) {
     this.array.set([x, y], i * this.itemSize);
     return this;

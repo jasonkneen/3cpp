@@ -417,12 +417,15 @@ export function makeRenderer(connect) {
               throw Error("Expected instanced attribute " + name);
             return a;
           });
-          // Only custom shaders borrow lighting slots. Preserve active lights
-          // for ordinary materials later in this draw queue.
+          const firstSlot = 128 + (32 - bindings.length) * 4;
+          if (
+            !m.isShaderMaterial &&
+            bindings.length &&
+            d[79] * 16 + 128 > firstSlot
+          )
+            throw Error("Instance data overlaps active lights");
           const savedLights =
-            bindings.length && d[79]
-              ? d.slice(128, 128 + Math.min(bindings.length * 4, d[79] * 16))
-              : null;
+            d[79] * 16 + 128 > firstSlot ? d.slice(firstSlot) : null;
           const instances = o.isInstancedMesh
             ? o.count
             : g.isInstancedBufferGeometry
@@ -443,7 +446,7 @@ export function makeRenderer(connect) {
           for (let i = 0; i < instances; i++) {
             bindings.forEach((a, slot) => {
               for (let j = 0; j < a.itemSize; j++)
-                d[128 + slot * 4 + j] = a.getComponent(i, j);
+                d[128 + (31 - slot) * 4 + j] = a.getComponent(i, j);
             });
             if (o.isInstancedMesh) {
               o.getMatrixAt(i, matrix);
@@ -487,7 +490,7 @@ export function makeRenderer(connect) {
             stats.calls++;
             if (mode === 0) stats.triangles += size / 3;
           }
-          if (savedLights) d.set(savedLights, 128);
+          if (savedLights) d.set(savedLights, firstSlot);
           o.onAfterRender(this, scene, camera, g, m, group);
         }
       } finally {

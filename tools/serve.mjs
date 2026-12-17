@@ -12,6 +12,8 @@ const files = new Map([
 export function serve(port = 0) {
   for (const file of [
     "index.html",
+    "play.html",
+    "play.js",
     "stock.html",
     "demo.js",
     "stock.js",

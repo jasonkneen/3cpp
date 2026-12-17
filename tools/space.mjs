@@ -49,3 +49,11 @@ if (process.platform === "darwin" && !process.env.WEB_ONLY) {
   });
 }
 console.log("Space source", revision);
+await build({
+  ...options,
+  entryPoints: ["examples/play.js"],
+  plugins: [resolveThree(false)],
+  format: "esm",
+  outfile: out + "/play.js",
+});
+copyFileSync("examples/play.html", out + "/play.html");

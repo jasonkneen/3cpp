@@ -1,6 +1,13 @@
 import { Box3, Sphere } from "./spatial.js";
 import { mat4 } from "gl-matrix";
-import { Vector3, Color, Matrix4, Matrix3, Quaternion } from "./math.js";
+import {
+  Vector2,
+  Vector3,
+  Color,
+  Matrix4,
+  Matrix3,
+  Quaternion,
+} from "./math.js";
 import {
   BufferAttribute,
   InstancedBufferAttribute,
@@ -21,7 +28,19 @@ export const DoubleSide = 2,
   UVMapping = 300,
   ClampToEdgeWrapping = 1001,
   NoColorSpace = "";
-export const ShaderChunk = { lights_fragment_begin: "" };
+export const ShaderChunk = {
+  lights_fragment_begin: "",
+  metalnessmap_fragment: `
+#ifdef USE_METALNESSMAP
+metalnessFactor *= texture2D( metalnessMap, vMetalnessMapUv ).b;
+#endif
+`,
+  aomap_fragment: `
+#ifdef USE_AOMAP
+reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapIntensity);
+#endif
+`,
+};
 class Layers {
   mask = 1;
   set(i) {
@@ -38,6 +57,14 @@ class Layers {
   }
 }
 export class Euler {
+  setFromRotationMatrix(m, order = "XYZ") {
+    if (order !== "XYZ") throw Error("Only XYZ Euler extraction supported");
+    const e = m.elements,
+      y = Math.asin(Math.max(-1, Math.min(1, e[8])));
+    return Math.abs(e[8]) < 0.9999999
+      ? this.set(Math.atan2(-e[9], e[10]), y, Math.atan2(-e[4], e[0]), order)
+      : this.set(Math.atan2(e[6], e[5]), y, 0, order);
+  }
   constructor(x = 0, y = 0, z = 0, order = "XYZ", q = new Quaternion()) {
     this.q = q;
     this.set(x, y, z, order);
@@ -406,6 +433,10 @@ export class InstancedMesh extends Mesh {
   }
 }
 export class Texture extends Events {
+  repeat = new Vector2(1, 1);
+  offset = new Vector2();
+  center = new Vector2();
+  userData = {};
   isTexture = true;
   version = 0;
   format = RGBAFormat;
