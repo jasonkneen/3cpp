@@ -459,7 +459,7 @@ export class InstancedMesh extends Mesh {
   }
 }
 export class Texture extends Events {
-  source = { data: null };
+  source = { data: null, version: 0 };
   get image() {
     return this.source.data;
   }
@@ -509,7 +509,11 @@ export class Texture extends Events {
     this.image = image;
   }
   set needsUpdate(v) {
-    if (v) this.version++;
+    if (!v) return;
+    this.version++;
+    // Baked material clones share the image but have separate transforms.
+    // Invalidate their GPU uploads when the loader replaces a placeholder.
+    this.source.version = (this.source.version ?? 0) + 1;
   }
 }
 export class DataTexture extends Texture {

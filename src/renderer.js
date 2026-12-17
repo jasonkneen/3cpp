@@ -169,7 +169,7 @@ export function makeRenderer(connect) {
         return slot.id;
       }
       return t?.image
-        ? this._resource(t, "map", t.version, (id) =>
+        ? this._resource(t, "map", t.source?.version ?? t.version, (id) =>
             this.backend.texture(
               id,
               t.image.width,

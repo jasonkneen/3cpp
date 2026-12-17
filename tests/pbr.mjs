@@ -28,7 +28,8 @@ try {
       new T.DataTexture(new Uint8Array(bytes), bytes.length / 4, 1);
     const normalMap = texture([128, 128, 255, 255]);
     const orm = texture([255, 200, 0, 255]);
-    const map = texture([255, 0, 0, 255, 0, 255, 0, 255]);
+    const source = texture([255, 255, 255, 255]);
+    const map = source.clone();
     map.repeat.set(2, 1);
     map.wrapS = T.RepeatWrapping;
     const material = new T.MeshStandardMaterial({
@@ -51,6 +52,9 @@ try {
       r.render(scene, camera);
       return pixel(40, 32);
     };
+    const placeholder = draw();
+    source.image = texture([255, 0, 0, 255, 0, 255, 0, 255]).image;
+    source.needsUpdate = true;
     const red = draw(),
       green = pixel(56, 32);
     normalMap.image.data.set([255, 128, 128, 255]);
@@ -69,11 +73,23 @@ try {
     const smooth = draw();
     const error = gl.getError();
     r.dispose();
-    return { red, green, unlit, occluded, metal, smooth, error };
+    return {
+      placeholder,
+      sourceRepeat: source.repeat.x,
+      red,
+      green,
+      unlit,
+      occluded,
+      metal,
+      smooth,
+      error,
+    };
   });
   console.log(results);
   const { red, green, unlit, occluded, metal, smooth, error } = results;
   assert.equal(error, 0);
+  assert.equal(results.sourceRepeat, 1);
+  assert.equal(results.placeholder[0], results.placeholder[1]);
   assert(red[0] > red[1] && green[1] > green[0]);
   assert(red[0] > unlit[0] && unlit[0] > occluded[0]);
   assert.notDeepEqual(metal, red);
