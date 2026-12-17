@@ -1,4 +1,5 @@
-import { drawFloats } from "./materials.js";
+import { RepeatWrapping } from "./core.js";
+import { drawFloats, mapSlots } from "./materials.js";
 import createEngine from "../dist/engine.mjs";
 import { makeRenderer } from "./renderer.js";
 export * from "./core.js";
@@ -16,6 +17,9 @@ function web(canvas, opts) {
   delete wasm.specialHTMLTargets[key];
   wasm._free(ptr);
   if (!id) throw Error("3cpp needs a WebGL 2 context");
+  const gl = canvas.getContext("webgl2"),
+    textures = new Map(),
+    programs = new Map();
   const uniform = wasm._malloc(drawFloats * 4);
   function copy(a) {
     const p = wasm._malloc(a.byteLength);
@@ -32,7 +36,9 @@ function web(canvas, opts) {
       wasm._activate(id);
       wasm._texture(i, w, h, 0, false);
       const gl = canvas.getContext("webgl2");
-      return gl.getParameter(gl.TEXTURE_BINDING_2D);
+      const handle = gl.getParameter(gl.TEXTURE_BINDING_2D);
+      textures.set(i, handle);
+      return handle;
     },
     begin(w, h, r, g, b, a, renderer) {
       wasm._activate(id);
@@ -65,10 +71,37 @@ function web(canvas, opts) {
       wasm._free(va);
       wasm._free(ib);
     },
-    texture(i, w, h, data, srgb) {
+    texture(i, w, h, data, srgb, texture) {
       const p = copy(data);
       wasm._texture(i, w, h, p, srgb);
       wasm._free(p);
+      textures.set(i, gl.getParameter(gl.TEXTURE_BINDING_2D));
+      if (texture?.wrapS === RepeatWrapping)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      if (texture?.wrapT === RepeatWrapping)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    },
+    maps(key, material, units, resolve) {
+      const { program, transforms, strength } = programs.get(key);
+      gl.useProgram(program);
+      gl.uniform3f(
+        strength,
+        material.normalScale?.x ?? 1,
+        material.normalScale?.y ?? 1,
+        material.aoMapIntensity ?? 1,
+      );
+      for (let i = 0; i < units.length; i++) {
+        if (units[i] !== i) continue;
+        const texture = material[mapSlots[i]];
+        if (texture.matrixAutoUpdate) texture.updateMatrix();
+        gl.uniformMatrix3fv(transforms[i], false, texture.matrix.elements);
+        if (i) {
+          const handle = textures.get(resolve(texture));
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, handle);
+          gl.activeTexture(gl.TEXTURE0);
+        }
+      }
     },
     compile(id, vs, fs) {
       const a = wasm.stringToNewUTF8(vs),
@@ -76,6 +109,19 @@ function web(canvas, opts) {
       try {
         if (!wasm._compileProgram(id, a, b))
           throw Error("3cpp shader compilation failed");
+        if (fs.includes("uniform highp vec3 mapStrength;")) {
+          const program = gl.getParameter(gl.CURRENT_PROGRAM);
+          const loc = (name) => gl.getUniformLocation(program, name);
+          const transforms = mapSlots.map((_, i) => {
+            if (i) gl.uniform1i(loc("detailMap" + i), i);
+            return loc("uvTransform" + i);
+          });
+          programs.set(id, {
+            program,
+            transforms,
+            strength: loc("mapStrength"),
+          });
+        }
       } finally {
         wasm._free(a);
         wasm._free(b);
@@ -88,6 +134,7 @@ function web(canvas, opts) {
     end() {},
     release(i, texture) {
       wasm._activate(id);
+      if (texture) textures.delete(i);
       wasm._release(i, texture);
     },
     dispose() {

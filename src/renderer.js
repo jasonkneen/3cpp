@@ -176,6 +176,7 @@ export function makeRenderer(connect) {
               t.image.height,
               pixels(t),
               t.colorSpace === SRGBColorSpace,
+              ...(this.backend.maps ? [t] : []),
             ),
           ).id
         : 0;
@@ -653,7 +654,8 @@ export function makeRenderer(connect) {
           );
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
-          const { id: program, attributes } = this.program(m, this, d);
+          const { id: program, attributes, units } = this.program(m, this, d);
+          if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }) => {
             const a = g.attributes[name];
             if (!a?.isInstancedBufferAttribute || a.itemSize !== size)

@@ -35,6 +35,7 @@ void main(){
  float metalnessFactor=ambient.w;
  vec3 totalEmissiveRadiance=emission.rgb;
  vec3 normal=normalize(viewNormal)*(gl_FrontFacing?1.:-1.);
+ float indirectAO=1.;
  vec3 geometryNormal=normal;
  #include <color_fragment>
  #include <roughnessmap_fragment>
@@ -53,12 +54,12 @@ void main(){
    vec3 spec=specularBRDF(f0,rough,nl,nv,nh,vh);
    if(direction.w==2.)spec=vec3(0.);
    vec3 albedo=rgb*(1.-metalnessFactor);
-   rgb=rgb*(1.-metalnessFactor)*(ambient.rgb+sun.rgb*nl)+spec*sun.rgb*nl+totalEmissiveRadiance;
+   rgb=rgb*(1.-metalnessFactor)*(ambient.rgb*indirectAO+sun.rgb*nl)+spec*sun.rgb*nl+totalEmissiveRadiance;
    for(int i=0;i<int(coating.w);i++){
      int k=i*4;
      vec4 source=lights[k], power=lights[k+1], axis=lights[k+2], params=lights[k+3];
      if(source.w==0.){
-       rgb+=albedo*mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
+       rgb+=albedo*indirectAO*mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
        continue;
      }
      vec3 delta=source.xyz+vViewPosition;
@@ -226,6 +227,64 @@ function sources(shader, metal) {
   return { vs, fs, attributes, uniforms: [...uniforms.values()] };
 }
 
+// WebGL map variants. A shared occlusion/roughness/metalness atlas is
+// fetched once, including when two rather than all three slots alias it.
+export const mapSlots = [
+  "map",
+  "roughnessMap",
+  "metalnessMap",
+  "aoMap",
+  "normalMap",
+];
+function mappedFragment(source, units, flat) {
+  let header = "uniform highp vec3 mapStrength;\n",
+    sample = "";
+  units.forEach((unit, i) => {
+    if (unit !== i) return;
+    header += "uniform mat3 uvTransform" + i + ";\n";
+    if (i) header += "uniform sampler2D detailMap" + i + ";\n";
+    sample +=
+      "vec2 coord" + i + "=(uvTransform" + i + "*vec3(baseUV,1.)).xy;\n";
+    if (i)
+      sample +=
+        "vec4 texel" + i + "=texture(detailMap" + i + ",coord" + i + ");\n";
+  });
+  let shading = "";
+  if (flat)
+    shading +=
+      "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
+  if (units[1] >= 0) shading += "roughnessFactor*=texel" + units[1] + ".g;\n";
+  if (units[2] >= 0) shading += "metalnessFactor*=texel" + units[2] + ".b;\n";
+  if (units[3] >= 0)
+    shading += "indirectAO=mix(1.,texel" + units[3] + ".r,mapStrength.z);\n";
+  const n = units[4];
+  if (n >= 0)
+    shading += `
+ // Cotangent frame from screen-space derivatives, including mirrored charts.
+ vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+ vec2 stx=dFdx(coord${n}),sty=dFdy(coord${n});
+ vec3 a=cross(dy,normal),b=cross(normal,dx);
+ vec3 tangent=a*stx.x+b*sty.x,bitangent=a*stx.y+b*sty.y;
+ float basisLength=max(dot(tangent,tangent),dot(bitangent,bitangent));
+ if(basisLength>1.e-24){
+   vec3 perturb=texel${n}.xyz*2.-1.;
+   perturb.xy*=mapStrength.xy*inversesqrt(basisLength);
+   normal=normalize(tangent*perturb.x+bitangent*perturb.y+normal*perturb.z);
+ }
+ `;
+  if (units[0] === 0)
+    source = source.replace(
+      "texture(baseMap,baseUV)",
+      "texture(baseMap,coord0)",
+    );
+  return (
+    header +
+    source
+      .replace("vec4 diffuseColor=", sample + "vec4 diffuseColor=")
+      .replace("#include <normal_fragment_maps>", shading)
+  );
+}
+
 export function materialPrograms(backend) {
   const cache = new WeakMap(),
     variants = new Map();
@@ -249,6 +308,22 @@ export function materialPrograms(backend) {
       shader.custom =
         material.isShaderMaterial ||
         !shader.vertexShader.includes("#include <project_vertex>");
+      let units;
+      if (
+        backend.maps &&
+        !shader.custom &&
+        (material.map || material.isMeshStandardMaterial)
+      ) {
+        const maps = mapSlots.map((key) => material[key]);
+        units = maps.map((t, i) => (t ? (i ? maps.indexOf(t, 1) : 0) : -1));
+        if (units.some((i) => i >= 0) || material.flatShading)
+          shader.fragmentShader = mappedFragment(
+            shader.fragmentShader,
+            units,
+            material.flatShading,
+          );
+        else units = undefined;
+      }
       const { vs, fs, uniforms, attributes } = sources(
         shader,
         backend.name === "Metal",
@@ -260,7 +335,7 @@ export function materialPrograms(backend) {
         backend.compile(id, vs, fs);
         variants.set(key, id);
       }
-      entry = { version: material.version, id, uniforms, attributes };
+      entry = { version: material.version, id, uniforms, attributes, units };
       cache.set(material, entry);
     }
     for (const { index, ref, type } of entry.uniforms) {
