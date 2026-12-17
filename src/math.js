@@ -14,6 +14,22 @@ export const MathUtils = {
   radToDeg: (x) => (x * 180) / Math.PI,
 };
 export class Vector2 {
+  copy(v) {
+    return this.set(v.x, v.y);
+  }
+  multiplyScalar(n) {
+    return this.set(this.x * n, this.y * n);
+  }
+  setScalar(n) {
+    return this.set(n, n);
+  }
+  length() {
+    return Math.hypot(this.x, this.y);
+  }
+  normalize() {
+    return this.multiplyScalar(1 / (this.length() || 1));
+  }
+
   fromBufferAttribute(a, i) {
     return this.set(a.getX(i), a.getY(i));
   }
@@ -42,6 +58,47 @@ export class Vector2 {
   }
 }
 export class Vector3 {
+  applyEuler(e) {
+    return this.applyQuaternion(new Quaternion().setFromEuler(e));
+  }
+  setLength(n) {
+    return this.normalize().multiplyScalar(n);
+  }
+  setFromMatrixColumn(m, i) {
+    return this.fromArray(m.elements, i * 4);
+  }
+  addScalar(n) {
+    return this.set(this.x + n, this.y + n, this.z + n);
+  }
+  addVectors(a, b) {
+    return this.set(a.x + b.x, a.y + b.y, a.z + b.z);
+  }
+  multiply(v) {
+    return this.set(this.x * v.x, this.y * v.y, this.z * v.z);
+  }
+  negate() {
+    return this.multiplyScalar(-1);
+  }
+  project(c) {
+    return this.applyMatrix4(c.matrixWorldInverse).applyMatrix4(
+      c.projectionMatrix,
+    );
+  }
+  unproject(c) {
+    return this.applyMatrix4(c.projectionMatrix.clone().invert()).applyMatrix4(
+      c.matrixWorld,
+    );
+  }
+  angleTo(v) {
+    const l = this.length() * v.length();
+    return l
+      ? Math.acos(Math.max(-1, Math.min(1, this.dot(v) / l)))
+      : Math.PI / 2;
+  }
+  projectOnPlane(n) {
+    return this.addScaledVector(n, -this.dot(n) / (n.lengthSq() || 1));
+  }
+
   lerp(v, t) {
     return this.set(
       this.x + (v.x - this.x) * t,
@@ -159,6 +216,19 @@ export class Vector3 {
   }
 }
 export class Quaternion {
+  fromArray(a, i = 0) {
+    return this.set(a[i], a[i + 1], a[i + 2], a[i + 3]);
+  }
+  premultiply(q) {
+    return this.multiplyQuaternions(q, this);
+  }
+  dot(q) {
+    return this.x * q.x + this.y * q.y + this.z * q.z + this.w * q.w;
+  }
+  angleTo(q) {
+    return 2 * Math.acos(Math.min(1, Math.abs(this.dot(q))));
+  }
+
   equals(q) {
     return this.x === q.x && this.y === q.y && this.z === q.z && this.w === q.w;
   }
@@ -227,6 +297,41 @@ export class Quaternion {
   }
 }
 export class Matrix3 {
+  isMatrix3 = true;
+  set(a, b, c, d, e, f, g, h, i) {
+    mat3.set(this.elements, a, d, g, b, e, h, c, f, i);
+    return this;
+  }
+  copy(m) {
+    mat3.copy(this.elements, m.elements);
+    return this;
+  }
+  transpose() {
+    mat3.transpose(this.elements, this.elements);
+    return this;
+  }
+  invert() {
+    if (!mat3.invert(this.elements, this.elements)) this.elements.fill(0);
+    return this;
+  }
+  multiplyMatrices(a, b) {
+    mat3.multiply(this.elements, a.elements, b.elements);
+    return this;
+  }
+  multiply(b) {
+    return this.multiplyMatrices(this, b);
+  }
+  premultiply(a) {
+    return this.multiplyMatrices(a, this);
+  }
+  toArray(out = [], offset = 0) {
+    for (let i = 0; i < 9; i++) out[i + offset] = this.elements[i];
+    return out;
+  }
+  fromArray(data, offset = 0) {
+    for (let i = 0; i < 9; i++) this.elements[i] = data[offset + i];
+    return this;
+  }
   identity() {
     mat3.identity(this.elements);
     return this;
@@ -351,6 +456,38 @@ const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const gamma = (x) =>
   x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
 export class Color {
+  setScalar(x) {
+    return this.setRGB(x, x, x);
+  }
+  lerp(c, t) {
+    return this.setRGB(
+      this.r + (c.r - this.r) * t,
+      this.g + (c.g - this.g) * t,
+      this.b + (c.b - this.b) * t,
+    );
+  }
+  lerpColors(a, b, t) {
+    return this.copy(a).lerp(b, t);
+  }
+  equals(c) {
+    return this.r === c.r && this.g === c.g && this.b === c.b;
+  }
+  getHex() {
+    return parseInt(this.getHexString(), 16);
+  }
+  setHSL(h, s, l) {
+    h = ((h % 1) + 1) % 1;
+    s = Math.min(1, Math.max(0, s));
+    l = Math.min(1, Math.max(0, l));
+    const channel = (i) => {
+      const k = (i + h * 12) % 12;
+      return (
+        l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))
+      );
+    };
+    return this.setRGB(channel(0), channel(8), channel(4));
+  }
+
   isColor = true;
   constructor(...args) {
     this.set(...args);

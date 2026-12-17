@@ -83,7 +83,7 @@ void main(){
  if(options.z>0.)rgb=mix(rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
  else if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));
  if(diffuseColor.a<options.x)discard;
- resultColor=vec4(toSRGB(rgb),diffuseColor.a);
+ resultColor=vec4(sun.w>=2.?rgb:toSRGB(rgb),diffuseColor.a);
 }`;
 
 const projection = `
@@ -92,7 +92,7 @@ const projection = `
  gl_PointSize=options.w;
  viewNormal=mat3(normalMatrix)*normal;
  vViewPosition=-mv.xyz;
- vertexTint=mix(vec3(1.),tint,sun.w);
+ vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
  baseUV=vMapUv;`;
 
 export const drawFloats = 256;
@@ -164,6 +164,10 @@ function sources(shader, metal) {
         prefix +
         defines +
         text
+          .replace(
+            /uniform\s+sampler2D\s+tDiffuse\s*;/g,
+            "\n#define tDiffuse baseMap\n",
+          )
           .replace(/\bprojectionMatrix\b/g, "projection")
           .replace(/\bmodelViewMatrix\b/g, "modelView")
           .replace(/\bgl_FragColor\b/g, "resultColor")

@@ -144,14 +144,20 @@ export class BufferGeometry extends Events {
   setDrawRange(start, count) {
     this.drawRange = { start, count };
   }
-  clone() {
-    const g = new BufferGeometry();
-    for (const [k, v] of Object.entries(this.attributes))
+  copy(source) {
+    const g = this;
+    g.attributes = {};
+    for (const [k, v] of Object.entries(source.attributes))
       g.setAttribute(k, v.clone());
-    g.index = this.index?.clone() ?? null;
-    g.groups = this.groups.map((x) => ({ ...x }));
-    g.drawRange = { ...this.drawRange };
+    g.index = source.index?.clone() ?? null;
+    g.groups = source.groups.map((x) => ({ ...x }));
+    g.drawRange = { ...source.drawRange };
+    g.boundingBox = source.boundingBox?.clone() ?? null;
+    g.boundingSphere = source.boundingSphere?.clone() ?? null;
     return g;
+  }
+  clone() {
+    return new BufferGeometry().copy(this);
   }
   toNonIndexed() {
     if (!this.index) return this;
@@ -178,6 +184,13 @@ export class BufferGeometry extends Events {
   }
   scale(x, y, z) {
     return this.applyMatrix4(new Matrix4().makeScale(x, y, z));
+  }
+  center() {
+    this.computeBoundingBox();
+    const c = this.boundingBox.getCenter(new Vector3());
+    this.translate(-c.x, -c.y, -c.z);
+    this.computeBoundingBox();
+    return this;
   }
   translate(x, y, z) {
     const a = this.attributes.position;
@@ -692,34 +705,6 @@ export class ExtrudeGeometry extends BufferGeometry {
     this.computeVertexNormals();
   }
 }
-export class OctahedronGeometry extends BufferGeometry {
-  constructor(r = 1, detail = 0) {
-    super();
-    if (detail) throw Error("Octahedron subdivision unavailable");
-    const p = [],
-      uv = [];
-    for (const y of [1, -1])
-      for (let i = 0; i < 4; i++) {
-        const start = (i * tau) / 4,
-          end = start - (y * tau) / 4;
-        p.push(
-          0,
-          r * y,
-          0,
-          r * Math.cos(start),
-          0,
-          r * Math.sin(start),
-          r * Math.cos(end),
-          0,
-          r * Math.sin(end),
-        );
-        uv.push(0.5, 1, 0, 0, 1, 0);
-      }
-    this.build(p, null, uv);
-    this.computeVertexNormals();
-  }
-}
-
 export class InterleavedBuffer extends BufferAttribute {
   isInterleavedBuffer = true;
   constructor(data, stride) {
@@ -1017,6 +1002,19 @@ function verticesOf(order) {
       }
     }
   return vs;
+}
+export class OctahedronGeometry extends Solid {
+  constructor(r = 1, d = 0) {
+    super(
+      [1, -1].flatMap((x) => [
+        new Vector3(x, 0, 0),
+        new Vector3(0, x, 0),
+        new Vector3(0, 0, x),
+      ]),
+      r,
+      d,
+    );
+  }
 }
 export class IcosahedronGeometry extends Solid {
   constructor(r = 1, d = 0) {

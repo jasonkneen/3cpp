@@ -50,6 +50,19 @@ export class WebGLRenderTarget extends Events {
     this.stencilBuffer = options.stencilBuffer ?? false;
     this.samples = options.samples ?? 0;
   }
+  clone() {
+    const t = new WebGLRenderTarget(this.width, this.height, {
+      ...this.texture,
+      depthBuffer: this.depthBuffer,
+      stencilBuffer: this.stencilBuffer,
+      samples: this.samples,
+      depthTexture: this.depthTexture?.clone(),
+    });
+    t.viewport.copy(this.viewport);
+    t.scissor.copy(this.scissor);
+    t.scissorTest = this.scissorTest;
+    return t;
+  }
   setSize(width, height, depth = 1) {
     if (this.width === width && this.height === height && this.depth === depth)
       return;
@@ -211,5 +224,17 @@ export class PMREMGenerator {
   }
   dispose() {
     this.renderer = null;
+  }
+}
+
+export class Data3DTexture extends Texture {
+  isData3DTexture = true;
+  constructor(data = null, width = 1, height = 1, depth = 1) {
+    super({ data, width, height, depth });
+    this.flipY = false;
+    this.generateMipmaps = false;
+    this.unpackAlignment = 1;
+    this.wrapR = this.wrapS;
+    this.minFilter = this.magFilter = 1003;
   }
 }

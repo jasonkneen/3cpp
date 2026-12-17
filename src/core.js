@@ -80,6 +80,44 @@ for (const k of ["x", "y", "z", "order"])
     },
   });
 export class Object3D extends Events {
+  localToWorld(v) {
+    this.updateWorldMatrix(true, false);
+    return v.applyMatrix4(this.matrixWorld);
+  }
+  worldToLocal(v) {
+    this.updateWorldMatrix(true, false);
+    return v.applyMatrix4(this.matrixWorld.clone().invert());
+  }
+  getWorldQuaternion(q) {
+    this.updateWorldMatrix(true, false);
+    this.matrixWorld.decompose(new Vector3(), q, new Vector3());
+    return q;
+  }
+  getWorldScale(s) {
+    this.updateWorldMatrix(true, false);
+    this.matrixWorld.decompose(new Vector3(), new Quaternion(), s);
+    return s;
+  }
+  getWorldDirection(v) {
+    this.updateWorldMatrix(true, false);
+    return v
+      .setFromMatrixColumn(this.matrixWorld, 2)
+      .normalize()
+      .multiplyScalar(this.isCamera ? -1 : 1);
+  }
+  rotateOnAxis(axis, angle) {
+    this.quaternion.multiply(new Quaternion().setFromAxisAngle(axis, angle));
+    return this;
+  }
+  rotateX(angle) {
+    return this.rotateOnAxis(new Vector3(1, 0, 0), angle);
+  }
+  rotateY(angle) {
+    return this.rotateOnAxis(new Vector3(0, 1, 0), angle);
+  }
+  rotateZ(angle) {
+    return this.rotateOnAxis(new Vector3(0, 0, 1), angle);
+  }
   isObject3D = true;
   type = this.constructor.name;
   name = "";
@@ -166,6 +204,12 @@ export class Object3D extends Events {
       const n = c.getObjectByName(name);
       if (n) return n;
     }
+  }
+  applyMatrix4(m) {
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    this.matrix.premultiply(m);
+    this.matrix.decompose(this.position, this.quaternion, this.scale);
+    return this;
   }
   updateMatrix() {
     this.matrix.compose(this.position, this.quaternion, this.scale);
@@ -268,6 +312,21 @@ export class AmbientLight extends Light {
 }
 export class DirectionalLight extends Light {
   isDirectionalLight = true;
+  shadow = {
+    mapSize: new Vector2(512, 512),
+    camera: new OrthographicCamera(-5, 5, 5, -5, 0.5, 500),
+    matrix: new Matrix4(),
+    bias: 0,
+    normalBias: 0,
+    radius: 1,
+    intensity: 1,
+    autoUpdate: true,
+    needsUpdate: false,
+    map: null,
+    dispose() {
+      this.map?.dispose();
+    },
+  };
   target = new Object3D();
   constructor(...args) {
     super(...args);

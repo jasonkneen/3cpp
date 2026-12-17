@@ -1,5 +1,10 @@
 import { Vector4 } from "./spatial.js";
-import { HalfFloatType } from "./constants.js";
+import {
+  AdditiveBlending,
+  HalfFloatType,
+  RGBFormat,
+  UnsignedInt101111Type,
+} from "./constants.js";
 import { materialPrograms, drawFloats } from "./materials.js";
 import {
   Color,
@@ -108,6 +113,9 @@ export function makeRenderer(connect) {
       this.resources = new Map();
       this.attributes = new WeakMap();
       this.serial = 1;
+      this.state = {
+        useProgram: (program) => this.getContext().useProgram(program),
+      };
       this.shadowMap = { enabled: false };
       this.uniform = new Float32Array(drawFloats);
       this.program = materialPrograms(this.backend);
@@ -264,18 +272,39 @@ export function makeRenderer(connect) {
     getRenderTarget() {
       return this.target;
     }
-    setRenderTarget(t) {
+    getActiveCubeFace() {
+      return this.cubeFace ?? 0;
+    }
+    generateCubeMipmaps(t) {
+      const gl = this.getContext();
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.targets.get(t).cube);
+      gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+      gl.texParameteri(
+        gl.TEXTURE_CUBE_MAP,
+        gl.TEXTURE_MIN_FILTER,
+        gl.LINEAR_MIPMAP_LINEAR,
+      );
+    }
+    setRenderTarget(t, face = 0) {
+      const cube = !!t?.isWebGLCubeRenderTarget;
+      if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
+        throw RangeError("Invalid cube face");
       if (!this.backend.attachment)
         throw Error("Offscreen targets require WebGL 2");
       const gl = this.getContext();
       if (t && !this.targets.has(t)) {
         const { width: w, height: h, texture } = t;
+        const packed =
+          !cube &&
+          texture.format === RGBFormat &&
+          texture.type === UnsignedInt101111Type;
         if (
           !t.isWebGLRenderTarget ||
           t.samples ||
           t.depthTexture ||
-          texture.format !== RGBAFormat ||
-          ![UnsignedByteType, HalfFloatType].includes(texture.type)
+          (!packed &&
+            (texture.format !== RGBAFormat ||
+              ![UnsignedByteType, HalfFloatType].includes(texture.type)))
         )
           throw Error(
             "Expected single-sample RGBA target with optional depth renderbuffer",
@@ -285,6 +314,7 @@ export function makeRenderer(connect) {
           throw Error("Floating point attachments unavailable");
         const fbo = gl.createFramebuffer(),
           depth = t.depthBuffer ? gl.createRenderbuffer() : null;
+        let cubeHandle;
         const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
         const free = () => {
           if (this.target === t) this.setRenderTarget(null);
@@ -300,9 +330,25 @@ export function makeRenderer(connect) {
             texture,
             "target",
             texture.version,
-            (id) => this.backend.attachment(id, w, h),
+            (id) =>
+              cube
+                ? this.backend.cubeAttachment(id, w, half)
+                : this.backend.attachment(id, w, h),
           );
-          if (half)
+          if (cube) cubeHandle = handle;
+          if (packed)
+            gl.texImage2D(
+              gl.TEXTURE_2D,
+              0,
+              gl.R11F_G11F_B10F,
+              w,
+              h,
+              0,
+              gl.RGB,
+              gl.UNSIGNED_INT_10F_11F_11F_REV,
+              null,
+            );
+          if (half && !cube)
             gl.texImage2D(
               gl.TEXTURE_2D,
               0,
@@ -314,11 +360,12 @@ export function makeRenderer(connect) {
               gl.HALF_FLOAT,
               null,
             );
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          if (!cube)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
           gl.framebufferTexture2D(
             gl.FRAMEBUFFER,
             gl.COLOR_ATTACHMENT0,
-            gl.TEXTURE_2D,
+            cube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + face : gl.TEXTURE_2D,
             handle,
             0,
           );
@@ -350,10 +397,19 @@ export function makeRenderer(connect) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
           throw e;
         }
-        this.targets.set(t, { fbo, free });
+        this.targets.set(t, { fbo, free, cube: cubeHandle });
         t.addEventListener("dispose", free);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, t ? this.targets.get(t).fbo : null);
+      if (cube)
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_CUBE_MAP_POSITIVE_X + face,
+          this.targets.get(t).cube,
+          0,
+        );
+      this.cubeFace = cube ? face : 0;
       this.target = t;
       this._applyViewport();
     }
@@ -517,10 +573,15 @@ export function makeRenderer(connect) {
               );
             }
           }
-        } else if (o.isLight || o.isSkinnedMesh)
+        } else if (o.isLight || (o.isSkinnedMesh && !this.backend.uploadPlanes))
           throw Error("Unsupported 3cpp object: " + o.type);
         else if (o.isMesh || o.isLine || o.isPoints) {
-          if (o.frustumCulled && !frustum.intersectsObject(o)) return;
+          if (
+            !o.isSkinnedMesh &&
+            o.frustumCulled &&
+            !frustum.intersectsObject(o)
+          )
+            return;
           const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
           for (const group of groups) {
             const m =
@@ -546,12 +607,14 @@ export function makeRenderer(connect) {
           }
         }
       });
-      queue.sort(
-        (a, b) =>
-          a.m.transparent - b.m.transparent ||
-          a.o.renderOrder - b.o.renderOrder ||
-          (a.m.transparent ? a.z - b.z : b.z - a.z),
-      );
+      if (this.backend.sortQueue) this.backend.sortQueue(queue);
+      else
+        queue.sort(
+          (a, b) =>
+            a.m.transparent - b.m.transparent ||
+            a.o.renderOrder - b.o.renderOrder ||
+            (a.m.transparent ? a.z - b.z : b.z - a.z),
+        );
       ambient.toArray(d, 56);
       dir.toArray(d, 64);
       if (sun)
@@ -604,17 +667,31 @@ export function makeRenderer(connect) {
               ].join(":");
             })
             .join("/");
+          const skin = o.isSkinnedMesh ? o : null;
           const mesh = this._resource(
-            g,
+            skin ?? g,
             wire ? "wire" : o.isLineLoop ? "loop" : "solid",
-            version,
+            skin ? Symbol() : version,
             (id) => {
+              const count = backend.uploadPlanes?.(
+                id,
+                g,
+                wire,
+                o.isLineLoop,
+                skin,
+              );
+              if (skin && count === undefined)
+                throw Error("Unsupported skin attributes");
+              if (count !== undefined) return count;
               const [v, ix] = pack(g, wire, o.isLineLoop);
               backend.upload(id, v, ix);
               return ix.length;
             },
           );
-          const t = m.map ?? (m.envMap?.mapping === 303 ? m.envMap : null);
+          const t =
+            m.uniforms?.tDiffuse?.value ??
+            m.map ??
+            (m.envMap?.mapping === 303 ? m.envMap : null);
           const texture = this._map(t);
           const start = Math.max(0, g.drawRange.start, group?.start ?? 0);
           const end = Math.min(
@@ -636,7 +713,8 @@ export function makeRenderer(connect) {
             2 * !m.depthTest +
             4 * !m.depthWrite +
             8 * (m.side === BackSide) +
-            16 * (m.side === DoubleSide);
+            16 * (m.side === DoubleSide) +
+            64 * (m.blending === AdditiveBlending);
           d[51] = m.opacity;
           (m.emissive ?? new Color(0))
             .clone()
@@ -655,6 +733,8 @@ export function makeRenderer(connect) {
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
           const { id: program, attributes, units } = this.program(m, this, d);
+          if (m.isShaderMaterial)
+            backend.bindSamplers?.(program, m.uniforms, (t) => this._map(t));
           if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }) => {
             const a = g.attributes[name];
@@ -683,7 +763,11 @@ export function makeRenderer(connect) {
             d[97] = m.dashSize;
             d[98] = m.gapSize;
           }
-          d[63] = +m.vertexColors;
+          d[63] =
+            +m.vertexColors +
+            (this.target && this.target.texture.colorSpace !== SRGBColorSpace
+              ? 2
+              : 0);
           d[72] = m.alphaTest;
           d[75] = (m.size ?? 1) * this.ratio;
           const matrix = new Matrix4(),

@@ -42,11 +42,11 @@ Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare i
 - Selected `onBeforeCompile` hooks for vertex positions, UVs, color, normal, roughness, metalness and emission. Up to eight extra float or vector uniforms per variant. Hooks that require other chunks or defines may not work.
 - RGBA8 DataTexture maps, plus browser images readable by a 2D canvas. Sampling currently uses linear filtering and clamp-to-edge. Set `needsUpdate` after changing buffer or texture data.
 - Native supports one renderer and a minimal animation loop. It lacks browser DOM interaction, network loaders and WebGL context access. Native antialiasing options are currently ignored.
-- Shadow maps, arbitrary ShaderMaterial programs, skinning, morph targets, advanced physical material extensions, GPU environment lighting, render-target binding, post-processing, XR, WebGPU and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
+- Shadow maps, arbitrary ShaderMaterial programs, morph targets, advanced physical material extensions, GPU environment lighting, XR, WebGPU and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
 
 ### Next compatibility tests
 
-Add isolated reference scenes for material and texture settings, then render targets and shadows, glTF skinning, hardware instancing and browser controls. Compare each against the pinned Three.js release and measure frame times separately from image fidelity.
+Add isolated reference scenes for material and texture settings, then shadows, hardware instancing and browser controls. Compare each against the pinned Three.js release and measure frame times separately from image fidelity.
 
 ## Original globe port
 
@@ -63,6 +63,16 @@ Generated packs, SDKs and binaries stay out of Git.
 
 The [roadmap and test instructions](ROADMAP.md) track compatibility against the sibling Space game. With both projects installed, run `npm run build:space`, `npm run test:space` and `npm start`. Open [3cpp](http://127.0.0.1:5830/space/) or launch `npm run desktop:space`. Optional `npm run compare:space` builds [the stock reference](http://127.0.0.1:5830/space/stock.html) in `.local/reference` using the sibling checkout and compares both renderers. The first fixture uses the game's animated rover. Run `npm run audit:space` for full-source API usage and missing methods.
 
+
+### Original Space campaign (experimental)
+
+Install dependencies in both sibling checkouts. Run `npm run check:campaign` to link Space and the separately loaded Sky Reach planetary system against 3cpp. Run `npm run start:campaign` to build the browser renderer and serve the original game on http://127.0.0.1:5831/. The server copies the initial JSON stores into `.local/campaign/` on first run. Changes there persist separately from the original saves.
+
+Space supplies the game logic. Sky Reach supplies Elysia, Sahra, Nivalis, Vesper and Cinder. The server redirects both entry points to the same 3cpp module. The game and scene adapter remain JavaScript. The browser graphics backend runs C++ via WebAssembly.
+
+Linking checks exports only. The campaign currently stops during Sky Reach environment lighting setup. Full GPU cubemap prefiltering, shadows and shader compatibility remain open. The separate browser checks `npm run test:title`, `npm run test:skin` and `npm run test:interior` exercise the original title, astronaut animation and compressed ship interior after a build. These checks do not establish campaign parity.
+
+Selected GLSL shaders and SMAA lookup images in `src/shaders` carry the [Three.js MIT license](THREE-LICENSE). The glTF decoder uses Google's Apache-2.0 licensed draco3dgltf package.
 
 ### Space export checks
 

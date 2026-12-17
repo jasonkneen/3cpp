@@ -21,9 +21,16 @@
     "compare:space": "node tools/reference.mjs && node tests/parity.mjs --space --compare",
     "test:exports": "npm run audit:space && node tests/exports.mjs",
     "test:gameplay": "node tests/gameplay.mjs",
-    "test:flight": "node tests/flight.mjs"
+    "test:flight": "node tests/flight.mjs",
+    "check:campaign": "node tools/campaign.mjs",
+    "test:interior": "node tests/interior.mjs",
+    "start:campaign": "node tools/campaign.mjs --serve",
+    "test:title": "node tests/title.mjs",
+    "test:skin": "node tests/skin.mjs",
+    "prestart:campaign": "WEB_ONLY=1 npm run build"
   },
   "dependencies": {
+    "draco3dgltf": "^1.5.9",
     "earcut": "^3.2.5",
     "gl-matrix": "^3.4.4"
   },

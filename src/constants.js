@@ -35,3 +35,6 @@ export const ColorManagement = {
     return c;
   },
 };
+export const AlwaysDepth = 1,
+  NoToneMapping = 0,
+  FloatType = 1015;

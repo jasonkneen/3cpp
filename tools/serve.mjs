@@ -5,6 +5,7 @@ const files = new Map([
   ["/", "text/html"],
   ["/demo.js", "text/javascript"],
   ["/3cpp.js", "text/javascript"],
+  ["/draco_decoder_gltf.wasm", "application/wasm"],
   ["/engine.wasm", "application/wasm"],
   ["/gl-matrix.LICENSE", "text/plain"],
   ["/earcut.LICENSE", "text/plain"],
@@ -40,7 +41,11 @@ export function serve(port = 0) {
   const server = createServer(async (req, res) => {
     let path = req.url.split("?")[0];
     if (path === "/space/") path = "/space/index.html";
-    if (path === "/space/3cpp.js" || path === "/space/engine.wasm")
+    if (
+      path === "/space/draco_decoder_gltf.wasm" ||
+      path === "/space/3cpp.js" ||
+      path === "/space/engine.wasm"
+    )
       path = path.slice(6);
     if (path === "/favicon.ico") return res.writeHead(204).end();
     if (!files.has(path)) return res.writeHead(404).end();

@@ -148,7 +148,12 @@ function sample(track) {
     let i = 0;
     while (i + 1 < times.length && times[i + 1] <= t) i++;
     const a = values.slice(i * n, (i + 1) * n);
-    if (i === times.length - 1 || t <= times[i]) return a;
+    if (
+      track.interpolation === "STEP" ||
+      i === times.length - 1 ||
+      t <= times[i]
+    )
+      return a;
     const b = values.slice((i + 1) * n, (i + 2) * n),
       u = (t - times[i]) / (times[i + 1] - times[i]);
     if (n === 4 && track.name.endsWith(".quaternion"))
@@ -277,5 +282,42 @@ export class AnimationMixer extends Events {
         a.stop();
         this.actions.delete(a);
       }
+  }
+}
+
+export class Clock {
+  constructor(autoStart = true) {
+    Object.assign(this, {
+      autoStart,
+      startTime: 0,
+      oldTime: 0,
+      elapsedTime: 0,
+      running: false,
+    });
+  }
+  start() {
+    this.oldTime = this.startTime = performance.now();
+    this.elapsedTime = 0;
+    this.running = true;
+  }
+  stop() {
+    this.getElapsedTime();
+    this.running = false;
+    this.autoStart = false;
+  }
+  getElapsedTime() {
+    this.getDelta();
+    return this.elapsedTime;
+  }
+  getDelta() {
+    if (!this.running) {
+      if (this.autoStart) this.start();
+      return 0;
+    }
+    const now = performance.now(),
+      dt = (now - this.oldTime) * 0.001;
+    this.oldTime = now;
+    this.elapsedTime += dt;
+    return dt;
   }
 }

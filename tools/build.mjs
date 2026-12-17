@@ -7,10 +7,22 @@ run("tools/wasm.sh");
 const bundle = { bundle: true, target: "es2022", legalComments: "eof" };
 await build({
   ...bundle,
+  external: ["node:fs"],
+  loader: {
+    ".vert": "text",
+    ".frag": "text",
+    ".glsl": "text",
+    ".png": "dataurl",
+  },
   entryPoints: ["src/index.js"],
   outfile: "dist/3cpp.js",
   format: "esm",
 });
+copyFileSync(
+  "node_modules/draco3dgltf/draco_decoder_gltf.wasm",
+  "dist/draco_decoder_gltf.wasm",
+);
+copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
 copyFileSync("node_modules/earcut/LICENSE", "dist/earcut.LICENSE");
 copyFileSync("examples/index.html", "dist/index.html");

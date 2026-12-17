@@ -18,7 +18,8 @@ enum State : unsigned {
   NoWrite = 4,
   Back = 8,
   Double = 16,
-  Flip = 32
+  Flip = 32,
+  Additive = 64
 };
 enum Mode : unsigned { Triangles, Lines, Points, Strip };
 inline bool validRange(unsigned first, unsigned size, unsigned available) {

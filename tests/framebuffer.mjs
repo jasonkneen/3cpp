@@ -8,6 +8,9 @@ let browser;
 try {
   browser = await chromium.launch({ channel: "chrome" });
   const page = await browser.newPage();
+  page.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text().slice(0, 500));
+  });
   await page.goto(
     "http://127.0.0.1:" + server.address().port + "/gl-matrix.LICENSE",
   );
@@ -53,14 +56,73 @@ try {
     const d = pixel(4, 4);
     target.dispose();
     r.resetState();
+    const composer = new T.EffectComposer(r);
+    const pass = new T.ShaderPass({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader:
+        "varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader:
+        "uniform sampler2D tDiffuse; varying vec2 vUv; void main(){gl_FragColor=texture2D(tDiffuse,vUv).bgra;}",
+    });
+    r.setScissorTest(false);
+    r.setClearColor(0xff0000);
+    composer.addPass(new T.RenderPass(new T.Scene(), cam));
+    composer.addPass(pass);
+    composer.render();
+    const out = pixel(32, 32);
+    const output = new T.OutputPass();
+    composer.addPass(output);
+    composer.render();
+    const displayed = pixel(32, 32);
+    if (displayed[2] !== 255 || displayed[0] !== 0)
+      throw Error("Output pass lost the sampled color: " + displayed);
+    r.toneMapping = T.ACESFilmicToneMapping;
+    composer.render();
+    const mapped = pixel(32, 32);
+    if (mapped[2] === 255 || mapped[2] < 100)
+      throw Error("ACES output invalid: " + mapped);
+    for (let i = 0; i < 65536; i++) {
+      if ((i & 0x7c00) === 0x7c00) continue;
+      if (T.DataUtils.toHalfFloat(T.DataUtils.fromHalfFloat(i)) !== i)
+        throw Error("Half float mismatch " + i);
+    }
+    const smaa = new T.SMAAPass();
+    await Promise.all([smaa._areaTexture.ready, smaa._searchTexture.ready]);
+    const post = [
+      new T.BokehPass(scene, cam),
+      new T.ShaderPass(T.FXAAShader),
+      smaa,
+    ];
+    scene.children[0].material.map = null;
+    scene.children[0].material.needsUpdate = true;
+    for (const effect of post) composer.addPass(effect);
+    composer.render();
+    if (gl.getError()) throw Error("Postprocessing GL error");
+    for (const effect of post) effect.dispose();
+    const cube = new T.WebGLCubeRenderTarget(16);
+    const probe = new T.CubeCamera(0.1, 100, cube);
+    const room = new T.RoomEnvironment();
+    probe.update(r, room);
+    if (r.getRenderTarget() !== null || gl.getError())
+      throw Error("Cube rendering failed");
+    room.dispose();
+    cube.dispose();
+    output.dispose();
+    pass.dispose();
+    composer.dispose();
+    const plane = new T.PlaneGeometry().toNonIndexed();
+    const welded = T.mergeVertices(plane);
+    if (welded.attributes.position.count !== 4 || welded.index.count !== 6)
+      throw Error("Vertex welding failed");
     r.dispose();
-    return [a, b, c, d, gl.getError()];
+    return [a, b, c, d, out, gl.getError()];
   });
   assert.deepEqual(results, [
     [255, 0, 0, 255],
     [255, 0, 0, 255],
     [0, 0, 255, 255],
     [0, 255, 0, 255],
+    [0, 0, 255, 255],
     0,
   ]);
 } finally {
