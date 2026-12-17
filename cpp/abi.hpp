@@ -8,9 +8,9 @@ struct Vertex {
 struct alignas(16) Draw {
   float projection[16], modelView[16], normalMatrix[16];
   float color[4], emission[4], ambient[4], sun[4], direction[4], fog[4],
-      options[4], coating[4], modelMatrix[16], extra[32];
+      options[4], coating[4], modelMatrix[16], extra[32], lights[128];
 };
-static_assert(sizeof(Draw) == 128 * sizeof(float));
+static_assert(sizeof(Draw) == 256 * sizeof(float));
 static_assert(sizeof(Vertex) == 11 * sizeof(float));
 enum State : unsigned {
   Transparent = 1,

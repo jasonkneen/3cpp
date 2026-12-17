@@ -13,3 +13,8 @@ export const WebGLRenderer = makeRenderer(() => {
     },
   };
 });
+export * from "./constants.js";
+export * from "./spatial.js";
+export * from "./animation.js";
+export * from "./objects.js";
+export * from "./resources.js";

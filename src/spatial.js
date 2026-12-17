@@ -1,0 +1,524 @@
+import { Vector3 as V, Matrix4 } from "./math.js";
+const axes = ["x", "y", "z"];
+export class Vector4 {
+  isVector4 = true;
+  constructor(x = 0, y = 0, z = 0, w = 1) {
+    this.set(x, y, z, w);
+  }
+  set(x, y, z, w) {
+    Object.assign(this, { x, y, z, w });
+    return this;
+  }
+  get width() {
+    return this.z;
+  }
+  set width(v) {
+    this.z = v;
+  }
+  get height() {
+    return this.w;
+  }
+  set height(v) {
+    this.w = v;
+  }
+  clone() {
+    return new Vector4().copy(this);
+  }
+  copy(v) {
+    return this.set(v.x, v.y, v.z, v.w);
+  }
+  equals(v) {
+    return this.x === v.x && this.y === v.y && this.z === v.z && this.w === v.w;
+  }
+  multiplyScalar(n) {
+    return this.set(this.x * n, this.y * n, this.z * n, this.w * n);
+  }
+  floor() {
+    return this.set(...this.toArray().map(Math.floor));
+  }
+  fromArray(a, i = 0) {
+    return this.set(a[i], a[i + 1], a[i + 2], a[i + 3]);
+  }
+  toArray(a = [], i = 0) {
+    for (const k of ["x", "y", "z", "w"]) a[i++] = this[k];
+    return a;
+  }
+  applyMatrix4(m) {
+    const e = m.elements;
+    return this.set(
+      ...[0, 1, 2, 3].map(
+        (i) =>
+          this.x * e[i] +
+          this.y * e[i + 4] +
+          this.z * e[i + 8] +
+          this.w * e[i + 12],
+      ),
+    );
+  }
+}
+export class Spherical {
+  constructor(r = 1, phi = 0, theta = 0) {
+    this.set(r, phi, theta);
+  }
+  set(radius, phi, theta) {
+    Object.assign(this, { radius, phi, theta });
+    return this;
+  }
+  makeSafe() {
+    this.phi = Math.max(1e-6, Math.min(Math.PI - 1e-6, this.phi));
+    return this;
+  }
+  setFromVector3(v) {
+    return this.setFromCartesianCoords(v.x, v.y, v.z);
+  }
+  setFromCartesianCoords(x, y, z) {
+    const r = Math.hypot(x, y, z);
+    return this.set(r, r ? Math.acos(y / r) : 0, r ? Math.atan2(x, z) : 0);
+  }
+}
+export class Box3 {
+  isBox3 = true;
+  constructor(
+    min = new V().setScalar(Infinity),
+    max = new V().setScalar(-Infinity),
+  ) {
+    this.min = min;
+    this.max = max;
+  }
+  set(a, b) {
+    this.min.copy(a);
+    this.max.copy(b);
+    return this;
+  }
+  copy(b) {
+    return this.set(b.min, b.max);
+  }
+  clone() {
+    return new Box3().copy(this);
+  }
+  makeEmpty() {
+    this.min.setScalar(Infinity);
+    this.max.setScalar(-Infinity);
+    return this;
+  }
+  isEmpty() {
+    return axes.some((k) => this.max[k] < this.min[k]);
+  }
+  expandByPoint(v) {
+    for (const k of axes) {
+      this.min[k] = Math.min(this.min[k], v[k]);
+      this.max[k] = Math.max(this.max[k], v[k]);
+    }
+    return this;
+  }
+  expandByScalar(s) {
+    for (const k of axes) {
+      this.min[k] -= s;
+      this.max[k] += s;
+    }
+    return this;
+  }
+  setFromPoints(ps) {
+    this.makeEmpty();
+    for (const p of ps) this.expandByPoint(p);
+    return this;
+  }
+  setFromBufferAttribute(a) {
+    this.makeEmpty();
+    const v = new V();
+    for (let i = 0; i < a.count; i++)
+      this.expandByPoint(v.fromBufferAttribute(a, i));
+    return this;
+  }
+  setFromCenterAndSize(c, s) {
+    return this.set(c, c).expandByVector(s.clone().multiplyScalar(0.5));
+  }
+  expandByVector(v) {
+    this.min.sub(v);
+    this.max.add(v);
+    return this;
+  }
+  union(b) {
+    for (const k of axes) {
+      this.min[k] = Math.min(this.min[k], b.min[k]);
+      this.max[k] = Math.max(this.max[k], b.max[k]);
+    }
+    return this;
+  }
+  translate(v) {
+    this.min.add(v);
+    this.max.add(v);
+    return this;
+  }
+  applyMatrix4(m) {
+    if (this.isEmpty()) return this;
+    const b = this.clone();
+    this.makeEmpty();
+    for (let i = 0; i < 8; i++) {
+      const v = new V();
+      axes.forEach((k, j) => (v[k] = (i & (1 << j) ? b.max : b.min)[k]));
+      this.expandByPoint(v.applyMatrix4(m));
+    }
+    return this;
+  }
+  setFromObject(o, precise = false) {
+    return this.makeEmpty().expandByObject(o, precise);
+  }
+  expandByObject(root, precise = false) {
+    root.updateWorldMatrix(true, true);
+    root.traverse((o) => {
+      if (!o.geometry) return;
+      const g = o.isInstancedMesh ? o : o.geometry;
+      if (precise && !o.isInstancedMesh && g.attributes.position) {
+        const p = g.attributes.position,
+          v = new V();
+        for (let i = 0; i < p.count; i++)
+          this.expandByPoint(
+            v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld),
+          );
+      } else {
+        if (!g.boundingBox) g.computeBoundingBox();
+        this.union(new Box3().copy(g.boundingBox).applyMatrix4(o.matrixWorld));
+      }
+    });
+    return this;
+  }
+  getCenter(out) {
+    return this.isEmpty()
+      ? out.setScalar(0)
+      : out.copy(this.min).add(this.max).multiplyScalar(0.5);
+  }
+  getSize(out) {
+    return this.isEmpty()
+      ? out.setScalar(0)
+      : out.subVectors(this.max, this.min);
+  }
+  getBoundingSphere(out) {
+    if (this.isEmpty()) return out.makeEmpty();
+    this.getCenter(out.center);
+    out.radius = this.getSize(new V()).length() / 2;
+    return out;
+  }
+  containsPoint(p) {
+    return axes.every((k) => p[k] >= this.min[k] && p[k] <= this.max[k]);
+  }
+  intersectsBox(b) {
+    return axes.every(
+      (k) => b.max[k] >= this.min[k] && b.min[k] <= this.max[k],
+    );
+  }
+  clampPoint(p, out) {
+    for (const k of axes)
+      out[k] = Math.max(this.min[k], Math.min(this.max[k], p[k]));
+    return out;
+  }
+  distanceToPoint(p) {
+    return this.clampPoint(p, new V()).distanceTo(p);
+  }
+  intersectsSphere(s) {
+    return this.distanceToPoint(s.center) <= s.radius;
+  }
+}
+export class Sphere {
+  isSphere = true;
+  constructor(center = new V(), radius = -1) {
+    Object.assign(this, { center, radius });
+  }
+  set(c, r) {
+    this.center.copy(c);
+    this.radius = r;
+    return this;
+  }
+  clone() {
+    return new Sphere().copy(this);
+  }
+  copy(s) {
+    return this.set(s.center, s.radius);
+  }
+  makeEmpty() {
+    this.center.setScalar(0);
+    this.radius = -1;
+    return this;
+  }
+  isEmpty() {
+    return this.radius < 0;
+  }
+  setFromPoints(points, center) {
+    if (center) this.center.copy(center);
+    else new Box3().setFromPoints(points).getCenter(this.center);
+    this.radius = 0;
+    for (const p of points)
+      this.radius = Math.max(this.radius, p.distanceTo(this.center));
+    return this;
+  }
+  applyMatrix4(m) {
+    const e = m.elements;
+    this.center.applyMatrix4(m);
+    this.radius *= Math.max(
+      ...[0, 4, 8].map((i) => Math.hypot(e[i], e[i + 1], e[i + 2])),
+    );
+    return this;
+  }
+  containsPoint(p) {
+    return this.center.distanceTo(p) <= this.radius;
+  }
+  intersectsSphere(s) {
+    return this.center.distanceTo(s.center) <= this.radius + s.radius;
+  }
+  union(s) {
+    if (s.radius < 0) return this;
+    if (this.isEmpty()) return this.copy(s);
+    const dist = this.center.distanceTo(s.center);
+    if (dist + s.radius <= this.radius) return this;
+    if (dist + this.radius <= s.radius) return this.copy(s);
+    const next = (this.radius + dist + s.radius) / 2;
+    this.center.addScaledVector(
+      s.center.clone().sub(this.center),
+      (next - this.radius) / dist,
+    );
+    this.radius = next;
+    return this;
+  }
+  expandByPoint(p) {
+    return this.union(new Sphere(p, 0));
+  }
+}
+export class Plane {
+  constructor(normal = new V(1, 0, 0), constant = 0) {
+    Object.assign(this, { normal, constant });
+  }
+  set(n, c) {
+    this.normal.copy(n);
+    this.constant = c;
+    return this;
+  }
+  setFromNormalAndCoplanarPoint(n, p) {
+    return this.set(n, -n.dot(p));
+  }
+  distanceToPoint(p) {
+    return this.normal.dot(p) + this.constant;
+  }
+  projectPoint(p, out) {
+    return out.copy(p).addScaledVector(this.normal, -this.distanceToPoint(p));
+  }
+}
+export class Triangle {
+  constructor(a = new V(), b = new V(), c = new V()) {
+    Object.assign(this, { a, b, c });
+  }
+  set(a, b, c) {
+    this.a.copy(a);
+    this.b.copy(b);
+    this.c.copy(c);
+    return this;
+  }
+  static getNormal(a, b, c, out) {
+    return out.subVectors(b, a).cross(c.clone().sub(a)).normalize();
+  }
+  getNormal(out) {
+    return Triangle.getNormal(this.a, this.b, this.c, out);
+  }
+  closestPointToPoint(p, out) {
+    const { a, b, c } = this,
+      ab = b.clone().sub(a),
+      ac = c.clone().sub(a),
+      ap = p.clone().sub(a);
+    const u = ab.dot(ab),
+      v = ac.dot(ac),
+      w = ab.dot(ac),
+      det = u * v - w * w;
+    const s = (v * ab.dot(ap) - w * ac.dot(ap)) / det,
+      t = (u * ac.dot(ap) - w * ab.dot(ap)) / det;
+    if (s >= 0 && t >= 0 && s + t <= 1)
+      return out.copy(a).addScaledVector(ab, s).addScaledVector(ac, t);
+    let best = Infinity;
+    for (const [x, y] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ]) {
+      const d = y.clone().sub(x),
+        f = Math.max(
+          0,
+          Math.min(1, p.clone().sub(x).dot(d) / (d.lengthSq() || 1)),
+        ),
+        q = x.clone().addScaledVector(d, f),
+        dist = q.distanceTo(p);
+      if (dist < best) {
+        best = dist;
+        out.copy(q);
+      }
+    }
+    return out;
+  }
+}
+export class Ray {
+  constructor(origin = new V(), direction = new V(0, 0, -1)) {
+    Object.assign(this, { origin, direction });
+  }
+  set(o, d) {
+    this.origin.copy(o);
+    this.direction.copy(d);
+    return this;
+  }
+  copy(r) {
+    return this.set(r.origin, r.direction);
+  }
+  clone() {
+    return new Ray().copy(this);
+  }
+  at(t, out) {
+    return out.copy(this.origin).addScaledVector(this.direction, t);
+  }
+  applyMatrix4(m) {
+    this.origin.applyMatrix4(m);
+    this.direction.transformDirection(m);
+    return this;
+  }
+  intersectPlane(p, out) {
+    const dot = p.normal.dot(this.direction),
+      dist = p.distanceToPoint(this.origin);
+    if (!dot) return !dist ? out.copy(this.origin) : null;
+    return -dist / dot >= 0 ? this.at(-dist / dot, out) : null;
+  }
+  intersectSphere(s, out) {
+    const delta = s.center.clone().sub(this.origin),
+      t = delta.dot(this.direction),
+      d = s.radius * s.radius - delta.lengthSq() + t * t;
+    if (d < 0) return null;
+    const root = Math.sqrt(d);
+    return t + root < 0
+      ? null
+      : this.at(t - root >= 0 ? t - root : t + root, out);
+  }
+  intersectBox(b, out) {
+    let lo = -Infinity,
+      hi = Infinity;
+    for (const k of axes) {
+      const d = this.direction[k],
+        o = this.origin[k];
+      if (!d) {
+        if (o < b.min[k] || o > b.max[k]) return null;
+        continue;
+      }
+      const a = (b.min[k] - o) / d,
+        z = (b.max[k] - o) / d;
+      lo = Math.max(lo, Math.min(a, z));
+      hi = Math.min(hi, Math.max(a, z));
+    }
+    return hi < Math.max(0, lo) ? null : this.at(lo < 0 ? hi : lo, out);
+  }
+  intersectTriangle(a, b, c, cull, out) {
+    const e = b.clone().sub(a),
+      f = c.clone().sub(a),
+      p = this.direction.clone().cross(f),
+      det = e.dot(p);
+    if (cull ? det <= 0 : !det) return null;
+    const s = this.origin.clone().sub(a),
+      u = s.dot(p) / det;
+    if (u < 0 || u > 1) return null;
+    const q = s.cross(e),
+      v = this.direction.dot(q) / det;
+    if (v < 0 || u + v > 1) return null;
+    const t = f.dot(q) / det;
+    return t < 0 ? null : this.at(t, out);
+  }
+}
+export class Raycaster {
+  constructor(o, d, near = 0, far = Infinity) {
+    this.ray = new Ray(o, d);
+    Object.assign(this, { near, far });
+    this.layers = {
+      mask: 1,
+      set(i) {
+        this.mask = 1 << i;
+      },
+      enable(i) {
+        this.mask |= 1 << i;
+      },
+    };
+  }
+  set(o, d) {
+    this.ray.set(o, d);
+  }
+  setFromCamera(p, c) {
+    c.updateWorldMatrix(true, false);
+    const unproject = (z) =>
+      new V(p.x, p.y, z)
+        .applyMatrix4(c.projectionMatrix.clone().invert())
+        .applyMatrix4(c.matrixWorld);
+    const o = c.isOrthographicCamera
+      ? unproject((c.near + c.far) / (c.near - c.far))
+      : c.getWorldPosition(new V());
+    this.set(o, unproject(0.5).sub(o).normalize());
+    this.camera = c;
+  }
+  intersectObject(o, recursive = true, out = []) {
+    return this.intersectObjects([o], recursive, out);
+  }
+  intersectObjects(objects, recursive = true, out = []) {
+    const visit = (o) => {
+      if (o.layers.mask & this.layers.mask) {
+        if (o.raycast) o.raycast(this, out);
+        else if (o.isMesh) {
+          const g = o.geometry,
+            p = g.attributes.position,
+            idx = g.index?.array;
+          for (let j = 0; j < (o.isInstancedMesh ? o.count : 1); j++) {
+            const m = o.matrixWorld.clone();
+            if (o.isInstancedMesh) {
+              const instance = new Matrix4();
+              o.getMatrixAt(j, instance);
+              m.multiply(instance);
+            }
+            const ray = this.ray.clone().applyMatrix4(m.clone().invert());
+            if (!g.boundingBox) g.computeBoundingBox();
+            if (!ray.intersectBox(g.boundingBox, new V())) continue;
+            const v = (i) => new V().fromBufferAttribute(p, idx ? idx[i] : i);
+            for (
+              let i = g.drawRange.start;
+              i + 2 <
+              Math.min(
+                idx?.length ?? p.count,
+                g.drawRange.start + g.drawRange.count,
+              );
+              i += 3
+            ) {
+              const a = v(i),
+                b = v(i + 1),
+                c = v(i + 2),
+                side = o.material.side;
+              const hit = ray.intersectTriangle(
+                side === 1 ? c : a,
+                b,
+                side === 1 ? a : c,
+                side !== 2,
+                new V(),
+              );
+              if (!hit) continue;
+              const point = hit.applyMatrix4(m),
+                distance = point.distanceTo(this.ray.origin);
+              if (distance >= this.near && distance <= this.far)
+                out.push({
+                  distance,
+                  point,
+                  object: o,
+                  faceIndex: i / 3,
+                  face: {
+                    normal: Triangle.getNormal(a, b, c, new V()),
+                    a: idx?.[i] ?? i,
+                    b: idx?.[i + 1] ?? i + 1,
+                    c: idx?.[i + 2] ?? i + 2,
+                  },
+                  instanceId: o.isInstancedMesh ? j : undefined,
+                });
+            }
+          }
+        }
+      }
+      if (recursive) for (const c of o.children) visit(c);
+    };
+    for (const o of objects) visit(o);
+    return out.sort((a, b) => a.distance - b.distance);
+  }
+}

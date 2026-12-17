@@ -1,3 +1,4 @@
+import { Box3, Sphere } from "./spatial.js";
 import { mat4 } from "gl-matrix";
 import { Vector3, Color, Matrix4, Matrix3, Quaternion } from "./math.js";
 import {
@@ -36,10 +37,16 @@ class Layers {
     return !!(this.mask & other.mask);
   }
 }
-class Euler {
-  constructor(q) {
+export class Euler {
+  constructor(x = 0, y = 0, z = 0, order = "XYZ", q = new Quaternion()) {
     this.q = q;
-    this.set(0, 0, 0);
+    this.set(x, y, z, order);
+  }
+  clone() {
+    return new Euler(this.x, this.y, this.z, this.order);
+  }
+  copy(e) {
+    return this.set(e.x, e.y, e.z, e.order);
   }
   set(x, y, z, order = this.order ?? "XYZ") {
     this._x = x;
@@ -74,7 +81,7 @@ export class Object3D extends Events {
   position = new Vector3();
   scale = new Vector3(1, 1, 1);
   quaternion = new Quaternion();
-  rotation = new Euler(this.quaternion);
+  rotation = new Euler(0, 0, 0, "XYZ", this.quaternion);
   matrix = new Matrix4();
   matrixWorld = new Matrix4();
   normalMatrix = new Matrix3();
@@ -162,12 +169,13 @@ export class Scene extends Object3D {
 export class Group extends Object3D {
   isGroup = true;
 }
-class Camera extends Object3D {
+export class Camera extends Object3D {
   isCamera = true;
   projectionMatrix = new Matrix4();
   matrixWorldInverse = new Matrix4();
 }
 export class PerspectiveCamera extends Camera {
+  isPerspectiveCamera = true;
   constructor(fov = 50, aspect = 1, near = 0.1, far = 2000) {
     super();
     Object.assign(this, { fov, aspect, near, far });
@@ -184,6 +192,7 @@ export class PerspectiveCamera extends Camera {
   }
 }
 export class OrthographicCamera extends Camera {
+  isOrthographicCamera = true;
   constructor(
     left = -1,
     right = 1,
@@ -294,12 +303,33 @@ class Drawable extends Object3D {
   }
 }
 export class Mesh extends Drawable {
+  getVertexPosition(i, out) {
+    return out.fromBufferAttribute(this.geometry.attributes.position, i);
+  }
   isMesh = true;
 }
 export class Points extends Drawable {
   isPoints = true;
 }
 export class Line extends Drawable {
+  computeLineDistances() {
+    const g = this.geometry;
+    if (g.index) throw Error("Line distances require non-indexed geometry");
+    const p = g.attributes.position,
+      a = new Float32Array(p.count),
+      v = new Vector3(),
+      w = new Vector3();
+    for (let i = 1; i < p.count; i++)
+      a[i] =
+        a[i - 1] +
+        (this.isLineSegments && i % 2 === 0
+          ? 0
+          : v
+              .fromBufferAttribute(p, i)
+              .distanceTo(w.fromBufferAttribute(p, i - 1)));
+    g.setAttribute("lineDistance", new BufferAttribute(a, 1));
+    return this;
+  }
   isLine = true;
 }
 export class LineLoop extends Line {
@@ -356,7 +386,7 @@ export class InstancedMesh extends Mesh {
         }
       }
     }
-    this.boundingBox = { min, max };
+    this.boundingBox = new Box3(min, max);
   }
   computeBoundingSphere() {
     const g = this.geometry;
@@ -372,7 +402,7 @@ export class InstancedMesh extends Mesh {
             Math.max(...mat4.getScaling([], m.elements)),
       );
     }
-    this.boundingSphere = { center: new Vector3(), radius };
+    this.boundingSphere = new Sphere(new Vector3(), radius);
   }
 }
 export class Texture extends Events {
@@ -405,12 +435,30 @@ export class Fog {
   }
 }
 export class ImageLoader {
+  constructor(manager = DefaultLoadingManager) {
+    this.manager = manager;
+  }
   load(url, onLoad, onProgress, onError) {
     if (typeof Image === "undefined")
       throw Error("Native image loading unavailable");
     const img = new Image();
-    img.onload = () => onLoad?.(img);
-    img.onerror = onError;
+    url = this.manager.resolveURL(url);
+    this.manager.itemStart(url);
+    img.onload = () => {
+      try {
+        onLoad?.(img);
+      } finally {
+        this.manager.itemEnd(url);
+      }
+    };
+    img.onerror = (e) => {
+      try {
+        this.manager.itemError(url);
+        onError?.(e);
+      } finally {
+        this.manager.itemEnd(url);
+      }
+    };
     img.src = url;
     return img;
   }
@@ -470,3 +518,70 @@ export class LOD extends Object3D {
     this.levels.forEach(({ object }, j) => (object.visible = i === j));
   }
 }
+export class HemisphereLight extends Light {
+  isHemisphereLight = true;
+  constructor(sky, ground, intensity) {
+    super(sky, intensity);
+    this.groundColor = new Color(ground);
+    this.position.y = 1;
+  }
+}
+export class PointLight extends Light {
+  isPointLight = true;
+  constructor(color, intensity = 1, distance = 0, decay = 2) {
+    super(color, intensity);
+    Object.assign(this, { distance, decay });
+  }
+}
+export class SpotLight extends PointLight {
+  isSpotLight = true;
+  isPointLight = false;
+  target = new Object3D();
+  constructor(
+    color,
+    intensity = 1,
+    distance = 0,
+    angle = Math.PI / 3,
+    penumbra = 0,
+    decay = 2,
+  ) {
+    super(color, intensity, distance, decay);
+    this.position.y = 1;
+    Object.assign(this, { angle, penumbra });
+  }
+}
+export class FogExp2 {
+  isFogExp2 = true;
+  constructor(color, density = 0.00025) {
+    this.color = new Color(color);
+    this.density = density;
+  }
+  clone() {
+    return new FogExp2(this.color, this.density);
+  }
+}
+class LoadingManager {
+  loaded = 0;
+  total = 0;
+  itemStart(url) {
+    if (this.total === this.loaded)
+      this.onStart?.(url, this.loaded, this.total + 1);
+    this.total++;
+  }
+  itemEnd(url) {
+    this.loaded++;
+    this.onProgress?.(url, this.loaded, this.total);
+    if (this.loaded === this.total) this.onLoad?.();
+  }
+  itemError(url) {
+    this.onError?.(url);
+  }
+  setURLModifier(fn) {
+    this.modifier = fn;
+    return this;
+  }
+  resolveURL(url) {
+    return this.modifier?.(url) ?? url;
+  }
+}
+export const DefaultLoadingManager = new LoadingManager();

@@ -9,7 +9,7 @@ Use sibling checkouts of `3cpp` and `space`. Follow the [3cpp prerequisites](REA
 ```sh
 npm ci
 npm run build:space
-npm run audit:space
+npm run test:exports
 npm test
 npm run test:space
 # Optional comparison using the sibling checkout
@@ -35,7 +35,9 @@ The full-frame mean includes a large flat background. Inspect tyre tread, windsh
 
 ### Full game inventory
 
-The source audit records file and line references in `dist/space/audit.json`. At the checkpoint it found 452 source files, 139 distinct Three.js symbols, 21 addon import paths, 45 assignments to onBeforeCompile and 23 distinct methods called directly on an identifier named renderer. Fourteen of these methods are missing. After removing the upstream core, 70 symbols are absent, including PMREMGenerator and ShaderLib. Prioritize by actual game startup and flight paths.
+The source audit records file and line references in `dist/space/audit.json`. At the checkpoint it found 452 source files, 139 distinct Three.js symbols, 21 addon import paths, 45 assignments to onBeforeCompile and 23 distinct methods called directly on an identifier named renderer. Fourteen of these methods are missing. All 139 direct imports now resolve on both entry points. The independent core supplies the 70 exports previously missing. The 21 addon paths and 14 renderer methods are separate compatibility work.
+
+Run `npm run test:exports` after building to refresh this inventory, check both entry points and exercise the Space gear animation runtime, picking, geometry, scene helpers and GPU fixtures. The tests cover selected behavior. For example, WebGLRenderTarget supports sizing and lifecycle while GPU target binding still belongs to M4.
 
 The scanner includes inactive routes, can match unrelated renderer variables and misses aliases, dynamic access and addon internals. Existing exports can have incomplete behavior. Use actual game runs to confirm blockers.
 
@@ -46,7 +48,7 @@ The scanner includes inactive routes, can match unrelated renderer variables and
 | M1 · Hardware instancing | Replace the per-instance loop in src/renderer.js with a shared matrix and tint buffer layout. Use WebGL vertex divisors and indexed instanced draws, and Metal instance IDs. Upload only changed ranges and release buffers on disposal. | Reduce rover draws from 85 to 14 or fewer on both backends. Keep 15,212 triangles. Compare parked, turning and uneven suspension poses, including a second frame with no writes. |
 | M2 · Renderer state | Implement setDrawingBufferSize, viewport get/set, scissor and scissor test, clear, clearDepth, resetState, renderer.info reset behavior, initTexture, compile and compileAsync. Keep forceContextLoss browser-specific. | Exercise Space's src/main.js resize, warmup and split viewport paths. Check pixels after state restoration, resizing and resource teardown. Report unsupported settings explicitly. |
 | M3 · Rover materials (partial) | Hook translation, Metal compilation and first rover comparisons passed. Extend to ShaderLib, repeat sampling, wider physical shading and color management. | Match close-ups of tyres and panel seams. Verify brake and reverse lamps change with input. Compare cropped frame errors to stock, flag unsupported hooks, and keep shader compilation out of steady-state frames. |
-| M4 · Flight lighting and targets | Add getRenderTarget and setRenderTarget, depth textures, multiple lights, PCF shadows, PMREMGenerator, ACES exposure and logarithmic depth. Support HDR intermediate buffers and the Space composer passes including bloom and antialiasing. | Compare day, eclipse, cockpit and far-orbit scenes with identical camera and exposure. Check depth precision and render-target reuse through resize and view changes. |
+| M4 · Flight lighting and targets | Add getRenderTarget and setRenderTarget, depth attachments, PCF shadows, GPU environment filtering, ACES exposure and logarithmic depth. Extend the current local light and CPU probe support. Support HDR intermediate buffers and the Space composer passes including bloom and antialiasing. | Compare day, eclipse, cockpit and far-orbit scenes with identical camera and exposure. Check depth precision and render-target reuse through resize and view changes. |
 | M5 · Ships and terrain | Run the actual GLTFLoader, DRACOLoader, imported fleet, landing gear, LOD and terrain workers. Provide native asset decoding and worker services, skeleton animation and required addon paths. | Load a ship, deploy gear, land, switch to a rover and return. Check asset failures and resource counts after repeat transitions. |
 | M6 · Full game opt-in | Add a separate launch profile resolving bare three imports to 3cpp and retaining addon subpaths. Use isolated saves and disable external writes in acceptance runs. Implement native input, timing, audio and UI services or explicitly host the browser UI. | Run Space's game, traffic LOD, world LOD and habitat acceptance suites with the stock and candidate browser profiles. Replay the same flight and landing inputs on Metal. No silent fallback to the stock renderer. |
 | M7 · Broader compatibility | Expand beyond Space using independent Three.js examples and API behavior tests. Add WebGPU as another backend after the shared rendering contracts stabilize. | Publish a per-platform feature matrix identifying supported, approximate and unsupported paths. Require behavior tests before marking a feature supported. |

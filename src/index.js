@@ -67,3 +67,8 @@ function web(canvas, opts) {
   };
 }
 export const WebGLRenderer = makeRenderer(web);
+export * from "./constants.js";
+export * from "./spatial.js";
+export * from "./animation.js";
+export * from "./objects.js";
+export * from "./resources.js";

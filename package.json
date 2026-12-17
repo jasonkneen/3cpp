@@ -18,7 +18,8 @@
     "desktop:space": "./dist/space/3cpp",
     "audit:space": "node tools/space-audit.mjs",
     "reference": "node tools/reference.mjs",
-    "compare:space": "node tools/reference.mjs && node tests/parity.mjs --space --compare"
+    "compare:space": "node tools/reference.mjs && node tests/parity.mjs --space --compare",
+    "test:exports": "npm run audit:space && node tests/exports.mjs"
   },
   "dependencies": {
     "earcut": "^3.2.5",

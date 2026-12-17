@@ -52,7 +52,26 @@ void main(){
    vec3 f0=mix(vec3(coating.x),rgb,metalnessFactor);
    vec3 spec=specularBRDF(f0,rough,nl,nv,nh,vh);
    if(direction.w==2.)spec=vec3(0.);
+   vec3 albedo=rgb*(1.-metalnessFactor);
    rgb=rgb*(1.-metalnessFactor)*(ambient.rgb+sun.rgb*nl)+spec*sun.rgb*nl+totalEmissiveRadiance;
+   for(int i=0;i<int(coating.w);i++){
+     int k=i*4;
+     vec4 source=lights[k], power=lights[k+1], axis=lights[k+2], params=lights[k+3];
+     if(source.w==0.){
+       rgb+=albedo*mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
+       continue;
+     }
+     vec3 delta=source.xyz+vViewPosition;
+     float dist=length(delta);
+     vec3 l=delta/max(dist,.00001);
+     float atten=1./max(pow(dist,params.y),.01);
+     if(power.w>0.)atten*=pow(max(0.,1.-pow(dist/power.w,4.)),2.);
+     if(source.w==2.)atten*=smoothstep(axis.w,params.x,dot(l,axis.xyz));
+     float cosine=max(dot(normal,l),0.);
+     vec3 halfV=normalize(l+V);
+     vec3 highlight=direction.w==2.?vec3(0.):specularBRDF(f0,rough,cosine,nv,max(0.,dot(normal,halfV)),max(0.,dot(V,halfV)));
+     rgb+=(albedo+highlight)*power.rgb*cosine*atten;
+   }
    if(coating.y>0.){
      float amount=coating.y;
      float reflection=.04+.96*exp2((-5.55473*nv-6.98316)*nv);
@@ -60,7 +79,8 @@ void main(){
      rgb=rgb*(1.-amount*reflection)+amount*sun.rgb*nl*specularBRDF(vec3(.04),coatRough,nl,nv,nh,vh);
    }
  }
- if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));
+ if(options.z>0.)rgb=mix(rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
+ else if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));
  if(diffuseColor.a<options.x)discard;
  resultColor=vec4(toSRGB(rgb),diffuseColor.a);
 }`;
@@ -74,7 +94,7 @@ const projection = `
  vertexTint=mix(vec3(1.),tint,sun.w);
  baseUV=uv;`;
 
-export const drawFloats = 128;
+export const drawFloats = 256;
 function sources(shader, metal) {
   const header =
     (metal ? "#version 450\n" : "#version 300 es\nprecision highp float;\n") +
@@ -84,7 +104,9 @@ function sources(shader, metal) {
  vec4 materialColor,emission,ambient,sun,direction,fog,options,coating;
  mat4 modelMatrix;
  vec4 extra[8];
+ vec4 lights[32];
 };\n`;
+  const attributes = [];
   const varyings = new Map(),
     uniforms = new Map();
   function stage(text, vert) {
@@ -101,12 +123,55 @@ function sources(shader, metal) {
         ";"
       );
     }
-    const shared = ["viewNormal", "vViewPosition", "vertexTint", "baseUV"]
-      .map((name) => varying(name === "baseUV" ? "vec2" : "vec3", name))
-      .join("\n");
+    const shared = shader.custom
+      ? ""
+      : ["viewNormal", "vViewPosition", "vertexTint", "baseUV"]
+          .map((name) => varying(name === "baseUV" ? "vec2" : "vec3", name))
+          .join("\n");
     const sampler = vert
       ? ""
       : (metal ? "layout(binding=0) " : "") + "uniform sampler2D baseMap;\n";
+    if (shader.custom) {
+      // Custom programs can reuse the light block for per-instance data.
+      if (vert)
+        text = text.replace(
+          /attribute\s+(float|vec[234])\s+(\w+)\s*;/g,
+          (_, type, name) => {
+            const slot = attributes.length,
+              size = type === "float" ? 1 : Number(type[3]);
+            if (slot >= 32) throw Error("Too many instanced attributes");
+            attributes.push({ name, size });
+            return (
+              "\n#define " +
+              name +
+              " lights[" +
+              slot +
+              "]." +
+              "xyzw".slice(0, size) +
+              "\n"
+            );
+          },
+        );
+      const prefix = vert
+        ? vertex.slice(0, vertex.indexOf("#include"))
+        : "layout(location=0) out vec4 resultColor;\n";
+      const defines = Object.entries(shader.defines ?? {})
+        .filter(([, v]) => v !== false)
+        .map(([k, v]) => "#define " + k + " " + v + "\n")
+        .join("");
+      text =
+        prefix +
+        defines +
+        text
+          .replace(/\bprojectionMatrix\b/g, "projection")
+          .replace(/\bmodelViewMatrix\b/g, "modelView")
+          .replace(/\bgl_FragColor\b/g, "resultColor")
+          .replace(/\btexture2D\b/g, "texture");
+      if (vert && metal)
+        text =
+          text.replace(/void\s+main\s*\(/, "void userMain(") +
+          "\nvoid main(){userMain();gl_Position.z=.5*(gl_Position.z+gl_Position.w);}";
+    }
     let body = text.replace(
       /varying\s+(vec[234]|float)\s+([^;]+);/g,
       (_, type, names) =>
@@ -157,7 +222,7 @@ function sources(shader, metal) {
   }
   const vs = stage(shader.vertexShader, true),
     fs = stage(shader.fragmentShader, false);
-  return { vs, fs, uniforms: [...uniforms.values()] };
+  return { vs, fs, attributes, uniforms: [...uniforms.values()] };
 }
 
 export function materialPrograms(backend) {
@@ -167,12 +232,24 @@ export function materialPrograms(backend) {
     let entry = cache.get(material);
     if (!entry || entry.version !== material.version) {
       const shader = {
-        uniforms: {},
-        vertexShader: vertex,
-        fragmentShader: fragment,
+        uniforms: material.uniforms ?? {},
+        defines: material.defines,
+        vertexShader: material.vertexShader ?? vertex,
+        fragmentShader: material.fragmentShader ?? fragment,
       };
+      if (material.isLineDashedMaterial)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          "if(mod(baseUV.x*extra[0].x,extra[0].y+extra[0].z)>extra[0].y)discard;",
+        );
       material.onBeforeCompile(shader, renderer);
-      const { vs, fs, uniforms } = sources(shader, backend.name === "Metal");
+      shader.custom =
+        material.isShaderMaterial ||
+        !shader.vertexShader.includes("#include <project_vertex>");
+      const { vs, fs, uniforms, attributes } = sources(
+        shader,
+        backend.name === "Metal",
+      );
       const key = vs + "\n" + fs;
       let id = variants.get(key);
       if (id === undefined) {
@@ -180,7 +257,7 @@ export function materialPrograms(backend) {
         backend.compile(id, vs, fs);
         variants.set(key, id);
       }
-      entry = { version: material.version, id, uniforms };
+      entry = { version: material.version, id, uniforms, attributes };
       cache.set(material, entry);
     }
     for (const { index, ref, type } of entry.uniforms) {
@@ -188,6 +265,6 @@ export function materialPrograms(backend) {
       if (type === "float") d[offset] = ref.value;
       else ref.value.toArray(d, offset);
     }
-    return entry.id;
+    return entry;
   };
 }

@@ -69,6 +69,16 @@ export class Vector3 {
   normalize() {
     return this.divideScalar(this.length() || 1);
   }
+  setFromSpherical(s) {
+    return this.set(
+      s.radius * Math.sin(s.phi) * Math.sin(s.theta),
+      s.radius * Math.cos(s.phi),
+      s.radius * Math.sin(s.phi) * Math.cos(s.theta),
+    );
+  }
+  distanceToSquared(v) {
+    return (this.x - v.x) ** 2 + (this.y - v.y) ** 2 + (this.z - v.z) ** 2;
+  }
   distanceTo(v) {
     return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z);
   }
@@ -196,6 +206,10 @@ export class Matrix4 {
   clone() {
     return new Matrix4().copy(this);
   }
+  copyPosition(m) {
+    for (let j = 12; j < 15; j++) this.elements[j] = m.elements[j];
+    return this;
+  }
   determinant() {
     return mat4.determinant(this.elements);
   }
@@ -283,6 +297,13 @@ export class Color {
   multiplyScalar(s) {
     return this.setRGB(this.r * s, this.g * s, this.b * s);
   }
+  setHex(hex, space = "srgb") {
+    this.set(hex);
+    return space === "srgb" ? this : this.convertLinearToSRGB();
+  }
+  convertSRGBToLinear() {
+    return this.setRGB(...this.toArray().map(lin));
+  }
   convertLinearToSRGB() {
     return this.setRGB(...this.toArray().map(gamma));
   }
@@ -315,6 +336,11 @@ export class Frustum {
       }),
     );
     return this;
+  }
+  intersectsSphere({ center: p, radius: r }) {
+    return this.planes.every(
+      ([a, b, c, d]) => a * p.x + b * p.y + c * p.z + d >= -r,
+    );
   }
   intersectsObject(o) {
     const obj = o.isInstancedMesh ? o : o.geometry;

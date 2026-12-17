@@ -29,7 +29,7 @@ function pack(g, wire, loop) {
         c?.getX(i) ?? 1,
         c?.getY(i) ?? 1,
         c?.getZ(i) ?? 1,
-        uv?.getX(i) ?? 0,
+        g.attributes.lineDistance?.getX(i) ?? uv?.getX(i) ?? 0,
         uv?.getY(i) ?? 0,
       ],
       11 * i,
@@ -206,6 +206,10 @@ export function makeRenderer(connect) {
       d.fill(0);
       d.set(camera.projectionMatrix.elements);
       const fog = scene.fog;
+      if (fog?.isFogExp2) {
+        fog.color.toArray(d, 68);
+        d[74] = fog.density;
+      }
       if (fog?.isFog) {
         fog.color.toArray(d, 68);
         d[71] = fog.near;
@@ -230,12 +234,38 @@ export function makeRenderer(connect) {
             .setFromMatrixPosition(o.matrixWorld)
             .sub(o.target.getWorldPosition(new Vector3()))
             .transformDirection(view);
-        } else if (
-          o.isLight ||
-          o.isSprite ||
-          o.isSkinnedMesh ||
-          o.isBatchedMesh
-        )
+        } else if (o.isPointLight || o.isSpotLight || o.isHemisphereLight) {
+          if (d[79] >= 8) throw Error("Too many local lights (limit 8)");
+          const offset = 128 + 16 * d[79]++;
+          const p = new Vector3().setFromMatrixPosition(o.matrixWorld);
+          const intensity = o.intensity / Math.PI;
+          o.color
+            .clone()
+            .multiplyScalar(intensity)
+            .toArray(d, offset + 4);
+          if (o.isHemisphereLight) {
+            p.transformDirection(view).toArray(d, offset);
+            o.groundColor
+              .clone()
+              .multiplyScalar(intensity)
+              .toArray(d, offset + 8);
+          } else {
+            p.clone().applyMatrix4(view).toArray(d, offset);
+            d[offset + 3] = o.isSpotLight ? 2 : 1;
+            d[offset + 7] = o.distance;
+            d[offset + 13] = o.decay;
+            if (o.isSpotLight) {
+              p.sub(o.target.getWorldPosition(new Vector3()))
+                .transformDirection(view)
+                .toArray(d, offset + 8);
+              d[offset + 11] = Math.cos(o.angle);
+              d[offset + 12] = Math.max(
+                d[offset + 11] + 1e-6,
+                Math.cos(o.angle * (1 - o.penumbra)),
+              );
+            }
+          }
+        } else if (o.isLight || o.isSkinnedMesh)
           throw Error("Unsupported 3cpp object: " + o.type);
         else if (o.isMesh || o.isLine || o.isPoints) {
           if (o.frustumCulled && !frustum.intersectsObject(o)) return;
@@ -252,7 +282,8 @@ export function makeRenderer(connect) {
                 m.isMeshLambertMaterial ||
                 m.isMeshPhongMaterial ||
                 m.isLineBasicMaterial ||
-                m.isPointsMaterial
+                m.isPointsMaterial ||
+                m.isShaderMaterial
               )
             )
               throw Error("Unsupported 3cpp material: " + m.type);
@@ -304,6 +335,7 @@ export function makeRenderer(connect) {
             g.attributes.position,
             g.attributes.normal,
             g.attributes.uv,
+            g.attributes.lineDistance,
             g.attributes.color,
           ];
           const version = attrs
@@ -328,7 +360,7 @@ export function makeRenderer(connect) {
               return ix.length;
             },
           );
-          const t = m.map;
+          const t = m.map ?? (m.envMap?.mapping === 303 ? m.envMap : null);
           const texture = t?.image
             ? this._resource(t, "map", t.version, (id) =>
                 backend.texture(
@@ -378,18 +410,61 @@ export function makeRenderer(connect) {
           );
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
-          const program = this.program(m, this, d);
+          const { id: program, attributes } = this.program(m, this, d);
+          const bindings = attributes.map(({ name, size }) => {
+            const a = g.attributes[name];
+            if (!a?.isInstancedBufferAttribute || a.itemSize !== size)
+              throw Error("Expected instanced attribute " + name);
+            return a;
+          });
+          // Only custom shaders borrow lighting slots. Preserve active lights
+          // for ordinary materials later in this draw queue.
+          const savedLights =
+            bindings.length && d[79]
+              ? d.slice(128, 128 + Math.min(bindings.length * 4, d[79] * 16))
+              : null;
+          const instances = o.isInstancedMesh
+            ? o.count
+            : g.isInstancedBufferGeometry
+              ? Math.min(g.instanceCount, ...bindings.map((a) => a.count))
+              : 1;
+          if (!Number.isSafeInteger(instances) || instances < 0)
+            throw Error("Invalid instance count");
+          if (m.isLineDashedMaterial) {
+            d[96] = m.scale;
+            d[97] = m.dashSize;
+            d[98] = m.gapSize;
+          }
           d[63] = +m.vertexColors;
           d[72] = m.alphaTest;
           d[75] = (m.size ?? 1) * this.ratio;
           const matrix = new Matrix4(),
             tint = new Color();
-          for (let i = 0; i < (o.isInstancedMesh ? o.count : 1); i++) {
+          for (let i = 0; i < instances; i++) {
+            bindings.forEach((a, slot) => {
+              for (let j = 0; j < a.itemSize; j++)
+                d[128 + slot * 4 + j] = a.getComponent(i, j);
+            });
             if (o.isInstancedMesh) {
               o.getMatrixAt(i, matrix);
               matrix.premultiply(o.matrixWorld);
             } else matrix.copy(o.matrixWorld);
             o.modelViewMatrix.multiplyMatrices(view, matrix);
+            if (o.isSprite) {
+              const e = o.modelViewMatrix.elements,
+                sx = Math.hypot(e[0], e[1], e[2]),
+                sy = Math.hypot(e[4], e[5], e[6]);
+              const c = Math.cos(m.rotation),
+                s = Math.sin(m.rotation);
+              e[0] = sx * c;
+              e[1] = sx * s;
+              e[2] = 0;
+              e[4] = -sy * s;
+              e[5] = sy * c;
+              e[6] = 0;
+              e[12] += (0.5 - o.center.x) * e[0] + (0.5 - o.center.y) * e[4];
+              e[13] += (0.5 - o.center.x) * e[1] + (0.5 - o.center.y) * e[5];
+            }
             o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
             d.set(o.modelViewMatrix.elements, 16);
             d.set(new Matrix4().setFromMatrix3(o.normalMatrix).elements, 32);
@@ -412,6 +487,7 @@ export function makeRenderer(connect) {
             stats.calls++;
             if (mode === 0) stats.triangles += size / 3;
           }
+          if (savedLights) d.set(savedLights, 128);
           o.onAfterRender(this, scene, camera, g, m, group);
         }
       } finally {

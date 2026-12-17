@@ -1,0 +1,209 @@
+import {
+  Events,
+  DataTexture,
+  Texture,
+  Vector3,
+  Material,
+  Color,
+  UnsignedByteType,
+  RGBAFormat,
+} from "./core.js";
+import { Raycaster } from "./spatial.js";
+import {
+  EquirectangularReflectionMapping,
+  UnsignedIntType,
+} from "./constants.js";
+
+export class DepthTexture extends Texture {
+  isDepthTexture = true;
+  constructor(width, height, type = UnsignedIntType) {
+    super({ width, height });
+    this.type = type;
+    this.format = 1026;
+    this.flipY = false;
+    this.generateMipmaps = false;
+  }
+}
+export class WebGLRenderTarget extends Events {
+  isRenderTarget = true;
+  isWebGLRenderTarget = true;
+  constructor(width = 1, height = 1, options = {}) {
+    super();
+    this.width = width;
+    this.height = height;
+    this.depth = 1;
+    this.texture = Object.assign(new Texture({ width, height }), {
+      isRenderTargetTexture: true,
+      flipY: false,
+      type: options.type ?? UnsignedByteType,
+      format: options.format ?? RGBAFormat,
+      colorSpace: options.colorSpace ?? "",
+      generateMipmaps: options.generateMipmaps ?? false,
+    });
+    this.textures = [this.texture];
+    this.depthTexture = options.depthTexture ?? null;
+    this.depthBuffer = options.depthBuffer ?? true;
+    this.stencilBuffer = options.stencilBuffer ?? false;
+    this.samples = options.samples ?? 0;
+  }
+  setSize(width, height, depth = 1) {
+    if (this.width === width && this.height === height && this.depth === depth)
+      return;
+    Object.assign(this, { width, height, depth });
+    for (const t of [...this.textures, this.depthTexture])
+      if (t) Object.assign(t.image, { width, height, depth });
+    this.dispose();
+  }
+}
+export class ShaderMaterial extends Material {
+  isShaderMaterial = true;
+  constructor(opts = {}) {
+    super({
+      uniforms: {},
+      defines: {},
+      vertexShader:
+        "void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: "void main(){gl_FragColor=vec4(1.);}",
+      ...opts,
+    });
+  }
+  clone() {
+    const m = super.clone();
+    m.defines = { ...this.defines };
+    m.uniforms = Object.fromEntries(
+      Object.entries(this.uniforms).map(([k, u]) => [
+        k,
+        { ...u, value: u.value?.clone?.() ?? u.value },
+      ]),
+    );
+    return m;
+  }
+}
+export const ShaderLib = {
+  backgroundCube: {
+    vertexShader:
+      "varying vec3 skyDir; void main(){skyDir=position; gl_Position=(projectionMatrix*modelViewMatrix*vec4(position,1.)).xyww;}",
+    fragmentShader: `varying vec3 skyDir;
+ uniform float backgroundIntensity;
+ void main(){
+ vec3 d=normalize(skyDir);
+ vec2 st=vec2(atan(d.z,d.x)*.159154943+.5,asin(clamp(d.y,-1.,1.))*.318309886+.5);
+ gl_FragColor=vec4(texture(baseMap,st).rgb*backgroundIntensity,1.);}`,
+  },
+};
+
+// CPU fallback for small static probes. Each level integrates an increasingly
+// broad cone of GGX-distributed reflections around the equirectangular texel.
+const direction = (x, y, w, h) => {
+  const a = 2 * Math.PI * ((x + 0.5) / w - 0.5),
+    b = Math.PI * ((y + 0.5) / h - 0.5);
+  return new Vector3(
+    Math.cos(a) * Math.cos(b),
+    Math.sin(b),
+    Math.sin(a) * Math.cos(b),
+  );
+};
+function prefilter(w, h, sample) {
+  const levels = [];
+  while (true) {
+    const data = new Uint8Array(w * h * 4),
+      roughness = Math.min(1, levels.length / 5),
+      count = roughness ? 24 : 1;
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const axis = direction(i, j, w, h),
+          u = new Vector3(0, 1, 0).cross(axis).normalize(),
+          v = axis.clone().cross(u);
+        const sum = new Color(0);
+        let weight = 0;
+        for (let k = 0; k < count; k++) {
+          const z = (k + 0.5) / count,
+            cos = (2 * (1 - z)) / (1 - z + roughness ** 4 * z) - 1;
+          if (cos <= 0) continue;
+          const s = Math.sqrt(Math.max(0, 1 - cos * cos)),
+            a = k * 2.39996323;
+          const d = axis
+            .clone()
+            .multiplyScalar(cos)
+            .addScaledVector(u, s * Math.cos(a))
+            .addScaledVector(v, s * Math.sin(a));
+          sum.add(sample(d).clone().multiplyScalar(cos));
+          weight += cos;
+        }
+        const rgb = sum
+          .multiplyScalar(1 / weight)
+          .toArray()
+          .map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255));
+        data.set([...rgb, 255], 4 * (j * w + i));
+      }
+    levels.push({ data, width: w, height: h });
+    if (w === 1 && h === 1) break;
+    w = Math.max(1, w >> 1);
+    h = Math.max(1, h >> 1);
+  }
+  const first = levels[0],
+    target = new WebGLRenderTarget(first.width, first.height);
+  target.texture = new DataTexture(first.data, first.width, first.height);
+  target.textures = [target.texture];
+  target.texture.mapping = EquirectangularReflectionMapping;
+  target.texture.mipmaps = levels;
+  target.texture.needsUpdate = true;
+  return target;
+}
+export class PMREMGenerator {
+  constructor(renderer) {
+    this.renderer = renderer;
+  }
+  fromEquirectangular(texture) {
+    const { data, width: w, height: h } = texture.image;
+    if (!data || data.length !== 4 * w * h)
+      throw Error("Expected RGBA environment pixels");
+    return prefilter(Math.min(128, w), Math.min(64, h), (d) => {
+      const x =
+          Math.floor((Math.atan2(d.z, d.x) / (2 * Math.PI) + 0.5) * w) % w,
+        y = Math.min(h - 1, Math.floor((Math.asin(d.y) / Math.PI + 0.5) * h));
+      const c = new Color()
+        .fromArray(data, 4 * (x + y * w))
+        .multiplyScalar(data instanceof Float32Array ? 1 : 1 / 255);
+      return texture.colorSpace === "srgb" ? c.convertSRGBToLinear() : c;
+    });
+  }
+  fromScene(
+    scene,
+    sigma = 0,
+    near = 0.1,
+    far = 100,
+    { position = new Vector3(), size = 16 } = {},
+  ) {
+    scene.updateMatrixWorld();
+    const ray = new Raycaster(position.clone(), new Vector3(), near, far),
+      objects = [];
+    scene.traverseVisible((o) => {
+      if (o.isMesh) objects.push(o);
+    });
+    const background = scene.background?.isColor
+      ? scene.background
+      : new Color(0);
+    const target = prefilter(2 * size, size, (d) => {
+      ray.ray.direction.copy(d);
+      const m = ray.intersectObjects(objects, false)[0]?.object.material;
+      return m?.color
+        ? m.color
+            .clone()
+            .add(m.emissive.clone().multiplyScalar(m.emissiveIntensity))
+        : background;
+    });
+    if (sigma > 0) {
+      const level =
+        target.texture.mipmaps[
+          Math.min(target.texture.mipmaps.length - 1, Math.round(sigma * 5))
+        ];
+      target.texture.image = level;
+      target.setSize(level.width, level.height);
+    }
+    return target;
+  }
+  dispose() {
+    this.renderer = null;
+  }
+}

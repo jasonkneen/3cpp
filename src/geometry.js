@@ -1,5 +1,6 @@
+import { Box3, Sphere } from "./spatial.js";
 import earcut from "earcut";
-import { Vector3, Matrix3 } from "./math.js";
+import { Vector2, Vector3, Matrix3 } from "./math.js";
 const tau = 2 * Math.PI;
 export class Events {
   #listeners = new Map();
@@ -91,8 +92,21 @@ export class BufferGeometry extends Events {
   userData = {};
   boundingSphere = null;
   boundingBox = null;
+  setFromPoints(points) {
+    return this.setAttribute(
+      "position",
+      new Float32BufferAttribute(
+        points.flatMap((v) => [v.x, v.y, v.z ?? 0]),
+        3,
+      ),
+    );
+  }
   setAttribute(k, v) {
     this.attributes[k] = v;
+    return this;
+  }
+  deleteAttribute(k) {
+    delete this.attributes[k];
     return this;
   }
   getAttribute(k) {
@@ -170,7 +184,7 @@ export class BufferGeometry extends Events {
         min[k] = Math.min(min[k], v);
         max[k] = Math.max(max[k], v);
       }
-    this.boundingBox = { min, max };
+    this.boundingBox = new Box3(min, max);
   }
   computeBoundingSphere() {
     this.computeBoundingBox();
@@ -181,7 +195,7 @@ export class BufferGeometry extends Events {
       v = new Vector3();
     for (let i = 0; i < p.count; i++)
       radius = Math.max(radius, v.fromBufferAttribute(p, i).distanceTo(center));
-    this.boundingSphere = { center, radius };
+    this.boundingSphere = new Sphere(center, radius);
   }
   computeVertexNormals() {
     const p = this.attributes.position,
@@ -525,18 +539,66 @@ export class TorusKnotGeometry extends BufferGeometry {
     this.build(pos, n, uv, ix);
   }
 }
-export class Shape {
+export class Path {
+  constructor(points = []) {
+    this.points = points.map((p) => [p.x, p.y]);
+  }
+  getPoints() {
+    return this.points.map(([x, y]) => new Vector2(x, y));
+  }
+  absarc(x, y, r, start, end, clockwise = false) {
+    for (const v of new EllipseCurve(
+      x,
+      y,
+      r,
+      r,
+      start,
+      end,
+      clockwise,
+    ).getPoints(24))
+      this.lineTo(v.x, v.y);
+    return this;
+  }
+  quadraticCurveTo(a, b, x, y) {
+    const [u, v] = this.points.at(-1);
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12,
+        s = 1 - t;
+      this.lineTo(
+        s * s * u + 2 * s * t * a + t * t * x,
+        s * s * v + 2 * s * t * b + t * t * y,
+      );
+    }
+    return this;
+  }
+  bezierCurveTo(a, b, c, d, x, y) {
+    const [u, v] = this.points.at(-1);
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12,
+        s = 1 - t;
+      this.lineTo(
+        s ** 3 * u + 3 * t * s * s * a + 3 * t * t * s * c + t ** 3 * x,
+        s ** 3 * v + 3 * t * s * s * b + 3 * t * t * s * d + t ** 3 * y,
+      );
+    }
+    return this;
+  }
   points = [];
   moveTo(x, y) {
     this.points = [[x, y]];
+    return this;
   }
   lineTo(x, y) {
     this.points.push([x, y]);
+    return this;
   }
   closePath() {
     const p = this.points;
     if (p.at(-1).every((v, i) => v === p[0][i])) p.pop();
   }
+}
+export class Shape extends Path {
+  holes = [];
 }
 export class ExtrudeGeometry extends BufferGeometry {
   constructor(
@@ -623,5 +685,415 @@ export class OctahedronGeometry extends BufferGeometry {
       }
     this.build(p, null, uv);
     this.computeVertexNormals();
+  }
+}
+
+export class InterleavedBuffer extends BufferAttribute {
+  isInterleavedBuffer = true;
+  constructor(data, stride) {
+    super(data, stride);
+    this.stride = stride;
+  }
+}
+export class InterleavedBufferAttribute {
+  isInterleavedBufferAttribute = true;
+  constructor(data, itemSize, offset, normalized = false) {
+    Object.assign(this, { data, itemSize, offset, normalized });
+  }
+  get count() {
+    return this.data.count;
+  }
+  get array() {
+    return this.data.array;
+  }
+  set needsUpdate(v) {
+    this.data.needsUpdate = v;
+  }
+  getComponent(i, j) {
+    return this.array[i * this.data.stride + this.offset + j];
+  }
+  getX(i) {
+    return this.getComponent(i, 0);
+  }
+  getY(i) {
+    return this.getComponent(i, 1);
+  }
+  getZ(i) {
+    return this.getComponent(i, 2);
+  }
+  getW(i) {
+    return this.getComponent(i, 3);
+  }
+  setXYZ(i, x, y, z) {
+    this.array.set([x, y, z], this.data.stride * i + this.offset);
+    return this;
+  }
+  setXY(i, x, y) {
+    this.array.set([x, y], this.data.stride * i + this.offset);
+    return this;
+  }
+  clone() {
+    const a = new this.array.constructor(this.count * this.itemSize);
+    for (let i = 0; i < this.count; i++)
+      for (let j = 0; j < this.itemSize; j++)
+        a[i * this.itemSize + j] = this.getComponent(i, j);
+    return new BufferAttribute(a, this.itemSize, this.normalized);
+  }
+}
+export class InstancedBufferGeometry extends BufferGeometry {
+  isInstancedBufferGeometry = true;
+  instanceCount = Infinity;
+  copy(source) {
+    Object.assign(this, source.clone());
+    this.instanceCount = source.instanceCount ?? Infinity;
+    return this;
+  }
+}
+export class EllipseCurve {
+  constructor(
+    x = 0,
+    y = 0,
+    rx = 1,
+    ry = 1,
+    start = 0,
+    end = tau,
+    clockwise = false,
+    rotation = 0,
+  ) {
+    let sweep = end - start;
+    if (Math.abs(sweep) >= tau) sweep = tau;
+    else if (sweep < 0) sweep += tau;
+    if (clockwise && sweep) sweep = sweep === tau ? -tau : sweep - tau;
+    Object.assign(this, { x, y, rx, ry, start, sweep, rotation });
+  }
+  getPoint(t, out = new Vector2()) {
+    const a = this.start + t * this.sweep,
+      c = Math.cos(this.rotation),
+      s = Math.sin(this.rotation),
+      u = this.rx * Math.cos(a),
+      v = this.ry * Math.sin(a);
+    return out.set(this.x + c * u - s * v, this.y + s * u + c * v);
+  }
+  getPoints(n = 5) {
+    return Array.from({ length: n + 1 }, (_, i) => this.getPoint(i / n));
+  }
+}
+export class ShapeGeometry extends BufferGeometry {
+  constructor(shapes, segments = 12) {
+    super();
+    const p = [],
+      n = [],
+      uv = [],
+      idx = [];
+    for (const [i, shape] of (Array.isArray(shapes)
+      ? shapes
+      : [shapes]
+    ).entries()) {
+      const base = p.length / 3,
+        start = idx.length,
+        flat = [],
+        holes = [];
+      for (const contour of [shape, ...shape.holes]) {
+        if (contour !== shape) holes.push(flat.length / 2);
+        for (const { x, y } of contour.getPoints(segments)) {
+          flat.push(x, y);
+          uv.push(x, y);
+          p.push(x, y, 0);
+          n.push(0, 0, 1);
+        }
+      }
+      for (const k of earcut(flat, holes)) idx.push(base + k);
+      this.addGroup(start, idx.length - start, i);
+    }
+    this.build(p, n, uv, idx);
+  }
+}
+export class CircleGeometry extends BufferGeometry {
+  constructor(r = 1, segments = 32, start = 0, span = tau) {
+    super();
+    const p = [0, 0, 0],
+      n = [0, 0, 1],
+      uv = [0.5, 0.5],
+      ix = [];
+    segments = Math.max(3, Math.floor(segments));
+    for (let i = 0; i <= segments; i++) {
+      const t = start + (span * i) / segments,
+        x = Math.cos(t),
+        y = Math.sin(t);
+      p.push(r * x, r * y, 0);
+      n.push(0, 0, 1);
+      uv.push(0.5 + x / 2, 0.5 + y / 2);
+      if (i) ix.push(0, i, i + 1);
+    }
+    this.build(p, n, uv, ix);
+  }
+}
+export class RingGeometry extends BufferGeometry {
+  constructor(
+    inner = 0.5,
+    outer = 1,
+    segments = 32,
+    rows = 1,
+    start = 0,
+    span = tau,
+  ) {
+    super();
+    const p = [],
+      n = [],
+      uv = [],
+      ix = [];
+    for (let j = 0; j <= rows; j++)
+      for (let i = 0; i <= segments; i++) {
+        const r = inner + ((outer - inner) * j) / rows,
+          t = start + (span * i) / segments,
+          x = r * Math.cos(t),
+          y = r * Math.sin(t),
+          k = p.length / 3,
+          b = k + segments + 1;
+        p.push(x, y, 0);
+        n.push(0, 0, 1);
+        uv.push(0.5 + x / (outer * 2), 0.5 + y / (outer * 2));
+        if (i < segments && j < rows) ix.push(k, b, k + 1, b, b + 1, k + 1);
+      }
+    this.build(p, n, uv, ix);
+  }
+}
+export class EdgesGeometry extends BufferGeometry {
+  constructor(g, angle = 1) {
+    super();
+    const threshold = Math.cos((angle * Math.PI) / 180),
+      edges = new Map(),
+      p = g.attributes.position,
+      ix = g.index?.array;
+    const v = (i) => new Vector3().fromBufferAttribute(p, ix?.[i] ?? i),
+      key = (v) =>
+        v
+          .toArray()
+          .map((x) => Math.round(x * 1e4))
+          .join(",");
+    for (let i = 0; i + 2 < (ix?.length ?? p.count); i += 3) {
+      const a = v(i),
+        b = v(i + 1),
+        c = v(i + 2),
+        normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      if (!normal.lengthSq()) continue;
+      for (const [u, w] of [
+        [a, b],
+        [b, c],
+        [c, a],
+      ]) {
+        const k = [key(u), key(w)].sort().join("|"),
+          other = edges.get(k);
+        if (!other) edges.set(k, { u, w, normal, keep: true });
+        else other.keep = other.normal.dot(normal) <= threshold;
+      }
+    }
+    const lines = [];
+    for (const { u, w, keep } of edges.values())
+      if (keep) lines.push(...u.toArray(), ...w.toArray());
+    this.setAttribute("position", new Float32BufferAttribute(lines, 3));
+  }
+}
+
+// Generate faces of the small regular solids from supporting planes.
+// Tessellate each face before radially projecting its vertices.
+class Solid extends BufferGeometry {
+  constructor(vertices, r, detail) {
+    super();
+    const sides = new Map(),
+      p = [],
+      n = [],
+      uv = [],
+      steps = detail + 1;
+    const emit = (v) => {
+      const u = v.clone().normalize();
+      p.push(...u.clone().multiplyScalar(r).toArray());
+      n.push(...u.toArray());
+      uv.push(
+        0.5 + Math.atan2(u.z, -u.x) / tau,
+        0.5 + Math.asin(u.y) / Math.PI,
+      );
+    };
+    for (let i = 0; i < vertices.length; i++)
+      for (let j = 0; j < i; j++)
+        for (let k = 0; k < j; k++) {
+          const a = vertices[i],
+            normal = vertices[j]
+              .clone()
+              .sub(a)
+              .cross(vertices[k].clone().sub(a))
+              .normalize();
+          if (!normal.lengthSq()) continue;
+          if (normal.dot(a) < 0) normal.multiplyScalar(-1);
+          const distances = vertices.map((v) => normal.dot(v) - normal.dot(a));
+          if (distances.some((d) => d > 1e-6)) continue;
+          const ids = distances.flatMap((d, l) =>
+            Math.abs(d) < 1e-6 ? [l] : [],
+          );
+          sides.set(ids.join(","), { normal, vs: ids.map((l) => vertices[l]) });
+        }
+    for (const { normal, vs } of sides.values()) {
+      const center = vs
+          .reduce((v, p) => v.add(p), new Vector3())
+          .divideScalar(vs.length),
+        u = vs[0].clone().sub(center),
+        v = normal.clone().cross(u);
+      const angle = (x) => Math.atan2(x.dot(v), x.dot(u));
+      vs.sort((a, b) => angle(a) - angle(b));
+      for (let i = 2; i < vs.length; i++) {
+        const a = vs[0],
+          ab = vs[i - 1].clone().sub(a),
+          ac = vs[i].clone().sub(a);
+        const point = (s, t) =>
+          a
+            .clone()
+            .addScaledVector(ab, s / steps)
+            .addScaledVector(ac, t / steps);
+        for (let s = 0; s < steps; s++)
+          for (let t = 0; t < steps - s; t++) {
+            emit(point(s, t));
+            emit(point(s + 1, t));
+            emit(point(s, t + 1));
+            if (s + t < steps - 1) {
+              emit(point(s + 1, t));
+              emit(point(s + 1, t + 1));
+              emit(point(s, t + 1));
+            }
+          }
+      }
+    }
+    this.build(p, n, uv);
+    if (!detail) this.computeVertexNormals();
+  }
+}
+function verticesOf(order) {
+  const vs = [],
+    phi = (1 + Math.sqrt(5)) / 2;
+  for (const x of [-1, 1])
+    for (const y of [-1, 1]) {
+      if (order === 4) vs.push(new Vector3(x, y, x * y));
+      else {
+        const a = order === 20 ? x : x / phi,
+          b = y * phi;
+        vs.push(
+          new Vector3(0, a, b),
+          new Vector3(b, 0, a),
+          new Vector3(a, b, 0),
+        );
+        if (order === 12)
+          for (const z of [-1, 1]) vs.push(new Vector3(x, y, z));
+      }
+    }
+  return vs;
+}
+export class IcosahedronGeometry extends Solid {
+  constructor(r = 1, d = 0) {
+    super(verticesOf(20), r, d);
+  }
+}
+export class DodecahedronGeometry extends Solid {
+  constructor(r = 1, d = 0) {
+    super(verticesOf(12), r, d);
+  }
+}
+export class TetrahedronGeometry extends Solid {
+  constructor(r = 1, d = 0) {
+    super(verticesOf(4), r, d);
+  }
+}
+
+export class CatmullRomCurve3 {
+  constructor(
+    points = [],
+    closed = false,
+    curveType = "centripetal",
+    tension = 0.5,
+  ) {
+    Object.assign(this, { points, closed, curveType, tension });
+  }
+  getPoint(t, out = new Vector3()) {
+    const ps = this.points,
+      n = ps.length;
+    if (n < 2) throw Error("A curve requires two points");
+    const u = Math.max(0, Math.min(1, t)) * (this.closed ? n : n - 1),
+      i = Math.min(Math.floor(u), this.closed ? n - 1 : n - 2),
+      s = u - i;
+    const at = (k) => (this.closed ? ps[(k + n) % n] : ps[k]);
+    const b = at(i),
+      c = at(i + 1),
+      a = at(i - 1) ?? b.clone().multiplyScalar(2).sub(c),
+      d = at(i + 2) ?? c.clone().multiplyScalar(2).sub(b);
+    const gap = (x, y) =>
+      Math.max(
+        1e-5,
+        x.distanceTo(y) ** (this.curveType === "chordal" ? 1 : 0.5),
+      );
+    const h = gap(a, b),
+      j = gap(b, c),
+      k = gap(c, d);
+    for (const axis of ["x", "y", "z"]) {
+      const A = a[axis],
+        B = b[axis],
+        C = c[axis],
+        D = d[axis],
+        uniform = this.curveType === "catmullrom";
+      const m = uniform
+        ? this.tension * (C - A)
+        : j * ((B - A) / h + (C - B) / j - (C - A) / (h + j));
+      const q = uniform
+        ? this.tension * (D - B)
+        : j * ((C - B) / j + (D - C) / k - (D - B) / (k + j));
+      out[axis] =
+        B + s * (m + s * (3 * (C - B) - 2 * m - q + s * (2 * (B - C) + m + q)));
+    }
+    return out;
+  }
+  getPoints(n = 5) {
+    return Array.from({ length: n + 1 }, (_, i) => this.getPoint(i / n));
+  }
+  getTangent(t, out = new Vector3()) {
+    return out
+      .subVectors(this.getPoint(t + 0.0001), this.getPoint(t - 0.0001))
+      .normalize();
+  }
+  getLength() {
+    const p = this.getPoints(200);
+    return p.slice(1).reduce((s, v, i) => s + v.distanceTo(p[i]), 0);
+  }
+}
+export class TubeGeometry extends BufferGeometry {
+  constructor(path, segments = 64, radius = 1, sides = 8, closed = false) {
+    super();
+    const p = [],
+      n = [],
+      uv = [],
+      ix = [];
+    let axis, first;
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments,
+        t = closed && i === segments ? 0 : u,
+        pos = path.getPoint(t),
+        dir = path.getTangent(t);
+      axis ??=
+        Math.abs(dir.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
+      axis.addScaledVector(dir, -axis.dot(dir)).normalize();
+      first ??= axis.clone();
+      if (i === segments && closed) axis = first;
+      const cross = dir.clone().cross(axis);
+      for (let j = 0; j <= sides; j++) {
+        const angle = (j * tau) / sides,
+          v = axis
+            .clone()
+            .multiplyScalar(Math.cos(angle))
+            .addScaledVector(cross, Math.sin(angle));
+        const a = p.length / 3,
+          b = a + sides + 1;
+        n.push(...v.toArray());
+        p.push(...pos.clone().addScaledVector(v, radius).toArray());
+        uv.push(u, j / sides);
+        if (j < sides && i < segments) ix.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    }
+    this.build(p, n, uv, ix);
   }
 }

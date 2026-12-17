@@ -38,11 +38,11 @@ Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare i
 ### Compatibility today
 
 - Perspective and orthographic cameras, transforms, groups, layers, indexed and non-indexed buffer geometry, material groups, draw ranges, wireframes, lines and fixed-size points. InstancedMesh currently issues one draw per instance.
-- Basic materials, vertex colors, linear fog, opacity, alpha testing, depth and face culling. Standard and Physical materials support GGX highlights, metallic response and a clearcoat approximation under ambient light and one directional light. Phong remains approximate.
+- Basic materials, vertex colors, linear fog, opacity, alpha testing, depth and face culling. Standard and Physical materials support GGX highlights, metallic response and a clearcoat approximation under ambient light and one directional light. Up to eight additional point, spot or hemisphere lights provide diffuse lighting. Phong remains approximate.
 - Selected `onBeforeCompile` hooks for vertex positions, UVs, color, normal, roughness, metalness and emission. Up to eight extra float or vector uniforms per variant. Hooks that require other chunks or defines may not work.
 - RGBA8 DataTexture maps, plus browser images readable by a 2D canvas. Sampling currently uses linear filtering and clamp-to-edge. Set `needsUpdate` after changing buffer or texture data.
 - Native supports one renderer and a minimal animation loop. It lacks browser DOM interaction, network loaders and WebGL context access. Native antialiasing options are currently ignored.
-- Shadow maps, arbitrary ShaderMaterial programs, skinning, morph targets, advanced physical material extensions, environment lighting, render targets, post-processing, XR, WebGPU and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
+- Shadow maps, arbitrary ShaderMaterial programs, skinning, morph targets, advanced physical material extensions, GPU environment lighting, render-target binding, post-processing, XR, WebGPU and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
 
 ### Next compatibility tests
 
@@ -62,3 +62,18 @@ Generated packs, SDKs and binaries stay out of Git.
 ## Space test bed
 
 The [roadmap and test instructions](ROADMAP.md) track compatibility against the sibling Space game. With both projects installed, run `npm run build:space`, `npm run test:space` and `npm start`. Open [3cpp](http://127.0.0.1:5830/space/) or launch `npm run desktop:space`. Optional `npm run compare:space` builds [the stock reference](http://127.0.0.1:5830/space/stock.html) in `.local/reference` using the sibling checkout and compares both renderers. The first fixture uses the game's animated rover. Run `npm run audit:space` for full-source API usage and missing methods.
+
+
+### Space export checks
+
+Run `npm run test:exports` after `npm run build:space` with the sibling game installed. It checks every direct Space symbol against the browser bundle and the native adapter. The test runs the game's animation runtime, checks spatial queries and geometry, renders a small scene in Chrome and compares the sampled colors with Metal on macOS. The reference Three.js package is unnecessary for these checks.
+
+| Area | Supported subset and limits |
+| --- | --- |
+| Geometry and picking | Basic path sampling, planar triangulation with holes, ring and tube meshes, regular solids, edge outlines, bounding volumes and triangle picking. Curves use sampled paths. Picking omits skin deformation and per-group face culling. |
+| Animation | Named property tracks, scalar and vector interpolation, quaternion slerp, looping, reverse playback and rest-pose reset. Concurrent actions do not blend weights. |
+| Shaders and lights | GLSL float and vector uniforms, simple ShaderMaterial programs, per-instance attributes through separate draws, fog, billboards and local lights. Arbitrary includes, uniform arrays and custom samplers still need work. |
+| Batching | BatchedMesh uses child meshes. InstancedBufferGeometry and InstancedMesh still submit separate draws. |
+| Targets and probes | DepthTexture and WebGLRenderTarget describe resources and resizing. PMREMGenerator can prefilter small CPU probes from RGBA data or flat scene colors. It does not capture the fully shaded scene or bind an environment texture to the lighting pipeline. |
+
+See [the roadmap](ROADMAP.md) for the outstanding renderer and addon work.
