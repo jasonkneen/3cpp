@@ -1,3 +1,5 @@
+import { Vector4 } from "./spatial.js";
+import { HalfFloatType } from "./constants.js";
 import { materialPrograms, drawFloats } from "./materials.js";
 import {
   Color,
@@ -91,6 +93,10 @@ export function makeRenderer(connect) {
       this.backend = connect(this.domElement, opts);
       this.isWebGLRenderer = true;
       this.info = {
+        autoReset: true,
+        reset() {
+          this.render.calls = this.render.triangles = 0;
+        },
         render: { frame: 0, calls: 0, triangles: 0 },
         memory: { geometries: 0, textures: 0 },
       };
@@ -106,6 +112,249 @@ export function makeRenderer(connect) {
       this.uniform = new Float32Array(drawFloats);
       this.program = materialPrograms(this.backend);
       this._white = false;
+      this.autoClear =
+        this.autoClearColor =
+        this.autoClearDepth =
+        this.autoClearStencil =
+          true;
+      this.viewport = new Vector4(0, 0, this.width, this.height);
+      this.scissor = this.viewport.clone();
+      this.scissorTest = false;
+      this.target = null;
+      this.targets = new Map();
+      this.extensions = {
+        get: (name) => this.getContext().getExtension(name),
+        has: (name) => !!this.getContext().getExtension(name),
+      };
+      this.capabilities = {
+        isWebGL2: !!this.backend.activate,
+        getMaxAnisotropy: () => {
+          const ext = this.extensions.get("EXT_texture_filter_anisotropic");
+          return ext
+            ? this.getContext().getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+            : 1;
+        },
+      };
+    }
+    compile(scene, camera) {
+      if (!camera?.isCamera) throw TypeError("Expected a camera");
+      this.backend.activate?.();
+      const materials = new Set(),
+        scratch = new Float32Array(drawFloats);
+      scene.traverse((o) => {
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (m && !materials.has(m)) {
+            this.program(m, this, scratch);
+            materials.add(m);
+          }
+        }
+      });
+      return materials;
+    }
+    async compileAsync(scene, camera) {
+      return this.compile(scene, camera);
+    }
+    initTexture(t) {
+      if (t.isRenderTargetTexture)
+        throw Error("Initialize render target via setRenderTarget");
+      this.backend.activate?.();
+      this._map(t);
+    }
+    _map(t) {
+      if (t?.isRenderTargetTexture) {
+        if (this.target?.texture === t)
+          throw Error("Cannot sample current render target");
+        const slot = this.resources.get(t)?.slots.get("target");
+        if (!slot) throw Error("Render target has not been initialized");
+        return slot.id;
+      }
+      return t?.image
+        ? this._resource(t, "map", t.version, (id) =>
+            this.backend.texture(
+              id,
+              t.image.width,
+              t.image.height,
+              pixels(t),
+              t.colorSpace === SRGBColorSpace,
+            ),
+          ).id
+        : 0;
+    }
+    setDrawingBufferSize(w, h, r) {
+      this.ratio = r;
+      this.setSize(w, h, false);
+    }
+    setViewport(x, y, w, h) {
+      if (x?.isVector4) this.viewport.copy(x);
+      else this.viewport.set(x, y, w, h);
+      this._applyViewport();
+    }
+    getViewport(out) {
+      return out.copy(this.viewport);
+    }
+    setScissor(x, y, w, h) {
+      if (x?.isVector4) this.scissor.copy(x);
+      else this.scissor.set(x, y, w, h);
+      this._applyViewport();
+    }
+    getScissor(out) {
+      return out.copy(this.scissor);
+    }
+    setScissorTest(enabled) {
+      this.scissorTest = enabled;
+      this._applyViewport();
+    }
+    getScissorTest() {
+      return this.scissorTest;
+    }
+    _applyViewport() {
+      if (!this.backend.activate) return;
+      const gl = this.getContext();
+      const target = this.target;
+      const pixels = (v) => v.toArray().map((n) => Math.floor(n * this.ratio));
+      gl.viewport(
+        ...(target ? target.viewport.toArray() : pixels(this.viewport)),
+      );
+      gl.scissor(...(target ? target.scissor.toArray() : pixels(this.scissor)));
+      if (target ? target.scissorTest : this.scissorTest)
+        gl.enable(gl.SCISSOR_TEST);
+      else gl.disable(gl.SCISSOR_TEST);
+    }
+    clear(color = true, depth = true, stencil = true, keepColor = false) {
+      const gl = this.getContext();
+      if (color && !keepColor)
+        gl.clearColor(
+          ...this.clearColor.clone().convertLinearToSRGB().toArray(),
+          this.alpha,
+        );
+      if (depth) gl.depthMask(true);
+      gl.clear(
+        (color ? gl.COLOR_BUFFER_BIT : 0) |
+          (depth ? gl.DEPTH_BUFFER_BIT : 0) |
+          (stencil ? gl.STENCIL_BUFFER_BIT : 0),
+      );
+    }
+    clearDepth() {
+      this.clear(false, true, false);
+    }
+    forceContextLoss() {
+      this.extensions.get("WEBGL_lose_context")?.loseContext();
+    }
+    resetState() {
+      const gl = this.getContext();
+      this.setRenderTarget(null);
+      gl.bindVertexArray(null);
+      gl.useProgram(null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.STENCIL_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+      gl.colorMask(true, true, true, true);
+      gl.blendFuncSeparate(
+        gl.SRC_ALPHA,
+        gl.ONE_MINUS_SRC_ALPHA,
+        gl.ONE,
+        gl.ONE_MINUS_SRC_ALPHA,
+      );
+    }
+    getRenderTarget() {
+      return this.target;
+    }
+    setRenderTarget(t) {
+      if (!this.backend.attachment)
+        throw Error("Offscreen targets require WebGL 2");
+      const gl = this.getContext();
+      if (t && !this.targets.has(t)) {
+        const { width: w, height: h, texture } = t;
+        if (
+          !t.isWebGLRenderTarget ||
+          t.samples ||
+          t.depthTexture ||
+          texture.format !== RGBAFormat ||
+          ![UnsignedByteType, HalfFloatType].includes(texture.type)
+        )
+          throw Error(
+            "Expected single-sample RGBA target with optional depth renderbuffer",
+          );
+        const half = texture.type === HalfFloatType;
+        if (half && !gl.getExtension("EXT_color_buffer_float"))
+          throw Error("Floating point attachments unavailable");
+        const fbo = gl.createFramebuffer(),
+          depth = t.depthBuffer ? gl.createRenderbuffer() : null;
+        const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+        const free = () => {
+          if (this.target === t) this.setRenderTarget(null);
+          this.resources.get(texture)?.free();
+          gl.deleteFramebuffer(fbo);
+          if (depth) gl.deleteRenderbuffer(depth);
+          t.removeEventListener("dispose", free);
+          this.targets.delete(t);
+        };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        try {
+          const { count: handle } = this._resource(
+            texture,
+            "target",
+            texture.version,
+            (id) => this.backend.attachment(id, w, h),
+          );
+          if (half)
+            gl.texImage2D(
+              gl.TEXTURE_2D,
+              0,
+              gl.RGBA16F,
+              w,
+              h,
+              0,
+              gl.RGBA,
+              gl.HALF_FLOAT,
+              null,
+            );
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.framebufferTexture2D(
+            gl.FRAMEBUFFER,
+            gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_2D,
+            handle,
+            0,
+          );
+          if (depth) {
+            gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+            gl.renderbufferStorage(
+              gl.RENDERBUFFER,
+              t.stencilBuffer ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24,
+              w,
+              h,
+            );
+            gl.framebufferRenderbuffer(
+              gl.FRAMEBUFFER,
+              t.stencilBuffer
+                ? gl.DEPTH_STENCIL_ATTACHMENT
+                : gl.DEPTH_ATTACHMENT,
+              gl.RENDERBUFFER,
+              depth,
+            );
+            gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+          }
+          if (
+            gl.checkFramebufferStatus(gl.FRAMEBUFFER) !==
+            gl.FRAMEBUFFER_COMPLETE
+          )
+            throw Error("Incomplete framebuffer");
+        } catch (e) {
+          free();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
+          throw e;
+        }
+        this.targets.set(t, { fbo, free });
+        t.addEventListener("dispose", free);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t ? this.targets.get(t).fbo : null);
+      this.target = t;
+      this._applyViewport();
     }
     getContext() {
       return this.domElement.getContext("webgl2");
@@ -124,6 +373,7 @@ export function makeRenderer(connect) {
       return v.set(this.domElement.width, this.domElement.height);
     }
     setSize(w, h, style = true) {
+      this.viewport.set(0, 0, w, h);
       this.width = w;
       this.height = h;
       this.domElement.width = Math.max(1, Math.floor(w * this.ratio));
@@ -160,6 +410,7 @@ export function makeRenderer(connect) {
     dispose() {
       if (this.disposed) return;
       this.setAnimationLoop(null);
+      for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
       this.backend.dispose();
       this.disposed = true;
@@ -200,7 +451,7 @@ export function makeRenderer(connect) {
       camera.updateWorldMatrix(true, false);
       const view = camera.matrixWorldInverse;
       const stats = this.info.render;
-      stats.calls = stats.triangles = 0;
+      if (this.info.autoReset) this.info.reset();
       stats.frame++;
       const d = this.uniform;
       d.fill(0);
@@ -311,6 +562,7 @@ export function makeRenderer(connect) {
         .clone()
         .convertLinearToSRGB();
       const backend = this.backend;
+      this._background = !!scene.background;
       backend.begin(
         this.domElement.width,
         this.domElement.height,
@@ -318,6 +570,7 @@ export function makeRenderer(connect) {
         bg.g,
         bg.b,
         scene.background ? 1 : this.alpha,
+        this,
       );
       try {
         if (!this._white) {
@@ -361,17 +614,7 @@ export function makeRenderer(connect) {
             },
           );
           const t = m.map ?? (m.envMap?.mapping === 303 ? m.envMap : null);
-          const texture = t?.image
-            ? this._resource(t, "map", t.version, (id) =>
-                backend.texture(
-                  id,
-                  t.image.width,
-                  t.image.height,
-                  pixels(t),
-                  t.colorSpace === SRGBColorSpace,
-                ),
-              ).id
-            : 0;
+          const texture = this._map(t);
           const start = Math.max(0, g.drawRange.start, group?.start ?? 0);
           const end = Math.min(
             g.drawRange.start + g.drawRange.count,

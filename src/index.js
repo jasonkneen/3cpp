@@ -24,9 +24,39 @@ function web(canvas, opts) {
   }
   return {
     name: "WebAssembly / WebGL 2",
-    begin(w, h, r, g, b, a) {
+    activate() {
       wasm._activate(id);
-      wasm._begin(w, h, r, g, b, a);
+    },
+    // Use the engine texture registry so material draws can sample the attachment.
+    attachment(i, w, h) {
+      wasm._activate(id);
+      wasm._texture(i, w, h, 0, false);
+      const gl = canvas.getContext("webgl2");
+      return gl.getParameter(gl.TEXTURE_BINDING_2D);
+    },
+    begin(w, h, r, g, b, a, renderer) {
+      wasm._activate(id);
+      if (
+        !renderer.target &&
+        renderer.autoClear &&
+        renderer.autoClearDepth &&
+        renderer.autoClearColor &&
+        !renderer.scissorTest
+      ) {
+        wasm._begin(w, h, r, g, b, a);
+        renderer._applyViewport();
+        return;
+      }
+      const gl = renderer.getContext();
+      renderer._applyViewport();
+      gl.clearColor(r, g, b, a);
+      if (renderer.autoClear || renderer._background)
+        renderer.clear(
+          renderer.autoClearColor,
+          renderer.autoClearDepth,
+          renderer.autoClearStencil,
+          true,
+        );
     },
     upload(i, v, ix) {
       const va = copy(v),

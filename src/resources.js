@@ -1,3 +1,4 @@
+import { Vector4 } from "./spatial.js";
 import {
   Events,
   DataTexture,
@@ -40,6 +41,9 @@ export class WebGLRenderTarget extends Events {
       colorSpace: options.colorSpace ?? "",
       generateMipmaps: options.generateMipmaps ?? false,
     });
+    this.viewport = new Vector4(0, 0, width, height);
+    this.scissor = this.viewport.clone();
+    this.scissorTest = false;
     this.textures = [this.texture];
     this.depthTexture = options.depthTexture ?? null;
     this.depthBuffer = options.depthBuffer ?? true;
@@ -49,6 +53,8 @@ export class WebGLRenderTarget extends Events {
   setSize(width, height, depth = 1) {
     if (this.width === width && this.height === height && this.depth === depth)
       return;
+    this.viewport.set(0, 0, width, height);
+    this.scissor.copy(this.viewport);
     Object.assign(this, { width, height, depth });
     for (const t of [...this.textures, this.depthTexture])
       if (t) Object.assign(t.image, { width, height, depth });
