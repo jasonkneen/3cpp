@@ -1,9 +1,12 @@
 // Self-contained glTF 2 binary meshes. Unsupported features fail
 // explicitly rather than displaying bind poses or missing primitives.
 import {
+  DefaultLoadingManager,
   BufferAttribute,
   BufferGeometry,
   Mesh,
+  LineSegments,
+  LineBasicMaterial,
   MeshStandardMaterial,
   MeshBasicMaterial,
   Group,
@@ -62,6 +65,7 @@ function unpack(data) {
         "KHR_draco_mesh_compression",
         "KHR_mesh_quantization",
         "KHR_materials_unlit",
+        "KHR_materials_pbrSpecularGlossiness",
       ].includes(ext)
     )
       throw Error("Unsupported GLB extension " + ext);
@@ -110,6 +114,9 @@ function unpack(data) {
   return { json, bytes, attribute, associations: new Map() };
 }
 export class GLTFLoader {
+  constructor(manager = DefaultLoadingManager) {
+    this.manager = manager;
+  }
   plugins = new Set();
   setDRACOLoader(loader) {
     this.draco = loader;
@@ -137,7 +144,8 @@ export class GLTFLoader {
   async parseAsync(data, path = "") {
     const parser = unpack(data),
       { json, bytes, attribute, associations } = parser;
-    parser.options = { path };
+    parser.options = { path, manager: this.manager };
+    parser.fileLoader = { manager: this.manager };
     const plugins = Array.from(this.plugins, (fn) => fn(parser));
     const maps = new Map();
     async function texture(index) {
@@ -156,7 +164,18 @@ export class GLTFLoader {
     }
     const materials = await Promise.all(
       (json.materials ?? []).map(async (m, i) => {
-        const p = m.pbrMetallicRoughness ?? {},
+        const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
+        const specIndex = sg?.specularGlossinessTexture?.index;
+        if (specIndex != null && !maps.has(specIndex))
+          maps.set(specIndex, texture(specIndex));
+        const p = sg
+            ? {
+                baseColorFactor: sg.diffuseFactor,
+                baseColorTexture: sg.diffuseTexture,
+                metallicFactor: 0,
+                roughnessFactor: 1 - (sg.glossinessFactor ?? 1),
+              }
+            : (m.pbrMetallicRoughness ?? {}),
           rgba = p.baseColorFactor ?? [1, 1, 1, 1],
           index = p.baseColorTexture?.index;
         if (index != null && !maps.has(index)) maps.set(index, texture(index));
@@ -168,6 +187,13 @@ export class GLTFLoader {
           color: new Color(...rgba),
           emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
           map: await maps.get(index),
+          ...(sg
+            ? {
+                specularGlossinessMap: await maps.get(specIndex),
+                specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
+                isSpecularGlossiness: true,
+              }
+            : {}),
           metalness: p.metallicFactor ?? 1,
           roughness: p.roughnessFactor ?? 1,
           opacity:
@@ -199,7 +225,11 @@ export class GLTFLoader {
       }
     const meshes = (json.meshes ?? []).map((m) =>
       m.primitives.map((p) => {
-        if ((p.mode ?? 4) !== 4 || p.targets || p.attributes.POSITION == null)
+        if (
+          ![1, 4].includes(p.mode ?? 4) ||
+          p.targets ||
+          p.attributes.POSITION == null
+        )
           throw Error("Expected static GLB triangles");
         const g = new BufferGeometry();
         for (const [key, index] of Object.entries(p.attributes))
@@ -210,8 +240,17 @@ export class GLTFLoader {
             );
         if (compressed.has(p)) g.setIndex(compressed.get(p).index);
         else if (p.indices != null) g.setIndex(attribute(p.indices));
-        if (!g.attributes.normal) g.computeVertexNormals();
+        if (p.mode !== 1 && !g.attributes.normal) g.computeVertexNormals();
         const mat = materials[p.material] ?? new MeshStandardMaterial();
+        if (p.mode === 1)
+          return [
+            g,
+            new LineBasicMaterial({
+              ...mat,
+              vertexColors: !!g.attributes.color,
+            }),
+            1,
+          ];
         if (g.attributes.color) {
           const copy = mat.clone();
           copy.vertexColors = true;
@@ -235,11 +274,13 @@ export class GLTFLoader {
       seen.add(i);
       const n = json.nodes[i],
         parts =
-          meshes[n.mesh]?.map(([geometry, material], j) => {
+          meshes[n.mesh]?.map(([geometry, material, mode], j) => {
             const part =
-              n.skin == null
-                ? new Mesh(geometry, material)
-                : new SkinnedMesh(geometry, material);
+              mode === 1
+                ? new LineSegments(geometry, material)
+                : n.skin == null
+                  ? new Mesh(geometry, material)
+                  : new SkinnedMesh(geometry, material);
             if (n.skin != null) bindings.push([part, json.skins[n.skin]]);
             associations.set(part, { meshes: n.mesh, primitives: j });
             return part;

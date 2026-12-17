@@ -99,12 +99,65 @@ try {
     composer.render();
     if (gl.getError()) throw Error("Postprocessing GL error");
     for (const effect of post) effect.dispose();
+    // Model a bright planet next to a dark ship in a linear HDR frame.
+    const hdr = new T.WebGLRenderTarget(64, 64, { type: T.HalfFloatType });
+    const bloom = new T.UnrealBloomPass(new T.Vector2(64, 64), 0.3, 0.3, 0.85);
+    r.setRenderTarget(hdr);
+    gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 1]));
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 32, 64);
+    gl.clearBufferfv(gl.COLOR, 0, new Float32Array([500, 500, 500, 1]));
+    gl.disable(gl.SCISSOR_TEST);
+    bloom.render(r, null, hdr);
+    pass.renderToScreen = true;
+    pass.render(r, null, hdr);
+    const near = pixel(33, 32)[0],
+      far = pixel(62, 32)[0];
+    if (gl.getError() || near <= far || near > 78)
+      throw Error("HDR bloom lost contrast " + JSON.stringify({ near, far }));
+    hdr.dispose();
+    bloom.dispose();
     const cube = new T.WebGLCubeRenderTarget(16);
     const probe = new T.CubeCamera(0.1, 100, cube);
     const room = new T.RoomEnvironment();
     probe.update(r, room);
     if (r.getRenderTarget() !== null || gl.getError())
       throw Error("Cube rendering failed");
+    const pmrem = new T.PMREMGenerator(r);
+    pmrem.compileCubemapShader();
+    for (let face = 0; face < 6; face++) {
+      r.setRenderTarget(cube, face);
+      r.setClearColor(face === 4 ? 0xff0000 : 0x0000ff);
+      r.clear();
+    }
+    r.setRenderTarget(null);
+    const filtered = pmrem.fromCubemap(cube.texture);
+    if (pmrem.fromCubemap(cube.texture, filtered) !== filtered)
+      throw Error("Probe target was replaced");
+    scene.environment = filtered.texture;
+    const metal = new T.MeshStandardMaterial({
+      roughness: 0,
+      metalness: 1,
+      color: 0xffffff,
+    });
+    scene.children[0].material = metal;
+    r.setClearColor(0);
+    r.render(scene, cam);
+    const smooth = pixel(32, 32);
+    metal.roughness = 1;
+    r.render(scene, cam);
+    const rough = pixel(32, 32);
+    if (
+      gl.getError() ||
+      smooth[0] < 150 ||
+      rough[0] >= smooth[0] ||
+      rough[2] <= smooth[2]
+    )
+      throw Error(
+        "Unexpected probe pixels " + JSON.stringify({ smooth, rough }),
+      );
+    pmrem.dispose();
+    filtered.dispose();
     room.dispose();
     cube.dispose();
     output.dispose();

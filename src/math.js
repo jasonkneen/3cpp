@@ -1,5 +1,6 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 export const MathUtils = {
+  euclideanModulo: (n, m) => ((n % m) + m) % m,
   smootherstep(x, a, b) {
     const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
     return t * t * t * (t * (t * 6 - 15) + 10);
@@ -58,8 +59,40 @@ export class Vector2 {
   }
 }
 export class Vector3 {
+  setX(v) {
+    this.x = v;
+    return this;
+  }
+  setY(v) {
+    this.y = v;
+    return this;
+  }
+  setZ(v) {
+    this.z = v;
+    return this;
+  }
+  divide(v) {
+    return this.set(this.x / v.x, this.y / v.y, this.z / v.z);
+  }
+
+  getComponent(i) {
+    if (!Number.isInteger(i) || i < 0 || i > 2) throw RangeError("Bad axis");
+    return this["xyz"[i]];
+  }
+  setComponent(i, v) {
+    if (!Number.isInteger(i) || i < 0 || i > 2) throw RangeError("Bad axis");
+    this["xyz"[i]] = v;
+    return this;
+  }
+
   applyEuler(e) {
     return this.applyQuaternion(new Quaternion().setFromEuler(e));
+  }
+  clampLength(min, max) {
+    const length = this.length();
+    return this.multiplyScalar(
+      MathUtils.clamp(length, min, max) / (length || 1),
+    );
   }
   setLength(n) {
     return this.normalize().multiplyScalar(n);
@@ -196,6 +229,14 @@ export class Vector3 {
   fromBufferAttribute(a, i) {
     return this.set(a.getX(i), a.getY(i), a.getZ(i));
   }
+  setFromMatrixScale(m) {
+    const e = m.elements;
+    return this.set(
+      Math.hypot(e[0], e[1], e[2]),
+      Math.hypot(e[4], e[5], e[6]),
+      Math.hypot(e[8], e[9], e[10]),
+    );
+  }
   setFromMatrixPosition(m) {
     return this.fromArray(m.elements, 12);
   }
@@ -224,6 +265,10 @@ export class Quaternion {
   }
   dot(q) {
     return this.x * q.x + this.y * q.y + this.z * q.z + this.w * q.w;
+  }
+  rotateTowards(q, step) {
+    const angle = this.angleTo(q);
+    return angle ? this.slerp(q, Math.min(1, step / angle)) : this;
   }
   angleTo(q) {
     return 2 * Math.acos(Math.min(1, Math.abs(this.dot(q))));
@@ -355,6 +400,36 @@ export class Matrix3 {
   }
 }
 export class Matrix4 {
+  equals(m) {
+    return mat4.exactEquals(this.elements, m.elements);
+  }
+
+  set(...entries) {
+    for (let i = 0; i < 16; i++)
+      this.elements[(i % 4) * 4 + (i >> 2)] = entries[i];
+    return this;
+  }
+  scale(v) {
+    mat4.scale(this.elements, this.elements, v.toArray());
+    return this;
+  }
+
+  makeRotationFromEuler(e) {
+    return this.makeRotationFromQuaternion(new Quaternion().setFromEuler(e));
+  }
+  makeRotationFromQuaternion(q) {
+    mat4.fromQuat(this.elements, q.toArray());
+    return this;
+  }
+
+  getMaxScaleOnAxis() {
+    const e = this.elements;
+    return Math.max(
+      Math.hypot(e[0], e[1], e[2]),
+      Math.hypot(e[4], e[5], e[6]),
+      Math.hypot(e[8], e[9], e[10]),
+    );
+  }
   makeRotationX(angle) {
     mat4.fromXRotation(this.elements, angle);
     return this;
@@ -387,6 +462,22 @@ export class Matrix4 {
   clone() {
     return new Matrix4().copy(this);
   }
+  lookAt(eye, target, up) {
+    const z = new Vector3().subVectors(eye, target);
+    if (!z.lengthSq()) z.z = 1;
+    z.normalize();
+    const x = new Vector3().crossVectors(up, z);
+    if (!x.lengthSq()) {
+      if (Math.abs(up.z) === 1) z.x += 0.0001;
+      else z.z += 0.0001;
+      x.crossVectors(up, z.normalize());
+    }
+    x.normalize();
+    const y = new Vector3().crossVectors(z, x);
+    for (const [axis, v] of [x, y, z].entries())
+      v.toArray(this.elements, axis * 4);
+    return this;
+  }
   makeBasis(a, b, c) {
     this.identity();
     a.toArray(this.elements, 0);
@@ -414,6 +505,13 @@ export class Matrix4 {
   }
   premultiply(a) {
     return this.multiplyMatrices(a, this);
+  }
+  setPosition(x, y, z) {
+    if (x.isVector3) ({ x, y, z } = x);
+    this.elements[12] = x;
+    this.elements[13] = y;
+    this.elements[14] = z;
+    return this;
   }
   setFromMatrix3(m) {
     this.identity();
@@ -456,6 +554,13 @@ const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const gamma = (x) =>
   x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
 export class Color {
+  sub(c) {
+    return this.setRGB(
+      Math.max(0, this.r - c.r),
+      Math.max(0, this.g - c.g),
+      Math.max(0, this.b - c.b),
+    );
+  }
   setScalar(x) {
     return this.setRGB(x, x, x);
   }
@@ -546,21 +651,39 @@ export class Color {
     return a;
   }
 }
+export class Plane {
+  constructor(normal = new Vector3(1, 0, 0), constant = 0) {
+    Object.assign(this, { normal, constant });
+  }
+  set(n, c) {
+    this.normal.copy(n);
+    this.constant = c;
+    return this;
+  }
+  setFromNormalAndCoplanarPoint(n, p) {
+    return this.set(n, -n.dot(p));
+  }
+  distanceToPoint(p) {
+    return this.normal.dot(p) + this.constant;
+  }
+  projectPoint(p, out) {
+    return out.copy(p).addScaledVector(this.normal, -this.distanceToPoint(p));
+  }
+}
 export class Frustum {
   setFromProjectionMatrix(m) {
     const e = m.elements;
     this.planes = [0, 1, 2].flatMap((row) =>
       [-1, 1].map((sign) => {
         const p = [0, 4, 8, 12].map((i) => e[i + 3] + sign * e[i + row]);
-        return p.map((n) => n / Math.hypot(...p.slice(0, 3)));
+        const length = Math.hypot(p[0], p[1], p[2]);
+        return new Plane(new Vector3(...p).divideScalar(length), p[3] / length);
       }),
     );
     return this;
   }
   intersectsSphere({ center: p, radius: r }) {
-    return this.planes.every(
-      ([a, b, c, d]) => a * p.x + b * p.y + c * p.z + d >= -r,
-    );
+    return this.planes.every((plane) => plane.distanceToPoint(p) >= -r);
   }
   intersectsObject(o) {
     const obj = o.isInstancedMesh ? o : o.geometry;
@@ -568,8 +691,6 @@ export class Frustum {
     const { center, radius } = obj.boundingSphere;
     const p = center.clone().applyMatrix4(o.matrixWorld),
       r = radius * Math.max(...mat4.getScaling([], o.matrixWorld.elements));
-    return this.planes.every(
-      ([a, b, c, d]) => a * p.x + b * p.y + c * p.z + d >= -r,
-    );
+    return this.planes.every((plane) => plane.distanceToPoint(p) >= -r);
   }
 }

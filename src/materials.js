@@ -7,7 +7,7 @@ layout(location=2) in vec3 tint;
 layout(location=3) in vec2 uv;
 #include <common>
 void main(){
- vec3 transformed=position;
+ #include <beginnormal_vertex>
  #include <uv_vertex>
  #include <begin_vertex>
  #include <project_vertex>
@@ -30,8 +30,9 @@ vec3 specularBRDF(vec3 f0,float rough,float nl,float nv,float nh,float vh){
  return fresnel*visibility*distribution;
 }
 void main(){
+ #include <logdepthbuf_fragment>
  vec4 diffuseColor=materialColor*vec4(vertexTint,1.)*texture(baseMap,baseUV);
- float roughnessFactor=emission.w;
+ #include <map_fragment>
  float metalnessFactor=ambient.w;
  vec3 totalEmissiveRadiance=emission.rgb;
  vec3 normal=normalize(viewNormal)*(gl_FrontFacing?1.:-1.);
@@ -54,7 +55,11 @@ void main(){
    vec3 spec=specularBRDF(f0,rough,nl,nv,nh,vh);
    if(direction.w==2.)spec=vec3(0.);
    vec3 albedo=rgb*(1.-metalnessFactor);
-   rgb=rgb*(1.-metalnessFactor)*(ambient.rgb*indirectAO+sun.rgb*nl)+spec*sun.rgb*nl+totalEmissiveRadiance;
+   struct ReflectedLight {vec3 directSpecular;vec3 indirectSpecular;vec3 indirectDiffuse;};
+   ReflectedLight reflectedLight=ReflectedLight(spec,vec3(1.),vec3(1.));
+   #include <aomap_fragment>
+   spec=reflectedLight.directSpecular;
+   rgb=rgb*(1.-metalnessFactor)*(ambient.rgb*indirectAO*reflectedLight.indirectDiffuse+sun.rgb*nl)+spec*sun.rgb*nl+totalEmissiveRadiance;
    for(int i=0;i<int(coating.w);i++){
      int k=i*4;
      vec4 source=lights[k], power=lights[k+1], axis=lights[k+2], params=lights[k+3];
@@ -68,6 +73,7 @@ void main(){
      float atten=1./max(pow(dist,params.y),.01);
      if(power.w>0.)atten*=pow(max(0.,1.-pow(dist/power.w,4.)),2.);
      if(source.w==2.)atten*=smoothstep(axis.w,params.x,dot(l,axis.xyz));
+     if(source.w==3.){l=source.xyz;atten=1.;}
      float cosine=max(dot(normal,l),0.);
      vec3 halfV=normalize(l+V);
      vec3 highlight=direction.w==2.?vec3(0.):specularBRDF(f0,rough,cosine,nv,max(0.,dot(normal,halfV)),max(0.,dot(V,halfV)));
@@ -90,7 +96,7 @@ const projection = `
  vec4 mv=modelView*vec4(transformed,1.);
  gl_Position=projection*mv;
  gl_PointSize=options.w;
- viewNormal=mat3(normalMatrix)*normal;
+ viewNormal=mat3(normalMatrix)*objectNormal;
  vViewPosition=-mv.xyz;
  vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
  baseUV=vMapUv;`;
@@ -105,7 +111,7 @@ function sources(shader, metal) {
  vec4 materialColor,emission,ambient,sun,direction,fog,options,coating;
  mat4 modelMatrix;
  vec4 extra[8];
- vec4 lights[32];
+ ${metal ? "vec4 lights[32];" : "vec4 reserved[32];"}
 };\n`;
   const attributes = [];
   const varyings = new Map(),
@@ -124,6 +130,57 @@ function sources(shader, metal) {
         ";"
       );
     }
+    if (!shader.custom)
+      text = text.replace(/\bnormalMatrix\b/g, "mat3(normalMatrix)");
+    const log = shader.logDepth && !metal;
+    if (!vert && text.includes("#include <colorspace_fragment>")) {
+      text =
+        fragment.slice(
+          fragment.indexOf("vec3 toSRGB"),
+          fragment.indexOf("// Correlated"),
+        ) +
+        text.replaceAll(
+          "#include <colorspace_fragment>",
+          "if(sun.w<2.)gl_FragColor.rgb=toSRGB(gl_FragColor.rgb);",
+        );
+    }
+    if (!vert && text.includes("#include <tonemapping_fragment>")) {
+      text =
+        `uniform float toneMappingExposure;
+      vec3 filmic(vec3 c){
+        c=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777)*c*(toneMappingExposure/.6);
+        c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.432951)+.238081);
+        return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c,0.,1.);
+      }\n` +
+        text.replaceAll(
+          "#include <tonemapping_fragment>",
+          "if(sun.w<2.)gl_FragColor.rgb=filmic(gl_FragColor.rgb);",
+        );
+    }
+    const depthWrite =
+      "gl_FragDepth=isOrthographic?gl_FragCoord.z:log2(max(1.e-6,vFragDepth))*logDepthBufFC*.5;";
+    text = text
+      .replace(
+        /#include <logdepthbuf_pars_vertex>/g,
+        log ? "varying float vFragDepth;" : "",
+      )
+      .replace(
+        /#include <logdepthbuf_pars_fragment>/g,
+        log ? "varying float vFragDepth; uniform float logDepthBufFC;" : "",
+      )
+      .replace(
+        /#include <logdepthbuf_vertex>/g,
+        log ? "vFragDepth=1.+gl_Position.w;" : "",
+      )
+      .replace(/#include <logdepthbuf_fragment>/g, log ? depthWrite : "");
+    if (log && !shader.custom)
+      text = vert
+        ? "varying float vFragDepth;\n" +
+          text.replace(
+            "#include <project_vertex>",
+            "#include <project_vertex>\nvFragDepth=1.+gl_Position.w;",
+          )
+        : "varying float vFragDepth; uniform float logDepthBufFC;\n" + text;
     const shared = shader.custom
       ? ""
       : ["viewNormal", "vViewPosition", "vertexTint", "baseUV"]
@@ -141,6 +198,16 @@ function sources(shader, metal) {
             size = type === "float" ? 1 : Number(type[3]);
           if (slot >= 32) throw Error("Too many instanced attributes");
           attributes.push({ name, size });
+          if (!metal)
+            return (
+              "layout(location=" +
+              (4 + slot) +
+              ") in " +
+              type +
+              " " +
+              name +
+              ";"
+            );
           return (
             "\n#define " +
             name +
@@ -168,6 +235,7 @@ function sources(shader, metal) {
             /uniform\s+sampler2D\s+tDiffuse\s*;/g,
             "\n#define tDiffuse baseMap\n",
           )
+          .replace(/\bnormalMatrix\b/g, "mat3(normalMatrix)")
           .replace(/\bprojectionMatrix\b/g, "projection")
           .replace(/\bmodelViewMatrix\b/g, "modelView")
           .replace(/\bgl_FragColor\b/g, "resultColor")
@@ -177,39 +245,53 @@ function sources(shader, metal) {
           text.replace(/void\s+main\s*\(/, "void userMain(") +
           "\nvoid main(){userMain();gl_Position.z=.5*(gl_Position.z+gl_Position.w);}";
     }
+    text = text
+      .replace(/\btexture2D\b/g, "texture")
+      .replace(/\btextureCube\b/g, "texture");
     let body = text.replace(
-      /varying\s+(vec[234]|float)\s+([^;]+);/g,
+      /varying\s+(vec[234]|mat[234]|float)\s+([^;]+);/g,
       (_, type, names) =>
         names
           .split(",")
           .map((name) => varying(type, name.trim()))
           .join("\n"),
     );
-    body = body.replace(
-      /uniform\s+(float|vec[234])\s+(\w+)\s*;/g,
-      (_, type, name) => {
-        if (!uniforms.has(name))
-          uniforms.set(name, {
-            index: uniforms.size,
-            type,
-            ref: shader.uniforms[name],
-          });
-        const u = uniforms.get(name);
-        if (!u.ref || u.index >= 8 || u.type !== type)
-          throw Error("Unsupported shader uniform " + name);
-        return (
-          "\n#define " +
-          name +
-          " extra[" +
-          u.index +
-          "]." +
-          "xyzw".slice(0, type === "float" ? 1 : Number(type[3])) +
-          "\n"
-        );
-      },
-    );
+    if (metal)
+      body = body.replace(
+        /uniform\s+(float|vec[234])\s+(\w+)\s*;/g,
+        (_, type, name) => {
+          if (!uniforms.has(name))
+            uniforms.set(name, {
+              index: uniforms.size,
+              type,
+              ref: shader.uniforms[name],
+            });
+          const u = uniforms.get(name);
+          if (!u.ref || u.index >= 8 || u.type !== type)
+            throw Error("Unsupported shader uniform " + name);
+          return (
+            "\n#define " +
+            name +
+            " extra[" +
+            u.index +
+            "]." +
+            "xyzw".slice(0, type === "float" ? 1 : Number(type[3])) +
+            "\n"
+          );
+        },
+      );
     return (
       header +
+      (metal
+        ? ""
+        : "layout(std140) uniform LocalLights {vec4 lights[1024];};\n") +
+      (metal
+        ? ""
+        : "precision highp sampler3D;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
+          (log ? "#define USE_LOGDEPTHBUF\n" : "")) +
+      (metal
+        ? ""
+        : "uniform mat4 viewMatrix;\nuniform vec3 cameraPosition;\nuniform bool isOrthographic;\n") +
       shared +
       "\n" +
       sampler +
@@ -239,6 +321,7 @@ export const mapSlots = [
   "metalnessMap",
   "aoMap",
   "normalMap",
+  "specularGlossinessMap",
 ];
 function mappedFragment(source, units, flat) {
   let header = "uniform highp vec3 mapStrength;\n",
@@ -257,6 +340,13 @@ function mappedFragment(source, units, flat) {
   if (flat)
     shading +=
       "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
+  if (units[5] >= 0)
+    shading +=
+      "specularFactor*=texel" +
+      units[5] +
+      ".rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel" +
+      units[5] +
+      ".a;\n";
   if (units[1] >= 0) shading += "roughnessFactor*=texel" + units[1] + ".g;\n";
   if (units[2] >= 0) shading += "metalnessFactor*=texel" + units[2] + ".b;\n";
   if (units[3] >= 0)
@@ -308,7 +398,32 @@ export function materialPrograms(backend) {
           "#include <color_fragment>",
           "if(mod(baseUV.x*extra[0].x,extra[0].y+extra[0].z)>extra[0].y)discard;",
         );
+      if (material.isSpecularGlossiness) {
+        shader.uniforms.sgColor = { value: material.specularColor };
+        shader.fragmentShader =
+          "uniform vec3 sgColor;\n" +
+          shader.fragmentShader
+            .replace(
+              "float indirectAO=",
+              "vec3 specularFactor=sgColor;float indirectAO=",
+            )
+            .replace(
+              "vec3 f0=mix(vec3(coating.x),rgb,metalnessFactor);",
+              "vec3 f0=specularFactor;metalnessFactor=max(max(f0.r,f0.g),f0.b);",
+            );
+      }
       material.onBeforeCompile(shader, renderer);
+      shader.logDepth = renderer.capabilities.logarithmicDepthBuffer;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <begin_vertex>", "vec3 transformed=position;")
+        .replace("#include <beginnormal_vertex>", "vec3 objectNormal=normal;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <map_fragment>", "")
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "float roughnessFactor=emission.w;",
+        )
+        .replace("#include <aomap_fragment>", "");
       shader.custom =
         material.isShaderMaterial ||
         !shader.vertexShader.includes("#include <project_vertex>");
@@ -328,18 +443,95 @@ export function materialPrograms(backend) {
           );
         else units = undefined;
       }
-      const { vs, fs, uniforms, attributes } = sources(
+      let { vs, fs, uniforms, attributes } = sources(
         shader,
         backend.name === "Metal",
       );
+      if (backend.shadow && !shader.custom && !material.isMeshBasicMaterial) {
+        fs = fs
+          .replace(
+            "void main(){",
+            `uniform highp sampler2D sunDepth;
+uniform mat4 sunMatrix;
+uniform vec4 sunParams;
+float shadowVisibility(vec3 pos,vec3 N){
+  if(sunParams.x<=0.)return 1.;
+  vec3 uvw=(sunMatrix*vec4(pos+N*sunParams.z,1.)).xyz*.5+.5;
+  if(any(lessThan(uvw,vec3(0.)))||any(greaterThan(uvw,vec3(1.))))return 1.;
+  vec2 texel=sunParams.w/vec2(textureSize(sunDepth,0));
+  float s=0.;
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+    s+=step(uvw.z+sunParams.y,texture(sunDepth,uvw.xy+vec2(i,j)*texel).r);
+  }
+  return mix(1.,s/9.,sunParams.x);
+}
+void main(){`,
+          )
+          .replace(
+            "vec3 spec=specularBRDF",
+            "nl*=shadowVisibility(-vViewPosition,geometryNormal);\nvec3 spec=specularBRDF",
+          );
+      }
+      if (
+        backend.environment &&
+        material.isMeshStandardMaterial &&
+        !shader.custom
+      ) {
+        fs = fs
+          .replace(
+            "void main(){",
+            `uniform highp samplerCube probeMap;
+uniform vec2 probeParams;
+uniform mat4 probeView;
+void main(){`,
+          )
+          .replace(
+            "spec*sun.rgb*nl+totalEmissiveRadiance;",
+            `spec*sun.rgb*nl+totalEmissiveRadiance;
+   if(probeParams.y>0.){
+     mat3 world=transpose(mat3(probeView));
+     vec3 R=world*reflect(-V,normal);
+     vec3 reflected=textureLod(probeMap,R,rough*probeParams.x).rgb;
+     vec3 irradiance=textureLod(probeMap,world*normal,probeParams.x).rgb;
+     vec4 coeff=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+     float v=min(coeff.x*coeff.x,exp2(-9.28*nv))*coeff.x+coeff.y;
+     vec2 ab=vec2(-1.04,1.04)*v+coeff.zw;
+     vec3 specWeight=f0*ab.x+ab.y;
+     rgb+=probeParams.y*indirectAO*(albedo*irradiance*reflectedLight.indirectDiffuse*(1.-specWeight)+reflected*specWeight*reflectedLight.indirectSpecular);
+   }`,
+          );
+      }
       const key = vs + "\n" + fs;
       let id = variants.get(key);
       if (id === undefined) {
         id = variants.size;
         backend.compile(id, vs, fs);
         variants.set(key, id);
+        const program = backend.programHandle?.(id);
+        const ext =
+          program && renderer.extensions.get("KHR_parallel_shader_compile");
+        renderer.info.programs.push({
+          id,
+          program,
+          isReady: () =>
+            !ext ||
+            renderer
+              .getContext()
+              .getProgramParameter(program, ext.COMPLETION_STATUS_KHR),
+        });
       }
-      entry = { version: material.version, id, uniforms, attributes, units };
+      entry = {
+        version: material.version,
+        id,
+        uniforms,
+        attributes,
+        units,
+        values: shader.uniforms,
+      };
+      Object.assign(renderer.properties.get(material), {
+        currentProgram: renderer.info.programs[id],
+        uniforms: shader.uniforms,
+      });
       cache.set(material, entry);
     }
     for (const { index, ref, type } of entry.uniforms) {

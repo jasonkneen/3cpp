@@ -37,6 +37,10 @@ export class BufferAttribute {
       count: array.length / itemSize,
     });
   }
+  onUpload(fn) {
+    this.onUploadCallback = fn;
+    return this;
+  }
   setUsage(u) {
     this.usage = u;
     return this;
@@ -45,7 +49,21 @@ export class BufferAttribute {
     if (v) this.version++;
   }
   getComponent(i, j) {
-    return this.array[i * this.itemSize + j];
+    const value = this.array[i * this.itemSize + j];
+    if (
+      !this.normalized ||
+      this.array instanceof Float32Array ||
+      this.array instanceof Float64Array
+    )
+      return value;
+    const signed =
+      this.array instanceof Int8Array ||
+      this.array instanceof Int16Array ||
+      this.array instanceof Int32Array;
+    return Math.max(
+      -1,
+      value / (2 ** (8 * this.array.BYTES_PER_ELEMENT - Number(signed)) - 1),
+    );
   }
   getX(i) {
     return this.getComponent(i, 0);
@@ -96,6 +114,7 @@ export class InstancedBufferAttribute extends BufferAttribute {
   isInstancedBufferAttribute = true;
 }
 export class BufferGeometry extends Events {
+  morphAttributes = {};
   applyQuaternion(q) {
     return this.applyMatrix4(
       new Matrix4().compose(new Vector3(), q, new Vector3(1, 1, 1)),
@@ -300,8 +319,15 @@ export function mergeGeometries(gs, useGroups = false) {
   return g;
 }
 export class PlaneGeometry extends BufferGeometry {
+  type = "PlaneGeometry";
   constructor(w = 1, h = 1) {
     super();
+    this.parameters = {
+      width: w,
+      height: h,
+      widthSegments: 1,
+      heightSegments: 1,
+    };
     this.build(
       [-w / 2, h / 2, 0, w / 2, h / 2, 0, -w / 2, -h / 2, 0, w / 2, -h / 2, 0],
       [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
@@ -311,8 +337,17 @@ export class PlaneGeometry extends BufferGeometry {
   }
 }
 export class BoxGeometry extends BufferGeometry {
+  type = "BoxGeometry";
   constructor(w = 1, h = 1, d = 1) {
     super();
+    this.parameters = {
+      width: w,
+      height: h,
+      depth: d,
+      widthSegments: 1,
+      heightSegments: 1,
+      depthSegments: 1,
+    };
     this.box([w, h, d], 0, 1);
   }
   box(dim, r, steps) {
@@ -373,6 +408,7 @@ export class RoundedBoxGeometry extends BoxGeometry {
   }
 }
 export class CylinderGeometry extends BufferGeometry {
+  type = "CylinderGeometry";
   constructor(
     top = 1,
     bottom = 1,
@@ -382,6 +418,16 @@ export class CylinderGeometry extends BufferGeometry {
     open = false,
   ) {
     super();
+    this.parameters = {
+      height: h,
+      radiusTop: top,
+      radiusBottom: bottom,
+      radialSegments: segments,
+      heightSegments: rows,
+      openEnded: open,
+      thetaStart: 0,
+      thetaLength: tau,
+    };
     const p = [],
       n = [],
       uv = [],
@@ -486,8 +532,10 @@ export class CapsuleGeometry extends LatheGeometry {
   }
 }
 export class SphereGeometry extends BufferGeometry {
+  type = "SphereGeometry";
   constructor(r = 1, w = 32, h = 16) {
     super();
+    this.parameters = { radius: r, widthSegments: w, heightSegments: h };
     const p = [],
       n = [],
       uv = [],
@@ -516,6 +564,7 @@ export class SphereGeometry extends BufferGeometry {
   }
 }
 export class TorusGeometry extends BufferGeometry {
+  type = "TorusGeometry";
   constructor(r = 1, t = 0.4, rows = 12, cols = 48, arc = tau) {
     super();
     const p = [],
@@ -1086,9 +1135,42 @@ export class CatmullRomCurve3 {
       .subVectors(this.getPoint(t + 0.0001), this.getPoint(t - 0.0001))
       .normalize();
   }
+  getLengths(n = this.arcLengthDivisions ?? 200) {
+    if (!this.needsUpdate && this._lengths?.length === n + 1)
+      return this._lengths;
+    const points = this.getPoints(n),
+      lengths = [0];
+    for (let i = 1; i <= n; i++)
+      lengths.push(lengths[i - 1] + points[i].distanceTo(points[i - 1]));
+    this.needsUpdate = false;
+    return (this._lengths = lengths);
+  }
+  updateArcLengths() {
+    this.needsUpdate = true;
+    this.getLengths();
+  }
   getLength() {
-    const p = this.getPoints(200);
-    return p.slice(1).reduce((s, v, i) => s + v.distanceTo(p[i]), 0);
+    return this.getLengths().at(-1);
+  }
+  getUtoTmapping(u, distance) {
+    const a = this.getLengths(),
+      d = distance ?? u * a.at(-1);
+    if (d <= 0) return 0;
+    if (d >= a.at(-1)) return 1;
+    let lo = 0,
+      hi = a.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (a[mid] <= d) lo = mid;
+      else hi = mid;
+    }
+    return (lo + (d - a[lo]) / (a[hi] - a[lo])) / (a.length - 1);
+  }
+  getPointAt(u, out) {
+    return this.getPoint(this.getUtoTmapping(u), out);
+  }
+  getTangentAt(u, out) {
+    return this.getTangent(this.getUtoTmapping(u), out);
   }
 }
 export class TubeGeometry extends BufferGeometry {

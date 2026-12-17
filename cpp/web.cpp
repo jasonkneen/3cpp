@@ -10,6 +10,7 @@ using namespace cpp3;
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
+  GLuint extra[12]{};
 };
 struct Context {
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = 0;
@@ -90,7 +91,9 @@ API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
     return 0;
   }
   glUseProgram(p);
-  glUniformBlockBinding(p, glGetUniformBlockIndex(p, "Draw"), 0);
+  const auto block = glGetUniformBlockIndex(p, "Draw");
+  if (block != GL_INVALID_INDEX)
+    glUniformBlockBinding(p, block, 0);
   return 1;
 }
 API void begin(int w, int h, float r, float g, float b, float a) {
@@ -219,6 +222,26 @@ API int uploadPlanes(unsigned id, unsigned n, const float *position,
   return indices.size();
 }
 
+API bool attribute(unsigned id, unsigned slot, unsigned width,
+                   const float *data, unsigned count) {
+  if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
+    return false;
+  auto &m = current->meshes.at(id);
+  glBindVertexArray(m.vao);
+  auto &vbo = m.extra[slot];
+  if (!data) {
+    glDisableVertexAttribArray(4 + slot);
+    return true;
+  }
+  if (!vbo)
+    glGenBuffers(1, &vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+  glBufferData(GL_ARRAY_BUFFER, width * count * sizeof(float), data,
+               GL_STATIC_DRAW);
+  glEnableVertexAttribArray(slot + 4);
+  glVertexAttribPointer(slot + 4, width, GL_FLOAT, GL_FALSE, 0, nullptr);
+  return true;
+}
 API void draw(unsigned key, unsigned id, unsigned tex, const Draw *d,
               unsigned flags, unsigned mode, unsigned start, unsigned n) {
   auto &m = current->meshes[id];
@@ -229,7 +252,7 @@ API void draw(unsigned key, unsigned id, unsigned tex, const Draw *d,
   glUseProgram(current->programs.at(key));
   glBindBuffer(GL_UNIFORM_BUFFER, current->ubo);
   glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(Draw), d);
-  glBindTexture(GL_TEXTURE_2D, current->textures[tex]);
+  if (tex != ~0u) glBindTexture(GL_TEXTURE_2D, current->textures[tex]);
   glBindVertexArray(m.vao);
   if (flags & Additive) {
     glEnable(GL_BLEND);
@@ -261,6 +284,7 @@ API void release(unsigned id, int texture) {
     current->textures.erase(id);
   } else {
     auto &m = current->meshes[id];
+    glDeleteBuffers(12, m.extra);
     glDeleteVertexArrays(1, &m.vao);
     glDeleteBuffers(1, &m.vbo);
     glDeleteBuffers(1, &m.ibo);
@@ -343,4 +367,100 @@ API float fromHalf(unsigned value) {
     bits.u |=
         ((exponent == 31 ? 255 : exponent + 112) << 23) | (fraction << 13);
   return bits.f;
+}
+
+// Convolve the captured scene into a separate mip chain. Each mip encodes
+// roughness linearly. Never read from a face attached to the draw buffer.
+constexpr GLuint probeKey = ~0u;
+API bool compileProbe() {
+  if (current->programs.count(probeKey))
+    return true;
+  const char *vs = R"(#version 300 es
+out vec2 uv;
+void main(){
+  uv=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+  gl_Position=vec4(uv,0.,1.);
+})";
+  const char *fs = R"(#version 300 es
+precision highp float;
+precision highp int;
+uniform highp samplerCube source;
+uniform int face;
+uniform float rough;
+in vec2 uv;
+out vec4 color;
+void main(){
+  vec3 n=normalize(face==0?vec3(1.,-uv.y,-uv.x):
+    face==1?vec3(-1.,-uv.y,uv.x):
+    face==2?vec3(uv.x,1.,uv.y):
+    face==3?vec3(uv.x,-1.,-uv.y):
+    face==4?vec3(uv.x,-uv.y,1.):vec3(-uv.x,-uv.y,-1.));
+  if(rough==0.){color=textureLod(source,n,0.);return;}
+  vec3 x=normalize(cross(abs(n.z)<.999?vec3(0,0,1):vec3(1,0,0),n));
+  vec3 y=cross(n,x);
+  float a=rough*rough;
+  vec3 sum=vec3(0);
+  float weight=0.;
+  // Hammersley sequence, importance sampled GGX half-vectors.
+  for(int i=0;i<128;i++){
+    int k=i;
+    float v=0.;
+    for(int j=0;j<7;j++){v+=float(k&1)/float(2<<j);k>>=1;}
+    float phi=6.28318530718*v;
+    float u=(float(i)+.5)/128.;
+    float c=sqrt((1.-u)/(1.+(a*a-1.)*u));
+    vec3 h=n*c+(x*cos(phi)+y*sin(phi))*sqrt(max(0.,1.-c*c));
+    vec3 l=reflect(-n,h);
+    float w=max(0.,dot(l,n));
+    sum+=w*textureLod(source,l,0.).rgb;
+    weight+=w;
+  }
+  color=vec4(sum/weight,1.);
+})";
+  if (compileProgram(probeKey, vs, fs))
+    return true;
+  current->programs.erase(probeKey);
+  return false;
+}
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
+  if (!compileProbe() || src == dst || !current->textures.count(src) ||
+      !current->textures.count(dst))
+    return false;
+  auto p = current->programs.at(probeKey);
+  glUseProgram(p);
+  glBindVertexArray(0);
+  glActiveTexture(GL_TEXTURE0);
+  auto out = current->textures.at(dst);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, out);
+  glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
+                  GL_LINEAR_MIPMAP_LINEAR);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, current->textures.at(src));
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_BLEND);
+  glDisable(GL_SCISSOR_TEST);
+  auto face = glGetUniformLocation(p, "face"),
+       rough = glGetUniformLocation(p, "rough");
+  GLuint fb;
+  glGenFramebuffers(1, &fb);
+  glBindFramebuffer(GL_FRAMEBUFFER, fb);
+  bool ok = true;
+  for (int level = 0; level <= levels && ok; level++) {
+    glViewport(0, 0, size >> level, size >> level);
+    glUniform1f(rough, float(level) / std::max(1, levels));
+    for (int f = 0; f < 6; f++) {
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                             GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, out, level);
+      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        ok = false;
+        break;
+      }
+      glUniform1i(face, f);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+  }
+  glDeleteFramebuffers(1, &fb);
+  glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+  return ok;
 }

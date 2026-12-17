@@ -169,9 +169,57 @@ function prefilter(w, h, sample) {
   target.texture.needsUpdate = true;
   return target;
 }
+export class WebGLCubeRenderTarget extends WebGLRenderTarget {
+  isWebGLCubeRenderTarget = true;
+  constructor(size = 1, options = {}) {
+    super(size, size, options);
+    Object.assign(this.texture, {
+      isCubeTexture: true,
+      mapping: 301,
+      image: Array.from({ length: 6 }, () => ({ width: size, height: size })),
+    });
+  }
+  setSize(size) {
+    super.setSize(size, size);
+    for (const face of this.texture.image)
+      Object.assign(face, { width: size, height: size });
+  }
+}
 export class PMREMGenerator {
   constructor(renderer) {
     this.renderer = renderer;
+  }
+  compileCubemapShader() {
+    this.renderer.backend.compileProbe();
+  }
+  fromCubemap(texture, target) {
+    if (!texture?.isCubeTexture || !texture.isRenderTargetTexture)
+      throw Error("Expected a captured cube map");
+    const size = texture.image[0].width,
+      r = this.renderer;
+    target ??= new WebGLCubeRenderTarget(size, {
+      type: texture.type,
+      depthBuffer: false,
+    });
+    if (
+      !target.isWebGLCubeRenderTarget ||
+      target.texture === texture ||
+      target.width !== size
+    )
+      throw Error("Incompatible reflection target");
+    const previous = r.getRenderTarget(),
+      face = r.getActiveCubeFace();
+    const levels = Math.floor(Math.log2(size));
+    const src = r._map(texture);
+    try {
+      r.setRenderTarget(target);
+      r.setRenderTarget(null);
+      r.backend.filterProbe(src, r._map(target.texture), size, levels);
+      target.texture.probeLevels = levels;
+      return target;
+    } finally {
+      r.setRenderTarget(previous, face);
+    }
   }
   fromEquirectangular(texture) {
     const { data, width: w, height: h } = texture.image;

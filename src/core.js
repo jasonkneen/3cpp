@@ -42,13 +42,25 @@ reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapInt
 `,
 };
 export class Euler {
-  setFromRotationMatrix(m, order = "XYZ") {
-    if (order !== "XYZ") throw Error("Only XYZ Euler extraction supported");
-    const e = m.elements,
-      y = Math.asin(Math.max(-1, Math.min(1, e[8])));
-    return Math.abs(e[8]) < 0.9999999
-      ? this.set(Math.atan2(-e[9], e[10]), y, Math.atan2(-e[4], e[0]), order)
-      : this.set(Math.atan2(e[6], e[5]), y, 0, order);
+  setFromQuaternion(q, order = this.order) {
+    return this.setFromRotationMatrix(
+      new Matrix4().makeRotationFromQuaternion(q),
+      order,
+    );
+  }
+  setFromRotationMatrix(m, order = this.order) {
+    const [i, j, k] = [...order].map((axis) => "XYZ".indexOf(axis));
+    if (new Set([i, j, k]).size !== 3 || ![i, j, k].every((v) => v >= 0))
+      throw RangeError("Invalid Euler order");
+    const sign = (i + 1) % 3 === j ? 1 : -1;
+    const at = (row, col) => m.elements[4 * col + row];
+    const angles = [0, 0, 0];
+    angles[j] = Math.asin(Math.max(-1, Math.min(1, sign * at(i, k))));
+    if (Math.abs(at(i, k)) < 0.9999999) {
+      angles[i] = Math.atan2(-sign * at(j, k), at(k, k));
+      angles[k] = Math.atan2(-sign * at(i, j), at(i, i));
+    } else angles[i] = Math.atan2(sign * at(k, j), at(j, j));
+    return this.set(...angles, order);
   }
   constructor(x = 0, y = 0, z = 0, order = "XYZ", q = new Quaternion()) {
     this.q = q;
@@ -105,6 +117,22 @@ export class Object3D extends Events {
       .normalize()
       .multiplyScalar(this.isCamera ? -1 : 1);
   }
+  translateOnAxis(axis, distance) {
+    this.position.addScaledVector(
+      axis.clone().applyQuaternion(this.quaternion),
+      distance,
+    );
+    return this;
+  }
+  translateX(distance) {
+    return this.translateOnAxis(new Vector3(1, 0, 0), distance);
+  }
+  translateY(distance) {
+    return this.translateOnAxis(new Vector3(0, 1, 0), distance);
+  }
+  translateZ(distance) {
+    return this.translateOnAxis(new Vector3(0, 0, 1), distance);
+  }
   rotateOnAxis(axis, angle) {
     this.quaternion.multiply(new Quaternion().setFromAxisAngle(axis, angle));
     return this;
@@ -128,6 +156,7 @@ export class Object3D extends Events {
   visible = true;
   renderOrder = 0;
   frustumCulled = true;
+  up = new Vector3(0, 1, 0);
   position = new Vector3();
   scale = new Vector3(1, 1, 1);
   quaternion = new Quaternion();
@@ -146,6 +175,7 @@ export class Object3D extends Events {
   }
   copy(source, recursive = true) {
     this.name = source.name;
+    this.up.copy(source.up);
     this.position.copy(source.position);
     this.rotation.copy(source.rotation);
     this.quaternion.copy(source.quaternion);
@@ -237,7 +267,7 @@ export class Object3D extends Events {
       m.elements,
       this.position.toArray(),
       target.toArray(),
-      [0, 1, 0],
+      this.up.toArray(),
     );
     m.decompose(new Vector3(), this.quaternion, new Vector3());
     return this;
@@ -559,6 +589,10 @@ export class Texture extends Events {
   center = new Vector2();
   userData = {};
   isTexture = true;
+  minFilter = LinearMipmapLinearFilter;
+  magFilter = LinearFilter;
+  wrapS = ClampToEdgeWrapping;
+  wrapT = ClampToEdgeWrapping;
   version = 0;
   format = RGBAFormat;
   type = UnsignedByteType;
@@ -577,8 +611,16 @@ export class Texture extends Events {
 }
 export class DataTexture extends Texture {
   flipY = false;
-  constructor(data, width, height) {
+  isDataTexture = true;
+  constructor(
+    data,
+    width,
+    height,
+    format = RGBAFormat,
+    type = UnsignedByteType,
+  ) {
     super({ data, width, height });
+    Object.assign(this, { format, type });
   }
 }
 export class CanvasTexture extends Texture {}

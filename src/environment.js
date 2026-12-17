@@ -10,7 +10,6 @@ import {
   PointLight,
   Scene,
 } from "./core.js";
-import { WebGLRenderTarget } from "./resources.js";
 
 // Room dimensions and light placements from the Space reference environment.
 // See THREE-LICENSE for the upstream scene data license.
@@ -71,22 +70,6 @@ export class RoomEnvironment extends Scene {
         owned.add(child.material);
       }
     for (const resource of owned) resource.dispose();
-  }
-}
-export class WebGLCubeRenderTarget extends WebGLRenderTarget {
-  isWebGLCubeRenderTarget = true;
-  constructor(size = 1, options = {}) {
-    super(size, size, options);
-    Object.assign(this.texture, {
-      isCubeTexture: true,
-      mapping: 301,
-      image: Array.from({ length: 6 }, () => ({ width: size, height: size })),
-    });
-  }
-  setSize(size) {
-    super.setSize(size, size);
-    for (const face of this.texture.image)
-      Object.assign(face, { width: size, height: size });
   }
 }
 export class CubeCamera extends Object3D {

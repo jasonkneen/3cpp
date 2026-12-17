@@ -324,8 +324,15 @@ export class UnrealBloomPass extends Pass {
  uniform float cutoff;
  void main(){
  vec4 texel = texture2D( tDiffuse, vUv );
- float luma=dot(texel.rgb,vec3(.2126,.7152,.0722));
- gl_FragColor=texel*smoothstep(cutoff,cutoff+.01,luma);
+ // Extract only excess luminance. Roll off HDR peaks before downsampling
+ // so a sunlit planet cannot flood all five blur levels.
+ vec3 color=clamp(texel.rgb,0.,65504.);
+ float luma=dot(color,vec3(.2126,.7152,.0722));
+ float knee=max(.001,.25*cutoff);
+ float soft=clamp(luma-cutoff+knee,0.,2.*knee);
+ float excess=max(luma-cutoff,soft*soft/(4.*knee));
+ float glow=excess/(1.+excess);
+ gl_FragColor=vec4(color*(glow/max(luma,.00001)),1.);
  }`,
     );
     this.combine = filter(
@@ -380,11 +387,10 @@ export class UnrealBloomPass extends Pass {
       r.setClearColor(old, alpha);
       this.renderTargetsVertical.forEach((target, i) => {
         const weight = 1 - i * 0.2;
-        factor
-          .copy(this.bloomTintColors[i])
-          .multiplyScalar(
-            this.strength * (weight + (1.2 - 2 * weight) * this.radius),
-          );
+        factor.copy(this.bloomTintColors[i]).multiplyScalar(
+          // Both radius endpoints sum to three. Keep total gain at strength.
+          (this.strength * (weight + (1.2 - 2 * weight) * this.radius)) / 3,
+        );
         draw(this.combine, target, composed);
       });
       factor.set(1, 1, 1);

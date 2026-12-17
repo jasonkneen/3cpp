@@ -42,7 +42,7 @@ Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare i
 - Selected `onBeforeCompile` hooks for vertex positions, UVs, color, normal, roughness, metalness and emission. Up to eight extra float or vector uniforms per variant. Hooks that require other chunks or defines may not work.
 - RGBA8 DataTexture maps, plus browser images readable by a 2D canvas. Sampling currently uses linear filtering and clamp-to-edge. Set `needsUpdate` after changing buffer or texture data.
 - Native supports one renderer and a minimal animation loop. It lacks browser DOM interaction, network loaders and WebGL context access. Native antialiasing options are currently ignored.
-- Shadow maps, arbitrary ShaderMaterial programs, morph targets, advanced physical material extensions, GPU environment lighting, XR, WebGPU and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
+- Full shadow coverage, arbitrary ShaderMaterial programs, morph targets, advanced physical material extensions, XR, WebGPU and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
 
 ### Next compatibility tests
 
@@ -70,7 +70,7 @@ Install dependencies in both sibling checkouts. Run `npm run check:campaign` to 
 
 Space supplies the game logic. Sky Reach supplies Elysia, Sahra, Nivalis, Vesper and Cinder. The server redirects both entry points to the same 3cpp module. The game and scene adapter remain JavaScript. The browser graphics backend runs C++ via WebAssembly.
 
-Linking checks exports only. The campaign currently stops during Sky Reach environment lighting setup. Full GPU cubemap prefiltering, shadows and shader compatibility remain open. The separate browser checks `npm run test:title`, `npm run test:skin` and `npm run test:interior` exercise the original title, astronaut animation and compressed ship interior after a build. These checks do not establish campaign parity.
+Linking checks exports only. Start a new game to test orbit or open [Elysia approach](http://127.0.0.1:5831/?landscape=regional) to test terrain. Arrow Up applies thrust. W controls pitch. The WebGL path supports directional shadows and filtered cubemap lighting. The bloom pass rolls off bright highlights and normalizes the five blur weights to preserve contrast over sunlit terrain. Shader coverage and visual parity are incomplete. The separate browser checks `npm run test:title`, `npm run test:skin` and `npm run test:interior` exercise the original title, astronaut animation and compressed ship interior after a build. These checks do not establish campaign parity.
 
 Selected GLSL shaders and SMAA lookup images in `src/shaders` carry the [Three.js MIT license](THREE-LICENSE). The glTF decoder uses Google's Apache-2.0 licensed draco3dgltf package.
 
@@ -84,7 +84,7 @@ Run `npm run test:exports` after `npm run build:space` with the sibling game ins
 | Animation | Named property tracks, scalar and vector interpolation, quaternion slerp, looping, reverse playback and rest-pose reset. Concurrent actions do not blend weights. |
 | Shaders and lights | GLSL float and vector uniforms, simple ShaderMaterial programs, per-instance attributes through separate draws, fog, billboards and local lights. Arbitrary includes, uniform arrays and custom samplers still need work. |
 | Batching | BatchedMesh uses child meshes. InstancedBufferGeometry and InstancedMesh still submit separate draws. |
-| Targets and probes | DepthTexture and WebGLRenderTarget describe resources and resizing. PMREMGenerator can prefilter small CPU probes from RGBA data or flat scene colors. It does not capture the fully shaded scene or bind an environment texture to the lighting pipeline. |
+| Targets and probes | DepthTexture and WebGLRenderTarget describe resources and resizing. PMREMGenerator can prefilter small CPU probes from RGBA data or flat scene colors. The WebGL backend also filters GPU cubemaps for roughness-dependent reflections. |
 
 See [the roadmap](ROADMAP.md) for the outstanding renderer and addon work.
 

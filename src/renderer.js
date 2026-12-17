@@ -1,13 +1,23 @@
+import {
+  ShaderMaterial,
+  ShaderLib,
+  WebGLRenderTarget,
+  DepthTexture,
+} from "./resources.js";
 import { Vector4 } from "./spatial.js";
 import {
   AdditiveBlending,
   HalfFloatType,
+  FloatType,
+  UnsignedIntType,
   RGBFormat,
   UnsignedInt101111Type,
 } from "./constants.js";
 import { materialPrograms, drawFloats } from "./materials.js";
 import {
   Color,
+  Mesh,
+  BoxGeometry,
   Matrix4,
   Matrix3,
   Vector3,
@@ -97,7 +107,16 @@ export function makeRenderer(connect) {
       this.domElement = opts.canvas ?? document.createElement("canvas");
       this.backend = connect(this.domElement, opts);
       this.isWebGLRenderer = true;
+      const properties = new WeakMap();
+      this.properties = {
+        get(key) {
+          if (!properties.has(key)) properties.set(key, {});
+          return properties.get(key);
+        },
+        remove: (key) => properties.delete(key),
+      };
       this.info = {
+        programs: [],
         autoReset: true,
         reset() {
           this.render.calls = this.render.triangles = 0;
@@ -117,7 +136,9 @@ export function makeRenderer(connect) {
         useProgram: (program) => this.getContext().useProgram(program),
       };
       this.shadowMap = { enabled: false };
-      this.uniform = new Float32Array(drawFloats);
+      this.uniform = new Float32Array(
+        this.backend.lights ? 128 + 4096 : drawFloats,
+      );
       this.program = materialPrograms(this.backend);
       this._white = false;
       this.autoClear =
@@ -135,6 +156,7 @@ export function makeRenderer(connect) {
         has: (name) => !!this.getContext().getExtension(name),
       };
       this.capabilities = {
+        logarithmicDepthBuffer: !!opts.logarithmicDepthBuffer,
         isWebGL2: !!this.backend.activate,
         getMaxAnisotropy: () => {
           const ext = this.extensions.get("EXT_texture_filter_anisotropic");
@@ -166,16 +188,31 @@ export function makeRenderer(connect) {
       if (t.isRenderTargetTexture)
         throw Error("Initialize render target via setRenderTarget");
       this.backend.activate?.();
-      this._map(t);
+      const id = this._map(t);
+      Object.assign(this.properties.get(t), {
+        __webglTexture: this.backend.textureHandle?.(id),
+        __version: t.version,
+      });
     }
     _map(t) {
+      if (t?.isExternalTexture && t.sourceTexture) return t.sourceTexture;
       if (t?.isRenderTargetTexture) {
-        if (this.target?.texture === t)
+        if (this.target?.texture === t || this.target?.depthTexture === t)
           throw Error("Cannot sample current render target");
         const slot = this.resources.get(t)?.slots.get("target");
         if (!slot) throw Error("Render target has not been initialized");
         return slot.id;
       }
+      if (
+        this.backend.dataTexture &&
+        t?.image?.data &&
+        (t.isData3DTexture ||
+          t.image.data.BYTES_PER_ELEMENT !== 1 ||
+          t.image.data.length !== 4 * t.image.width * t.image.height)
+      )
+        return this._resource(t, "data", t.version, (id) =>
+          this.backend.dataTexture(id, t),
+        ).id;
       return t?.image
         ? this._resource(t, "map", t.source?.version ?? t.version, (id) =>
             this.backend.texture(
@@ -301,7 +338,10 @@ export function makeRenderer(connect) {
         if (
           !t.isWebGLRenderTarget ||
           t.samples ||
-          t.depthTexture ||
+          (t.depthTexture &&
+            (cube ||
+              t.stencilBuffer ||
+              ![UnsignedIntType, FloatType].includes(t.depthTexture.type))) ||
           (!packed &&
             (texture.format !== RGBAFormat ||
               ![UnsignedByteType, HalfFloatType].includes(texture.type)))
@@ -313,12 +353,14 @@ export function makeRenderer(connect) {
         if (half && !gl.getExtension("EXT_color_buffer_float"))
           throw Error("Floating point attachments unavailable");
         const fbo = gl.createFramebuffer(),
-          depth = t.depthBuffer ? gl.createRenderbuffer() : null;
+          depth =
+            t.depthBuffer && !t.depthTexture ? gl.createRenderbuffer() : null;
         let cubeHandle;
         const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
         const free = () => {
           if (this.target === t) this.setRenderTarget(null);
           this.resources.get(texture)?.free();
+          if (t.depthTexture) this.resources.get(t.depthTexture)?.free();
           gl.deleteFramebuffer(fbo);
           if (depth) gl.deleteRenderbuffer(depth);
           t.removeEventListener("dispose", free);
@@ -369,6 +411,49 @@ export function makeRenderer(connect) {
             handle,
             0,
           );
+          if (t.depthTexture) {
+            const dt = t.depthTexture;
+            dt.isRenderTargetTexture = true;
+            Object.assign(dt.image, { width: w, height: h });
+            const { count: depthHandle } = this._resource(
+              dt,
+              "target",
+              dt.version,
+              (id) => {
+                const handle = this.backend.attachment(id, w, h);
+                const float = dt.type === FloatType;
+                gl.texImage2D(
+                  gl.TEXTURE_2D,
+                  0,
+                  float ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24,
+                  w,
+                  h,
+                  0,
+                  gl.DEPTH_COMPONENT,
+                  float ? gl.FLOAT : gl.UNSIGNED_INT,
+                  null,
+                );
+                gl.texParameteri(
+                  gl.TEXTURE_2D,
+                  gl.TEXTURE_MIN_FILTER,
+                  gl.NEAREST,
+                );
+                gl.texParameteri(
+                  gl.TEXTURE_2D,
+                  gl.TEXTURE_MAG_FILTER,
+                  gl.NEAREST,
+                );
+                return handle;
+              },
+            );
+            gl.framebufferTexture2D(
+              gl.FRAMEBUFFER,
+              gl.DEPTH_ATTACHMENT,
+              gl.TEXTURE_2D,
+              depthHandle,
+              0,
+            );
+          }
           if (depth) {
             gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
             gl.renderbufferStorage(
@@ -497,15 +582,68 @@ export function makeRenderer(connect) {
       }
       return item;
     }
+    _sunDepth(scene, light, camera) {
+      const shadow = light.shadow;
+      if (
+        shadow.map &&
+        ((!shadow.autoUpdate && !shadow.needsUpdate) ||
+          (this.shadowMap.autoUpdate === false && !this.shadowMap.needsUpdate))
+      )
+        return;
+      const { x: w, y: h } = shadow.mapSize;
+      const eye = shadow.camera;
+      eye.position.copy(light.getWorldPosition(new Vector3()));
+      eye.lookAt(light.target.getWorldPosition(new Vector3()));
+      eye.layers.mask = camera.layers.mask;
+      eye.updateProjectionMatrix();
+      eye.updateWorldMatrix(false, false);
+      shadow.matrix.multiplyMatrices(
+        eye.projectionMatrix,
+        eye.matrixWorldInverse,
+      );
+      const prev = this.target,
+        face = this.cubeFace;
+      shadow.map ??= new WebGLRenderTarget(w, h, {
+        depthTexture: new DepthTexture(w, h),
+      });
+      shadow.map.setSize(w, h);
+      this.depthMaterial ??= new ShaderMaterial({ side: DoubleSide });
+      try {
+        this.setRenderTarget(shadow.map);
+        this.clear();
+        this.render(
+          {
+            overrideMaterial: this.depthMaterial,
+            traverseVisible: (fn) =>
+              scene.traverseVisible((o) => {
+                if (o.isMesh && o.castShadow) fn(o);
+              }),
+          },
+          eye,
+        );
+        shadow.needsUpdate = false;
+      } finally {
+        this.setRenderTarget(prev, face);
+      }
+    }
     render(scene, camera) {
       if (this.disposed) throw Error("Renderer disposed");
       if (!camera?.isCamera) throw TypeError("Expected a camera");
-      if (this.shadowMap.enabled)
-        throw Error("3cpp generic shadow maps are not implemented");
-      if (scene.background && !scene.background.isColor)
-        throw Error("Use a Color background");
+
+      const sky = scene.background?.isTexture ? scene.background : null;
+      if (scene.background && !sky && !scene.background.isColor)
+        throw Error("Unsupported background");
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       camera.updateWorldMatrix(true, false);
+      if (this.shadowMap.enabled && this.backend.shadow)
+        scene.traverseVisible((o) => {
+          if (
+            o.castShadow &&
+            o.isDirectionalLight &&
+            camera.layers.test(o.layers)
+          )
+            this._sunDepth(scene, o, camera);
+        });
       const view = camera.matrixWorldInverse;
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();
@@ -532,18 +670,42 @@ export function makeRenderer(connect) {
       let sun = null;
       scene.traverseVisible((o) => {
         if (!camera.layers.test(o.layers)) return;
+        if (
+          o.isLight &&
+          o.castShadow &&
+          this.shadowMap.enabled &&
+          !(o.isDirectionalLight && this.backend.shadow)
+        )
+          throw Error("Unsupported shadow caster: " + o.constructor.name);
         if (o.isLOD && o.autoUpdate) o.update(camera);
         if (o.isAmbientLight)
           ambient.add(o.color.clone().multiplyScalar(o.intensity / Math.PI));
         else if (o.isDirectionalLight) {
-          if (sun) throw Error("3cpp currently supports one directional light");
+          if (sun) {
+            if (d[79] * 16 + 128 >= d.length)
+              throw Error("Local light buffer full");
+            const light = o.castShadow ? sun : o;
+            const offset = 128 + 16 * d[79]++;
+            light
+              .getWorldPosition(new Vector3())
+              .sub(light.target.getWorldPosition(new Vector3()))
+              .transformDirection(view)
+              .toArray(d, offset);
+            d[offset + 3] = 3;
+            light.color
+              .clone()
+              .multiplyScalar(light.intensity / Math.PI)
+              .toArray(d, offset + 4);
+            if (light === o) return;
+          }
           sun = o;
           dir
             .setFromMatrixPosition(o.matrixWorld)
             .sub(o.target.getWorldPosition(new Vector3()))
             .transformDirection(view);
         } else if (o.isPointLight || o.isSpotLight || o.isHemisphereLight) {
-          if (d[79] >= 8) throw Error("Too many local lights (limit 8)");
+          if (128 + 16 * d[79] >= d.length)
+            throw Error("Local light buffer full");
           const offset = 128 + 16 * d[79]++;
           const p = new Vector3().setFromMatrixPosition(o.matrixWorld);
           const intensity = o.intensity / Math.PI;
@@ -607,6 +769,7 @@ export function makeRenderer(connect) {
           }
         }
       });
+      this.backend.lights?.(d.subarray(128, 128 + 16 * d[79]));
       if (this.backend.sortQueue) this.backend.sortQueue(queue);
       else
         queue.sort(
@@ -622,7 +785,29 @@ export function makeRenderer(connect) {
           .clone()
           .multiplyScalar(sun.intensity / Math.PI)
           .toArray(d, 60);
-      const bg = (scene.background ?? this.clearColor)
+      if (sky) {
+        if (!this.skyMesh) {
+          const material = new ShaderMaterial({
+            ...ShaderLib.backgroundCube,
+            depthWrite: false,
+            depthTest: false,
+            side: BackSide,
+            uniforms: { backgroundIntensity: { value: 1 } },
+          });
+          this.skyMesh = new Mesh(new BoxGeometry(), material);
+        }
+        const o = this.skyMesh,
+          m = o.material;
+        m.map = sky;
+        m.uniforms.backgroundIntensity.value = scene.backgroundIntensity ?? 1;
+        o.matrixWorld.makeTranslation(
+          new Vector3().setFromMatrixPosition(camera.matrixWorld),
+        );
+        queue.unshift({ o, m, group: null });
+      }
+      const bg = (
+        scene.background?.isColor ? scene.background : this.clearColor
+      )
         .clone()
         .convertLinearToSRGB();
       const backend = this.backend;
@@ -682,9 +867,16 @@ export function makeRenderer(connect) {
               );
               if (skin && count === undefined)
                 throw Error("Unsupported skin attributes");
-              if (count !== undefined) return count;
+              const uploaded = () => {
+                for (const a of attrs) a?.onUploadCallback?.();
+              };
+              if (count !== undefined) {
+                uploaded();
+                return count;
+              }
               const [v, ix] = pack(g, wire, o.isLineLoop);
               backend.upload(id, v, ix);
+              uploaded();
               return ix.length;
             },
           );
@@ -732,17 +924,54 @@ export function makeRenderer(connect) {
           );
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
-          const { id: program, attributes, units } = this.program(m, this, d);
-          if (m.isShaderMaterial)
-            backend.bindSamplers?.(program, m.uniforms, (t) => this._map(t));
+          const {
+            id: program,
+            attributes,
+            units,
+            values,
+          } = this.program(m, this, d);
+          backend.uniforms?.(program, values, camera, this);
+          const sm =
+            o.receiveShadow && this.shadowMap.enabled && sun?.castShadow
+              ? sun.shadow
+              : null;
+          backend.shadow?.(
+            program,
+            sm,
+            sm?.map ? this._map(sm.map.depthTexture) : null,
+            camera.matrixWorld,
+          );
+          if (m.isShaderMaterial || !units)
+            backend.bindSamplers?.(program, values, (t) => this._map(t));
+          if (m.isMeshStandardMaterial && backend.environment) {
+            const env = m.envMap ?? scene.environment;
+            const hasProbe = env?.probeLevels != null;
+            backend.environment(
+              program,
+              hasProbe ? this._map(env) : null,
+              env?.probeLevels ?? 0,
+              hasProbe
+                ? ((m.envMap
+                    ? m.envMapIntensity
+                    : scene.environmentIntensity) ?? 1)
+                : 0,
+              camera.matrixWorldInverse.elements,
+            );
+          }
           if (units) backend.maps(program, m, units, (t) => this._map(t));
-          const bindings = attributes.map(({ name, size }) => {
+          const bindings = attributes.map(({ name, size }, slot) => {
             const a = g.attributes[name];
+            if (backend.attribute && a?.itemSize === size) {
+              backend.attribute(mesh.id, slot, a);
+              return a.isInstancedBufferAttribute ? a : null;
+            }
             if (!a?.isInstancedBufferAttribute || a.itemSize !== size)
               throw Error("Expected instanced attribute " + name);
             return a;
           });
-          const firstSlot = 128 + (32 - bindings.length) * 4;
+          const firstSlot = backend.attribute
+            ? d.length
+            : 128 + (32 - bindings.length) * 4;
           if (
             !m.isShaderMaterial &&
             bindings.length &&
@@ -754,7 +983,10 @@ export function makeRenderer(connect) {
           const instances = o.isInstancedMesh
             ? o.count
             : g.isInstancedBufferGeometry
-              ? Math.min(g.instanceCount, ...bindings.map((a) => a.count))
+              ? Math.min(
+                  g.instanceCount,
+                  ...bindings.filter(Boolean).map((a) => a.count),
+                )
               : 1;
           if (!Number.isSafeInteger(instances) || instances < 0)
             throw Error("Invalid instance count");
@@ -774,6 +1006,8 @@ export function makeRenderer(connect) {
             tint = new Color();
           for (let i = 0; i < instances; i++) {
             bindings.forEach((a, slot) => {
+              if (!a) return;
+              if (backend.attribute) return backend.instanceValue(slot, a, i);
               for (let j = 0; j < a.itemSize; j++)
                 d[128 + (31 - slot) * 4 + j] = a.getComponent(i, j);
             });

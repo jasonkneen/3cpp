@@ -78,6 +78,13 @@ export class Spherical {
 }
 export class Box3 {
   isBox3 = true;
+  setFromArray(a) {
+    this.makeEmpty();
+    const v = new V();
+    for (let i = 0; i + 2 < a.length; i += 3)
+      this.expandByPoint(v.fromArray(a, i));
+    return this;
+  }
   constructor(
     min = new V().setScalar(Infinity),
     max = new V().setScalar(-Infinity),
@@ -283,25 +290,7 @@ export class Sphere {
     return this.union(new Sphere(p, 0));
   }
 }
-export class Plane {
-  constructor(normal = new V(1, 0, 0), constant = 0) {
-    Object.assign(this, { normal, constant });
-  }
-  set(n, c) {
-    this.normal.copy(n);
-    this.constant = c;
-    return this;
-  }
-  setFromNormalAndCoplanarPoint(n, p) {
-    return this.set(n, -n.dot(p));
-  }
-  distanceToPoint(p) {
-    return this.normal.dot(p) + this.constant;
-  }
-  projectPoint(p, out) {
-    return out.copy(p).addScaledVector(this.normal, -this.distanceToPoint(p));
-  }
-}
+export { Plane } from "./math.js";
 export class Triangle {
   constructor(a = new V(), b = new V(), c = new V()) {
     Object.assign(this, { a, b, c });

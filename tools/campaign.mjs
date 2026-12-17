@@ -161,8 +161,8 @@ if (!process.exitCode && process.argv.includes("--serve")) {
     "../../space/node_modules/vite/dist/node/index.js"
   );
   const root = resolve("../space"),
-    dist = resolve("dist"),
-    base = resolve(".local/campaign");
+    dist = resolve(process.env.CAMPAIGN_DIST || "dist"),
+    base = resolve(process.env.CAMPAIGN_DATA || ".local/campaign");
   mkdirSync(base, { recursive: true });
   for (const name of ["campaign", "settings", "habitats", "curation"]) {
     const path = resolve(base, name + ".json");

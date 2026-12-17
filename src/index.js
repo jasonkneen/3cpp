@@ -18,8 +18,13 @@ function web(canvas, opts) {
   wasm._free(ptr);
   if (!id) throw Error("3cpp needs a WebGL 2 context");
   const gl = canvas.getContext("webgl2"),
+    rawTextures = new Set(),
+    extras = new Map(),
     textures = new Map(),
     programs = new Map();
+  const lightBuffer = gl.createBuffer();
+  gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, lightBuffer);
+  gl.bufferData(gl.UNIFORM_BUFFER, 16384, gl.DYNAMIC_DRAW);
   const uniform = wasm._malloc(drawFloats * 4);
   function copy(a) {
     const p = wasm._malloc(a.byteLength);
@@ -29,6 +34,13 @@ function web(canvas, opts) {
   let sortBuffer = 0,
     capacity = 0;
   return {
+    textureHandle: (id) => textures.get(id),
+    programHandle: (id) => programs.get(id)?.program,
+    lights(data) {
+      if (!data.length) return;
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, lightBuffer);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data);
+    },
     sortQueue(items) {
       const count = items.length;
       if (count < 2) return;
@@ -119,6 +131,48 @@ function web(canvas, opts) {
       wasm._activate(id);
     },
     // Use the engine texture registry so material draws can sample the attachment.
+    compileProbe() {
+      wasm._activate(id);
+      if (!wasm._compileProbe()) throw Error("Probe shader compilation failed");
+    },
+    filterProbe(src, dst, size, levels) {
+      wasm._activate(id);
+      if (!wasm._filterProbe(src, dst, size, levels))
+        throw Error("Probe filtering failed");
+    },
+    shadow(key, shadow, id, world) {
+      const record = programs.get(key);
+      if (!record.sunParams) return;
+      gl.useProgram(record.program);
+      gl.uniform4f(
+        record.sunParams,
+        id == null ? 0 : shadow.intensity,
+        shadow?.bias ?? 0,
+        shadow?.normalBias ?? 0,
+        shadow?.radius ?? 1,
+      );
+      if (id != null)
+        gl.uniformMatrix4fv(
+          record.sunMatrix,
+          false,
+          shadow.matrix.clone().multiply(world).elements,
+        );
+      gl.activeTexture(gl.TEXTURE14);
+      gl.bindTexture(gl.TEXTURE_2D, id == null ? null : textures.get(id));
+      gl.activeTexture(gl.TEXTURE0);
+    },
+    environment(key, tex, levels, intensity, view) {
+      const { program, envParams, envView } = programs.get(key);
+      gl.useProgram(program);
+      gl.activeTexture(gl.TEXTURE0 + 15);
+      gl.bindTexture(
+        gl.TEXTURE_CUBE_MAP,
+        tex == null ? null : textures.get(tex),
+      );
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform2f(envParams, levels, intensity);
+      gl.uniformMatrix4fv(envView, false, view);
+    },
     cubeAttachment(i, size, half) {
       wasm._activate(id);
       wasm._cubeAttachment(i, size, half);
@@ -165,6 +219,54 @@ function web(canvas, opts) {
       wasm._free(va);
       wasm._free(ib);
     },
+    dataTexture(i, t) {
+      const { data, width: w, height: h, depth: d = 1 } = t.image;
+      const channels = data.length / (w * h * d);
+      const target = t.isData3DTexture ? gl.TEXTURE_3D : gl.TEXTURE_2D;
+      const format = [0, gl.RED, gl.RG, gl.RGB, gl.RGBA][channels];
+      if (!format) throw Error("Unsupported channel count " + channels);
+      const half = data instanceof Uint16Array,
+        full = data instanceof Float32Array;
+      const type = half ? gl.HALF_FLOAT : full ? gl.FLOAT : gl.UNSIGNED_BYTE;
+      const internal = (
+        half
+          ? [0, gl.R16F, gl.RG16F, gl.RGB16F, gl.RGBA16F]
+          : full
+            ? [0, gl.R32F, gl.RG32F, gl.RGB32F, gl.RGBA32F]
+            : [0, gl.R8, gl.RG8, gl.RGB8, gl.RGBA8]
+      )[channels];
+      if (full) gl.getExtension("OES_texture_float_linear");
+      const handle = textures.get(i) ?? gl.createTexture();
+      textures.set(i, handle);
+      rawTextures.add(i);
+      gl.bindTexture(target, handle);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      if (t.isData3DTexture)
+        gl.texImage3D(target, 0, internal, w, h, d, 0, format, type, data);
+      else gl.texImage2D(target, 0, internal, w, h, 0, format, type, data);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texParameteri(
+        target,
+        gl.TEXTURE_MIN_FILTER,
+        t.minFilter === NearestFilter ? gl.NEAREST : gl.LINEAR,
+      );
+      gl.texParameteri(
+        target,
+        gl.TEXTURE_MAG_FILTER,
+        t.magFilter === NearestFilter ? gl.NEAREST : gl.LINEAR,
+      );
+      for (const [axis, key] of [
+        [gl.TEXTURE_WRAP_S, "wrapS"],
+        [gl.TEXTURE_WRAP_T, "wrapT"],
+        [gl.TEXTURE_WRAP_R, "wrapR"],
+      ])
+        if (t.isData3DTexture || key !== "wrapR")
+          gl.texParameteri(
+            target,
+            axis,
+            t[key] === RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE,
+          );
+    },
     texture(i, w, h, data, srgb, texture) {
       const p = copy(data);
       wasm._texture(i, w, h, p, srgb);
@@ -179,6 +281,55 @@ function web(canvas, opts) {
       if (texture?.wrapT === RepeatWrapping)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     },
+    uniforms(key, values, camera, renderer) {
+      const record = programs.get(key);
+      if (!record?.params?.length) return;
+      gl.useProgram(record.program);
+      for (const { location, name, type } of record.params) {
+        let v =
+          name === "toneMappingExposure"
+            ? (renderer.toneMappingExposure ?? 1)
+            : name === "logDepthBufFC"
+              ? 2 / Math.log2(camera.far + 1)
+              : name === "cameraPosition"
+                ? camera.matrixWorld.elements.slice(12, 15)
+                : name === "viewMatrix"
+                  ? camera.matrixWorldInverse
+                  : name === "isOrthographic"
+                    ? !!camera.isOrthographicCamera
+                    : values[name]?.value;
+        if (v == null) continue;
+        v = v.elements ?? v.toArray?.() ?? v;
+        if (Array.isArray(v) && typeof v[0] === "object")
+          v = v.flatMap((item) => item.elements ?? item.toArray());
+        switch (type) {
+          case gl.FLOAT:
+            typeof v === "number"
+              ? gl.uniform1f(location, v)
+              : gl.uniform1fv(location, v);
+            break;
+          case gl.BOOL:
+          case gl.INT:
+            gl.uniform1i(location, v);
+            break;
+          case gl.FLOAT_VEC2:
+            gl.uniform2fv(location, v);
+            break;
+          case gl.FLOAT_VEC3:
+            gl.uniform3fv(location, v);
+            break;
+          case gl.FLOAT_VEC4:
+            gl.uniform4fv(location, v);
+            break;
+          case gl.FLOAT_MAT3:
+            gl.uniformMatrix3fv(location, false, v);
+            break;
+          case gl.FLOAT_MAT4:
+            gl.uniformMatrix4fv(location, false, v);
+            break;
+        }
+      }
+    },
     bindSamplers(key, uniforms, resolve) {
       const record = programs.get(key);
       if (!record?.samplers) return;
@@ -186,9 +337,14 @@ function web(canvas, opts) {
       for (const [i, name] of record.samplers.entries()) {
         const value = uniforms[name]?.value;
         if (!value) throw Error("Unbound texture " + name);
-        const handle = textures.get(resolve(value));
+        const handle = value.isExternalTexture
+          ? value.sourceTexture
+          : textures.get(resolve(value));
         gl.activeTexture(gl.TEXTURE1 + i);
-        gl.bindTexture(gl.TEXTURE_2D, handle);
+        gl.bindTexture(
+          value.isData3DTexture ? gl.TEXTURE_3D : gl.TEXTURE_2D,
+          handle,
+        );
         gl.activeTexture(gl.TEXTURE0);
       }
     },
@@ -207,7 +363,9 @@ function web(canvas, opts) {
         if (texture.matrixAutoUpdate) texture.updateMatrix();
         gl.uniformMatrix3fv(transforms[i], false, texture.matrix.elements);
         if (i) {
-          const handle = textures.get(resolve(texture));
+          const handle = texture.isExternalTexture
+            ? texture.sourceTexture
+            : textures.get(resolve(texture));
           gl.activeTexture(gl.TEXTURE0 + i);
           gl.bindTexture(gl.TEXTURE_2D, handle);
           gl.activeTexture(gl.TEXTURE0);
@@ -221,9 +379,9 @@ function web(canvas, opts) {
         if (!wasm._compileProgram(id, a, b))
           throw Error("3cpp shader compilation failed");
         const samplers = Array.from(
-          fs.matchAll(/uniform\s+sampler2D\s+(\w+)\s*;/g),
+          (vs + "\n" + fs).matchAll(/uniform\s+sampler[23]D\s+(\w+)\s*;/g),
           (m) => m[1],
-        ).filter((x) => x !== "baseMap");
+        ).filter((x, i, a) => x !== "baseMap" && a.indexOf(x) === i);
         if (samplers.length) {
           const program = gl.getParameter(gl.CURRENT_PROGRAM);
           samplers.forEach((name, i) =>
@@ -244,22 +402,108 @@ function web(canvas, opts) {
             strength: loc("mapStrength"),
           });
         }
+        if (fs.includes("uniform highp samplerCube probeMap;")) {
+          const program = gl.getParameter(gl.CURRENT_PROGRAM);
+          const loc = (name) => gl.getUniformLocation(program, name);
+          gl.uniform1i(loc("probeMap"), 15);
+          programs.set(id, {
+            ...programs.get(id),
+            program,
+            envParams: loc("probeParams"),
+            envView: loc("probeView"),
+          });
+        }
+        const program = gl.getParameter(gl.CURRENT_PROGRAM),
+          params = [];
+        if (fs.includes("uniform highp sampler2D sunDepth;")) {
+          const loc = (name) => gl.getUniformLocation(program, name);
+          gl.uniform1i(loc("sunDepth"), 14);
+          programs.set(id, {
+            ...programs.get(id),
+            sunMatrix: loc("sunMatrix"),
+            sunParams: loc("sunParams"),
+          });
+        }
+        const block = gl.getUniformBlockIndex(program, "LocalLights");
+        if (block !== gl.INVALID_INDEX)
+          gl.uniformBlockBinding(program, block, 1);
+        for (
+          let i = 0, n = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+          i < n;
+          i++
+        ) {
+          const { name, type } = gl.getActiveUniform(program, i);
+          const location = gl.getUniformLocation(program, name);
+          if (
+            location !== null &&
+            type !== gl.SAMPLER_2D &&
+            type !== gl.SAMPLER_CUBE
+          )
+            params.push({ name: name.replace(/\[0\]$/, ""), type, location });
+        }
+        programs.set(id, { ...programs.get(id), program, params });
       } finally {
         wasm._free(a);
         wasm._free(b);
       }
     },
     draw(program, i, t, d, state, mode, first, n) {
-      wasm.HEAPU8.set(new Uint8Array(d.buffer), uniform);
+      wasm.HEAPU8.set(new Uint8Array(d.buffer, 0, drawFloats * 4), uniform);
+      if (typeof t === "object" || rawTextures.has(t)) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(
+          gl.TEXTURE_2D,
+          typeof t === "object" ? t : textures.get(t),
+        );
+        t = 0xffffffff;
+      }
       wasm._draw(program, i, t, uniform, state, mode, first, n);
     },
     end() {},
+    attribute(mesh, slot, a) {
+      const list = extras.get(mesh) ?? [];
+      const version = a.data?.version ?? a.version;
+      if (list[slot]?.a === a && list[slot].version === version) return;
+      const array = a.isInstancedBufferAttribute
+        ? null
+        : a.array instanceof Float32Array && !a.data
+          ? a.array
+          : Float32Array.from({ length: a.count * a.itemSize }, (_, i) =>
+              a.getComponent(Math.floor(i / a.itemSize), i % a.itemSize),
+            );
+      const ptr = array ? copy(array) : 0;
+      try {
+        if (!wasm._attribute(mesh, slot, a.itemSize, ptr, a.count))
+          throw Error("Invalid shader attribute slot " + slot);
+      } finally {
+        if (ptr) wasm._free(ptr);
+      }
+      list[slot] = { a, version };
+      extras.set(mesh, list);
+    },
+    instanceValue(slot, a, i) {
+      const idx = Math.floor(i / (a.meshPerAttribute ?? 1));
+      gl.vertexAttrib4f(
+        slot + 4,
+        a.getX(idx),
+        a.itemSize > 1 ? a.getY(idx) : 0,
+        a.itemSize > 2 ? a.getZ(idx) : 0,
+        a.itemSize > 3 ? a.getW(idx) : 1,
+      );
+    },
     release(i, texture) {
+      if (!texture) extras.delete(i);
       wasm._activate(id);
+      if (texture && rawTextures.delete(i)) {
+        gl.deleteTexture(textures.get(i));
+        textures.delete(i);
+        return;
+      }
       if (texture) textures.delete(i);
       wasm._release(i, texture);
     },
     dispose() {
+      gl.deleteBuffer(lightBuffer);
       wasm._free(sortBuffer);
       wasm._free(uniform);
       wasm._destroy(id);
