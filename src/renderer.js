@@ -892,7 +892,11 @@ export function makeRenderer(connect) {
           );
           const first = start * (wire ? 2 : 1),
             size = Math.min(mesh.count, end * (wire ? 2 : 1)) - first;
-          if (size <= 0) continue;
+          if (size <= 0) {
+            // Visibility hooks can temporarily trim the entire draw range.
+            o.onAfterRender(this, scene, camera, g, m, group);
+            continue;
+          }
           const mode = o.isPoints
             ? 2
             : wire || o.isLineSegments

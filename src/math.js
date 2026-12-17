@@ -257,6 +257,7 @@ export class Vector3 {
   }
 }
 export class Quaternion {
+  isQuaternion = true;
   fromArray(a, i = 0) {
     return this.set(a[i], a[i + 1], a[i + 2], a[i + 3]);
   }
@@ -681,6 +682,18 @@ export class Frustum {
       }),
     );
     return this;
+  }
+  intersectsBox({ min, max }) {
+    // Reject only when even the furthest corner is outside a clip plane.
+    for (const { normal: n, constant } of this.planes) {
+      const distance =
+        n.x * (n.x >= 0 ? max.x : min.x) +
+        n.y * (n.y >= 0 ? max.y : min.y) +
+        n.z * (n.z >= 0 ? max.z : min.z) +
+        constant;
+      if (distance < 0) return false;
+    }
+    return true;
   }
   intersectsSphere({ center: p, radius: r }) {
     return this.planes.every((plane) => plane.distanceToPoint(p) >= -r);

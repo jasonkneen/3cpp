@@ -117,6 +117,13 @@ try {
       throw Error("HDR bloom lost contrast " + JSON.stringify({ near, far }));
     hdr.dispose();
     bloom.dispose();
+    const gear = scene.children[0];
+    gear.onBeforeRender = () => gear.geometry.setDrawRange(0, 0);
+    gear.onAfterRender = () => gear.geometry.setDrawRange(0, Infinity);
+    r.render(scene, cam);
+    if (gear.geometry.drawRange.count !== Infinity)
+      throw Error("Culled landing gear retained an empty draw range");
+    gear.onBeforeRender = gear.onAfterRender = () => {};
     const cube = new T.WebGLCubeRenderTarget(16);
     const probe = new T.CubeCamera(0.1, 100, cube);
     const room = new T.RoomEnvironment();

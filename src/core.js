@@ -277,6 +277,9 @@ export class Object3D extends Events {
 }
 export class Scene extends Object3D {
   isScene = true;
+  backgroundRotation = new Euler();
+  backgroundIntensity = 1;
+  backgroundBlurriness = 0;
 }
 export class Group extends Object3D {
   isGroup = true;
@@ -400,6 +403,10 @@ export class Material extends Events {
 }
 export class MeshBasicMaterial extends Material {
   isMeshBasicMaterial = true;
+  constructor({ envMapRotation, ...opts } = {}) {
+    super(opts);
+    this.envMapRotation = envMapRotation?.clone() ?? new Euler();
+  }
 }
 export class MeshStandardMaterial extends Material {
   isMeshStandardMaterial = true;
