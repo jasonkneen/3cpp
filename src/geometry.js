@@ -63,6 +63,10 @@ export class BufferAttribute {
     this.array[i * this.itemSize] = x;
     return this;
   }
+  setZ(i, z) {
+    this.array[i * this.itemSize + 2] = z;
+    return this;
+  }
   setY(i, y) {
     this.array[i * this.itemSize + 1] = y;
     return this;
@@ -92,6 +96,14 @@ export class InstancedBufferAttribute extends BufferAttribute {
   isInstancedBufferAttribute = true;
 }
 export class BufferGeometry extends Events {
+  applyQuaternion(q) {
+    return this.applyMatrix4(
+      new Matrix4().compose(new Vector3(), q, new Vector3(1, 1, 1)),
+    );
+  }
+  clearGroups() {
+    this.groups.length = 0;
+  }
   isBufferGeometry = true;
   attributes = {};
   index = null;

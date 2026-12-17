@@ -100,6 +100,32 @@ export class Object3D extends Events {
   modelViewMatrix = new Matrix4();
   matrixAutoUpdate = true;
   matrixWorldAutoUpdate = true;
+  clone(recursive = true) {
+    const copy = this.isInstancedMesh
+      ? new this.constructor(this.geometry, this.material, this.count)
+      : new this.constructor();
+    return copy.copy(this, recursive);
+  }
+  copy(source, recursive = true) {
+    this.name = source.name;
+    this.position.copy(source.position);
+    this.rotation.copy(source.rotation);
+    this.quaternion.copy(source.quaternion);
+    this.scale.copy(source.scale);
+    this.matrix.copy(source.matrix);
+    this.matrixWorld.copy(source.matrixWorld);
+    this.matrixAutoUpdate = source.matrixAutoUpdate;
+    this.matrixWorldAutoUpdate = source.matrixWorldAutoUpdate;
+    this.visible = source.visible;
+    this.renderOrder = source.renderOrder;
+    this.frustumCulled = source.frustumCulled;
+    this.castShadow = source.castShadow;
+    this.receiveShadow = source.receiveShadow;
+    this.layers.mask = source.layers.mask;
+    this.userData = JSON.parse(JSON.stringify(source.userData));
+    if (recursive) for (const child of source.children) this.add(child.clone());
+    return this;
+  }
   add(...nodes) {
     for (const node of nodes) {
       node.removeFromParent();
@@ -308,6 +334,14 @@ export class PointsMaterial extends Material {
   isPointsMaterial = true;
 }
 class Drawable extends Object3D {
+  copy(source, recursive = true) {
+    super.copy(source, recursive);
+    this.geometry = source.geometry;
+    this.material = Array.isArray(source.material)
+      ? source.material.slice()
+      : source.material;
+    return this;
+  }
   constructor(geometry, material) {
     super();
     this.geometry = geometry;
@@ -351,6 +385,13 @@ export class LineSegments extends Line {
   isLineSegments = true;
 }
 export class InstancedMesh extends Mesh {
+  copy(source, recursive = true) {
+    super.copy(source, recursive);
+    this.count = source.count;
+    this.instanceMatrix = source.instanceMatrix.clone();
+    this.instanceColor = source.instanceColor?.clone() ?? null;
+    return this;
+  }
   isInstancedMesh = true;
   constructor(g, m, count) {
     super(g, m);
