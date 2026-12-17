@@ -88,7 +88,7 @@ export function addRocks(scene, camera) {
  world=radial-vec3(0.,R,0.);
  point=transpose(mat3(east,zenith,south))*radial-vec3(0.,R,0.);
  float size=1.-smoothstep(72.,110.,length(point.xz));
- point.y+=relief(world)+(length(position)-R)*size-(1.-size);
+ point.y+=relief(world,1.)+(length(position)-R)*size-(1.-size);
  gl_Position=projectionMatrix*modelViewMatrix*vec4(point,1.);
  }`,
     fragmentShader: `varying vec3 point;uniform vec3 eye;

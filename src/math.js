@@ -175,6 +175,9 @@ export class Quaternion {
   copy(q) {
     return this.set(q.x, q.y, q.z, q.w);
   }
+  slerp(q, t) {
+    return this.set(...quat.slerp([], this.toArray(), q.toArray(), t));
+  }
   clone() {
     return new Quaternion().copy(this);
   }

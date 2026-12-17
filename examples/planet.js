@@ -42,10 +42,10 @@ function relief(x, y, z) {
     0.22 * cos(x * 0.19 + z * 0.15) +
     ridge *
       (18 +
-        6 * sin(x * 0.16 + z * 0.1) +
-        5 * cos(z * 0.2 - x * 0.09) +
-        3 * sin(z * 0.56 + x * 0.3) +
-        sin(x * 1.7 + z * 1.2)) *
+        5 * sin(x * 0.065 + z * 0.04) +
+        4 * cos(z * 0.08 - x * 0.035) +
+        1.1 * sin(z * 0.19 + x * 0.1) +
+        0.35 * sin(x * 0.33 + z * 0.24)) *
       (1 - Math.min(1, Math.max(0, (distance - 160) / 100))) +
     Math.min(1, Math.max(0, (distance - 120) / 390)) *
       (85 * broad + 12 * sin(x * 0.045 + y * 0.02) * sin(z * 0.037))
@@ -70,13 +70,13 @@ uniform vec3 south;
 varying vec3 point;
 varying vec3 world;
 const float R=${radius}.;
-float relief(vec3 v){
+float relief(vec3 v,float detail){
  float x=v.x,y=v.y,z=v.z;
  float d=length(v+vec3(0.,0.,35.));
  float ridge=clamp((d-83.)/36.,0.,1.);
  float broad=sin(.003*x+.002*y)*cos(.004*z-.002*y)+.42*sin(.009*z+.011*x+.004*y);
- return .085*sin(x*1.25+z*.87)*cos(z*.68)+.08*sin(z*1.54+x*.31)+.56*sin(x*.12)*sin(z*.09)+.22*cos(x*.19+z*.15)
- +ridge*(18.+6.*sin(x*.16+z*.1)+5.*cos(z*.2-x*.09)+3.*sin(z*.56+x*.3)+sin(x*1.7+z*1.2))*(1.-clamp((d-160.)/100.,0.,1.))
+ return detail*(.085*sin(x*1.25+z*.87)*cos(z*.68)+.08*sin(z*1.54+x*.31))+.56*sin(x*.12)*sin(z*.09)+.22*cos(x*.19+z*.15)
+ +ridge*(18.+5.*sin(x*.065+z*.04)+4.*cos(z*.08-x*.035)+1.1*sin(z*.19+x*.1)+.35*sin(x*.33+z*.24))*(1.-clamp((d-160.)/100.,0.,1.))
  +clamp((d-120.)/390.,0.,1.)*(85.*broad+12.*sin(x*.045+y*.02)*sin(z*.037));
 }
 void main(){
@@ -84,7 +84,7 @@ void main(){
  if(position.y>0.)base.y=sqrt(max(0.,R*R-dot(base.xz,base.xz)))-R;
  vec3 radial=base+vec3(0.,R,0.);
  world=mat3(east,zenith,south)*radial-vec3(0.,R,0.);
- float lift=relief(world);
+ float lift=relief(world,1.-smoothstep(120.,180.,length(base)));
  vec3 axis=mix(vec3(0.,1.,0.),radial/R,smoothstep(160.,350.,length(base)));
  point=base+axis*lift;
  if(position.y>0.)point.y+=position.y-1.;
@@ -109,9 +109,10 @@ export function terrainGrid() {
   for (let i = 0; i < n; i++) edge.push(n * k + n - i);
   for (let i = 0; i < n; i++) edge.push((n - i) * k);
   const initial = edge.slice();
+  // Start at roughly 1.3 m spacing to avoid stretching ridge triangles.
   for (let j = 1; j <= 174; j++) {
     const next = [],
-      t = (Math.exp((4 * j) / 174) - 1) / (Math.exp(4) - 1);
+      t = Math.expm1((6.1 * j) / 174) / Math.expm1(6.1);
     for (const a of initial) {
       const x = verts[a * 3],
         z = verts[a * 3 + 2],

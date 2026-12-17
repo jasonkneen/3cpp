@@ -1,4 +1,8 @@
 import * as T from "three";
+import {
+  createCoordinatedTurn,
+  createManeuverCamera,
+} from "../../space/src/game/flightManeuvers.js";
 import { advance, radius, height as elevation } from "./planet.js";
 import { groundHeight } from "./vale.js";
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -7,8 +11,8 @@ const up = new T.Vector3(0, 1, 0),
   back = new T.Vector3(0, 0, 1);
 
 // Flight uses Space's pilot inputs. Throttle persists after key-up and pitch
-// directs thrust relative to the local horizon. Only takeoff and landing
-// use vertical jets independently of the thrust vector.
+// directs thrust relative to the local horizon. At idle the vertical jets
+// follow stick input so the pilot can climb or descend from a hover.
 export function createFlight(ship, camera, orbit, keys, pad) {
   const craft = ship.group,
     offset = new T.Vector3();
@@ -16,11 +20,19 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     height = 0,
     speed = 0,
     v = 0,
-    bank = 0,
     landing = false,
     active = false;
-  let lastTilt = 0,
-    launching = false,
+  const turns = createCoordinatedTurn(),
+    chase = createManeuverCamera();
+  const rest = new T.Vector3(0, 5.25, 21),
+    boom = new T.Camera(),
+    target = new T.Vector3(),
+    axisX = new T.Vector3(),
+    axisY = new T.Vector3(),
+    axisZ = new T.Vector3(),
+    basis = new T.Matrix4();
+  let maneuver;
+  let launching = false,
     pitch = 0,
     roll = 0,
     throttle = 0,
@@ -61,12 +73,14 @@ export function createFlight(ship, camera, orbit, keys, pad) {
   }
   function recenter() {
     orbit.clearMotion();
-    orbit.target.copy(craft.position);
-    orbit.minDistance = 10;
+    // Orbit input operates in the chase frame, independent of the rendered pose.
+    orbit.object = boom;
+    orbit.target.set(0, 0, 0);
+    orbit.minDistance = 15;
     orbit.maxDistance = 55;
-    offset.set(0, 5, 21).applyAxisAngle(up, yaw);
-    camera.position.copy(orbit.target).add(offset);
-    lastTilt = 0;
+    boom.position.copy(rest);
+    chase.reset(craft.quaternion, Math.hypot(speed, v));
+    maneuver = chase.update(0);
   }
   function board() {
     ship.liftoff();
@@ -77,11 +91,13 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     launching = true;
     gearOverride = null;
     height = craft.position.y;
-    speed = v = bank = roll = throttle = pitch = 0;
+    speed = v = roll = throttle = pitch = 0;
+    turns.reset();
     recenter();
   }
   function park() {
     active = false;
+    orbit.object = camera;
     landing = false;
     launching = false;
     gear = true;
@@ -107,16 +123,20 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     const boost = keys.has("shift") || pad.boost;
     const stop = keys.has("x");
     const alt = Math.max(0, height - groundHeight(-10, -14));
+    const rates = turns.update(
+      dt,
+      landing ? {} : { pitch: rise, yaw: turn, roll: twist, yawTrim: pad.trim },
+    );
     if (landing) {
       throttle = 0;
       pitch *= Math.exp(-dt * 5);
       roll *= Math.exp(-dt * 5);
     } else {
       throttle = stop ? 0 : clamp(throttle + change * dt * 0.65, 0, 1);
-      pitch = clamp(pitch + rise * dt * 1.16, -1.45, 1.45);
-      roll -= twist * dt * 2.2;
+      pitch = clamp(pitch + rates.pitch * dt, -1.45, 1.45);
+      roll += rates.roll * dt;
       roll = Math.atan2(Math.sin(roll), Math.cos(roll));
-      yaw -= dt * (turn * 1.32 + pad.trim * 0.52);
+      yaw += dt * rates.yaw;
     }
     const cruise = Math.min(2000, 36 + alt * 0.65);
     const wanted = landing || stop ? 0 : (boost ? 1.85 : throttle) * cruise;
@@ -133,16 +153,19 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       approach.distance -= distance;
     }
     const floor = groundHeight(-10, -14);
-    if (alt >= 14 || landing || stop) launching = false;
+    if (alt >= 14 || landing || stop || rise < 0) launching = false;
     const reposition =
       landing && alt < 300 && (!approach || approach.distance > 0);
+    const verticalThrust =
+      wanted * Math.sin(pitch) +
+      (stop ? 0 : clamp(rise, -1, 1) * 12 * (1 - clamp(wanted / 16, 0, 1)));
     const vertical = reposition
       ? clamp((35 - alt) * 2, -40, 22)
       : landing
         ? -Math.min(2400, 2 + alt * 0.72)
         : launching
-          ? Math.max(10, wanted * Math.sin(pitch))
-          : wanted * Math.sin(pitch);
+          ? Math.max(10, verticalThrust)
+          : verticalThrust;
     v += (vertical - v) * (1 - Math.exp(-dt * 6));
     height = clamp(
       height + dt * v,
@@ -167,42 +190,68 @@ export function createFlight(ship, camera, orbit, keys, pad) {
         return;
       }
     }
-    bank += ((landing ? 0 : -turn * 0.34) - bank) * (1 - Math.exp(-dt * 5));
     craft.position.set(-10, height, -14);
     craft.quaternion
       .setFromAxisAngle(up, yaw)
       .multiply(new T.Quaternion().setFromAxisAngle(right, pitch))
-      .multiply(new T.Quaternion().setFromAxisAngle(back, bank + roll));
+      .multiply(new T.Quaternion().setFromAxisAngle(back, roll));
+    maneuver = chase.update(dt, {
+      shipOrientation: craft.quaternion,
+      speed: Math.hypot(speed, v),
+      pitch: landing ? 0 : rise,
+      yaw: landing ? 0 : turn,
+    });
   }
-  function follow(previousYaw) {
-    offset.subVectors(camera.position, orbit.target);
-    orbit.target.copy(craft.position);
-    offset.applyAxisAngle(up, yaw - previousYaw);
-    const tilt = Math.min(
-      1.26,
-      Math.acos(radius / (radius + Math.max(0, height))) * 0.94,
-    );
-    const side = new T.Vector3(offset.z, 0, -offset.x).normalize();
-    offset.applyAxisAngle(side, lastTilt - tilt);
-    lastTilt = tilt;
-    camera.position.copy(orbit.target).add(offset);
+  function follow() {
     orbit.update();
+    const { orientation, lookOffset } = maneuver;
+    // Space's rest anchor (6 back, 1.5 up) scaled for this 12 m Arrow.
+    const scale = 3.5;
+    offset
+      .copy(boom.position)
+      .addScaledVector(maneuver.offset, scale)
+      .applyQuaternion(orientation);
+    camera.position.copy(craft.position).add(offset);
     const p = camera.position;
-    p.y = Math.max(p.y, groundHeight(p.x, p.z) + 1);
-    camera.lookAt(orbit.target);
+    // Lift the boom enough to clear the whole sight line over a crest.
+    const origin = craft.position;
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16;
+      const floor = groundHeight(
+        origin.x + t * offset.x,
+        origin.z + t * offset.z,
+      );
+      p.y = Math.max(p.y, origin.y + (floor + 1 - origin.y) / t);
+    }
+    const manual = T.MathUtils.smoothstep(boom.position.distanceTo(rest), 0, 9);
+    // Bound the framing offset in screen angle even when terrain lifts
+    // the camera or braking shortens the boom.
+    target
+      .set(lookOffset.x, 1.4 + lookOffset.y, 0)
+      .multiplyScalar((p.distanceTo(origin) * (1 - manual)) / 15)
+      .applyQuaternion(orientation)
+      .add(origin);
+    axisZ.subVectors(p, target).normalize();
+    axisY.copy(up).applyQuaternion(orientation);
+    if (Math.abs(axisY.dot(axisZ)) > 0.9999)
+      axisY.copy(back).applyQuaternion(orientation);
+    axisX.crossVectors(axisY, axisZ).normalize();
+    axisY.crossVectors(axisZ, axisX).normalize();
+    camera.quaternion.setFromRotationMatrix(
+      basis.makeBasis(axisX, axisY, axisZ),
+    );
   }
   function update(dt) {
     if (settle > 0) {
       settle = Math.max(0, settle - dt);
       return;
     }
-    const initial = yaw;
     while (dt > 1e-6 && active) {
       const d = Math.min(0.025, dt);
       step(d);
       dt -= d;
     }
-    if (active) follow(initial);
+    if (active) follow();
   }
   return {
     reset,

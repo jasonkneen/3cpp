@@ -64,6 +64,52 @@ try {
       () => parseInt(document.getElementById("samples").textContent) >= 13,
     );
     await snap("low");
+    const trace = await p.evaluate(async () => {
+      const T = await import("/space/3cpp.js");
+      const proto = T.WebGLRenderer.prototype,
+        render = proto.render;
+      const forward = (o) =>
+        new T.Vector3(0, 0, -1).applyQuaternion(o.quaternion);
+      return new Promise((resolve) => {
+        const samples = [];
+        proto.render = function (scene, camera) {
+          const result = render.call(this, scene, camera);
+          if (!camera.isPerspectiveCamera) return result;
+          const ship = scene.getObjectByName("Arrow Interceptor");
+          const aim = forward(camera);
+          samples.push({
+            alt: ship.position.y,
+            pitch: forward(ship).y,
+            cam: aim.y,
+            visible: ship.position
+              .clone()
+              .sub(camera.position)
+              .normalize()
+              .dot(aim),
+          });
+          const n = samples.length;
+          if (n === 10) sim.axes[1] = 1;
+          if (n === 15 || n === 33) sim.axes[1] = 0;
+          if (n === 28) sim.axes[1] = -1;
+          if (n === 46) sim.axes[2] = 1;
+          if (n === 59) sim.axes[2] = -1;
+          if (n === 72) sim.axes[2] = 0;
+          if (n === 84) {
+            proto.render = render;
+            resolve(samples);
+          }
+          return result;
+        };
+      });
+    });
+    const lag = (i) => trace[i].pitch - trace[i].cam;
+    // Compare moving and settled angles because the chase rig looks slightly down.
+    assert(trace[14].alt > trace[9].alt + 2);
+    assert(trace[32].alt < trace[27].alt - 2);
+    assert(lag(14) > lag(27) + 0.12);
+    assert(lag(32) < lag(45) - 0.12);
+    assert(Math.abs(lag(45)) < 0.2);
+    assert(trace.every((frame) => frame.visible > 0.99));
     await p.keyboard.press("n");
     await wait(() =>
       document.getElementById("instruments").textContent.includes("Gear down"),
