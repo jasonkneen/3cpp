@@ -66,11 +66,11 @@ The [roadmap and test instructions](ROADMAP.md) track compatibility against the 
 
 ### Original Space campaign (experimental)
 
-Install dependencies in both sibling checkouts. Run `npm run check:campaign` to link Space and the separately loaded Sky Reach planetary system against 3cpp. Run `npm run start:campaign` to build the browser renderer and serve the original game on http://127.0.0.1:5831/. The server copies the initial JSON stores into `.local/campaign/` on first run. Changes there persist separately from the original saves.
+Install dependencies in both sibling checkouts. Run `npm run check:campaign` to link Space and its Aster Vale terrain against 3cpp. Run `npm run start:campaign` to build the browser renderer and serve the original game on http://127.0.0.1:5831/. The server copies the initial JSON stores into `.local/campaign/` on first run. Changes there persist separately from the original saves.
 
-Space supplies the game logic. Sky Reach supplies Elysia, Sahra, Nivalis, Vesper and Cinder. The server redirects both entry points to the same 3cpp module. The game and scene adapter remain JavaScript. The browser graphics backend runs C++ via WebAssembly.
+Space supplies the game logic. The campaign and survey share terrain code in `../space/src/planet/vale`. The game and scene adapter remain JavaScript. The browser graphics backend runs C++ via WebAssembly.
 
-Linking checks exports only. Start a new game to test orbit or open [Elysia approach](http://127.0.0.1:5831/?landscape=regional) to test terrain. Arrow Up applies thrust. W controls pitch. The WebGL path supports directional shadows and filtered cubemap lighting. The bloom pass rolls off bright highlights and normalizes the five blur weights to preserve contrast over sunlit terrain. Shader coverage and visual parity are incomplete. The separate browser checks `npm run test:title`, `npm run test:skin` and `npm run test:interior` exercise the original title, astronaut animation and compressed ship interior after a build. These checks do not establish campaign parity.
+Linking checks exports only. Start a new game to test orbit or open [Aster Vale approach](http://127.0.0.1:5831/?landscape=regional) to test terrain. Arrow Up applies thrust. W controls pitch. The WebGL path supports directional shadows and filtered cubemap lighting. The bloom pass rolls off bright highlights and normalizes the five blur weights to preserve contrast over sunlit terrain. Shader coverage and visual parity are incomplete. The separate browser checks `npm run test:title`, `npm run test:skin` and `npm run test:interior` exercise the original title, astronaut animation and compressed ship interior after a build. These checks do not establish campaign parity.
 
 Selected GLSL shaders and SMAA lookup images in `src/shaders` carry the [Three.js MIT license](THREE-LICENSE). The glTF decoder uses Google's Apache-2.0 licensed draco3dgltf package.
 
@@ -109,14 +109,17 @@ Press B to enter the Arrow. This test combines boarding and launch. The ship ris
 | Interact with rover or sample | E | A |
 | Board and launch | B | X on surface |
 | Pitch down / up | W / S | Left stick forward / back |
-| Yaw and roll | A / D and Q / E | Left and right sticks horizontally |
+| Bank into turn | A / D | Left stick left / right |
+| Flat yaw | | LB / RB |
+| Orbit camera | Drag | Right stick (default) |
+| Roll and vertical thrust | Q / E to roll | Click R3 to switch modes. Right stick left / right rolls, forward / back rises / descends |
 | Throttle up / down | Up / down arrows | RT / LT |
 | Boost | Shift | B |
 | Flight brake | X | Reduce throttle with LT |
 | Guns / missile | Space / M | A / X in flight |
-| Landing gear | N | Automatic on landing |
+| Landing gear | N | Automatic after a 0.3 s hover within 10 m at less than 0.25 m/s |
 | Autoland | L | D-pad down |
 
-This is a flight and surface test. Projectiles are visual, with no combat targets. Flight is assisted relative to the local horizon. The 5.2 km radius sphere uses procedural terrain and an altitude-dependent sky. It has no orbital gravity simulation. The Arrow's WebGL shading uses the game's hull textures, packed occlusion, roughness and metalness, normal maps, and an approximate sky reflection. The gear uses standard materials in place of the Seeker plating shader.
+This is a flight and surface test. Projectiles are visual, with no combat targets. Flight is assisted relative to the local horizon. The 15.6 km radius sphere uses procedural terrain and an altitude-dependent sky. It has no orbital gravity simulation. The Arrow's WebGL shading uses the game's hull textures, packed occlusion, roughness and metalness, normal maps, and an approximate sky reflection. The gear uses standard materials in place of the Seeker plating shader.
 
 Run `npm run test:flight` for the keyboard and simulated gamepad round trip. Run `node tests/pbr.mjs`, `node tests/framebuffer.mjs` and `node tests/static-glb.mjs` for the renderer checks.

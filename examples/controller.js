@@ -17,7 +17,9 @@ export function controller(orbit, press) {
     turn: 0,
     pitch: 0,
     roll: 0,
-    trim: 0,
+    lift: 0,
+    maneuverMode: false,
+    yaw: 0,
     throttle: 0,
     fire: false,
     missile: false,
@@ -53,7 +55,9 @@ export function controller(orbit, press) {
         turn: 0,
         pitch: 0,
         roll: 0,
-        trim: 0,
+        lift: 0,
+        maneuverMode: false,
+        yaw: 0,
         throttle: 0,
         fire: false,
         missile: false,
@@ -62,7 +66,8 @@ export function controller(orbit, press) {
       });
       return;
     }
-    if (index !== pad.index) {
+    const indexChanged = index !== pad.index;
+    if (indexChanged) {
       last = [];
       rightReady = false;
     }
@@ -77,7 +82,7 @@ export function controller(orbit, press) {
       [rx, ry] = rightReady ? stick(pad.axes, 2) : [0, 0];
     const throttle = trigger(7) - trigger(6);
     input.forward = Math.min(1, Math.max(-1, -y + throttle));
-    input.turn = x;
+    input.turn = flying && Math.abs(pad.axes[0] || 0) < 0.16 ? 0 : x;
     input.boost = !!buttons[1];
     input.throttle = throttle;
     // A radial dead zone lets vertical stick noise through at full yaw.
@@ -85,16 +90,26 @@ export function controller(orbit, press) {
     const vertical = pad.axes[1] || 0;
     input.pitch =
       Math.sign(vertical) * Math.max(0, (Math.abs(vertical) - 0.16) / 0.84);
-    input.roll = rx;
-    input.trim = Number(!!buttons[5]) - Number(!!buttons[4]);
+    if (!flying || indexChanged) input.maneuverMode = false;
+    if (flying && !indexChanged && buttons[11] && !last[11]) {
+      input.maneuverMode = !input.maneuverMode;
+      if (input.maneuverMode) press("c", true);
+    }
+    // Independent dead zones prevent a sideways roll from adding altitude.
+    const axis = (v) => Math.sign(v) * Math.max(0, (Math.abs(v) - 0.16) / 0.84);
+    input.roll = input.maneuverMode && rightReady ? axis(pad.axes[2] || 0) : 0;
+    input.lift = input.maneuverMode && rightReady ? -axis(pad.axes[3] || 0) : 0;
+    input.yaw = Number(!!buttons[5]) - Number(!!buttons[4]);
     input.fire = !!buttons[0];
     input.missile = !!buttons[2];
     if (x || y || rx || ry || throttle || buttons.some(Boolean))
       document.body.classList.add("pad");
-    if (!flying) {
+    if (!input.maneuverMode) {
       orbit.yaw -= rx * dt * 2.7;
       orbit.pitch += ry * dt * 2;
-      orbit.zoom += ((buttons[13] ? 1 : 0) - (buttons[12] ? 1 : 0)) * dt * 1.4;
+      if (!flying)
+        orbit.zoom +=
+          ((buttons[13] ? 1 : 0) - (buttons[12] ? 1 : 0)) * dt * 1.4;
     }
     const actions = flying ? { 13: "l" } : { 0: "e", 2: "b", 11: "c" };
     for (const [i, key] of Object.entries(actions))

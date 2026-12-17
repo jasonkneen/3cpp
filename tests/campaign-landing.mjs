@@ -54,7 +54,7 @@ try {
   await wait(() => /CLR [1-9]\d+([.]\d+)? m/.test(document.body.innerText));
   await page.keyboard.up("ArrowUp");
   assert.deepEqual(errors, []);
-  console.log("Elysia landed, continued drawing and climbed above 10 m");
+  console.log("Aster Vale landed, continued drawing and climbed above 10 m");
 } finally {
   await browser.close();
 }

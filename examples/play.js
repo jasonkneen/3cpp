@@ -338,7 +338,7 @@ renderer.setAnimationLoop((ms) => {
   if (pad.input.forward || pad.input.turn || pad.input.brake) auto = false;
   if (document.body.classList.contains("pad"))
     $("pad").textContent = flight.active
-      ? "LS Pitch / yaw  ·  RS Roll  ·  RT / LT Throttle  ·  B Boost  ·  A Fire  ·  X Missile  ·  D-pad down Land"
+      ? `LS Turn / pull up  ·  LB RB Yaw  ·  RS ${pad.input.maneuverMode ? "2 Roll / lift" : "1 Camera"}  ·  R3 Switch  ·  RT / LT Throttle  ·  B Boost  ·  A Fire  ·  X Missile  ·  D-pad down Land`
       : "LS Move   ·   RS Look   ·   A " +
         (t.getView().mode === "rover" ? "Exit" : "Collect / Board") +
         "   ·   X Fly   ·   B Boost";
@@ -369,7 +369,9 @@ renderer.setAnimationLoop((ms) => {
     $("notice").textContent = flight.settled
       ? "Touchdown"
       : flight.landing
-        ? "Autoland  ·  Gear down"
+        ? flight.gear
+          ? "Autoland  ·  Gear down"
+          : "Autoland  ·  Approach"
         : flight.altitude < 20 && flight.throttle === 0
           ? document.body.classList.contains("pad")
             ? "RT for throttle  ·  Pull back to climb"

@@ -243,6 +243,9 @@ export class Vector3 {
   applyMatrix4(m) {
     return this.fromArray(vec3.transformMat4([], this.toArray(), m.elements));
   }
+  applyNormalMatrix(m) {
+    return this.applyMatrix3(m).normalize();
+  }
   applyMatrix3(m) {
     return this.fromArray(vec3.transformMat3([], this.toArray(), m.elements));
   }

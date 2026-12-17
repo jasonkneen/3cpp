@@ -37,7 +37,7 @@ The full-frame mean includes a large flat background. Inspect tyre tread, windsh
 
 The source audit records file and line references in `dist/space/audit.json`. At the checkpoint it found 452 source files, 139 distinct Three.js symbols, 21 addon import paths, 45 assignments to onBeforeCompile and 23 distinct methods called directly on an identifier named renderer. All 139 direct symbols and 23 renderer methods now resolve. The browser supports single-sample render targets and mapped PBR materials. Native Metal has a smaller feature set. The audit counts names and does not establish behavioral compatibility.
 
-The [Aster Vale browser mission](http://127.0.0.1:5830/space/play.html) exercises surface contact, camera-relative EVA, the Arrow ship, landing gear and the planet flight loop. The campaign entry still needs the SkyReach system's embedded Three.js aliases replaced, remaining addons, shader hooks and generic shadows. The static GLB path does not cover animated skins or Draco.
+The [Aster Vale browser mission](http://127.0.0.1:5830/space/play.html) exercises surface contact, camera-relative EVA, the Arrow ship, landing gear and the planet flight loop. The campaign shares the survey's 15.6 km radius terrain. Remaining work includes addon and shader coverage. The static GLB path does not cover animated skins or Draco.
 
 Run `npm run test:exports` after building to refresh this inventory, check both entry points and exercise the Space gear animation runtime, picking, geometry, scene helpers and GPU fixtures. The tests cover selected behavior. For example, WebGLRenderTarget supports sizing and lifecycle while GPU target binding still belongs to M4.
 

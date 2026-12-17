@@ -1,8 +1,5 @@
 import * as T from "three";
-import {
-  createCoordinatedTurn,
-  createManeuverCamera,
-} from "../../space/src/game/flightManeuvers.js";
+import { createManeuverCamera } from "../../space/src/game/flightManeuvers.js";
 import { advance, radius, height as elevation } from "./planet.js";
 import { groundHeight } from "./vale.js";
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -22,8 +19,7 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     v = 0,
     landing = false,
     active = false;
-  const turns = createCoordinatedTurn(),
-    chase = createManeuverCamera();
+  const chase = createManeuverCamera();
   const rest = new T.Vector3(0, 5.25, 21),
     boom = new T.Camera(),
     target = new T.Vector3(),
@@ -31,12 +27,24 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     axisY = new T.Vector3(),
     axisZ = new T.Vector3(),
     basis = new T.Matrix4();
-  let maneuver;
+  // Pitch and steering are horizon-relative, even halfway through a barrel roll.
+  const heading = new T.Quaternion();
+  const tilt = new T.Quaternion();
+  function horizon(angle = pitch) {
+    return heading
+      .setFromAxisAngle(up, yaw)
+      .multiply(tilt.setFromAxisAngle(right, angle));
+  }
+  let maneuver,
+    cameraPitch = 0,
+    steering = false;
   let launching = false,
     pitch = 0,
     roll = 0,
+    bank = 0,
     throttle = 0,
-    gearOverride = null,
+    gearInhibited = false,
+    stoppedFor = 0,
     gear = true;
   let settle = 0,
     approach = null;
@@ -79,20 +87,23 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     orbit.minDistance = 15;
     orbit.maxDistance = 55;
     boom.position.copy(rest);
-    chase.reset(craft.quaternion, Math.hypot(speed, v));
+    cameraPitch = clamp(pitch, -1.1, 1.1);
+    chase.reset(horizon(cameraPitch), Math.hypot(speed, v));
     maneuver = chase.update(0);
   }
   function board() {
     ship.liftoff();
+    gear = false;
+    ship.setLandingGear(false);
     settle = 0;
     approach = null;
     active = true;
     landing = false;
     launching = true;
-    gearOverride = null;
+    gearInhibited = false;
+    stoppedFor = 0;
     height = craft.position.y;
-    speed = v = roll = throttle = pitch = 0;
-    turns.reset();
+    speed = v = bank = roll = throttle = pitch = 0;
     recenter();
   }
   function park() {
@@ -117,34 +128,37 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       Number(keys.has("arrowup") || keys.has("arrowright")) -
       Number(keys.has("arrowdown") || keys.has("arrowleft")) +
       pad.throttle;
-    const turn = Number(keys.has("d")) - Number(keys.has("a")) + pad.turn;
+    // The stick always wins over a held bumper, even at partial deflection.
+    const turn = Number(keys.has("d")) - Number(keys.has("a")) || pad.turn;
+    const flatYaw = turn ? 0 : pad.yaw;
     const rise = Number(keys.has("s")) - Number(keys.has("w")) + pad.pitch;
-    const levelTurn =
-      !landing && !launching && rise === 0 && (turn !== 0 || pad.trim !== 0);
+    // A deliberate pitch command returns control immediately, including in orbit.
+    if (landing && rise !== 0) {
+      landing = false;
+      approach = null;
+      stoppedFor = 0;
+    }
+    steering = !landing && (turn !== 0 || flatYaw !== 0);
+    // Bank is separate from pilot roll. Use the commanded bank for the
+    // turn rate so reversing the stick never steers in the old direction.
+    const targetBank = landing ? 0 : (-turn * Math.PI) / 4;
+    bank += (targetBank - bank) * (1 - Math.exp(-7 * dt));
+    const levelTurn = !landing && !launching && rise === 0 && steering;
     const twist = Number(keys.has("e")) - Number(keys.has("q")) + pad.roll;
     const boost = keys.has("shift") || pad.boost;
     const stop = keys.has("x");
     const alt = Math.max(0, height - groundHeight(-10, -14));
-    const rates = turns.update(
-      dt,
-      landing ? {} : { pitch: rise, yaw: turn, roll: twist, yawTrim: pad.trim },
-    );
     if (landing) {
       throttle = 0;
       pitch *= Math.exp(-dt * 5);
       roll *= Math.exp(-dt * 5);
     } else {
       throttle = stop ? 0 : clamp(throttle + change * dt * 0.65, 0, 1);
-      pitch = clamp(pitch + rates.pitch * dt, -1.45, 1.45);
-      // Hold altitude as soon as the pilot steers sideways. Ease the nose
-      // back separately so a previous climb cannot feed thrust into the turn.
-      if (levelTurn) {
-        pitch *= Math.exp(-dt * 8);
-        if (Math.abs(pitch) < 0.001) pitch = 0;
-      }
-      roll += rates.roll * dt;
+      // A positive gamepad Y always means pull up in the local horizon frame.
+      pitch = clamp(pitch + clamp(rise, -1, 1) * 1.55 * dt, -1.45, 1.45);
+      roll -= clamp(twist, -1, 1) * 2.4 * dt;
       roll = Math.atan2(Math.sin(roll), Math.cos(roll));
-      yaw += dt * rates.yaw;
+      yaw += (Math.tan(targetBank) * 1.1 - flatYaw * 1.1) * dt;
     }
     const cruise = Math.min(2000, 36 + alt * 0.65);
     const wanted = landing || stop ? 0 : (boost ? 1.85 : throttle) * cruise;
@@ -161,7 +175,8 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       approach.distance -= distance;
     }
     const floor = groundHeight(-10, -14);
-    if (alt >= 14 || landing || stop || rise < 0) launching = false;
+    if (alt >= 14 || landing || stop || rise < 0 || pad.lift < 0)
+      launching = false;
     const reposition =
       landing && alt < 300 && (!approach || approach.distance > 0);
     const verticalThrust =
@@ -170,11 +185,17 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     const vertical = reposition
       ? clamp((35 - alt) * 2, -40, 22)
       : landing
-        ? -Math.min(2400, 2 + alt * 0.72)
+        ? gear && stoppedFor >= 1.3
+          ? -Math.min(2.5, 0.65 + alt * 0.3)
+          : clamp((7 - alt) * 0.85, -2400, 6)
         : launching
           ? Math.max(10, verticalThrust)
           : verticalThrust;
-    if (levelTurn) v = 0;
+    if (levelTurn && !pad.lift) v = 0;
+    else if (pad.lift && !landing)
+      v +=
+        ((levelTurn ? 0 : verticalThrust) + pad.lift * 24 - v) *
+        (1 - Math.exp(-dt * 6));
     else v += (vertical - v) * (1 - Math.exp(-dt * 6));
     height = clamp(
       height + dt * v,
@@ -186,9 +207,27 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       (!landing && height - floor <= 4 && v < 0)
     )
       v = 0;
-    gear = landing || (gearOverride ?? alt < 12);
+    // Wait for a real hover. Autoland brakes at seven metres, then waits
+    // for the one-second extension before commanding the final descent.
+    const finalDescent = landing && gear && !reposition;
+    const stopped =
+      !launching &&
+      !reposition &&
+      height - floor <= 10 &&
+      Math.abs(speed) < 0.25 &&
+      (Math.abs(v) < 0.25 || finalDescent);
+    stoppedFor = stopped ? stoppedFor + dt : 0;
+    if (!stopped) gearInhibited = false;
+    gear = !gearInhibited && stoppedFor >= 0.3;
     ship.setLandingGear(gear);
-    if (landing && approach && !reposition && height - floor < 9) {
+    if (
+      landing &&
+      gear &&
+      stoppedFor >= 1.3 &&
+      approach &&
+      !reposition &&
+      height - floor < 9
+    ) {
       craft.rotation.set(0, yaw, 0);
       const gearY = ship.place(-10, -14, groundHeight);
       height = Math.max(gearY, height);
@@ -201,19 +240,26 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     }
     craft.position.set(-10, height, -14);
     craft.quaternion
-      .setFromAxisAngle(up, yaw)
-      .multiply(new T.Quaternion().setFromAxisAngle(right, pitch))
-      .multiply(new T.Quaternion().setFromAxisAngle(back, roll));
+      .copy(horizon())
+      .multiply(new T.Quaternion().setFromAxisAngle(back, roll + bank));
+    // Track heading exactly. Pitch alone has chase lag. The boom cannot
+    // cross the vertical on a steep dive and reverse the screen axes.
+    cameraPitch +=
+      (clamp(pitch, -1.1, 1.1) - cameraPitch) * (1 - Math.exp(-3 * dt));
     maneuver = chase.update(dt, {
-      shipOrientation: craft.quaternion,
       speed: Math.hypot(speed, v),
       pitch: landing ? 0 : rise,
-      yaw: landing ? 0 : turn,
+      yaw: 0,
     });
   }
   function follow() {
     orbit.update();
-    const { orientation, lookOffset } = maneuver;
+    if (steering && boom.position.z < boom.position.length() * 0.65) {
+      orbit.clearMotion();
+      boom.position.copy(rest);
+    }
+    const orientation = horizon(cameraPitch);
+    const { lookOffset } = maneuver;
     // Space's rest anchor (6 back, 1.5 up) scaled for this 12 m Arrow.
     const scale = 3.5;
     offset
@@ -281,10 +327,11 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       approach = null;
       landing = !landing;
       launching = false;
-      gearOverride = null;
+      gearInhibited = false;
+      stoppedFor = 0;
     },
     toggleGear() {
-      if (!landing) gearOverride = !gear;
+      if (!landing && stoppedFor >= 0.3) gearInhibited = !gearInhibited;
     },
     get altitude() {
       if (settle) return 0;
