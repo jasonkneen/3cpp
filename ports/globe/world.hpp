@@ -90,6 +90,11 @@ struct Map {
           1 + smoothstep(0.f, .08f, f) *
                   (.052f + .145f * smoothstep(-.15f, .16f, -dot(p, downhill)))};
     bool flat = kind == art::field || kind == art::hall;
+#ifdef BW_THEMED_ISLANDS
+    if (art::themed[kind]) f = max(f, .204f - d);
+    if (kind == art::lagoon) f = min(f, d - .153f);
+    flat = flat || art::themed[kind] || kind == art::lagoon;
+#endif
     float ridge = (flat ? smoothstep(.222f, .30f, d) : 1.f) *
                   max(0.f, 1 - 4 * abs(y - c.y - .24f + .08f * sin(x * 14)));
     float h =
