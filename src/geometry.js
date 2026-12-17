@@ -1,6 +1,6 @@
 import { Box3, Sphere } from "./spatial.js";
 import earcut from "earcut";
-import { Vector2, Vector3, Matrix3 } from "./math.js";
+import { Vector2, Vector3, Matrix3, Matrix4 } from "./math.js";
 const tau = 2 * Math.PI;
 export class Events {
   #listeners = new Map();
@@ -155,6 +155,10 @@ export class BufferGeometry extends Events {
     g.groups = this.groups.map((x) => ({ ...x }));
     return g;
   }
+  rotateX(angle){return this.applyMatrix4(new Matrix4().makeRotationX(angle))}
+  rotateY(angle){return this.applyMatrix4(new Matrix4().makeRotationY(angle))}
+  rotateZ(angle){return this.applyMatrix4(new Matrix4().makeRotationZ(angle))}
+  scale(x,y,z){return this.applyMatrix4(new Matrix4().makeScale(x,y,z))}
   translate(x, y, z) {
     const a = this.attributes.position;
     for (let i = 0; i < a.count; i++)

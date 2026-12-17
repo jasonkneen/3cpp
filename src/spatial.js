@@ -424,19 +424,30 @@ export class Ray {
     return t < 0 ? null : this.at(t, out);
   }
 }
+export class Layers {
+  mask = 1;
+  set(i) {
+    this.mask = 1 << i;
+  }
+  enable(i) {
+    this.mask |= 1 << i;
+  }
+  disable(i) {
+    this.mask &= ~(1 << i);
+  }
+  enableAll(){this.mask=-1}
+  disableAll(){this.mask=0}
+  toggle(i){this.mask^=1<<i}
+  isEnabled(i){return !!(this.mask & (1<<i))}
+  test(other) {
+    return !!(this.mask & other.mask);
+  }
+}
 export class Raycaster {
   constructor(o, d, near = 0, far = Infinity) {
     this.ray = new Ray(o, d);
     Object.assign(this, { near, far });
-    this.layers = {
-      mask: 1,
-      set(i) {
-        this.mask = 1 << i;
-      },
-      enable(i) {
-        this.mask |= 1 << i;
-      },
-    };
+    this.layers = new Layers();
   }
   set(o, d) {
     this.ray.set(o, d);

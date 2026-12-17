@@ -221,6 +221,9 @@ export class Matrix3 {
   }
 }
 export class Matrix4 {
+  makeRotationX(angle){mat4.fromXRotation(this.elements,angle);return this}
+  makeRotationY(angle){mat4.fromYRotation(this.elements,angle);return this}
+  makeRotationZ(angle){mat4.fromZRotation(this.elements,angle);return this}
   makeScale(x, y, z) {
     mat4.fromScaling(this.elements, [x, y, z]);
     return this;

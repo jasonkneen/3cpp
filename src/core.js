@@ -1,4 +1,4 @@
-import { Box3, Sphere } from "./spatial.js";
+import { Box3, Sphere, Layers } from "./spatial.js";
 import { mat4 } from "gl-matrix";
 import {
   Vector2,
@@ -41,21 +41,6 @@ reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapInt
 #endif
 `,
 };
-class Layers {
-  mask = 1;
-  set(i) {
-    this.mask = 1 << i;
-  }
-  enable(i) {
-    this.mask |= 1 << i;
-  }
-  disable(i) {
-    this.mask &= ~(1 << i);
-  }
-  test(other) {
-    return !!(this.mask & other.mask);
-  }
-}
 export class Euler {
   setFromRotationMatrix(m, order = "XYZ") {
     if (order !== "XYZ") throw Error("Only XYZ Euler extraction supported");
