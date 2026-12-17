@@ -1,3 +1,4 @@
+import { drawFloats } from "./materials.js";
 import createEngine from "../dist/engine.mjs";
 import { makeRenderer } from "./renderer.js";
 export * from "three-core/src/Three.Core.js";
@@ -15,7 +16,7 @@ function web(canvas, opts) {
   delete wasm.specialHTMLTargets[key];
   wasm._free(ptr);
   if (!id) throw Error("3cpp needs a WebGL 2 context");
-  const uniform = wasm._malloc(304);
+  const uniform = wasm._malloc(drawFloats * 4);
   function copy(a) {
     const p = wasm._malloc(a.byteLength);
     wasm.HEAPU8.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), p);
@@ -39,9 +40,20 @@ function web(canvas, opts) {
       wasm._texture(i, w, h, p, srgb);
       wasm._free(p);
     },
-    draw(i, t, d, state, mode, first, n) {
+    compile(id, vs, fs) {
+      const a = wasm.stringToNewUTF8(vs),
+        b = wasm.stringToNewUTF8(fs);
+      try {
+        if (!wasm._compileProgram(id, a, b))
+          throw Error("3cpp shader compilation failed");
+      } finally {
+        wasm._free(a);
+        wasm._free(b);
+      }
+    },
+    draw(program, i, t, d, state, mode, first, n) {
       wasm.HEAPU8.set(new Uint8Array(d.buffer), uniform);
-      wasm._draw(i, t, uniform, state, mode, first, n);
+      wasm._draw(program, i, t, uniform, state, mode, first, n);
     },
     end() {},
     release(i, texture) {

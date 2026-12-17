@@ -45,7 +45,7 @@ writeFileSync(
   html.replace("./three.js", "./stock.js").replace("3cpp", "Three.js"),
 );
 if (process.platform === "darwin" && !process.env.WEB_ONLY) {
-  for (const file of ["3cpp", "host.js", "shaders.metal"])
+  for (const file of ["3cpp", "host.js"])
     copyFileSync("dist/" + file, out + "/" + file);
   await build({
     ...options,

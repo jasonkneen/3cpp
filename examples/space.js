@@ -39,4 +39,18 @@ function draw(ms) {
   renderer.render(scene, camera);
 }
 renderer.setAnimationLoop(draw);
-globalThis.demo = { renderer, scene, camera, draw, rover };
+// Fixed pose for testing live lamp uniforms independently of wheel motion.
+function rear(braking, reverse) {
+  camera.position.set(0, 1.7, 7.8);
+  camera.lookAt(0, 1.3, 0);
+  rover.group.rotation.y = 0;
+  rover.update({
+    braking,
+    speed: reverse ? -1 : 0,
+    travel: 0,
+    elapsed: 0,
+    steering: 0,
+  });
+  renderer.render(scene, camera);
+}
+globalThis.demo = { renderer, scene, camera, draw, rover, rear };

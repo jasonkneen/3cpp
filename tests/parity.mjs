@@ -29,6 +29,24 @@ function compare(a, b, label) {
   );
   return mean;
 }
+function compareRover(a, b, label) {
+  const crops = [
+    ["glass", 390, 210, 190, 70],
+    ["tyres", 265, 368, 270, 125],
+    ["panels", 315, 275, 200, 80],
+  ];
+  for (const [name, x, y, w, h] of crops) {
+    function crop(buf) {
+      return Buffer.concat(
+        Array.from({ length: h }, (_, j) => {
+          const start = ((y + j) * 960 + x) * 3;
+          return buf.subarray(start, start + 3 * w);
+        }),
+      );
+    }
+    assert.ok(compare(crop(a), crop(b), label + " " + name) < 0.6);
+  }
+}
 try {
   browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || "chrome",
@@ -78,22 +96,26 @@ try {
       null,
       { timeout: 10000 },
     );
-    const { encoded, stats } = await page.evaluate(() => {
-      const { renderer, draw } = demo;
-      renderer.setAnimationLoop(null);
-      draw(0);
-      const gl = renderer.getContext(),
-        a = new Uint8Array(960 * 640 * 4);
-      gl.readPixels(0, 0, 960, 640, gl.RGBA, gl.UNSIGNED_BYTE, a);
-      if (gl.getError()) throw Error("WebGL error");
-      let s = "";
-      for (let y = 639; y >= 0; y--)
-        for (let x = 0; x < 960; x++) {
-          const i = (y * 960 + x) * 4;
-          s += String.fromCharCode(a[i], a[i + 1], a[i + 2]);
-        }
-      return { encoded: btoa(s), stats: renderer.info.render };
-    });
+    async function capture(pose) {
+      return page.evaluate((pose) => {
+        const { renderer, draw } = demo;
+        renderer.setAnimationLoop(null);
+        if (pose) demo.rear(...pose);
+        else draw(0);
+        const gl = renderer.getContext(),
+          a = new Uint8Array(960 * 640 * 4);
+        gl.readPixels(0, 0, 960, 640, gl.RGBA, gl.UNSIGNED_BYTE, a);
+        if (gl.getError()) throw Error("WebGL error");
+        let s = "";
+        for (let y = 639; y >= 0; y--)
+          for (let x = 0; x < 960; x++) {
+            const i = (y * 960 + x) * 4;
+            s += String.fromCharCode(a[i], a[i + 1], a[i + 2]);
+          }
+        return { encoded: btoa(s), stats: renderer.info.render };
+      }, pose);
+    }
+    const { encoded, stats } = await capture();
     console.log(
       stock ? "Three.js" : "3cpp",
       stats.calls,
@@ -106,9 +128,30 @@ try {
     assert.equal(stats.triangles, space ? 15212 : 34464);
     const rgb = Buffer.from(encoded, "base64");
     assert.ok(rgb.filter((x) => x > 140).length > (space ? 15000 : 60000));
+    let rear;
     if (space) {
       await page.screenshot({
         path: out + (stock ? "/stock.png" : "/web.png"),
+      });
+      const lampFrame = async (brake, reverse) =>
+        Buffer.from((await capture([brake, reverse])).encoded, "base64");
+      const off = await lampFrame(false, false);
+      const brake = await lampFrame(true, false);
+      rear = await lampFrame(true, true);
+      for (const [before, after] of [
+        [off, brake],
+        [brake, rear],
+      ]) {
+        let changes = 0;
+        for (let i = 0; i < after.length; i++)
+          if (after[i] - before[i] > 25) changes++;
+        assert.ok(
+          changes > 100,
+          "Lamp state did not visibly change: " + changes,
+        );
+      }
+      await page.screenshot({
+        path: out + (stock ? "/stock-rear.png" : "/web-rear.png"),
       });
       assert.ok(
         await page.evaluate(() => {
@@ -167,24 +210,37 @@ try {
     }
     assert.deepEqual(errors, []);
     await page.close();
-    return rgb;
+    return { rgb, rear };
   }
   const web = await render(false);
   if (process.platform === "darwin" && !process.env.WEB_ONLY) {
-    execFileSync(out + "/3cpp", ["--test", out + "/frame.ppm"], {
-      stdio: "inherit",
-    });
-    const ppm = readFileSync(out + "/frame.ppm");
-    const header = Buffer.from("P6\n960 640\n255\n");
-    assert.ok(ppm.subarray(0, header.length).equals(header));
-    assert.ok(
-      compare(web, ppm.subarray(header.length), "WebGL vs Metal") <
-        (space ? 0.25 : 1),
-    );
+    function metal(rear = false) {
+      const file = out + (rear ? "/rear.ppm" : "/frame.ppm");
+      execFileSync(
+        out + "/3cpp",
+        ["--test", file, ...(rear ? ["--rear"] : [])],
+        { stdio: "inherit" },
+      );
+      const ppm = readFileSync(file);
+      const header = Buffer.from("P6\n960 640\n255\n");
+      assert.ok(ppm.subarray(0, header.length).equals(header));
+      return ppm.subarray(header.length);
+    }
+    const native = metal();
+    assert.ok(compare(web.rgb, native, "WebGL vs Metal") < (space ? 0.1 : 1));
+    if (space) {
+      compareRover(web.rgb, native, "Metal");
+      assert.ok(compare(web.rear, metal(true), "Metal rear") < 0.2);
+    }
   }
+  const stock = await render(true);
   assert.ok(
-    compare(web, await render(true), "WebGL vs Three.js") < (space ? 3.5 : 10),
+    compare(web.rgb, stock.rgb, "WebGL vs Three.js") < (space ? 0.1 : 1),
   );
+  if (space) {
+    compareRover(web.rgb, stock.rgb, "Three.js");
+    assert.ok(compare(web.rear, stock.rear, "Three.js rear") < 0.2);
+  }
 } finally {
   await browser?.close();
   server.close();

@@ -5,57 +5,14 @@
 #include <emscripten/html5.h>
 #include <unordered_map>
 using namespace cpp3;
-constexpr auto header = R"(#version 300 es
-precision highp float;
-layout(std140) uniform Draw {
- mat4 projection,modelView,normalMatrix;
- vec4 color,emission,ambient,sun,direction,fog,options;
-};
-)";
-constexpr auto vertex = R"(
-layout(location=0) in vec3 position;
-layout(location=1) in vec3 normal;
-layout(location=2) in vec3 tint;
-layout(location=3) in vec2 uv;
-out vec3 n,v,c;
-out vec2 st;
-void main(){
- vec4 p=modelView*vec4(position,1.);
- gl_Position=projection*p;gl_PointSize=options.w;
- n=mat3(normalMatrix)*normal;v=-p.xyz;c=mix(vec3(1.),tint,sun.w);st=uv;
-})";
-constexpr auto fragment = R"(
-in vec3 n,v,c;
-in vec2 st;
-out vec4 outColor;
-uniform sampler2D baseMap;
-vec3 srgb(vec3 x){
- x=max(vec3(0.),x);
- return mix(12.92*x,1.055*pow(x,vec3(1./2.4))-.055,step(vec3(.0031308),x));
-}
-void main(){
- vec4 tex=texture(baseMap,st);
- vec3 base=color.rgb*c*tex.rgb;
- vec3 rgb=base;
- if(direction.w>.5){
-   vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);
-   float diffuse=max(dot(N,direction.xyz),0.);
-   vec3 H=normalize(normalize(v)+direction.xyz);
-   float spec=pow(max(dot(N,H),0.),mix(128.,3.,emission.w))*diffuse;
-   rgb=base*(ambient.rgb+sun.rgb*diffuse)*(1.-ambient.w*.68)
-     +mix(vec3(.04),base,ambient.w)*spec*sun.rgb+emission.rgb;
- }
- if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,v.z));
- if(color.a*tex.a<options.x)discard;
- outColor=vec4(srgb(rgb),color.a*tex.a);
-})";
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
 };
 struct Context {
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = 0;
-  GLuint program = 0, ubo = 0;
+  GLuint ubo = 0;
+  std::unordered_map<unsigned, GLuint> programs;
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, GLuint> textures;
 };
@@ -64,8 +21,8 @@ static Context *current;
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 static GLuint shader(GLenum type, const char *body) {
   GLuint sh = glCreateShader(type);
-  const char *strings[] = {header, body};
-  glShaderSource(sh, 2, strings, nullptr);
+
+  glShaderSource(sh, 1, &body, nullptr);
   glCompileShader(sh);
   GLint ok;
   glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -98,11 +55,23 @@ API int create(const char *selector, int aa, int alpha, int preserve) {
     return 0;
   contexts[id].ctx = id;
   activate(id);
+  glGenBuffers(1, &current->ubo);
+  glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
+  glBufferData(GL_UNIFORM_BUFFER, sizeof(Draw), nullptr, GL_DYNAMIC_DRAW);
+  glDepthFunc(GL_LEQUAL);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
+                      GL_ONE_MINUS_SRC_ALPHA);
+  return id;
+}
+API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
   GLuint vs = shader(GL_VERTEX_SHADER, vertex),
          fs = shader(GL_FRAGMENT_SHADER, fragment);
-  if (!vs || !fs)
+  if (!vs || !fs) {
+    glDeleteShader(vs);
+    glDeleteShader(fs);
     return 0;
-  auto &p = current->program;
+  }
+  auto &p = current->programs[key];
   p = glCreateProgram();
   glAttachShader(p, vs);
   glAttachShader(p, fs);
@@ -111,17 +80,16 @@ API int create(const char *selector, int aa, int alpha, int preserve) {
   glDeleteShader(fs);
   GLint ok;
   glGetProgramiv(p, GL_LINK_STATUS, &ok);
-  if (!ok)
+  if (!ok) {
+    char msg[2048];
+    glGetProgramInfoLog(p, sizeof(msg), nullptr, msg);
+    fprintf(stderr, "%s\n", msg);
+    glDeleteProgram(p);
     return 0;
+  }
   glUseProgram(p);
   glUniformBlockBinding(p, glGetUniformBlockIndex(p, "Draw"), 0);
-  glGenBuffers(1, &current->ubo);
-  glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
-  glBufferData(GL_UNIFORM_BUFFER, sizeof(Draw), nullptr, GL_DYNAMIC_DRAW);
-  glDepthFunc(GL_LEQUAL);
-  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
-                      GL_ONE_MINUS_SRC_ALPHA);
-  return id;
+  return 1;
 }
 API void begin(int w, int h, float r, float g, float b, float a) {
   glViewport(0, 0, w, h);
@@ -163,13 +131,14 @@ API void texture(unsigned id, int w, int h, const void *bytes, int srgb) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
-API void draw(unsigned id, unsigned tex, const Draw *d, unsigned flags,
-              unsigned mode, unsigned start, unsigned n) {
+API void draw(unsigned key, unsigned id, unsigned tex, const Draw *d,
+              unsigned flags, unsigned mode, unsigned start, unsigned n) {
   auto &m = current->meshes[id];
   if (mode > Strip || !validRange(start, n, m.count))
     return;
   static constexpr GLenum modes[] = {GL_TRIANGLES, GL_LINES, GL_POINTS,
                                      GL_LINE_STRIP};
+  glUseProgram(current->programs.at(key));
   glBindBuffer(GL_UNIFORM_BUFFER, current->ubo);
   glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(Draw), d);
   glBindTexture(GL_TEXTURE_2D, current->textures[tex]);
@@ -213,7 +182,8 @@ API void destroy(int id) {
   while (!current->textures.empty())
     release(current->textures.begin()->first, 1);
   glDeleteBuffers(1, &current->ubo);
-  glDeleteProgram(current->program);
+  for (auto &[key, program] : current->programs)
+    glDeleteProgram(program);
   emscripten_webgl_destroy_context(id);
   contexts.erase(id);
   current = nullptr;

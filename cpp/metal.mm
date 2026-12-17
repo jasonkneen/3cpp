@@ -1,4 +1,5 @@
 #include "abi.hpp"
+#include "compile.hpp"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -53,27 +54,50 @@ int main(int argc, char **argv) {
       layer.framebufferOnly = NO;
       layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     }
-    NSError *error = nil;
-    auto lib = [gpu newLibraryWithSource:readFile(@"shaders.metal")
-                                 options:nil
-                                   error:&error];
-    check(lib != nil, error.localizedDescription);
-    auto pipelines = [NSMutableArray array], depths = [NSMutableArray array];
-    for (int i = 0; i < 2; i++) {
-      auto p = [MTLRenderPipelineDescriptor new];
-      p.vertexFunction = [lib newFunctionWithName:@"vs"];
-      p.fragmentFunction = [lib newFunctionWithName:@"fs"];
-      p.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-      auto c = p.colorAttachments[0];
-      c.pixelFormat = MTLPixelFormatBGRA8Unorm;
-      c.blendingEnabled = i;
-      c.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-      c.destinationRGBBlendFactor = c.destinationAlphaBlendFactor =
-          MTLBlendFactorOneMinusSourceAlpha;
-      auto state = [gpu newRenderPipelineStateWithDescriptor:p error:&error];
-      check(state != nil, error.localizedDescription);
-      [pipelines addObject:state];
-    }
+    auto depths = [NSMutableArray array];
+    auto pipelines=[NSMutableDictionary dictionary];
+    auto samplerDesc=[MTLSamplerDescriptor new];
+    samplerDesc.minFilter=samplerDesc.magFilter=MTLSamplerMinMagFilterLinear;
+    samplerDesc.mipFilter=MTLSamplerMipFilterLinear;
+    auto sampler=[gpu newSamplerStateWithDescriptor:samplerDesc];
+    auto makeFunction=^id<MTLFunction>(NSString *source,bool vertex){
+      NSError *error=nil;
+      try {
+        auto translated=translate(source.UTF8String,vertex);
+        auto lib=[gpu newLibraryWithSource:@(translated.c_str()) options:nil error:&error];
+        check(lib!=nil,error.localizedDescription);
+        auto function=[lib newFunctionWithName:@"main0"];
+        check(function!=nil,@"Missing shader entry point");
+        return function;
+      }catch(const std::exception &e){
+        fprintf(stderr,"%s\n",e.what());exit(1);
+      }
+    };
+    auto compile=^(unsigned key,NSString *vs,NSString *fs){
+      NSError *error=nil;
+      auto p=[MTLRenderPipelineDescriptor new];
+      p.vertexFunction=makeFunction(vs,true);
+      p.fragmentFunction=makeFunction(fs,false);
+      auto layout=[MTLVertexDescriptor vertexDescriptor];
+      layout.layouts[0].stride=sizeof(Vertex);
+      for(int a=0;a<4;a++){
+        layout.attributes[a].format=a==3?MTLVertexFormatFloat2:MTLVertexFormatFloat3;
+        layout.attributes[a].offset=3*a*sizeof(float);
+        layout.attributes[a].bufferIndex=0;
+      }
+      p.vertexDescriptor=layout;
+      p.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
+      auto c=p.colorAttachments[0];
+      c.pixelFormat=MTLPixelFormatBGRA8Unorm;
+      c.sourceRGBBlendFactor=MTLBlendFactorSourceAlpha;
+      c.destinationRGBBlendFactor=c.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
+      for(unsigned i=0;i<2;i++){
+        c.blendingEnabled=i;
+        auto state=[gpu newRenderPipelineStateWithDescriptor:p error:&error];
+        check(state!=nil,error.localizedDescription);
+        pipelines[@(2*key+i)]=state;
+      }
+    };
     for (int i = 0; i < 4; i++) {
       auto d = [MTLDepthStencilDescriptor new];
       d.depthCompareFunction =
@@ -94,6 +118,7 @@ int main(int argc, char **argv) {
     };
     js[@"__metal"] = @{
       @"name" : @"Metal",
+      @"compile":compile,
       @"begin" : ^(int w, int h, double r, double g, double b, double alpha){
           check(w > 0 && h > 0 && w <= 16384 && h <= 16384 && !enc);
     if (target.width != w || target.height != h) {
@@ -144,21 +169,22 @@ int main(int argc, char **argv) {
  if(t.mipmapLevelCount>1){auto upload=[queue commandBuffer];auto blit=[upload blitCommandEncoder];[blit generateMipmapsForTexture:t];[blit endEncoding];[upload commit];}
  textures[@(i)]=t;
  },
- @"draw":^(unsigned i,unsigned tex,JSValue *v,unsigned flags,unsigned mode,unsigned start,unsigned n){
+ @"draw":^(unsigned key,unsigned i,unsigned tex,JSValue *v,unsigned flags,unsigned mode,unsigned start,unsigned n){
  auto data=bytes(v,kJSTypedArrayTypeFloat32Array);
  id<MTLBuffer> ib=indices[@(i)];
  check(enc&&ib&&textures[@(tex)]&&mode<=Strip&&validRange(start,n,ib.length/4)&&data.length==sizeof(Draw));
- [enc setRenderPipelineState:pipelines[flags&1]];[enc setDepthStencilState:depths[(flags>>1)&3]];
+ [enc setRenderPipelineState:pipelines[@(2*key+(flags&1))]];[enc setDepthStencilState:depths[(flags>>1)&3]];
  [enc setCullMode:flags&Double?MTLCullModeNone:flags&Back?MTLCullModeFront:MTLCullModeBack];
  [enc setFrontFacingWinding:flags&Flip?MTLWindingClockwise:MTLWindingCounterClockwise];
  [enc setVertexBuffer:vertices[@(i)] offset:0 atIndex:0];
  [enc setVertexBytes:data.bytes length:data.length atIndex:1];[enc setFragmentBytes:data.bytes length:data.length atIndex:1];
+ [enc setFragmentSamplerState:sampler atIndex:0];
  [enc setFragmentTexture:textures[@(tex)] atIndex:0];
  static constexpr MTLPrimitiveType modes[]={MTLPrimitiveTypeTriangle,MTLPrimitiveTypeLine,MTLPrimitiveTypePoint,MTLPrimitiveTypeLineStrip};
  [enc drawIndexedPrimitives:modes[mode] indexCount:n indexType:MTLIndexTypeUInt32 indexBuffer:ib indexBufferOffset:start*4];
  },
  @"release":^(unsigned i,bool tex){if(tex)textures[@(i)]=nil;else {vertices[@(i)]=nil;indices[@(i)]=nil;}},
- @"dispose":^{[textures removeAllObjects];[vertices removeAllObjects];[indices removeAllObjects];},
+ @"dispose":^{[pipelines removeAllObjects];[textures removeAllObjects];[vertices removeAllObjects];[indices removeAllObjects];},
  @"end":^{
  [enc endEncoding];enc=nil;
  if(layer){auto drawable=[layer nextDrawable];if(drawable&&drawable.texture.width==target.width&&drawable.texture.height==target.height){
@@ -187,6 +213,10 @@ do {
       SDL_Delay(1);
   }
 } while (!test);
+if(argc>3) {
+  check(!strcmp(argv[3],"--rear"),@"Unknown test pose");
+  [js[@"demo"][@"rear"] callWithArguments:@[@YES,@YES]];
+}
 check(target != nil, @"Scene did not render");
 {
   auto w = target.width, h = target.height;

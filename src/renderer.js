@@ -1,3 +1,4 @@
+import { materialPrograms, drawFloats } from "./materials.js";
 import {
   Color,
   Matrix4,
@@ -102,7 +103,8 @@ export function makeRenderer(connect) {
       this.attributes = new WeakMap();
       this.serial = 1;
       this.shadowMap = { enabled: false };
-      this.uniform = new Float32Array(76);
+      this.uniform = new Float32Array(drawFloats);
+      this.program = materialPrograms(this.backend);
       this._white = false;
     }
     getContext() {
@@ -365,7 +367,17 @@ export function makeRenderer(connect) {
             .toArray(d, 52);
           d[55] = m.roughness ?? 0.7;
           d[59] = m.metalness ?? 0;
-          d[67] = +(o.isMesh && !m.isMeshBasicMaterial);
+          d[67] = m.isMeshLambertMaterial
+            ? 2
+            : +(o.isMesh && !m.isMeshBasicMaterial);
+          const ior = m.ior ?? 1.5;
+          d[76] = Math.min(
+            1,
+            ((ior - 1) / (ior + 1)) ** 2 * (m.specularIntensity ?? 1),
+          );
+          d[77] = m.clearcoat ?? 0;
+          d[78] = m.clearcoatRoughness ?? 0;
+          const program = this.program(m, this, d);
           d[63] = +m.vertexColors;
           d[72] = m.alphaTest;
           d[75] = (m.size ?? 1) * this.ratio;
@@ -385,7 +397,9 @@ export function makeRenderer(connect) {
               tint.multiply(m.color);
             } else tint.copy(m.color);
             tint.toArray(d, 48);
+            d.set(matrix.elements, 80);
             backend.draw(
+              program,
               mesh.id,
               texture,
               d,
