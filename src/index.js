@@ -73,3 +73,4 @@ export * from "./animation.js";
 export * from "./objects.js";
 export * from "./resources.js";
 export { OrbitControls } from "./orbit.js";
+export { GLTFLoader } from "./gltf.js";

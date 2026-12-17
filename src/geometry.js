@@ -155,10 +155,18 @@ export class BufferGeometry extends Events {
     g.groups = this.groups.map((x) => ({ ...x }));
     return g;
   }
-  rotateX(angle){return this.applyMatrix4(new Matrix4().makeRotationX(angle))}
-  rotateY(angle){return this.applyMatrix4(new Matrix4().makeRotationY(angle))}
-  rotateZ(angle){return this.applyMatrix4(new Matrix4().makeRotationZ(angle))}
-  scale(x,y,z){return this.applyMatrix4(new Matrix4().makeScale(x,y,z))}
+  rotateX(angle) {
+    return this.applyMatrix4(new Matrix4().makeRotationX(angle));
+  }
+  rotateY(angle) {
+    return this.applyMatrix4(new Matrix4().makeRotationY(angle));
+  }
+  rotateZ(angle) {
+    return this.applyMatrix4(new Matrix4().makeRotationZ(angle));
+  }
+  scale(x, y, z) {
+    return this.applyMatrix4(new Matrix4().makeScale(x, y, z));
+  }
   translate(x, y, z) {
     const a = this.attributes.position;
     for (let i = 0; i < a.count; i++)

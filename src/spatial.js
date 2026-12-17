@@ -435,10 +435,18 @@ export class Layers {
   disable(i) {
     this.mask &= ~(1 << i);
   }
-  enableAll(){this.mask=-1}
-  disableAll(){this.mask=0}
-  toggle(i){this.mask^=1<<i}
-  isEnabled(i){return !!(this.mask & (1<<i))}
+  enableAll() {
+    this.mask = -1;
+  }
+  disableAll() {
+    this.mask = 0;
+  }
+  toggle(i) {
+    this.mask ^= 1 << i;
+  }
+  isEnabled(i) {
+    return !!(this.mask & (1 << i));
+  }
   test(other) {
     return !!(this.mask & other.mask);
   }
