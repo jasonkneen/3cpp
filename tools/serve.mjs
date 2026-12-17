@@ -4,9 +4,10 @@ import { pathToFileURL } from "node:url";
 const files = new Map([
   ["/", "text/html"],
   ["/demo.js", "text/javascript"],
-  ["/three.js", "text/javascript"],
+  ["/3cpp.js", "text/javascript"],
   ["/engine.wasm", "application/wasm"],
-  ["/three.LICENSE", "text/plain"],
+  ["/gl-matrix.LICENSE", "text/plain"],
+  ["/earcut.LICENSE", "text/plain"],
 ]);
 export function serve(port = 0) {
   for (const file of [
@@ -14,6 +15,7 @@ export function serve(port = 0) {
     "stock.html",
     "demo.js",
     "stock.js",
+    "reference.js",
     "stock.LICENSE",
   ])
     files.set(
@@ -27,13 +29,15 @@ export function serve(port = 0) {
   const server = createServer(async (req, res) => {
     let path = req.url.split("?")[0];
     if (path === "/space/") path = "/space/index.html";
-    if (path === "/space/three.js" || path === "/space/engine.wasm")
+    if (path === "/space/3cpp.js" || path === "/space/engine.wasm")
       path = path.slice(6);
     if (path === "/favicon.ico") return res.writeHead(204).end();
     if (!files.has(path)) return res.writeHead(404).end();
     try {
       const data = await readFile(
-        "dist" + (path === "/" ? "/index.html" : path),
+        /^\/space\/(stock\.|reference\.)/.test(path)
+          ? ".local/reference/" + path.slice(7)
+          : "dist" + (path === "/" ? "/index.html" : path),
       );
       res
         .writeHead(200, {

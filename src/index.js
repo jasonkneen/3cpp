@@ -1,7 +1,7 @@
 import { drawFloats } from "./materials.js";
 import createEngine from "../dist/engine.mjs";
 import { makeRenderer } from "./renderer.js";
-export * from "three-core/src/Three.Core.js";
+export * from "./core.js";
 const wasm = await createEngine();
 function web(canvas, opts) {
   const key = "!3cpp",
@@ -67,4 +67,3 @@ function web(canvas, opts) {
   };
 }
 export const WebGLRenderer = makeRenderer(web);
-export { ShaderChunk } from "three-core/src/renderers/shaders/ShaderChunk.js";

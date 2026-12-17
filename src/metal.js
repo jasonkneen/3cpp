@@ -1,5 +1,5 @@
 import { makeRenderer } from "./renderer.js";
-export * from "three-core/src/Three.Core.js";
+export * from "./core.js";
 let active = false;
 export const WebGLRenderer = makeRenderer(() => {
   if (active) throw Error("The native host supports one renderer at a time");
@@ -13,4 +13,3 @@ export const WebGLRenderer = makeRenderer(() => {
     },
   };
 });
-export { ShaderChunk } from "three-core/src/renderers/shaders/ShaderChunk.js";

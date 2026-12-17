@@ -1,4 +1,4 @@
-import { build } from "esbuild";
+import { build } from "./independent.mjs";
 import { mkdirSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -15,7 +15,7 @@ const options = {
 const resolveThree = (native) => ({
   name: "space-three",
   setup(b) {
-    b.onResolve({ filter: /^three$/ }, () =>
+    b.onResolve({ filter: /^three(\/.*)?$/ }, () =>
       native
         ? { path: resolve("src/metal.js") }
         : { path: "three", external: true },
@@ -28,22 +28,11 @@ await build({
   format: "esm",
   outfile: out + "/demo.js",
 });
-await build({
-  entryPoints: ["../space/node_modules/three/build/three.module.js"],
-  bundle: true,
-  format: "esm",
-  outfile: out + "/stock.js",
-});
-copyFileSync("../space/node_modules/three/LICENSE", out + "/stock.LICENSE");
 const html = readFileSync("examples/index.html", "utf8").replace(
   "Orbital knot",
   "Space rover",
 );
 writeFileSync(out + "/index.html", html);
-writeFileSync(
-  out + "/stock.html",
-  html.replace("./three.js", "./stock.js").replace("3cpp", "Three.js"),
-);
 if (process.platform === "darwin" && !process.env.WEB_ONLY) {
   for (const file of ["3cpp", "host.js"])
     copyFileSync("dist/" + file, out + "/" + file);

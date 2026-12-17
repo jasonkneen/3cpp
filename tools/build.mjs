@@ -1,4 +1,4 @@
-import { build } from "esbuild";
+import { build } from "./independent.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -8,10 +8,11 @@ const bundle = { bundle: true, target: "es2022", legalComments: "eof" };
 await build({
   ...bundle,
   entryPoints: ["src/index.js"],
-  outfile: "dist/three.js",
+  outfile: "dist/3cpp.js",
   format: "esm",
 });
-copyFileSync("node_modules/three-core/LICENSE", "dist/three.LICENSE");
+copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
+copyFileSync("node_modules/earcut/LICENSE", "dist/earcut.LICENSE");
 copyFileSync("examples/index.html", "dist/index.html");
 const entry = process.argv[2] || "examples/demo.js";
 await build({

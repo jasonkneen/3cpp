@@ -16,10 +16,13 @@
     "build:space": "npm run build && node tools/space.mjs",
     "test:space": "node tests/parity.mjs --space",
     "desktop:space": "./dist/space/3cpp",
-    "audit:space": "node tools/space-audit.mjs"
+    "audit:space": "node tools/space-audit.mjs",
+    "reference": "node tools/reference.mjs",
+    "compare:space": "node tools/reference.mjs && node tests/parity.mjs --space --compare"
   },
   "dependencies": {
-    "three-core": "npm:three@0.187.0"
+    "earcut": "^3.2.5",
+    "gl-matrix": "^3.4.4"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

@@ -1,0 +1,329 @@
+import { mat4, mat3, quat, vec3 } from "gl-matrix";
+export const MathUtils = {
+  clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
+  degToRad: (x) => (x * Math.PI) / 180,
+  radToDeg: (x) => (x * 180) / Math.PI,
+};
+export class Vector2 {
+  constructor(x = 0, y = 0) {
+    this.set(x, y);
+  }
+  set(x, y) {
+    this.x = x;
+    this.y = y;
+    return this;
+  }
+  clone() {
+    return new Vector2(this.x, this.y);
+  }
+  toArray(a = [], i = 0) {
+    a[i] = this.x;
+    a[i + 1] = this.y;
+    return a;
+  }
+}
+export class Vector3 {
+  isVector3 = true;
+  constructor(x = 0, y = 0, z = 0) {
+    this.set(x, y, z);
+  }
+  set(x, y, z) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    return this;
+  }
+  setScalar(s) {
+    return this.set(s, s, s);
+  }
+  copy(v) {
+    return this.set(v.x, v.y, v.z);
+  }
+  clone() {
+    return new Vector3().copy(this);
+  }
+  add(v) {
+    return this.addScaledVector(v, 1);
+  }
+  sub(v) {
+    return this.addScaledVector(v, -1);
+  }
+  addScaledVector(v, s) {
+    return this.set(this.x + v.x * s, this.y + v.y * s, this.z + v.z * s);
+  }
+  subVectors(a, b) {
+    return this.set(a.x - b.x, a.y - b.y, a.z - b.z);
+  }
+  multiplyScalar(s) {
+    return this.set(this.x * s, this.y * s, this.z * s);
+  }
+  divideScalar(s) {
+    return this.multiplyScalar(1 / s);
+  }
+  length() {
+    return Math.hypot(this.x, this.y, this.z);
+  }
+  lengthSq() {
+    return this.dot(this);
+  }
+  normalize() {
+    return this.divideScalar(this.length() || 1);
+  }
+  distanceTo(v) {
+    return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z);
+  }
+  lerpVectors(a, b, t) {
+    return this.subVectors(b, a).multiplyScalar(t).add(a);
+  }
+  dot(v) {
+    return this.x * v.x + this.y * v.y + this.z * v.z;
+  }
+  crossVectors(a, b) {
+    return this.set(
+      a.y * b.z - a.z * b.y,
+      a.z * b.x - a.x * b.z,
+      a.x * b.y - a.y * b.x,
+    );
+  }
+  cross(v) {
+    return this.crossVectors(this, v);
+  }
+  equals(v) {
+    return this.x === v.x && this.y === v.y && this.z === v.z;
+  }
+  fromArray(a, i = 0) {
+    return this.set(a[i], a[i + 1], a[i + 2]);
+  }
+  toArray(a = [], i = 0) {
+    a[i] = this.x;
+    a[i + 1] = this.y;
+    a[i + 2] = this.z;
+    return a;
+  }
+  fromBufferAttribute(a, i) {
+    return this.set(a.getX(i), a.getY(i), a.getZ(i));
+  }
+  setFromMatrixPosition(m) {
+    return this.fromArray(m.elements, 12);
+  }
+  applyMatrix4(m) {
+    return this.fromArray(vec3.transformMat4([], this.toArray(), m.elements));
+  }
+  applyMatrix3(m) {
+    return this.fromArray(vec3.transformMat3([], this.toArray(), m.elements));
+  }
+  applyQuaternion(q) {
+    return this.fromArray(vec3.transformQuat([], this.toArray(), q.toArray()));
+  }
+  transformDirection(m) {
+    return this.applyMatrix3(new Matrix3().setFromMatrix4(m)).normalize();
+  }
+}
+export class Quaternion {
+  constructor(x = 0, y = 0, z = 0, w = 1) {
+    this.set(x, y, z, w);
+  }
+  set(x, y, z, w) {
+    Object.assign(this, { x, y, z, w });
+    return this;
+  }
+  copy(q) {
+    return this.set(q.x, q.y, q.z, q.w);
+  }
+  clone() {
+    return new Quaternion().copy(this);
+  }
+  toArray() {
+    return [this.x, this.y, this.z, this.w];
+  }
+  identity() {
+    return this.set(0, 0, 0, 1);
+  }
+  setFromAxisAngle(v, a) {
+    return this.set(...quat.setAxisAngle([], v.toArray(), a));
+  }
+  setFromEuler(e) {
+    this.identity();
+    for (const axis of e.order) {
+      const i = "XYZ".indexOf(axis),
+        q = [0, 0, 0, 1],
+        angle = e[axis.toLowerCase()] / 2;
+      q[i] = Math.sin(angle);
+      q[3] = Math.cos(angle);
+      this.set(...quat.multiply([], this.toArray(), q));
+    }
+    return this;
+  }
+  multiplyQuaternions(a, b) {
+    return this.set(...quat.multiply([], a.toArray(), b.toArray()));
+  }
+  multiply(b) {
+    return this.multiplyQuaternions(this, b);
+  }
+  setFromUnitVectors(a, b) {
+    const s = a.dot(b) + 1;
+    const v = new Vector3().crossVectors(a, b);
+    if (s < 1e-12) {
+      if (Math.abs(a.x) > Math.abs(a.z)) v.set(-a.y, a.x, 0);
+      else v.set(0, -a.z, a.y);
+      v.normalize();
+      return this.set(v.x, v.y, v.z, 0);
+    }
+    return this.set(...quat.normalize([], [v.x, v.y, v.z, s]));
+  }
+}
+export class Matrix3 {
+  elements = mat3.identity([]);
+  setFromMatrix4(m) {
+    mat3.fromMat4(this.elements, m.elements);
+    return this;
+  }
+  getNormalMatrix(m) {
+    mat3.normalFromMat4(this.elements, m.elements);
+    return this;
+  }
+}
+export class Matrix4 {
+  elements = mat4.identity([]);
+  identity() {
+    mat4.identity(this.elements);
+    return this;
+  }
+  copy(m) {
+    mat4.copy(this.elements, m.elements);
+    return this;
+  }
+  clone() {
+    return new Matrix4().copy(this);
+  }
+  determinant() {
+    return mat4.determinant(this.elements);
+  }
+  invert() {
+    mat4.invert(this.elements, this.elements);
+    return this;
+  }
+  multiplyMatrices(a, b) {
+    mat4.multiply(this.elements, a.elements, b.elements);
+    return this;
+  }
+  multiply(b) {
+    return this.multiplyMatrices(this, b);
+  }
+  premultiply(a) {
+    return this.multiplyMatrices(a, this);
+  }
+  setFromMatrix3(m) {
+    this.identity();
+    for (let i = 0; i < 9; i++)
+      this.elements[i + Math.floor(i / 3)] = m.elements[i];
+    return this;
+  }
+  compose(p, q, s) {
+    mat4.fromRotationTranslationScale(
+      this.elements,
+      q.toArray(),
+      p.toArray(),
+      s.toArray(),
+    );
+    return this;
+  }
+  decompose(p, q, s) {
+    p.setFromMatrixPosition(this);
+    const scale = mat4.getScaling([], this.elements);
+    if (this.determinant() < 0) scale[0] *= -1;
+    s.fromArray(scale);
+    const r = mat4.scale(
+      [],
+      this.elements,
+      scale.map((n) => 1 / n),
+    );
+    q.set(...quat.fromMat3([], mat3.fromMat4([], r)));
+    return this;
+  }
+  fromArray(a, i = 0) {
+    for (let j = 0; j < 16; j++) this.elements[j] = a[i + j];
+    return this;
+  }
+  toArray(a = [], i = 0) {
+    for (let j = 0; j < 16; j++) a[i + j] = this.elements[j];
+    return a;
+  }
+}
+const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+const gamma = (x) =>
+  x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+export class Color {
+  isColor = true;
+  constructor(...args) {
+    this.set(...args);
+  }
+  set(r = 0xffffff, g, b) {
+    if (g !== undefined) return this.setRGB(r, g, b);
+    if (r?.isColor) return this.copy(r);
+    if (typeof r === "string") r = parseInt(r.replace("#", ""), 16);
+    return this.setRGB(...[16, 8, 0].map((s) => lin(((r >> s) & 255) / 255)));
+  }
+  setRGB(r, g, b) {
+    Object.assign(this, { r, g, b });
+    return this;
+  }
+  copy(c) {
+    return this.setRGB(c.r, c.g, c.b);
+  }
+  clone() {
+    return new Color(this);
+  }
+  add(c) {
+    return this.setRGB(this.r + c.r, this.g + c.g, this.b + c.b);
+  }
+  multiply(c) {
+    return this.setRGB(this.r * c.r, this.g * c.g, this.b * c.b);
+  }
+  multiplyScalar(s) {
+    return this.setRGB(this.r * s, this.g * s, this.b * s);
+  }
+  convertLinearToSRGB() {
+    return this.setRGB(...this.toArray().map(gamma));
+  }
+  getHexString() {
+    return this.toArray()
+      .map((x) =>
+        Math.round(MathUtils.clamp(gamma(x), 0, 1) * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  }
+  fromArray(a, i = 0) {
+    return this.setRGB(a[i], a[i + 1], a[i + 2]);
+  }
+  toArray(a = [], i = 0) {
+    a[i] = this.r;
+    a[i + 1] = this.g;
+    a[i + 2] = this.b;
+    return a;
+  }
+}
+export class Frustum {
+  setFromProjectionMatrix(m) {
+    const e = m.elements;
+    this.planes = [0, 1, 2].flatMap((row) =>
+      [-1, 1].map((sign) => {
+        const p = [0, 4, 8, 12].map((i) => e[i + 3] + sign * e[i + row]);
+        return p.map((n) => n / Math.hypot(...p.slice(0, 3)));
+      }),
+    );
+    return this;
+  }
+  intersectsObject(o) {
+    const obj = o.isInstancedMesh ? o : o.geometry;
+    if (!obj.boundingSphere) obj.computeBoundingSphere();
+    const { center, radius } = obj.boundingSphere;
+    const p = center.clone().applyMatrix4(o.matrixWorld),
+      r = radius * Math.max(...mat4.getScaling([], o.matrixWorld.elements));
+    return this.planes.every(
+      ([a, b, c, d]) => a * p.x + b * p.y + c * p.z + d >= -r,
+    );
+  }
+}

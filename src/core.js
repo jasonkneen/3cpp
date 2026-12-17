@@ -1,0 +1,472 @@
+import { mat4 } from "gl-matrix";
+import { Vector3, Color, Matrix4, Matrix3, Quaternion } from "./math.js";
+import {
+  BufferAttribute,
+  InstancedBufferAttribute,
+  Events,
+} from "./geometry.js";
+export * from "./math.js";
+export * from "./geometry.js";
+export const DoubleSide = 2,
+  BackSide = 1,
+  FrontSide = 0,
+  SRGBColorSpace = "srgb",
+  RGBAFormat = 1023,
+  UnsignedByteType = 1009,
+  DynamicDrawUsage = 35048,
+  LinearFilter = 1006,
+  LinearMipmapLinearFilter = 1008,
+  RepeatWrapping = 1000,
+  UVMapping = 300,
+  ClampToEdgeWrapping = 1001,
+  NoColorSpace = "";
+export const ShaderChunk = { lights_fragment_begin: "" };
+class Layers {
+  mask = 1;
+  set(i) {
+    this.mask = 1 << i;
+  }
+  enable(i) {
+    this.mask |= 1 << i;
+  }
+  disable(i) {
+    this.mask &= ~(1 << i);
+  }
+  test(other) {
+    return !!(this.mask & other.mask);
+  }
+}
+class Euler {
+  constructor(q) {
+    this.q = q;
+    this.set(0, 0, 0);
+  }
+  set(x, y, z, order = this.order ?? "XYZ") {
+    this._x = x;
+    this._y = y;
+    this._z = z;
+    this._order = order;
+    this.q.setFromEuler(this);
+    return this;
+  }
+}
+for (const k of ["x", "y", "z", "order"])
+  Object.defineProperty(Euler.prototype, k, {
+    get() {
+      return this["_" + k];
+    },
+    set(v) {
+      this["_" + k] = v;
+      this.q.setFromEuler(this);
+    },
+  });
+export class Object3D extends Events {
+  isObject3D = true;
+  type = this.constructor.name;
+  name = "";
+  children = [];
+  parent = null;
+  userData = {};
+  layers = new Layers();
+  visible = true;
+  renderOrder = 0;
+  frustumCulled = true;
+  position = new Vector3();
+  scale = new Vector3(1, 1, 1);
+  quaternion = new Quaternion();
+  rotation = new Euler(this.quaternion);
+  matrix = new Matrix4();
+  matrixWorld = new Matrix4();
+  normalMatrix = new Matrix3();
+  modelViewMatrix = new Matrix4();
+  matrixAutoUpdate = true;
+  matrixWorldAutoUpdate = true;
+  add(...nodes) {
+    for (const node of nodes) {
+      node.removeFromParent();
+      node.parent = this;
+      this.children.push(node);
+    }
+    return this;
+  }
+  remove(node) {
+    const i = this.children.indexOf(node);
+    if (i >= 0) {
+      this.children.splice(i, 1);
+      node.parent = null;
+    }
+    return this;
+  }
+  removeFromParent() {
+    this.parent?.remove(this);
+    return this;
+  }
+  clear() {
+    for (const c of [...this.children]) this.remove(c);
+    return this;
+  }
+  traverse(f) {
+    f(this);
+    for (const c of this.children) c.traverse(f);
+  }
+  traverseVisible(f) {
+    if (this.visible) {
+      f(this);
+      for (const c of this.children) c.traverseVisible(f);
+    }
+  }
+  getObjectByName(name) {
+    if (name === this.name) return this;
+    for (const c of this.children) {
+      const n = c.getObjectByName(name);
+      if (n) return n;
+    }
+  }
+  updateMatrix() {
+    this.matrix.compose(this.position, this.quaternion, this.scale);
+  }
+  updateMatrixWorld() {
+    this.updateWorldMatrix(false, true);
+  }
+  updateWorldMatrix(up, down) {
+    if (up) this.parent?.updateWorldMatrix(true, false);
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    if (this.parent)
+      this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+    else this.matrixWorld.copy(this.matrix);
+    if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
+    if (down) for (const c of this.children) c.updateWorldMatrix(false, true);
+  }
+  getWorldPosition(out) {
+    this.updateWorldMatrix(true, false);
+    return out.setFromMatrixPosition(this.matrixWorld);
+  }
+  lookAt(...args) {
+    const target = args[0]?.isVector3 ? args[0] : new Vector3(...args);
+    const m = new Matrix4();
+    mat4.targetTo(
+      m.elements,
+      this.position.toArray(),
+      target.toArray(),
+      [0, 1, 0],
+    );
+    m.decompose(new Vector3(), this.quaternion, new Vector3());
+    return this;
+  }
+  onBeforeRender() {}
+  onAfterRender() {}
+}
+export class Scene extends Object3D {
+  isScene = true;
+}
+export class Group extends Object3D {
+  isGroup = true;
+}
+class Camera extends Object3D {
+  isCamera = true;
+  projectionMatrix = new Matrix4();
+  matrixWorldInverse = new Matrix4();
+}
+export class PerspectiveCamera extends Camera {
+  constructor(fov = 50, aspect = 1, near = 0.1, far = 2000) {
+    super();
+    Object.assign(this, { fov, aspect, near, far });
+    this.updateProjectionMatrix();
+  }
+  updateProjectionMatrix() {
+    mat4.perspective(
+      this.projectionMatrix.elements,
+      (this.fov * Math.PI) / 180,
+      this.aspect,
+      this.near,
+      this.far,
+    );
+  }
+}
+export class OrthographicCamera extends Camera {
+  constructor(
+    left = -1,
+    right = 1,
+    top = 1,
+    bottom = -1,
+    near = 0.1,
+    far = 2000,
+  ) {
+    super();
+    Object.assign(this, { left, right, top, bottom, near, far });
+    this.updateProjectionMatrix();
+  }
+  updateProjectionMatrix() {
+    mat4.ortho(
+      this.projectionMatrix.elements,
+      this.left,
+      this.right,
+      this.bottom,
+      this.top,
+      this.near,
+      this.far,
+    );
+  }
+}
+class Light extends Object3D {
+  isLight = true;
+  constructor(color, intensity = 1) {
+    super();
+    this.color = new Color(color);
+    this.intensity = intensity;
+  }
+}
+export class AmbientLight extends Light {
+  isAmbientLight = true;
+}
+export class DirectionalLight extends Light {
+  isDirectionalLight = true;
+  target = new Object3D();
+  constructor(...args) {
+    super(...args);
+    this.position.y = 1;
+  }
+}
+export class Material extends Events {
+  isMaterial = true;
+  visible = true;
+  version = 0;
+  transparent = false;
+  depthTest = true;
+  depthWrite = true;
+  side = 0;
+  alphaTest = 0;
+  opacity = 1;
+  vertexColors = false;
+  userData = {};
+  name = "";
+  type = this.constructor.name;
+  constructor({ color, emissive = 0, ...opts } = {}) {
+    super();
+    this.color = new Color(color);
+    this.emissive = new Color(emissive);
+    this.emissiveIntensity = 1;
+    Object.assign(this, opts);
+  }
+  clone() {
+    const m = new this.constructor(this);
+    m.userData = { ...this.userData };
+    return m;
+  }
+  onBeforeCompile() {}
+  onBeforeRender() {}
+  customProgramCacheKey() {
+    return this.onBeforeCompile.toString();
+  }
+  set needsUpdate(v) {
+    if (v) this.version++;
+  }
+}
+export class MeshBasicMaterial extends Material {
+  isMeshBasicMaterial = true;
+}
+export class MeshStandardMaterial extends Material {
+  isMeshStandardMaterial = true;
+  constructor(opts) {
+    super({ roughness: 1, metalness: 0, ...opts });
+  }
+}
+export class MeshPhysicalMaterial extends MeshStandardMaterial {
+  isMeshPhysicalMaterial = true;
+}
+export class MeshLambertMaterial extends Material {
+  isMeshLambertMaterial = true;
+}
+export class MeshPhongMaterial extends Material {
+  isMeshPhongMaterial = true;
+}
+export class LineBasicMaterial extends Material {
+  isLineBasicMaterial = true;
+}
+export class PointsMaterial extends Material {
+  isPointsMaterial = true;
+}
+class Drawable extends Object3D {
+  constructor(geometry, material) {
+    super();
+    this.geometry = geometry;
+    this.material = material;
+  }
+}
+export class Mesh extends Drawable {
+  isMesh = true;
+}
+export class Points extends Drawable {
+  isPoints = true;
+}
+export class Line extends Drawable {
+  isLine = true;
+}
+export class LineLoop extends Line {
+  isLineLoop = true;
+}
+export class LineSegments extends Line {
+  isLineSegments = true;
+}
+export class InstancedMesh extends Mesh {
+  isInstancedMesh = true;
+  constructor(g, m, count) {
+    super(g, m);
+    this.count = count;
+    this.instanceMatrix = new InstancedBufferAttribute(
+      new Float32Array(16 * count),
+      16,
+    );
+    this.instanceColor = null;
+    const identity = new Matrix4();
+    for (let i = 0; i < count; i++) this.setMatrixAt(i, identity);
+  }
+  setMatrixAt(i, m) {
+    m.toArray(this.instanceMatrix.array, i * 16);
+  }
+  getMatrixAt(i, m) {
+    m.fromArray(this.instanceMatrix.array, i * 16);
+  }
+  setColorAt(i, c) {
+    this.instanceColor ??= new InstancedBufferAttribute(
+      new Float32Array(3 * this.count).fill(1),
+      3,
+    );
+    c.toArray(this.instanceColor.array, i * 3);
+  }
+  getColorAt(i, c) {
+    c.fromArray(this.instanceColor.array, i * 3);
+  }
+  computeBoundingBox() {
+    const g = this.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const min = new Vector3().setScalar(Infinity),
+      max = new Vector3().setScalar(-Infinity),
+      m = new Matrix4();
+    for (let i = 0; i < this.count; i++) {
+      this.getMatrixAt(i, m);
+      for (let j = 0; j < 8; j++) {
+        const point = new Vector3();
+        for (const [k, axis] of ["x", "y", "z"].entries())
+          point[axis] = g.boundingBox[(j >> k) & 1 ? "max" : "min"][axis];
+        point.applyMatrix4(m);
+        for (const k of ["x", "y", "z"]) {
+          min[k] = Math.min(min[k], point[k]);
+          max[k] = Math.max(max[k], point[k]);
+        }
+      }
+    }
+    this.boundingBox = { min, max };
+  }
+  computeBoundingSphere() {
+    const g = this.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    let radius = 0;
+    const m = new Matrix4();
+    for (let i = 0; i < this.count; i++) {
+      this.getMatrixAt(i, m);
+      radius = Math.max(
+        radius,
+        g.boundingSphere.center.clone().applyMatrix4(m).length() +
+          g.boundingSphere.radius *
+            Math.max(...mat4.getScaling([], m.elements)),
+      );
+    }
+    this.boundingSphere = { center: new Vector3(), radius };
+  }
+}
+export class Texture extends Events {
+  isTexture = true;
+  version = 0;
+  format = RGBAFormat;
+  type = UnsignedByteType;
+  flipY = true;
+  constructor(image) {
+    super();
+    this.image = image;
+  }
+  set needsUpdate(v) {
+    if (v) this.version++;
+  }
+}
+export class DataTexture extends Texture {
+  flipY = false;
+  constructor(data, width, height) {
+    super({ data, width, height });
+  }
+}
+export class CanvasTexture extends Texture {}
+export class Fog {
+  isFog = true;
+  constructor(color, near = 1, far = 1000) {
+    this.color = new Color(color);
+    this.near = near;
+    this.far = far;
+  }
+}
+export class ImageLoader {
+  load(url, onLoad, onProgress, onError) {
+    if (typeof Image === "undefined")
+      throw Error("Native image loading unavailable");
+    const img = new Image();
+    img.onload = () => onLoad?.(img);
+    img.onerror = onError;
+    img.src = url;
+    return img;
+  }
+  loadAsync(url) {
+    return new Promise((ok, fail) => this.load(url, ok, null, fail));
+  }
+}
+export class TextureLoader extends ImageLoader {
+  load(url, onLoad, onProgress, onError) {
+    const t = new Texture();
+    super.load(
+      url,
+      (img) => {
+        t.image = img;
+        t.needsUpdate = true;
+        onLoad?.(t);
+      },
+      onProgress,
+      onError,
+    );
+    return t;
+  }
+}
+export const REVISION = "3cpp-0.1",
+  MirroredRepeatWrapping = 1002,
+  NearestFilter = 1003,
+  NearestMipmapNearestFilter = 1004,
+  NearestMipmapLinearFilter = 1005,
+  LinearMipmapNearestFilter = 1007;
+export class ExternalTexture extends Texture {
+  isExternalTexture = true;
+  constructor(handle) {
+    super();
+    this.sourceTexture = handle;
+  }
+}
+export class LOD extends Object3D {
+  isLOD = true;
+  levels = [];
+  autoUpdate = true;
+  addLevel(object, distance = 0) {
+    this.levels.push({ object, distance: Math.abs(distance) });
+    this.levels.sort((a, b) => a.distance - b.distance);
+    this.add(object);
+    return this;
+  }
+  update(camera) {
+    const distance = this.getWorldPosition(new Vector3()).distanceTo(
+      camera.getWorldPosition(new Vector3()),
+    );
+    let i = 0;
+    while (
+      i + 1 < this.levels.length &&
+      distance >= this.levels[i + 1].distance
+    )
+      i++;
+    this.levels.forEach(({ object }, j) => (object.visible = i === j));
+  }
+}

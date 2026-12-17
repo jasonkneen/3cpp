@@ -11,7 +11,7 @@ import {
   SRGBColorSpace,
   RGBAFormat,
   UnsignedByteType,
-} from "three-core/src/Three.Core.js";
+} from "./core.js";
 
 function pack(g, wire, loop) {
   const { position: p, normal: n, color: c, uv } = g.attributes;
@@ -220,6 +220,7 @@ export function makeRenderer(connect) {
       let sun = null;
       scene.traverseVisible((o) => {
         if (!camera.layers.test(o.layers)) return;
+        if (o.isLOD && o.autoUpdate) o.update(camera);
         if (o.isAmbientLight)
           ambient.add(o.color.clone().multiplyScalar(o.intensity / Math.PI));
         else if (o.isDirectionalLight) {

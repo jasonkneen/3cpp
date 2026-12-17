@@ -1,6 +1,6 @@
 import { serve } from "../tools/serve.mjs";
 import { chromium } from "playwright-core";
-import { build } from "esbuild";
+
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -56,6 +56,10 @@ try {
       viewport: { width: 960, height: 640 },
     });
     const errors = [];
+    const requests = [];
+    page.on("request", (request) =>
+      requests.push(new URL(request.url()).pathname),
+    );
     page.on("pageerror", (e) => {
       errors.push(e.message);
       console.error(e.message);
@@ -63,23 +67,6 @@ try {
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
-    if (stock && !space) {
-      const bundle = await build({
-        stdin: {
-          contents: "export * from 'three-core'",
-          resolveDir: process.cwd(),
-        },
-        bundle: true,
-        format: "esm",
-        write: false,
-      });
-      await page.route("**/three.js", (r) =>
-        r.fulfill({
-          contentType: "text/javascript",
-          body: bundle.outputFiles[0].text,
-        }),
-      );
-    }
     // Keep suspension and wheel history identical to the first native frame.
     if (space)
       await page.addInitScript(() => {
@@ -208,6 +195,13 @@ try {
         demo.draw(500);
       });
     }
+    if (!stock) {
+      assert.ok(requests.some((p) => p.endsWith("/3cpp.js")));
+      assert.ok(
+        !requests.some((p) => /\/(three|stock|reference)\.js$/.test(p)),
+        requests.join(", "),
+      );
+    }
     assert.deepEqual(errors, []);
     await page.close();
     return { rgb, rear };
@@ -233,11 +227,9 @@ try {
       assert.ok(compare(web.rear, metal(true), "Metal rear") < 0.2);
     }
   }
-  const stock = await render(true);
-  assert.ok(
-    compare(web.rgb, stock.rgb, "WebGL vs Three.js") < (space ? 0.1 : 1),
-  );
-  if (space) {
+  if (space && process.argv.includes("--compare")) {
+    const stock = await render(true);
+    assert.ok(compare(web.rgb, stock.rgb, "WebGL vs Three.js") < 0.1);
     compareRover(web.rgb, stock.rgb, "Three.js");
     assert.ok(compare(web.rear, stock.rear, "Three.js rear") < 0.2);
   }
