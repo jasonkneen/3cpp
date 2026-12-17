@@ -1,3 +1,5 @@
+import { createSystem } from "./system.js";
+import { createAtmosphere } from "../../space/src/atmosphere.js";
 import { createOrdnance } from "./ordnance.js";
 import { controller } from "./controller.js";
 import * as T from "three";
@@ -17,10 +19,37 @@ import {
 import { createSurfaceExplorer } from "../../space/src/models/surfaceExplorer.js";
 import { surfaceQuery, addVale, groundHeight } from "./vale.js";
 
+const system =
+  new URLSearchParams(location.search).get("mode") === "flight"
+    ? createSystem()
+    : null;
 const renderer = new T.WebGLRenderer({ antialias: true });
 document.body.append(renderer.domElement);
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(59, 1, 0.16, 60000);
+  camera = new T.PerspectiveCamera(59, 1, 0.16, system ? 250000 : 60000);
+const composer = system && new T.EffectComposer(renderer);
+const dust = system && createAtmosphere();
+if (system) {
+  document.body.classList.add("system");
+  document.title = "Space / Flight";
+  document.querySelector("header small").textContent =
+    "Flight   /   Local system";
+  scene.add(dust.group);
+  composer.addPass(new T.RenderPass(scene, camera));
+  composer.addPass(
+    new T.UnrealBloomPass(
+      new T.Vector2(innerWidth, innerHeight),
+      0.3,
+      0.3,
+      0.85,
+    ),
+  );
+}
+function draw() {
+  if (!system) return renderer.render(scene, camera);
+  dust.update(0, elapsed);
+  composer.render();
+}
 const orbit = new T.OrbitControls(camera, renderer.domElement);
 orbit.enablePan = false;
 orbit.enableDamping = true;
@@ -63,6 +92,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer?.setSize(innerWidth, innerHeight);
 }
 resize();
 addEventListener("resize", resize);
@@ -95,13 +125,15 @@ let credits = 0,
   elapsed = 0,
   messageUntil = 0;
 const pad = controller(orbit, press);
-const flight = createFlight(ship, camera, orbit, keys, pad.input);
+const flight = createFlight(ship, camera, orbit, keys, pad.input, system);
 function reset() {
   home();
+  system?.reset();
   flight.reset();
   discoveries.clear();
   credits = 0;
   deploy();
+  if (system) flight.startOrbit();
 }
 function deploy() {
   orbit.maxDistance = 27;
@@ -121,7 +153,7 @@ function deploy() {
 }
 reset();
 const view = t.getView(),
-  updateVale = addVale(scene, camera, view, ship.group, renderer, key);
+  updateVale = addVale(scene, camera, view, ship.group, renderer, key, system);
 function press(k, fromPad = false) {
   if (!fromPad) keys.add(k);
   if (k === "r") reset();
@@ -137,7 +169,7 @@ function press(k, fromPad = false) {
     return;
   }
   if (k === "c") cameraMode = null;
-  if (k === "f") auto = !auto && !!t.getView().activeSurvey;
+  if (!system && k === "f") auto = !auto && !!t.getView().activeSurvey;
   else auto = false;
   if (k === "e") {
     const result = t.surfaceAction({ surfaceQuery });
@@ -274,6 +306,16 @@ function tick(dt) {
 function hud(frame, driving) {
   $("mode").textContent = frame.mode;
   $("speed").textContent = Math.abs(frame.speed).toFixed(1);
+  if (system) {
+    $("credits").textContent = "Surface";
+    $("samples").textContent = "Parked";
+    $("notice").textContent = driving
+      ? "E · Walk    /    B · Fly"
+      : "E · Board rover    /    B · Fly";
+    buttons[0].lastChild.textContent = driving ? "Drive" : "Walk";
+    buttons[6].textContent = driving ? "E · Exit" : "E · Board";
+    return;
+  }
   $("credits").textContent = credits + " credits";
   $("samples").textContent =
     view.surveySites.filter((s) => s.collected).length + " / 2 samples";
@@ -357,8 +399,8 @@ renderer.setAnimationLoop((ms) => {
   eva.group.visible = false;
   if (flight.active) {
     ship.update(elapsed, Math.min(1, 0.28 + flight.speed / 80));
-    updateVale(true);
-    renderer.render(scene, camera);
+    updateVale(true, flight.landing || flight.settled);
+    draw();
     $("marker").hidden = true;
     $("mode").textContent = "Arrow";
     $("speed").textContent = Math.round(flight.speed);
@@ -422,11 +464,11 @@ renderer.setAnimationLoop((ms) => {
   ship.update(elapsed, 0);
   follow(frame, driving);
   updateVale();
-  renderer.render(scene, camera);
+  draw();
   hud(frame, driving);
 });
 
-if (earth) {
+if (earth && !system) {
   document.title = "Space • Terra | 3cpp";
   document.querySelector("header strong").textContent = "Terra";
 }

@@ -22,6 +22,7 @@
     "test:exports": "npm run audit:space && node tests/exports.mjs",
     "test:gameplay": "node tests/gameplay.mjs",
     "test:flight": "node tests/flight.mjs",
+    "test:system": "node tests/system.mjs",
     "check:campaign": "node tools/campaign.mjs",
     "test:interior": "node tests/interior.mjs",
     "start:campaign": "node tools/campaign.mjs --serve",

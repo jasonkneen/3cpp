@@ -90,6 +90,26 @@ Run `npm run test:exports` after `npm run build:space` with the sibling game ins
 
 See [the roadmap](ROADMAP.md) for the outstanding renderer and addon work.
 
+### Fly the three-planet system
+
+Build with `WEB_ONLY=1 npm run build:space` and run `npm start`. Open [Flight mode](http://127.0.0.1:5830/space/play.html?mode=flight). It runs the Aster Vale flight and traversal loop independently of the campaign, with shared Space weapon visuals and dust, 3cpp bloom and three landable bodies. It uses no campaign saves. Rocks and vegetation are scenery.
+
+Start over Aster Vale. Terra is straight ahead and Rime is to starboard. Hold Up for full throttle, then release. Press L once the nearest planet changes to land there, or keep flying and pitch down to skim the surface. Autoland finds a dry patch, stops to extend the gear and deploys the rover. Press E to walk and B to fly again. R returns to orbit.
+
+| Action | Keyboard | Standard controller |
+| --- | --- | --- |
+| Turn and pitch | A/D and W/S | Left stick, pull back to climb |
+| Throttle | Up/Down | RT/LT |
+| Flat yaw | | LB/RB |
+| Camera | Mouse, C to center | Right stick |
+| Roll and vertical thrust | Q/E for roll | Click R3 to switch right stick modes |
+| Fire and missile | Space and M | A and X |
+| Land | L | D-pad down |
+| Walk or board rover | E | A |
+| Relaunch | B | X |
+
+Run `npm run test:system` after building for Chrome flight, landing and traversal checks with a simulated controller. Use `npm run test:flight` for the single-planet benchmark.
+
 ### Play the Aster Vale survey
 
 After `npm run build:space` and `npm start`, open [Aster Vale](http://127.0.0.1:5830/space/play.html). This browser mission combines Space's surface traversal, six-wheel contact solver, rover and explorer with a 3cpp terrain and HUD. It runs separately from the campaign entry and needs no stock renderer.

@@ -3,6 +3,7 @@ import * as T from "three";
 // Rasterise the real silhouette along the sun direction. The terrain shader
 // samples it at the surface point, so the shadow drapes over local relief.
 export function shipShadow(renderer, ship, light) {
+  let initialized = false;
   const target = new T.WebGLRenderTarget(384, 384);
   const camera = new T.OrthographicCamera(-10, 10, 10, -10, 0.1, 70);
   const mask = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide });
@@ -40,7 +41,9 @@ export function shipShadow(renderer, ship, light) {
     update(view) {
       view.updateWorldMatrix(true, false);
       sky.set(0, 1, 0).transformDirection(view.matrixWorldInverse);
-      if (ship.position.y > 260) return;
+      if (ship.position.y > 260 && initialized) return;
+      initialized = true;
+      direction.copy(light.position).normalize();
       camera.position.copy(ship.position).addScaledVector(direction, 30);
       camera.lookAt(ship.position);
       const before = renderer.getRenderTarget();

@@ -50,15 +50,19 @@ void main(){point=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(pos
     }),
   );
 }
-export function addVale(scene, camera, view, ship, renderer, key) {
+export function addVale(scene, camera, view, ship, renderer, key, system) {
+  const prefix = system ? "#define SYSTEM\n" : "";
+  const lighting = system ? { starDirection: { value: system.sun } } : {};
   const shadow = shipShadow(renderer, ship, key);
   const car = new T.Vector3(),
     walker = new T.Vector3();
   const sky = paint(
     new T.SphereGeometry(51000, 64, 48),
-    { eye: { value: camera.position }, ...globe },
-    skyFragment,
+    { eye: { value: camera.position }, ...globe, ...lighting },
+    prefix + skyFragment,
   );
+  sky.material.depthWrite = false;
+  sky.renderOrder = -100;
   scene.add(sky);
   sky.frustumCulled = false;
   const { verts, indices } = terrainGrid();
@@ -67,23 +71,39 @@ export function addVale(scene, camera, view, ship, renderer, key) {
   ground.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
   ground.setIndex(indices);
   const clock = { value: 0 };
-  const terrain = paint(
-    ground,
-    {
-      ...globe,
-      clock,
-      shipPos: { value: ship.position },
-      eye: { value: camera.position },
-      car: { value: car },
-      walker: { value: walker },
-      heading: { value: view.roverForward },
-    },
-    "#define VALE_CONTACT_SHADOWS\n" + terrainFragment,
-    terrainVertex,
-  );
-  terrain.material.map = shadow.texture;
-  scene.add(terrain);
-  const markers = view.surveySites.map((site) => {
+  let distant;
+  if (system) {
+    const low = terrainGrid(32, 72);
+    distant = new T.BufferGeometry();
+    distant.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(low.verts, 3),
+    );
+    distant.setIndex(low.indices);
+  }
+  const planets = (system?.shifts ?? [null]).map((shift, i) => {
+    const terrain = paint(
+      ground,
+      {
+        ...globe,
+        ...lighting,
+        clock,
+        ...(system ? { shift: { value: shift }, biome: { value: i } } : {}),
+        shipPos: { value: ship.position },
+        eye: { value: camera.position },
+        car: { value: car },
+        walker: { value: walker },
+        heading: { value: view.roverForward },
+      },
+      prefix + "#define VALE_CONTACT_SHADOWS\n" + terrainFragment,
+      prefix + terrainVertex,
+    );
+    terrain.frustumCulled = false;
+    terrain.material.map = shadow.texture;
+    scene.add(terrain);
+    return terrain;
+  });
+  const markers = (system ? [] : view.surveySites).map((site) => {
     const group = new T.Group();
     group.position.copy(site.position);
     const mat = new T.MeshBasicMaterial({ color: 0x67ffed });
@@ -97,10 +117,17 @@ export function addVale(scene, camera, view, ship, renderer, key) {
     scene.add(group);
     return group;
   });
-  return (flying = false) => {
-    clock.value = performance.now() * .001;
+  return (flying = false, landing = false) => {
+    clock.value = performance.now() * 0.001;
+    if (system) {
+      system.sync();
+      key.position.copy(system.sun).multiplyScalar(9);
+      planets.forEach(
+        (mesh, i) => (mesh.geometry = i === system.current ? ground : distant),
+      );
+    }
     sky.position.copy(camera.position);
-    updateRocks();
+    updateRocks(system && (!flying || landing));
     shadow.update(camera);
     if (flying) car.setScalar(1e5);
     else car.copy(view.roverPosition);

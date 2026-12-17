@@ -1,6 +1,6 @@
 import * as T from "three";
 import { createManeuverCamera } from "../../space/src/game/flightManeuvers.js";
-import { advance, radius, height as elevation } from "./planet.js";
+import { advance, radius, seaLevel, height as elevation } from "./planet.js";
 import { groundHeight } from "./vale.js";
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const up = new T.Vector3(0, 1, 0),
@@ -10,7 +10,7 @@ const up = new T.Vector3(0, 1, 0),
 // Flight uses Space's pilot inputs. Throttle persists after key-up and pitch
 // directs thrust relative to the local horizon. At idle the vertical jets
 // follow stick input so the pilot can climb or descend from a hover.
-export function createFlight(ship, camera, orbit, keys, pad) {
+export function createFlight(ship, camera, orbit, keys, pad, system) {
   const craft = ship.group,
     offset = new T.Vector3();
   let yaw = 0,
@@ -31,9 +31,10 @@ export function createFlight(ship, camera, orbit, keys, pad) {
   const heading = new T.Quaternion();
   const tilt = new T.Quaternion();
   function horizon(angle = pitch) {
-    return heading
+    heading
       .setFromAxisAngle(up, yaw)
       .multiply(tilt.setFromAxisAngle(right, angle));
+    return system ? heading.premultiply(system.frame) : heading;
   }
   let maneuver,
     cameraPitch = 0,
@@ -53,13 +54,27 @@ export function createFlight(ship, camera, orbit, keys, pad) {
   function landingZone() {
     let best = Infinity,
       choice;
-    for (let i = 0; i < 1300; i++) {
-      const distance = 7 * Math.sqrt(i),
+    for (let i = 0; i < (system ? 2900 : 1300); i++) {
+      const distance = i < 1300 ? 7 * Math.sqrt(i) : 252 + (i - 1300) ** 2 * 0.006,
         angle = i * 2.39996323;
-      const x = -Math.sin(angle) * distance,
-        z = -Math.cos(angle) * distance;
+      if (distance * .00085 >= best) break;
+      const chord = radius * Math.sin(distance / radius);
+      const x = -Math.sin(angle) * chord,
+        z = -Math.cos(angle) * chord;
+      // Over open ocean, fly to the nearest dry region first and then
+      // evaluate the actual feet in the new tangent frame.
+      if (distance > 250) {
+        const bed = elevation(x,z) + radius*(1-Math.cos(distance/radius));
+        if (bed < seaLevel + 14) continue;
+        return choice ?? {distance, angle, survey:true};
+      }
       const gear = elevation(x - 10, z - 14),
         rover = elevation(x, z - 3);
+      if (system) {
+        // Height includes curvature. Reject the ocean even far from the origin.
+        const sea = seaLevel + radius * (Math.cos(distance / radius) - 1);
+        if (Math.min(gear, rover, elevation(x, z)) < sea + 5) continue;
+      }
       let span = 0;
       for (const sign of [-1, 1]) {
         for (const dx of [-1, 1]) {
@@ -164,17 +179,28 @@ export function createFlight(ship, camera, orbit, keys, pad) {
     const wanted = landing || stop ? 0 : (boost ? 1.85 : throttle) * cruise;
     speed +=
       (wanted * Math.cos(pitch) - speed) * (1 - Math.exp(-dt * (stop ? 6 : 3)));
-    advance(yaw, (speed * dt * radius) / (radius + height));
+    if (!system) advance(yaw, (speed * dt * radius) / (radius + height));
     if (landing && alt < 300 && Math.abs(speed) < 2) {
       approach ??= landingZone();
+      if (!approach) {
+        landing = false;
+        v = 0;
+        return;
+      }
       const distance = Math.min(
         approach.distance,
-        dt * Math.min(65, 8 + approach.distance * 2),
+        dt * Math.min(system ? (approach.survey ? 640 : 125) : 65, 8 + approach.distance * 2),
       );
       advance(approach.angle, distance);
       approach.distance -= distance;
+      if (
+        system &&
+        !approach.distance &&
+        (approach.survey || Math.min(elevation(-10, -14), elevation(0, 0)) < seaLevel + 2)
+      )
+        approach = null;
     }
-    const floor = groundHeight(-10, -14);
+
     if (alt >= 14 || landing || stop || rise < 0 || pad.lift < 0)
       launching = false;
     const reposition =
@@ -183,7 +209,7 @@ export function createFlight(ship, camera, orbit, keys, pad) {
       wanted * Math.sin(pitch) +
       (stop ? 0 : clamp(rise, -1, 1) * 12 * (1 - clamp(wanted / 16, 0, 1)));
     const vertical = reposition
-      ? clamp((35 - alt) * 2, -40, 22)
+      ? clamp(((approach?.distance > 350 ? 200 : 35) - alt) * 2, -40, 80)
       : landing
         ? gear && stoppedFor >= 1.3
           ? -Math.min(2.5, 0.65 + alt * 0.3)
@@ -197,13 +223,17 @@ export function createFlight(ship, camera, orbit, keys, pad) {
         ((levelTurn ? 0 : verticalThrust) + pad.lift * 24 - v) *
         (1 - Math.exp(-dt * 6));
     else v += (vertical - v) * (1 - Math.exp(-dt * 6));
+    const next = system
+      ? system.move(height, yaw, speed, v, dt, landing)
+      : height + dt * v;
+    const floor = groundHeight(-10, -14);
     height = clamp(
-      height + dt * v,
-      floor + (landing ? 0 : launching ? 2 : 4),
-      16500,
+      next,
+      floor + (reposition && system ? 8 : landing ? 0 : launching ? 2 : 4),
+      system ? Infinity : 16500,
     );
     if (
-      (height === 16500 && v > 0) ||
+      (!system && height === 16500 && v > 0) ||
       (!landing && height - floor <= 4 && v < 0)
     )
       v = 0;
@@ -310,6 +340,14 @@ export function createFlight(ship, camera, orbit, keys, pad) {
   }
   return {
     reset,
+    startOrbit() {
+      board();
+      ship.stowGear();
+      height = 4900;
+      launching = false;
+      craft.position.y = height;
+      follow();
+    },
     board,
     recenter,
     update,

@@ -205,6 +205,10 @@ export function createShip() {
     touchdown,
     liftoff,
     setLandingGear,
+    stowGear() {
+      setLandingGear(false);
+      fold(0);
+    },
     dispose() {
       for (const leg of legs) for (const { g } of leg.patches) g.dispose();
       for (const material of finishes) material.dispose();
