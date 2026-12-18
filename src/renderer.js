@@ -704,13 +704,19 @@ export function makeRenderer(connect) {
         depthTexture: new DepthTexture(w, h),
       });
       shadow.map.setSize(w, h);
-      this.depthMaterial ??= new ShaderMaterial({ side: DoubleSide });
       try {
         this.setRenderTarget(shadow.map);
         this.clear();
         this.render(
           {
-            overrideMaterial: this.depthMaterial,
+            // As in Three, single-sided casters write their far faces, which
+            // keeps lit surfaces clear of their own depth without a bias.
+            overrideMaterial: (this.depthBack ??= new ShaderMaterial({
+              side: BackSide,
+            })),
+            overrideDouble: (this.depthMaterial ??= new ShaderMaterial({
+              side: DoubleSide,
+            })),
             traverseVisible: (fn) =>
               scene.traverseVisible((o) => {
                 if (o.isMesh && o.castShadow) fn(o);

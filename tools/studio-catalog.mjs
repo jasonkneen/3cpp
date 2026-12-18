@@ -567,9 +567,67 @@ export function featurePacks(template) {
       },
       { environment: { mode, ...more } },
     );
+  // One instanced entity: rotated and scaled copies that cast and take the
+  // sun's shadow.
+  const copies = Array.from({ length: 24 }, (_, i) => ({
+    position: [
+      (i % 6) * 1.6 - 4,
+      0.5 + (i % 3) * 0.2,
+      2 - Math.floor(i / 6) * 1.8,
+    ],
+    rotation: [i * 0.3, i * 0.5, 0],
+    scale: [0.5 + (i % 4) * 0.15, 0.7, 0.5],
+  }));
+  const instances = scenePack(
+    template,
+    [
+      entity(
+        "entity/camera",
+        "perspectiveCamera",
+        [0, 5, 10],
+        { camera: { fov: 34, near: 0.5, far: 60 } },
+        [-0.45, 0, 0],
+      ),
+      entity(
+        "entity/sun",
+        "directionalLight",
+        [4, 8, 5],
+        light(3, { castShadow: true, shadowMapSize: 2048 }),
+      ),
+      entity("entity/fill", "ambientLight", [0, 0, 0], light(0.4)),
+      mesh(
+        "entity/floor",
+        [0, -0.1, 0],
+        "geometry/floor",
+        "material/floor",
+        true,
+      ),
+      entity("entity/copies", "instancedMesh", [0, 0, 0], {
+        mesh: {
+          geometryId: "geometry/block",
+          materialIds: ["material/prop"],
+          castShadow: true,
+          receiveShadow: true,
+          count: copies.length,
+          instances: copies,
+        },
+      }),
+    ],
+    {
+      geometries: named([
+        box("geometry/floor", 14, 0.2, 12),
+        box("geometry/block", 1, 1, 1),
+      ]),
+      materials: named([
+        physical("material/floor", [0.6, 0.6, 0.62], { roughness: 0.7 }),
+        physical("material/prop", [0.2, 0.5, 0.8], { roughness: 0.35 }),
+      ]),
+    },
+  );
   return {
     "feature-glass": glass,
     "feature-spot": spot,
+    "feature-instances": instances,
     "feature-environment-studio": lit("studio", {}),
     "feature-environment-sky": lit("sky", { intensity: 1.5, rotation: 0.7 }),
   };
