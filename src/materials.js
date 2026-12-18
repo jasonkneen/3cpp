@@ -753,10 +753,11 @@ const nodeTargets = {
   transmissionNode: "transmission",
   thicknessNode: "thickness",
 };
-const started = performance.now();
+// Time counts from the first frame that reads it, as Three's does.
+let started;
 const clock = {
   get value() {
-    return (performance.now() - started) / 1000;
+    return (performance.now() - (started ??= performance.now())) / 1000;
   },
 };
 // Lowers a material's node graph into the template at Three's anchors.

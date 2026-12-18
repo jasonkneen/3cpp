@@ -7,6 +7,8 @@ import { once } from "node:events";
 const gate = { mean: 2, large: 3 };
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const candidateOnly = process.argv.includes("--candidate");
+// --evidence compares Studio's output-target capture path, not the canvas.
+const evidence = process.argv.includes("--evidence");
 // --webgpu measures the WebGPU backend in place of the WebGL one.
 const candidatePage = process.argv.includes("--webgpu")
   ? "webgpu.html"
@@ -30,8 +32,8 @@ const browser = await chromium.launch({
 });
 async function frame(name, stock) {
   const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
-  // Both renderers read the clock for time nodes; hold it still so the two
-  // frames are taken at the same instant.
+  // Both renderers read the clock for time nodes. It is held still, then
+  // stepped once before the captured frame, so both draw time = 0.4 s.
   await page.addInitScript(() => (performance.now = () => 1000));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -51,7 +53,15 @@ async function frame(name, stock) {
       diagnostics: demo.diagnostics,
     }));
     if (state.error) return { error: state.error.split("\n")[0], errors };
-    const shot = await page.evaluate(() => demo.capture());
+    // Stock advances its time node on the animation frame, not at the draw.
+    await page.evaluate(() => {
+      performance.now = () => 1400;
+      return new Promise((r) => requestAnimationFrame(() => r()));
+    });
+    const shot = await page.evaluate(
+      (evidence) => (evidence ? demo.evidence() : demo.capture()),
+      evidence,
+    );
     writeFileSync(
       out + name + (stock ? ".stock.png" : ".3cpp.png"),
       Buffer.from(shot.png, "base64"),

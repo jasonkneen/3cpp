@@ -349,6 +349,7 @@ function connect(canvas, opts) {
       slots,
       pass.format,
       pass.depth,
+      pass.samples,
     ].join("|");
     let made = program.pipelines.get(key);
     if (made) return made;
@@ -413,6 +414,7 @@ function connect(canvas, opts) {
         depthWriteEnabled: !(state & 6),
         depthCompare: state & 2 ? "always" : "less-equal",
       },
+      multisample: { count: pass.samples },
     });
     program.pipelines.set(key, made);
     return made;
@@ -771,24 +773,33 @@ function connect(canvas, opts) {
         h = target ? target.height : canvas.height;
       let depthTexture =
         record?.depth != null && textures.get(record.depth).texture;
+      // The canvas is drawn multisampled and resolved when antialiasing is on.
+      const samples = !target && opts.antialias ? 4 : 1;
       if (!depthTexture) {
         const holder = record ?? backend;
         if (holder.ownDepth?.width !== w || holder.ownDepth.height !== h) {
           holder.ownDepth?.destroy();
-          holder.ownDepth = device.createTexture({
-            size: [w, h],
-            format: "depth24plus",
-            usage: GPUTextureUsage.RENDER_ATTACHMENT,
-          });
+          holder.ownColor?.destroy();
+          const own = (pixelFormat) =>
+            device.createTexture({
+              size: [w, h],
+              format: pixelFormat,
+              sampleCount: samples,
+              usage: GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+          holder.ownDepth = own("depth24plus");
+          holder.ownColor = samples > 1 ? own(format) : null;
         }
         depthTexture = holder.ownDepth;
       }
+      const shown = !record && context.getCurrentTexture().createView();
       const scale = (v) =>
         v.toArray().map((n) => Math.floor(n * renderer.ratio));
       return {
         format: record ? textures.get(record.color).texture.format : format,
         depth: depthTexture.format,
         flip: !!target,
+        samples,
         width: w,
         height: h,
         viewport: target ? target.viewport.toArray() : scale(renderer.viewport),
@@ -798,7 +809,10 @@ function connect(canvas, opts) {
         color: {
           view: record
             ? textures.get(record.color).view
-            : context.getCurrentTexture().createView(),
+            : samples > 1
+              ? backend.ownColor.createView()
+              : shown,
+          resolveTarget: samples > 1 ? shown : undefined,
           clearValue: [r, g, b, a],
           loadOp: clearColor ? "clear" : "load",
           storeOp: "store",
@@ -1075,8 +1089,9 @@ function connect(canvas, opts) {
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
       });
       const encoder = device.createCommandEncoder();
+      // Targets are stored bottom row first.
       encoder.copyTextureToBuffer(
-        { texture, origin: [x, y] },
+        { texture, origin: [x, texture.height - y - height] },
         { buffer, bytesPerRow: stride },
         [width, height],
       );
@@ -1087,7 +1102,7 @@ function connect(canvas, opts) {
       for (let row = 0; row < height; row++)
         bytes.set(
           mapped.subarray(row * stride, row * stride + width * pixel),
-          row * width * pixel,
+          (height - 1 - row) * width * pixel,
         );
       buffer.destroy();
       return half ? new Uint16Array(bytes.buffer) : bytes;
@@ -1112,6 +1127,7 @@ function connect(canvas, opts) {
       constants.buffer?.destroy();
       lightBuffer?.destroy();
       backend.ownDepth?.destroy();
+      backend.ownColor?.destroy();
       context?.unconfigure();
     },
   };
@@ -1153,7 +1169,8 @@ export class WebGPURenderer extends Base {
   async renderAsync(scene, camera) {
     this.render(scene, camera);
   }
-  // Rows come back bottom first, as WebGL's readPixels returns them.
+  // Rows come back top first, counted from the top, as Three's WebGPU
+  // renderer returns them.
   async readRenderTargetPixelsAsync(target, x, y, width, height) {
     if (!this.targets.has(target)) this.initRenderTarget(target);
     return this.backend.read(

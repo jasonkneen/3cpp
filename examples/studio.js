@@ -3,6 +3,11 @@
 // drives stock Three.js (WebGPU) and 3cpp. "studio-backend" is an import-map key.
 import { compileSceneDocument } from "../../ThreeBrowserStudio/src/runtime/scene-compiler.mjs";
 import { parseProjectPack } from "../../ThreeBrowserStudio/src/core/project-pack.mjs";
+import {
+  createStudioEvidenceTarget,
+  withStudioOutputTarget,
+} from "../../ThreeBrowserStudio/src/viewport/render-state.mjs";
+import { unpadWebGpuReadbackRows } from "../../ThreeBrowserStudio/src/viewport/readback-layout.mjs";
 import { THREE, TSL, createRenderer, label } from "studio-backend";
 
 const width = 960,
@@ -70,6 +75,36 @@ try {
     const context = copy.getContext("2d", { willReadFrequently: true });
     context.drawImage(renderer.domElement, 0, 0, width, height);
     const { data } = context.getImageData(0, 0, width, height);
+    let rgb = "";
+    for (let i = 0; i < data.length; i += 4)
+      rgb += String.fromCharCode(data[i], data[i + 1], data[i + 2]);
+    return { rgb: btoa(rgb), png: copy.toDataURL("image/png").split(",")[1] };
+  };
+  // Studio's evidence capture: the frame is drawn to an output target and
+  // read back, as src/viewport/frame-capture.mjs does.
+  demo.evidence = async () => {
+    scene.updateMatrixWorld(true);
+    const target = createStudioEvidenceTarget(THREE, width, height);
+    await withStudioOutputTarget(renderer, target, async () => {
+      renderer.clear(true, true, true);
+      renderer.render(scene, camera);
+    });
+    const data = unpadWebGpuReadbackRows(
+      await renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height),
+      width,
+      height,
+    );
+    target.dispose();
+    const copy = document.createElement("canvas");
+    copy.width = width;
+    copy.height = height;
+    copy
+      .getContext("2d")
+      .putImageData(
+        new ImageData(new Uint8ClampedArray(data), width, height),
+        0,
+        0,
+      );
     let rgb = "";
     for (let i = 0; i < data.length; i += 4)
       rgb += String.fromCharCode(data[i], data[i + 1], data[i + 2]);
