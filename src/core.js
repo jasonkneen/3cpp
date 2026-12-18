@@ -72,6 +72,19 @@ export class Euler {
   copy(e) {
     return this.set(e.x, e.y, e.z, e.order);
   }
+  fromArray(a) {
+    return this.set(a[0], a[1], a[2], a[3] ?? this.order);
+  }
+  toArray(a = [], i = 0) {
+    a[i] = this.x;
+    a[i + 1] = this.y;
+    a[i + 2] = this.z;
+    a[i + 3] = this.order;
+    return a;
+  }
+  equals(e) {
+    return e.x === this.x && e.y === this.y && e.z === this.z && e.order === this.order;
+  }
   set(x, y, z, order = this.order ?? "XYZ") {
     this._x = x;
     this._y = y;

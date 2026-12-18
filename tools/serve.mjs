@@ -5,6 +5,7 @@ const files = new Map([
   ["/", "text/html"],
   ["/demo.js", "text/javascript"],
   ["/3cpp.js", "text/javascript"],
+  ["/3cpp-tsl.js", "text/javascript"],
   ["/draco_decoder_gltf.wasm", "application/wasm"],
   ["/engine.wasm", "application/wasm"],
   ["/gl-matrix.LICENSE", "text/plain"],
@@ -48,6 +49,30 @@ export function serve(port = 0) {
     )
       path = path.slice(6);
     if (path === "/favicon.ico") return res.writeHead(204).end();
+    // Studio parity fixture. Stock reference files live outside dist.
+    if (path.startsWith("/studio/")) {
+      let rest = path.slice(8) || "index.html";
+      if (!/^[\w.\-/]+$/.test(rest) || rest.includes("..")) return res.writeHead(404).end();
+      const file =
+        rest === "stock.html"
+          ? ".local/reference/studio/stock.html"
+          : rest.startsWith("stock/")
+            ? ".local/reference/studio/" + rest.slice(6)
+            : "dist/studio/" + rest;
+      try {
+        const data = await readFile(file);
+        const type = file.endsWith(".html")
+          ? "text/html"
+          : file.endsWith(".js")
+            ? "text/javascript"
+            : file.endsWith(".json")
+              ? "application/json"
+              : "text/plain";
+        return res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" }).end(data);
+      } catch {
+        return res.writeHead(404).end("Run npm run build:studio first");
+      }
+    }
     if (!files.has(path)) return res.writeHead(404).end();
     try {
       const data = await readFile(
