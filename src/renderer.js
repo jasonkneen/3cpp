@@ -1268,7 +1268,10 @@ export function makeRenderer(connect) {
           }
           d[63] =
             +m.vertexColors +
-            (this.target && this.target.texture.colorSpace !== SRGBColorSpace
+            // The output target takes display-encoded colour, as the canvas does.
+            (this.target &&
+            this.target !== this._outputTarget &&
+            this.target.texture.colorSpace !== SRGBColorSpace
               ? 2
               : 0);
           d[72] = m.alphaTest;

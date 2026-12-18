@@ -53,7 +53,8 @@ export function serve(port = 0) {
     // Studio parity fixture. Stock reference files live outside dist.
     if (path.startsWith("/studio/")) {
       let rest = path.slice(8) || "index.html";
-      if (!/^[\w.\-/]+$/.test(rest) || rest.includes("..")) return res.writeHead(404).end();
+      if (!/^[\w.\-/]+$/.test(rest) || rest.includes(".."))
+        return res.writeHead(404).end();
       const file =
         rest === "stock.html"
           ? ".local/reference/studio/stock.html"
@@ -64,12 +65,20 @@ export function serve(port = 0) {
         const data = await readFile(file);
         const type = file.endsWith(".html")
           ? "text/html"
-          : file.endsWith(".js")
+          : /\.m?js$/.test(file)
             ? "text/javascript"
             : file.endsWith(".json")
               ? "application/json"
-              : "text/plain";
-        return res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" }).end(data);
+              : file.endsWith(".css")
+                ? "text/css"
+                : file.endsWith(".svg")
+                  ? "image/svg+xml"
+                  : file.endsWith(".png")
+                    ? "image/png"
+                    : "text/plain";
+        return res
+          .writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" })
+          .end(data);
       } catch {
         return res.writeHead(404).end("Run npm run build:studio first");
       }

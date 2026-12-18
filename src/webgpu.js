@@ -1063,6 +1063,35 @@ function connect(canvas, opts) {
         dimension: "2d",
       });
     },
+    async read(id, x, y, width, height) {
+      const { texture } = textures.get(id);
+      const half = texture.format === "rgba16float";
+      if (!half && texture.format !== "rgba8unorm")
+        throw Error("Cannot read back " + texture.format);
+      const pixel = half ? 8 : 4;
+      const stride = Math.ceil((width * pixel) / 256) * 256;
+      const buffer = device.createBuffer({
+        size: stride * height,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToBuffer(
+        { texture, origin: [x, y] },
+        { buffer, bytesPerRow: stride },
+        [width, height],
+      );
+      device.queue.submit([encoder.finish()]);
+      await buffer.mapAsync(GPUMapMode.READ);
+      const mapped = new Uint8Array(buffer.getMappedRange());
+      const bytes = new Uint8Array(width * height * pixel);
+      for (let row = 0; row < height; row++)
+        bytes.set(
+          mapped.subarray(row * stride, row * stride + width * pixel),
+          row * width * pixel,
+        );
+      buffer.destroy();
+      return half ? new Uint16Array(bytes.buffer) : bytes;
+    },
     release(id, texture) {
       if (texture) {
         textures.get(id)?.texture.destroy();
@@ -1099,5 +1128,40 @@ export class WebGPURenderer extends Base {
   async init() {
     await this.backend.init();
     return this;
+  }
+  // Three's WebGPU renderer writes extra buffers through an MRT node. 3cpp
+  // draws one colour attachment, so only clearing the setting is accepted.
+  setMRT(mrt) {
+    if (mrt) throw Error("Multiple render targets are not supported");
+    return this;
+  }
+  getMRT() {
+    return null;
+  }
+  setOutputRenderTarget(target) {
+    this._outputTarget = target ?? null;
+  }
+  getOutputRenderTarget() {
+    return this._outputTarget ?? null;
+  }
+  initRenderTarget(target) {
+    const previous = this.target,
+      face = this.cubeFace;
+    this.setRenderTarget(target);
+    this.setRenderTarget(previous, face);
+  }
+  async renderAsync(scene, camera) {
+    this.render(scene, camera);
+  }
+  // Rows come back bottom first, as WebGL's readPixels returns them.
+  async readRenderTargetPixelsAsync(target, x, y, width, height) {
+    if (!this.targets.has(target)) this.initRenderTarget(target);
+    return this.backend.read(
+      this.targets.get(target).color,
+      x,
+      y,
+      width,
+      height,
+    );
   }
 }
