@@ -3,6 +3,7 @@ import { drawFloats, mapSlots } from "./materials.js";
 import createEngine from "../dist/engine.mjs";
 import { makeRenderer } from "./renderer.js";
 export * from "./core.js";
+export * as TSL from "./tsl.js";
 const wasm = await createEngine();
 function web(canvas, opts) {
   const key = "!3cpp",

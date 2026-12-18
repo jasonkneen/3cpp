@@ -286,3 +286,6 @@ export class Data3DTexture extends Texture {
     this.minFilter = this.magFilter = 1003;
   }
 }
+
+// Three names the renderer-neutral target class without the WebGL prefix.
+export { WebGLRenderTarget as RenderTarget };

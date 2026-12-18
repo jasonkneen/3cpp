@@ -83,7 +83,12 @@ export class Euler {
     return a;
   }
   equals(e) {
-    return e.x === this.x && e.y === this.y && e.z === this.z && e.order === this.order;
+    return (
+      e.x === this.x &&
+      e.y === this.y &&
+      e.z === this.z &&
+      e.order === this.order
+    );
   }
   set(x, y, z, order = this.order ?? "XYZ") {
     this._x = x;
@@ -497,7 +502,69 @@ export class MeshStandardMaterial extends Material {
 }
 export class MeshPhysicalMaterial extends MeshStandardMaterial {
   isMeshPhysicalMaterial = true;
+  constructor({ sheenColor, specularColor, attenuationColor, ...opts } = {}) {
+    super({
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      ior: 1.5,
+      sheen: 0,
+      sheenRoughness: 1,
+      iridescence: 0,
+      iridescenceIOR: 1.3,
+      iridescenceThicknessRange: [100, 400],
+      anisotropy: 0,
+      anisotropyRotation: 0,
+      transmission: 0,
+      thickness: 0,
+      attenuationDistance: Infinity,
+      specularIntensity: 1,
+      ...opts,
+    });
+    this.sheenColor = new Color(sheenColor ?? 0);
+    this.specularColor = new Color(specularColor ?? 0xffffff);
+    this.attenuationColor = new Color(attenuationColor ?? 0xffffff);
+  }
 }
+export class MeshToonMaterial extends Material {
+  isMeshToonMaterial = true;
+}
+// Node materials shade from graphs built with the TSL functions. A slot left
+// null falls back to the matching material property.
+const nodeSlots = [
+  "colorNode",
+  "opacityNode",
+  "alphaTestNode",
+  "normalNode",
+  "positionNode",
+  "emissiveNode",
+  "roughnessNode",
+  "metalnessNode",
+  "iorNode",
+  "clearcoatNode",
+  "clearcoatRoughnessNode",
+  "transmissionNode",
+  "thicknessNode",
+  "sheenNode",
+  "sheenRoughnessNode",
+  "specularIntensityNode",
+  "specularColorNode",
+  "anisotropyNode",
+  "iridescenceNode",
+  "iridescenceIORNode",
+  "iridescenceThicknessNode",
+];
+const withNodes = (Base) =>
+  class extends Base {
+    isNodeMaterial = true;
+    constructor(opts) {
+      super(opts);
+      for (const key of nodeSlots) this[key] ??= null;
+    }
+  };
+export class MeshBasicNodeMaterial extends withNodes(MeshBasicMaterial) {}
+export class MeshStandardNodeMaterial extends withNodes(MeshStandardMaterial) {}
+export class MeshPhysicalNodeMaterial extends withNodes(MeshPhysicalMaterial) {}
+export class MeshToonNodeMaterial extends withNodes(MeshToonMaterial) {}
 export class MeshLambertMaterial extends Material {
   isMeshLambertMaterial = true;
 }

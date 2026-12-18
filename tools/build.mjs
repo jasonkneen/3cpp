@@ -4,18 +4,29 @@ import { copyFileSync } from "node:fs";
 import { resolve } from "node:path";
 const run = (file) => execFileSync("bash", [file], { stdio: "inherit" });
 run("tools/wasm.sh");
-const bundle = { bundle: true, target: "es2022", legalComments: "eof" };
-await build({
-  ...bundle,
-  external: ["node:fs"],
+const bundle = {
+  bundle: true,
+  target: "es2022",
+  legalComments: "eof",
   loader: {
     ".vert": "text",
     ".frag": "text",
     ".glsl": "text",
     ".png": "dataurl",
   },
+};
+await build({
+  ...bundle,
+  external: ["node:fs"],
   entryPoints: ["src/index.js"],
   outfile: "dist/3cpp.js",
+  format: "esm",
+});
+// The node functions stand alone, so the "three/tsl" entry needs no engine.
+await build({
+  ...bundle,
+  entryPoints: ["src/tsl.js"],
+  outfile: "dist/3cpp-tsl.js",
   format: "esm",
 });
 copyFileSync(

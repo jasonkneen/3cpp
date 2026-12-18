@@ -750,17 +750,16 @@ export function makeRenderer(connect) {
               scene.overrideMaterial ??
               (group ? o.material[group.materialIndex] : o.material);
             if (!m?.visible) continue;
-            if (
-              !(
-                m.isMeshBasicMaterial ||
-                m.isMeshStandardMaterial ||
-                m.isMeshLambertMaterial ||
-                m.isMeshPhongMaterial ||
-                m.isLineBasicMaterial ||
-                m.isPointsMaterial ||
-                m.isShaderMaterial
-              )
-            )
+            if (!(
+              m.isMeshBasicMaterial ||
+              m.isMeshStandardMaterial ||
+              m.isMeshLambertMaterial ||
+              m.isMeshPhongMaterial ||
+              m.isMeshToonMaterial ||
+              m.isLineBasicMaterial ||
+              m.isPointsMaterial ||
+              m.isShaderMaterial
+            ))
               throw Error("Unsupported 3cpp material: " + m.type);
             const z = new Vector3()
               .setFromMatrixPosition(o.matrixWorld)
@@ -918,9 +917,11 @@ export function makeRenderer(connect) {
             .toArray(d, 52);
           d[55] = m.roughness ?? 0.7;
           d[59] = m.metalness ?? 0;
-          d[67] = m.isMeshLambertMaterial
-            ? 2
-            : +(o.isMesh && !m.isMeshBasicMaterial);
+          d[67] = m.isMeshToonMaterial
+            ? 3
+            : m.isMeshLambertMaterial
+              ? 2
+              : +(o.isMesh && !m.isMeshBasicMaterial);
           const ior = m.ior ?? 1.5;
           d[76] = Math.min(
             1,
@@ -1007,7 +1008,8 @@ export function makeRenderer(connect) {
           d[72] = m.alphaTest;
           d[75] = (m.size ?? 1) * this.ratio;
           const matrix = new Matrix4(),
-            tint = new Color();
+            tint = new Color(),
+            instanceTint = new Color();
           for (let i = 0; i < instances; i++) {
             bindings.forEach((a, slot) => {
               if (!a) return;
@@ -1043,10 +1045,13 @@ export function makeRenderer(connect) {
             o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
             d.set(o.modelViewMatrix.elements, 16);
             d.set(new Matrix4().setFromMatrix3(o.normalMatrix).elements, 32);
+            // A colour graph replaces the material colour but not instance tint.
+            if (m.colorNode) tint.setScalar(1);
+            else tint.copy(m.color);
             if (o.instanceColor) {
-              o.getColorAt(i, tint);
-              tint.multiply(m.color);
-            } else tint.copy(m.color);
+              o.getColorAt(i, instanceTint);
+              tint.multiply(instanceTint);
+            }
             tint.toArray(d, 48);
             d.set(matrix.elements, 80);
             backend.draw(

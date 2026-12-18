@@ -1,5 +1,8 @@
 // One shader template for WebGL and Metal. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
+import dfg from "./shaders/dfg.glsl";
+import { compileNodes } from "./tsl.js";
+import { Vector4 } from "./spatial.js";
 const vertex = `
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -22,13 +25,128 @@ vec3 toSRGB(vec3 x){
 }
 // Correlated Smith visibility and GGX distribution. Light intensities in
 // the draw block already include the reciprocal pi for Lambertian diffuse.
+${dfg}
+float fresnelWeight(float vh){return exp2((-5.55473*vh-6.98316)*vh);}
 vec3 specularBRDF(vec3 f0,float rough,float nl,float nv,float nh,float vh){
  float alpha=rough*rough, a2=alpha*alpha;
  float denominator=nh*nh*(a2-1.)+1.;
  float distribution=a2/(denominator*denominator);
  float visibility=.5/max(1.e-6,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
- vec3 fresnel=mix(f0,vec3(1.),exp2((-5.55473*vh-6.98316)*vh));
+ vec3 fresnel=mix(f0,vec3(1.),fresnelWeight(vh));
  return fresnel*visibility*distribution;
+}
+// Surface state shared by every light. Mode 2 is Lambert and 3 is toon.
+vec3 sN,sV,sAlbedo,sF0,sSpecular,sScatter;
+float sRough,sF90,sNV,sMode;
+vec3 lightDiffuse=vec3(0.),lightSpecular=vec3(0.);
+#ifdef USE_CLEARCOAT
+vec3 sCoatN,lightCoat=vec3(0.);
+float sCoatRough;
+#endif
+#ifdef USE_SHEEN
+vec3 sSheen,lightSheen=vec3(0.);
+float sSheenRough;
+float sheenAlbedo(vec3 n,vec3 v,float r){
+ float nv=clamp(dot(n,v),0.,1.),r2=r*r,inv=1./(r+.1);
+ float a=-1.9362+r*1.0678+r2*.4573-inv*.8469;
+ float b=-.6014+r*.5538-r2*.4670-inv*.1255;
+ return clamp(exp(a*nv+b),0.,1.);
+}
+#endif
+#ifdef USE_ANISOTROPY
+vec3 sT,sB;
+float sAlphaT;
+#endif
+#ifdef USE_IRIDESCENCE
+vec3 sIridescence;
+float sIridescenceAmount;
+vec3 schlick(vec3 f0,float cosine){float w=fresnelWeight(cosine);return f0*(1.-w)+w;}
+vec3 schlickToF0(vec3 f,float cosine){
+ float x=clamp(1.-cosine,0.,1.),x2=x*x,x5=clamp(x*x2*x2,0.,.9999);
+ return (f-vec3(x5))/(1.-x5);
+}
+vec3 iridescenceSensitivity(float OPD,vec3 shift){
+ float phase=6.283185307179586*OPD*1.e-9;
+ const vec3 val=vec3(5.4856e-13,4.4201e-13,5.2481e-13);
+ const vec3 pos=vec3(1.6810e+06,1.7953e+06,2.2084e+06);
+ const vec3 var=vec3(4.3278e+09,9.3046e+09,6.6121e+09);
+ vec3 xyz=val*sqrt(6.283185307179586*var)*cos(pos*phase+shift)*exp(-phase*phase*var);
+ xyz.x+=9.7470e-14*sqrt(6.283185307179586*4.5282e+09)*cos(2.2399e+06*phase+shift.x)*exp(-4.5282e+09*phase*phase);
+ xyz/=1.0685e-7;
+ return mat3(3.2404542,-.9692660,.0556434,-1.5371385,1.8760108,-.2040259,-.4985314,.0415560,1.0572252)*xyz;
+}
+vec3 evalIridescence(float outsideIOR,float eta2,float cosTheta1,float thickness,vec3 baseF0){
+ float filmIOR=mix(outsideIOR,eta2,smoothstep(0.,.03,thickness));
+ float ratio=outsideIOR/filmIOR;
+ float cosTheta2Sq=1.-ratio*ratio*(1.-cosTheta1*cosTheta1);
+ if(cosTheta2Sq<0.)return vec3(1.);
+ float cosTheta2=sqrt(cosTheta2Sq);
+ float r0=(filmIOR-outsideIOR)/(filmIOR+outsideIOR);
+ float w=fresnelWeight(cosTheta1);
+ float R12=r0*r0*(1.-w)+w,T121=1.-R12;
+ float phi21=filmIOR<outsideIOR?0.:3.141592653589793;
+ vec3 root=sqrt(clamp(baseF0,0.,.9999));
+ vec3 baseIOR=(1.+root)/(1.-root);
+ vec3 r1=(baseIOR-filmIOR)/(baseIOR+filmIOR);
+ vec3 R23=schlick(r1*r1,cosTheta2);
+ vec3 phi23=mix(vec3(0.),vec3(3.141592653589793),lessThan(baseIOR,vec3(filmIOR)));
+ float OPD=2.*filmIOR*thickness*cosTheta2;
+ vec3 phi=vec3(phi21)+phi23;
+ vec3 R123=clamp(R12*R23,1.e-5,.9999),r123=sqrt(R123);
+ vec3 Rs=T121*T121*R23/(1.-R123);
+ vec3 I=R12+Rs,Cm=Rs-T121;
+ for(int m=1;m<=2;m++){
+  Cm*=r123;
+  I+=Cm*2.*iridescenceSensitivity(float(m)*OPD,float(m)*phi);
+ }
+ return max(I,vec3(0.));
+}
+#endif
+// Adds one light. Radiance carries colour, attenuation and shadowing.
+void shade(vec3 L,vec3 radiance){
+ if(sMode==3.){
+  float band=dot(sN,L)*.5+.5,soft=fwidth(band)*.5;
+  lightDiffuse+=radiance*sAlbedo*mix(.7,1.,smoothstep(.7-soft,.7+soft,band));
+  return;
+ }
+ float nl=clamp(dot(sN,L),0.,1.);
+ vec3 irradiance=nl*radiance;
+ if(sMode==2.){lightDiffuse+=irradiance*sAlbedo;return;}
+ vec3 H=normalize(L+sV);
+ float nh=clamp(dot(sN,H),0.,1.),vh=clamp(dot(sV,H),0.,1.);
+#ifdef USE_SHEEN
+ {
+  float inv=1./max(sSheenRough*sSheenRough,1.e-4);
+  float lobe=(2.+inv)*pow(max(1.-nh*nh,.0078125),inv*.5)*.5;
+  lightSheen+=irradiance*sSheen*lobe/(4.*(nl+sNV-nl*sNV));
+  irradiance*=1.-max(sSheen.r,max(sSheen.g,sSheen.b))*max(sheenAlbedo(sN,sV,sSheenRough),sheenAlbedo(sN,L,sSheenRough));
+ }
+#endif
+#ifdef USE_CLEARCOAT
+ {
+  float cl=clamp(dot(sCoatN,L),0.,1.);
+  lightCoat+=cl*radiance*specularBRDF(vec3(.04),sCoatRough,cl,clamp(dot(sCoatN,sV),0.,1.),clamp(dot(sCoatN,H),0.,1.),vh);
+ }
+#endif
+ float w=fresnelWeight(vh),alpha=sRough*sRough;
+ vec3 F=sF0*(1.-w)+w;
+#ifdef USE_IRIDESCENCE
+ F=mix(F,sIridescence,sIridescenceAmount);
+#endif
+#ifdef USE_ANISOTROPY
+ float gv=nl*length(vec3(sAlphaT*dot(sT,sV),alpha*dot(sB,sV),sNV));
+ float gl=sNV*length(vec3(sAlphaT*dot(sT,L),alpha*dot(sB,L),nl));
+ float visibility=.5/max(gv+gl,1.e-6);
+ float a2=sAlphaT*alpha;
+ vec3 q=vec3(alpha*dot(sT,H),sAlphaT*dot(sB,H),a2*nh);
+ float w2=a2/dot(q,q),distribution=a2*w2*w2;
+#else
+ float a2=alpha*alpha,denominator=nh*nh*(a2-1.)+1.;
+ float distribution=a2/(denominator*denominator);
+ float visibility=.5/max(1.e-6,nl*sqrt(sNV*sNV*(1.-a2)+a2)+sNV*sqrt(nl*nl*(1.-a2)+a2));
+#endif
+ lightDiffuse+=irradiance*sAlbedo*(1.-(sSpecular*(1.-w)+sF90*w));
+ lightSpecular+=irradiance*F*visibility*distribution*sScatter;
 }
 void main(){
  #include <logdepthbuf_fragment>
@@ -41,6 +159,8 @@ void main(){
  vec3 normal=normalize(viewNormal)*faceDirection;
  float indirectAO=1.;
  vec3 geometryNormal=normal;
+ float clearcoat=coating.y,clearcoatRoughness=coating.z;
+ /*physical_inputs*/
  #include <color_fragment>
  #include <roughnessmap_fragment>
  #include <metalnessmap_fragment>
@@ -54,20 +174,66 @@ void main(){
    vec3 gradient=max(abs(dFdx(geometryNormal)),abs(dFdy(geometryNormal)));
    float geo=max(gradient.x,max(gradient.y,gradient.z));
    float rough=min(1.,max(.0525,roughnessFactor)+geo);
+   vec3 specularColor=vec3(coating.x);
+   float specularF90=1.;
    vec3 f0=mix(vec3(coating.x),rgb,metalnessFactor);
-   vec3 spec=specularBRDF(f0,rough,nl,nv,nh,vh);
-   if(direction.w==2.)spec=vec3(0.);
+#ifdef USE_SPECULAR
+   specularColor=min(vec3(pow((ior-1.)/(ior+1.),2.))*specularTint,vec3(1.))*specularIntensity;
+   specularF90=mix(specularIntensity,1.,metalnessFactor);
+   f0=mix(specularColor,rgb,metalnessFactor);
+#endif
    vec3 albedo=rgb*(1.-metalnessFactor);
-   struct ReflectedLight {vec3 directSpecular;vec3 indirectSpecular;vec3 indirectDiffuse;};
-   ReflectedLight reflectedLight=ReflectedLight(spec,vec3(1.),vec3(1.));
-   #include <aomap_fragment>
-   spec=reflectedLight.directSpecular;
-   rgb=rgb*(1.-metalnessFactor)*(ambient.rgb*indirectAO*reflectedLight.indirectDiffuse+sun.rgb*nl)+spec*sun.rgb*nl+totalEmissiveRadiance;
+   vec2 dfg=DFGLUT(rough,nv);
+   float Ess=dfg.x+dfg.y;
+   sN=normal;sV=V;sF0=f0;sSpecular=specularColor;sF90=specularF90;sRough=rough;sNV=nv;sMode=direction.w;
+   sAlbedo=sMode==3.?rgb:albedo;
+   sScatter=1.+f0*(1./Ess-1.);
+   vec3 scatterF0=specularColor;
+#ifdef USE_CLEARCOAT
+   sCoatN=geometryNormal;
+   sCoatRough=min(1.,max(.0525,clearcoatRoughness)+geo);
+#endif
+#ifdef USE_SHEEN
+   sSheen=sheen;sSheenRough=sheenRoughness;
+#endif
+#ifdef USE_IRIDESCENCE
+   {
+    vec3 dielectric=evalIridescence(1.,iridescenceIOR,nv,iridescenceThickness,specularColor);
+    vec3 metallic=evalIridescence(1.,iridescenceIOR,nv,iridescenceThickness,rgb);
+    sIridescence=mix(dielectric,metallic,metalnessFactor);
+    sIridescenceAmount=iridescence;
+    scatterF0=mix(specularColor,schlickToF0(dielectric,nv),iridescence);
+   }
+#endif
+#ifdef USE_ANISOTROPY
+   {
+    vec2 along=anisotropy;
+    float amount=length(along);
+    if(amount==0.)along=vec2(1.,0.);else{along/=amount;amount=clamp(amount,0.,1.);}
+    sAlphaT=mix(rough*rough,1.,amount*amount);
+    vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition);
+    vec2 ux=dFdx(baseUV),uy=dFdy(baseUV);
+    vec3 a=cross(py,normal),b=cross(normal,px);
+    vec3 T=a*ux.x+b*uy.x,B=a*ux.y+b*uy.y;
+    float scale=max(dot(T,T),dot(B,B));
+    scale=scale==0.?0.:inversesqrt(scale);
+    T*=scale;B*=scale;
+    sT=T*along.x+B*along.y;sB=B*along.x-T*along.y;
+   }
+#endif
+   // Energy the specular lobe takes from ambient diffuse, with multiple scattering.
+   vec3 single=scatterF0*dfg.x+specularF90*dfg.y;
+   vec3 average=scatterF0+(1.-scatterF0)*.047619;
+   vec3 ambientWeight=sMode>=2.?vec3(1.):1.-single-single*average*(1.-Ess)/(1.-(1.-Ess)*average);
+   vec3 indirect=ambient.rgb;
+   float sunLight=1.;
+   /*sun_shadow*/
+   shade(L,sun.rgb*sunLight);
    for(int i=0;i<int(coating.w);i++){
      int k=i*4;
      vec4 source=lights[k], power=lights[k+1], axis=lights[k+2], params=lights[k+3];
      if(source.w==0.){
-       rgb+=albedo*indirectAO*mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
+       indirect+=mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
        continue;
      }
      vec3 delta=source.xyz+vViewPosition;
@@ -77,17 +243,33 @@ void main(){
      if(power.w>0.)atten*=pow(max(0.,1.-pow(dist/power.w,4.)),2.);
      if(source.w==2.)atten*=smoothstep(axis.w,params.x,dot(l,axis.xyz));
      if(source.w==3.){l=source.xyz;atten=1.;}
-     float cosine=max(dot(normal,l),0.);
-     vec3 halfV=normalize(l+V);
-     vec3 highlight=direction.w==2.?vec3(0.):specularBRDF(f0,rough,cosine,nv,max(0.,dot(normal,halfV)),max(0.,dot(V,halfV)));
-     rgb+=(albedo+highlight)*power.rgb*cosine*atten;
+     /*light_shadow*/
+     shade(l,power.rgb*atten);
    }
-   if(coating.y>0.){
-     float amount=coating.y;
-     float reflection=.04+.96*exp2((-5.55473*nv-6.98316)*nv);
-     float coatRough=min(1.,max(.0525,coating.z)+geo);
-     rgb=rgb*(1.-amount*reflection)+amount*sun.rgb*nl*specularBRDF(vec3(.04),coatRough,nl,nv,nh,vh);
+   vec3 spec=lightSpecular;
+   struct ReflectedLight {vec3 directSpecular;vec3 indirectSpecular;vec3 indirectDiffuse;};
+   ReflectedLight reflectedLight=ReflectedLight(spec,vec3(1.),vec3(1.));
+   #include <aomap_fragment>
+   spec=reflectedLight.directSpecular;
+   vec3 indirectDiffuse=sAlbedo*indirect*ambientWeight*indirectAO*reflectedLight.indirectDiffuse;
+#ifdef USE_SHEEN
+   {
+    float cover=sheenAlbedo(normal,V,sheenRoughness);
+    indirectDiffuse*=1.-max(sheen.r,max(sheen.g,sheen.b))*cover;
+    lightSheen+=indirect*sheen*cover*indirectAO;
    }
+#endif
+   vec3 diffuseLight=lightDiffuse+indirectDiffuse;
+   /*transmission*/
+   rgb=diffuseLight+spec;
+   /*environment*/
+#ifdef USE_CLEARCOAT
+   rgb=rgb*(1.-clearcoat*(.04+.96*fresnelWeight(clamp(dot(sCoatN,V),0.,1.))))+lightCoat*clearcoat;
+#endif
+#ifdef USE_SHEEN
+   rgb+=lightSheen;
+#endif
+   rgb+=totalEmissiveRadiance;
  }
  if(options.z>0.)rgb=mix(rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
  else if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));
@@ -398,12 +580,213 @@ function mappedFragment(source, units, flat) {
   );
 }
 
+// Optional lobes compile in only for materials that use them.
+function features(m) {
+  const on = (key) => (m[key] ?? 0) > 0 || !!m[key + "Node"];
+  const list = ["clearcoat", "sheen", "iridescence", "anisotropy"]
+    .filter(on)
+    .map((key) => key.toUpperCase());
+  const tint = m.specularColor;
+  if (
+    m.isMeshPhysicalMaterial &&
+    ((m.specularIntensity ?? 1) !== 1 ||
+      (tint && (tint.r !== 1 || tint.g !== 1 || tint.b !== 1)) ||
+      m.iorNode ||
+      m.specularIntensityNode ||
+      m.specularColorNode)
+  )
+    list.push("SPECULAR");
+  return list;
+}
+function physicalInputs(m, shader, list) {
+  let header = list.map((name) => "#define USE_" + name + "\n").join(""),
+    inputs = "";
+  const bind = (name, read) => {
+    const value = new Vector4();
+    shader.uniforms[name] = {
+      get value() {
+        return value.set(...read());
+      },
+    };
+    header += "uniform vec4 " + name + ";\n";
+  };
+  if (list.includes("SHEEN")) {
+    bind("physicalSheen", () => {
+      const c = m.sheenColor ?? { r: 0, g: 0, b: 0 },
+        k = m.sheen ?? 0;
+      return [c.r * k, c.g * k, c.b * k, m.sheenRoughness ?? 1];
+    });
+    inputs +=
+      "vec3 sheen=physicalSheen.rgb;float sheenRoughness=physicalSheen.a;";
+  }
+  if (list.includes("IRIDESCENCE")) {
+    bind("physicalIridescence", () => [
+      m.iridescence ?? 0,
+      m.iridescenceIOR ?? 1.3,
+      m.iridescenceThicknessRange?.[1] ?? 400,
+      0,
+    ]);
+    inputs +=
+      "float iridescence=physicalIridescence.x,iridescenceIOR=physicalIridescence.y,iridescenceThickness=physicalIridescence.z;";
+  }
+  if (list.includes("ANISOTROPY")) {
+    bind("physicalAnisotropy", () => {
+      const k = m.anisotropy ?? 0,
+        turn = m.anisotropyRotation ?? 0;
+      return [k * Math.cos(turn), k * Math.sin(turn), 0, 0];
+    });
+    inputs += "vec2 anisotropy=physicalAnisotropy.xy;";
+  }
+  if (list.includes("SPECULAR")) {
+    bind("physicalSpecular", () => {
+      const c = m.specularColor ?? { r: 1, g: 1, b: 1 };
+      return [c.r, c.g, c.b, m.specularIntensity ?? 1];
+    });
+    shader.uniforms.physicalIor = {
+      get value() {
+        return m.ior ?? 1.5;
+      },
+    };
+    header += "uniform float physicalIor;\n";
+    inputs +=
+      "float ior=physicalIor,specularIntensity=physicalSpecular.a;vec3 specularTint=physicalSpecular.rgb;";
+  }
+  shader.fragmentShader =
+    header + shader.fragmentShader.replace("/*physical_inputs*/", inputs);
+}
+
+// Node slots and the template variable each one drives.
+const nodeTypes = {
+  colorNode: "vec4",
+  opacityNode: "float",
+  alphaTestNode: "float",
+  normalNode: "vec3",
+  roughnessNode: "float",
+  metalnessNode: "float",
+  emissiveNode: "vec3",
+  iorNode: "float",
+  clearcoatNode: "float",
+  clearcoatRoughnessNode: "float",
+  sheenNode: "vec3",
+  sheenRoughnessNode: "float",
+  specularIntensityNode: "float",
+  specularColorNode: "vec3",
+  anisotropyNode: "vec2",
+  iridescenceNode: "float",
+  iridescenceIORNode: "float",
+  iridescenceThicknessNode: "float",
+};
+const nodeTargets = {
+  roughnessNode: "roughnessFactor",
+  metalnessNode: "metalnessFactor",
+  emissiveNode: "totalEmissiveRadiance",
+  iorNode: "ior",
+  clearcoatNode: "clearcoat",
+  clearcoatRoughnessNode: "clearcoatRoughness",
+  sheenNode: "sheen",
+  sheenRoughnessNode: "sheenRoughness",
+  specularIntensityNode: "specularIntensity",
+  specularColorNode: "specularTint",
+  anisotropyNode: "anisotropy",
+  iridescenceNode: "iridescence",
+  iridescenceIORNode: "iridescenceIOR",
+  iridescenceThicknessNode: "iridescenceThickness",
+};
+const started = performance.now();
+const clock = {
+  get value() {
+    return (performance.now() - started) / 1000;
+  },
+};
+// Lowers a material's node graph into the template at Three's anchors.
+function applyNodes(material, shader) {
+  const outputs = {};
+  for (const [key, type] of Object.entries(nodeTypes))
+    if (material[key] != null) outputs[key] = { node: material[key], type };
+  const textures = [];
+  const frag = compileNodes(outputs, false, textures);
+  const vert = compileNodes(
+    material.positionNode
+      ? { positionNode: { node: material.positionNode, type: "vec3" } }
+      : {},
+    true,
+    textures,
+  );
+  const r = frag.results;
+  let assign = "";
+  if (r.colorNode)
+    assign += `diffuseColor=${r.colorNode}*vec4(vertexTint*materialColor.rgb,${r.opacityNode ? "1." : "materialColor.a"});\n`;
+  if (r.opacityNode)
+    assign += r.colorNode
+      ? `diffuseColor.a*=${r.opacityNode};\n`
+      : `diffuseColor.a=texture(baseMap,baseUV).a*${r.opacityNode};\n`;
+  if (r.alphaTestNode)
+    assign += `if(diffuseColor.a<=${r.alphaTestNode})discard;\n`;
+  if (r.normalNode) assign += `normal=normalize(${r.normalNode});\n`;
+  for (const [key, target] of Object.entries(nodeTargets))
+    if (r[key]) assign += `${target}=${r[key]};\n`;
+  const varyings = [];
+  for (const [name, expr] of [
+    ["nodePositionLocal", "transformed"],
+    ["nodePositionWorld", "(modelMatrix*vec4(transformed,1.)).xyz"],
+    ["nodeNormalLocal", "normal"],
+  ])
+    if (frag.inputs.has(name[4].toLowerCase() + name.slice(5)))
+      varyings.push(["vec3", name, expr]);
+  for (const [name, type] of frag.attributes)
+    varyings.push([type, "nodeAttribute_" + name, name]);
+  const attributes = new Map([...frag.attributes, ...vert.attributes]);
+  let shared = "precision highp int;\n";
+  for (const [type, name] of varyings) shared += `varying ${type} ${name};\n`;
+  if (frag.inputs.has("time") || vert.inputs.has("time")) {
+    shared += "uniform float nodeTime;\n";
+    shader.uniforms.nodeTime = clock;
+  }
+  textures.forEach((value, i) => {
+    shared += `uniform sampler2D nodeTexture${i};\n`;
+    shader.uniforms["nodeTexture" + i] = { value };
+  });
+  shader.fragmentShader =
+    shared +
+    frag.functions +
+    shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      "#include <emissivemap_fragment>\n" + frag.body + "\n" + assign,
+    );
+  shader.vertexShader =
+    [...attributes]
+      .map(([name, type]) => `attribute ${type} ${name};\n`)
+      .join("") +
+    shared +
+    vert.functions +
+    shader.vertexShader
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n" +
+          vert.body +
+          (vert.results.positionNode
+            ? "\ntransformed=" + vert.results.positionNode + ";"
+            : ""),
+      )
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\n" +
+          varyings.map(([, name, expr]) => name + "=" + expr + ";").join(""),
+      );
+  return textures.length;
+}
+
 export function materialPrograms(backend) {
   const cache = new WeakMap(),
     variants = new Map();
   return (material, renderer, d) => {
     let entry = cache.get(material);
-    if (!entry || entry.version !== material.version) {
+    const lobes = features(material);
+    if (
+      !entry ||
+      entry.version !== material.version ||
+      entry.lobes !== lobes.join()
+    ) {
       const shader = {
         uniforms: material.uniforms ?? {},
         defines: material.defines,
@@ -428,9 +811,13 @@ export function materialPrograms(backend) {
             )
             .replace(
               "vec3 f0=mix(vec3(coating.x),rgb,metalnessFactor);",
-              "vec3 f0=specularFactor;metalnessFactor=max(max(f0.r,f0.g),f0.b);",
+              "vec3 f0=specularFactor;specularColor=f0;metalnessFactor=max(max(f0.r,f0.g),f0.b);",
             );
       }
+      if (!material.fragmentShader) physicalInputs(material, shader, lobes);
+      const nodeTextures = material.isNodeMaterial
+        ? applyNodes(material, shader)
+        : 0;
       material.onBeforeCompile(shader, renderer);
       shader.logDepth = renderer.capabilities.logarithmicDepthBuffer;
       shader.vertexShader = shader.vertexShader
@@ -462,6 +849,8 @@ export function materialPrograms(backend) {
           );
         else units = undefined;
       }
+      if (units && nodeTextures)
+        throw Error("Texture nodes cannot be combined with material maps");
       let { vs, fs, uniforms, attributes } = sources(
         shader,
         backend.name === "Metal",
@@ -487,8 +876,8 @@ float shadowVisibility(vec3 pos,vec3 N){
 void main(){`,
           )
           .replace(
-            "vec3 spec=specularBRDF",
-            "nl*=shadowVisibility(-vViewPosition,geometryNormal);\nvec3 spec=specularBRDF",
+            "/*sun_shadow*/",
+            "sunLight=shadowVisibility(-vViewPosition,geometryNormal);",
           );
       }
       if (
@@ -505,9 +894,8 @@ uniform mat4 probeView;
 void main(){`,
           )
           .replace(
-            "spec*sun.rgb*nl+totalEmissiveRadiance;",
-            `spec*sun.rgb*nl+totalEmissiveRadiance;
-   if(probeParams.y>0.){
+            "/*environment*/",
+            `if(probeParams.y>0.){
      mat3 world=transpose(mat3(probeView));
      vec3 R=world*reflect(-V,normal);
      vec3 reflected=textureLod(probeMap,R,rough*probeParams.x).rgb;
@@ -541,6 +929,7 @@ void main(){`,
       }
       entry = {
         version: material.version,
+        lobes: lobes.join(),
         id,
         uniforms,
         attributes,
