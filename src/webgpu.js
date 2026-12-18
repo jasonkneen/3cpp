@@ -144,7 +144,13 @@ function vulkan(source, vertex, { samplers, members }, varyings) {
       text.replace(/void\s+main\s*\(\s*(void)?\s*\)/, "void glMain()") +
       "\nvoid main(){glMain();gl_Position.z=.5*(gl_Position.z+gl_Position.w);gl_Position.y*=gpuFrame.x;}\n"
     );
-  return text.replace(/\bdFdy\s*\(/g, "-gpuFrame.x*dFdy(");
+  // The backdrop of a canvas pass is stored top row first.
+  return text
+    .replace(/\bdFdy\s*\(/g, "-gpuFrame.x*dFdy(")
+    .replace(
+      /textureLod\(transmissionMap,(\w+),/g,
+      "textureLod(transmissionMap,vec2($1.x,gpuFrame.x>0.?1.-$1.y:$1.y),",
+    );
 }
 
 const TOPOLOGY = ["triangle-list", "line-list", "point-list", "line-strip"];
@@ -236,7 +242,11 @@ function connect(canvas, opts) {
       const draw = encoder.beginRenderPass({
         colorAttachments: [
           {
-            view: texture.createView({ baseMipLevel: level, mipLevelCount: 1 }),
+            view: texture.createView({
+              format,
+              baseMipLevel: level,
+              mipLevelCount: 1,
+            }),
             loadOp: "clear",
             storeOp: "store",
           },
@@ -251,6 +261,7 @@ function connect(canvas, opts) {
             {
               binding: 0,
               resource: texture.createView({
+                format,
                 baseMipLevel: level - 1,
                 mipLevelCount: 1,
               }),
@@ -454,6 +465,8 @@ function connect(canvas, opts) {
         device,
         format,
         alphaMode: opts.alpha ? "premultiplied" : "opaque",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        viewFormats: [],
       });
       lightBuffer = device.createBuffer({
         size: 16384,
@@ -861,7 +874,11 @@ function connect(canvas, opts) {
         mesh = meshes.get(id);
       if (!mesh || first + n > mesh.count) return;
       const ids = program.samplers.map((s) =>
-        s.name === "baseMap" ? t : (program.bound.get(s.name) ?? -1),
+        s.name === "baseMap"
+          ? t
+          : s.name === "transmissionMap"
+            ? "backdrop"
+            : (program.bound.get(s.name) ?? -1),
       );
       const fixed = program.attributes.map((slot) => {
         if (mesh.extra[slot]?.buffer) return -1;
@@ -890,7 +907,7 @@ function connect(canvas, opts) {
         n,
       });
     },
-    end() {
+    flush() {
       const fit = (holder, bytes, usage) => {
         if (holder.buffer && holder.buffer.size >= bytes) return;
         holder.buffer?.destroy();
@@ -998,7 +1015,53 @@ function connect(canvas, opts) {
       device.queue.submit([encoder.finish()]);
       commands = [];
       staging.used = constants.used = 0;
+      // Anything drawn to this target afterwards adds to what is there.
+      pass.color.loadOp = pass.depthStencil.depthLoadOp = "load";
+    },
+    end() {
+      backend.flush();
       pass = null;
+    },
+    // Copies the frame drawn so far, with mips, for transmissive surfaces.
+    // The canvas holds display-encoded colour, so its copy is viewed as sRGB
+    // and filtering and the mip chain average light rather than encoded
+    // values.
+    backdrop(renderer) {
+      backend.flush();
+      const record = renderer.target && renderer.targets.get(renderer.target);
+      const source = record
+        ? textures.get(record.color).texture
+        : context.getCurrentTexture();
+      const viewFormat = record ? source.format : format + "-srgb";
+      const levels =
+        1 + Math.floor(Math.log2(Math.max(source.width, source.height)));
+      const texture = device.createTexture({
+        size: [source.width, source.height],
+        format: source.format,
+        viewFormats: [viewFormat],
+        mipLevelCount: levels,
+        usage:
+          GPUTextureUsage.TEXTURE_BINDING |
+          GPUTextureUsage.COPY_DST |
+          GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToTexture({ texture: source }, { texture }, [
+        source.width,
+        source.height,
+      ]);
+      device.queue.submit([encoder.finish()]);
+      mipmaps(texture, viewFormat, levels);
+      put("backdrop", {
+        texture,
+        view: texture.createView({ format: viewFormat }),
+        sampler: device.createSampler({
+          minFilter: "linear",
+          magFilter: "linear",
+          mipmapFilter: "linear",
+        }),
+        dimension: "2d",
+      });
     },
     release(id, texture) {
       if (texture) {

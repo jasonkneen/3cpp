@@ -1086,7 +1086,7 @@ export function makeRenderer(connect) {
         let backdropped = false;
         for (const { o, m, group } of queue) {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
-            backend.backdrop?.();
+            backend.backdrop?.(this);
             backdropped = true;
           }
           const g = o.geometry,
