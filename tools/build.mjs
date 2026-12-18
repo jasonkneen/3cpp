@@ -4,6 +4,7 @@ import { copyFileSync } from "node:fs";
 import { resolve } from "node:path";
 const run = (file) => execFileSync("bash", [file], { stdio: "inherit" });
 run("tools/wasm.sh");
+run("tools/naga.sh");
 const bundle = {
   bundle: true,
   target: "es2022",

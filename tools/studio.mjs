@@ -82,6 +82,27 @@ writeFileSync(
     "studio-backend": "./backend-3cpp.js",
   }),
 );
+writeFileSync(
+  out + "backend-3cpp-webgpu.js",
+  `import * as THREE from "three";
+import * as TSL from "three/tsl";
+export { THREE, TSL };
+export const label = "3cpp WebGPU";
+export const createRenderer = async () => {
+  const renderer = new THREE.WebGPURenderer({ antialias: false });
+  await renderer.init();
+  return renderer;
+};
+`,
+);
+writeFileSync(
+  out + "webgpu.html",
+  page("3cpp WebGPU", {
+    three: "../3cpp.js",
+    "three/tsl": "../3cpp-tsl.js",
+    "studio-backend": "./backend-3cpp-webgpu.js",
+  }),
+);
 const reference = "../three.js/build/";
 if (existsSync(reference + "three.webgpu.js")) {
   const ref = ".local/reference/studio/";

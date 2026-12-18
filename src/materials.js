@@ -899,7 +899,10 @@ export function materialPrograms(backend) {
     variants = new Map();
   return (material, renderer, d) => {
     let entry = cache.get(material);
-    const lobes = features(material);
+    // Transmission reads the frame behind it, which a backend must provide.
+    const lobes = features(material).filter(
+      (name) => name !== "TRANSMISSION" || backend.backdrop,
+    );
     if (
       !entry ||
       entry.version !== material.version ||

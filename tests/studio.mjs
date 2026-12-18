@@ -7,6 +7,10 @@ import { once } from "node:events";
 const gate = { mean: 2, large: 3 };
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const candidateOnly = process.argv.includes("--candidate");
+// --webgpu measures the WebGPU backend in place of the WebGL one.
+const candidatePage = process.argv.includes("--webgpu")
+  ? "webgpu.html"
+  : "index.html";
 const packs = readdirSync("dist/studio/scenes")
   .map((f) => f.slice(0, -5))
   .filter((n) => !only.length || only.some((o) => n.includes(o)));
@@ -31,7 +35,7 @@ async function frame(name, stock) {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   try {
     await page.goto(
-      base + (stock ? "stock.html" : "index.html") + "?scene=" + name,
+      base + (stock ? "stock.html" : candidatePage) + "?scene=" + name,
     );
     await page.waitForFunction(
       () => globalThis.demo?.ready || globalThis.demo?.error,
