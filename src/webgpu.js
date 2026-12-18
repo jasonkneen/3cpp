@@ -49,6 +49,7 @@ const LOOSE =
 // Both stages share one binding table: the draw block, the light block, the
 // loose uniforms gathered into a block of their own, then each texture with
 // its sampler.
+const FRAME = "uniform vec2 gpuFrame;\n";
 function interface_(vs, fs) {
   const samplers = [],
     members = [];
@@ -112,10 +113,17 @@ function vulkan(source, vertex, { samplers, members }, varyings) {
     .filter((m) => m.type === "bool")
     .map((m) => `#define ${m.name} (${m.name}_u!=0u)\n`)
     .join("");
-  if (members.length)
-    text = text.replace(
+  // Rows count downwards in WebGPU. An offscreen target is drawn upside
+  // down so its texture reads as WebGL's would, and gpuFrame carries that
+  // sign with the target height for fragment coordinates.
+  const coord = vertex
+    ? ""
+    : "vec4 glFragCoord(){vec4 c=gl_FragCoord;return vec4(c.x,gpuFrame.x>0.?gpuFrame.y-c.y:c.y,c.zw);}\n";
+  text = text
+    .replace(/\bgl_FragCoord\b/g, "glFragCoord()")
+    .replace(
       "\n",
-      `\nlayout(std140,set=0,binding=2) uniform Loose {${block}};\n${flags}`,
+      `\nlayout(std140,set=0,binding=2) uniform Loose {${block}};\n${flags}${coord}`,
     );
   // Varyings pair up by name; WebGPU pairs them by location.
   text = text.replace(
@@ -134,16 +142,16 @@ function vulkan(source, vertex, { samplers, members }, varyings) {
   if (vertex)
     return (
       text.replace(/void\s+main\s*\(\s*(void)?\s*\)/, "void glMain()") +
-      "\nvoid main(){glMain();gl_Position.z=.5*(gl_Position.z+gl_Position.w);}\n"
+      "\nvoid main(){glMain();gl_Position.z=.5*(gl_Position.z+gl_Position.w);gl_Position.y*=gpuFrame.x;}\n"
     );
-  return text.replace(/\bdFdy\s*\(/g, "-dFdy(");
+  return text.replace(/\bdFdy\s*\(/g, "-gpuFrame.x*dFdy(");
 }
 
 const TOPOLOGY = ["triangle-list", "line-list", "point-list", "line-strip"];
 const VIEW = { "2D": "2d", "3D": "3d", Cube: "cube" };
 
 function connect(canvas, opts) {
-  let device, context, format, depth, translate;
+  let device, context, format, translate;
   const meshes = new Map(),
     textures = new Map(),
     programs = new Map();
@@ -264,11 +272,73 @@ function connect(canvas, opts) {
   }
   put.serial = 0;
 
-  function pipeline(program, state, mode, mesh) {
+  // A depth or unfilterable texture needs a different binding type from a
+  // filterable one, so a program keeps one layout per mix it is given.
+  function variant(program, ids) {
+    const kinds = program.samplers
+      .map((s, i) => {
+        const record = textures.get(ids[i]);
+        return s.shadow
+          ? "c"
+          : record?.dimension === s.dimension && record.plain
+            ? "u"
+            : "f";
+      })
+      .join("");
+    let made = program.variants.get(kinds);
+    if (made) return made;
+    const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
+    const entries = [
+      { binding: 0, visibility: both, buffer: { hasDynamicOffset: true } },
+      { binding: 1, visibility: both, buffer: {} },
+      { binding: 2, visibility: both, buffer: { hasDynamicOffset: true } },
+    ];
+    program.samplers.forEach((s, i) =>
+      entries.push(
+        {
+          binding: s.binding,
+          visibility: both,
+          texture: {
+            sampleType: { c: "depth", u: "unfilterable-float", f: "float" }[
+              kinds[i]
+            ],
+            viewDimension: s.dimension,
+          },
+        },
+        {
+          binding: s.binding + 1,
+          visibility: both,
+          sampler: {
+            type: { c: "comparison", u: "non-filtering", f: "filtering" }[
+              kinds[i]
+            ],
+          },
+        },
+      ),
+    );
+    const group = device.createBindGroupLayout({ entries });
+    made = {
+      kinds,
+      group,
+      layout: device.createPipelineLayout({ bindGroupLayouts: [group] }),
+    };
+    program.variants.set(kinds, made);
+    return made;
+  }
+
+  function pipeline(program, layout, state, mode, mesh) {
     const slots = program.attributes
       .map((slot) => slot + ":" + (mesh.extra[slot]?.size ?? 0))
       .join();
-    const key = [state, mode, slots, pass.format, pass.depth].join("|");
+    if (pass.flip) state ^= 32;
+    const key = [
+      layout.kinds,
+      state,
+      mode,
+      slots,
+      pass.format,
+      pass.depth,
+    ].join("|");
     let made = program.pipelines.get(key);
     if (made) return made;
     const buffers = [
@@ -314,7 +384,7 @@ function connect(canvas, opts) {
             }
           : undefined;
     made = device.createRenderPipeline({
-      layout: program.layout,
+      layout: layout.layout,
       vertex: { module: program.vertex, entryPoint: "main", buffers },
       fragment: {
         module: program.fragment,
@@ -410,6 +480,27 @@ function connect(canvas, opts) {
         "3d": blank("3d", 1),
         cube: blank("cube", 6),
       };
+      const far = device.createTexture({
+        size: [1, 1],
+        format: "depth24plus",
+        usage:
+          GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      fallback.depth = far.createView();
+      const encoder = device.createCommandEncoder();
+      encoder
+        .beginRenderPass({
+          colorAttachments: [],
+          depthStencilAttachment: {
+            view: fallback.depth,
+            depthClearValue: 1,
+            depthLoadOp: "clear",
+            depthStoreOp: "store",
+          },
+        })
+        .end();
+      device.queue.submit([encoder.finish()]);
+      backend.maxTextureSize = device.limits.maxTextureDimension2D;
     },
     lights(data) {
       if (data.length) lights = Float32Array.from(data);
@@ -555,10 +646,12 @@ function connect(canvas, opts) {
         view: texture.createView(),
         sampler: sampler(t, false),
         dimension: t.isData3DTexture ? "3d" : "2d",
-        unfilterable: kind === "32float" && !backend.filterableFloat,
+        plain: kind === "32float" && !backend.filterableFloat,
       });
     },
     compile(id, vs, fs) {
+      vs = vs.replace("\n", "\n" + FRAME);
+      fs = fs.replace("\n", "\n" + FRAME);
       const shape = interface_(vs, fs);
       const varyings = new Map();
       const module = (source, vertex) =>
@@ -567,38 +660,21 @@ function connect(canvas, opts) {
         });
       const vertex = module(vs, true),
         fragment = module(fs, false);
-      const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
-      const entries = [
-        { binding: 0, visibility: both, buffer: { hasDynamicOffset: true } },
-        { binding: 1, visibility: both, buffer: {} },
-        { binding: 2, visibility: both, buffer: { hasDynamicOffset: true } },
-      ];
       for (const s of shape.samplers) {
-        const shadow = s.type.endsWith("Shadow");
+        s.shadow = s.type.endsWith("Shadow");
         s.dimension = VIEW[s.type.slice(7).replace("Shadow", "")];
-        entries.push(
-          {
-            binding: s.binding,
-            visibility: both,
-            texture: {
-              sampleType: shadow ? "depth" : "float",
-              viewDimension: s.dimension,
-            },
-          },
-          {
-            binding: s.binding + 1,
-            visibility: both,
-            sampler: { type: shadow ? "comparison" : "filtering" },
-          },
-        );
       }
-      const group = device.createBindGroupLayout({ entries });
       const data = new ArrayBuffer(shape.size);
       programs.set(id, {
         vertex,
         fragment,
-        group,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [group] }),
+        variants: new Map(),
+        // Textures the material declares itself, as opposed to the ones the
+        // renderer adds for shadows and probes with a precision qualifier.
+        authored: Array.from(
+          (vs + "\n" + fs).matchAll(/uniform\s+sampler[23]D\s+(\w+)\s*;/g),
+          (m) => m[1],
+        ).filter((x, i, a) => x !== "baseMap" && a.indexOf(x) === i),
         samplers: shape.samplers,
         members: new Map(shape.members.map((m) => [m.name, m])),
         bytes: new Uint8Array(data),
@@ -634,8 +710,7 @@ function connect(canvas, opts) {
     },
     bindSamplers(key, uniforms, resolve) {
       const program = programs.get(key);
-      for (const { name, type } of program.samplers) {
-        if (!/^sampler[23]D$/.test(type) || name === "baseMap") continue;
+      for (const name of program.authored) {
         const value = uniforms[name]?.value;
         if (!value) throw Error("Unbound texture " + name);
         program.bound.set(name, resolve(value));
@@ -656,39 +731,130 @@ function connect(canvas, opts) {
         if (i) program.bound.set("detailMap" + i, resolve(texture));
       }
     },
-    begin(w, h, r, g, b, a, renderer) {
-      if (!depth || depth.width !== w || depth.height !== h) {
-        depth?.destroy();
-        depth = device.createTexture({
-          size: [w, h],
-          format: "depth24plus",
-          usage: GPUTextureUsage.RENDER_ATTACHMENT,
-        });
+    attachment(id, w, h, pixelFormat, source) {
+      const texture = device.createTexture({
+        size: [w, h],
+        format: pixelFormat,
+        usage:
+          GPUTextureUsage.TEXTURE_BINDING |
+          GPUTextureUsage.RENDER_ATTACHMENT |
+          GPUTextureUsage.COPY_SRC,
+      });
+      const isDepth = pixelFormat.startsWith("depth");
+      put(id, {
+        texture,
+        view: texture.createView(),
+        sampler: sampler(source, false),
+        dimension: "2d",
+        depth: isDepth,
+        plain: isDepth,
+      });
+    },
+    // The attachments a pass on the current target writes.
+    surface(renderer, r, g, b, a, clearColor, clearDepth) {
+      const target = renderer.target;
+      const record = target && renderer.targets.get(target);
+      const w = target ? target.width : canvas.width,
+        h = target ? target.height : canvas.height;
+      let depthTexture =
+        record?.depth != null && textures.get(record.depth).texture;
+      if (!depthTexture) {
+        const holder = record ?? backend;
+        if (holder.ownDepth?.width !== w || holder.ownDepth.height !== h) {
+          holder.ownDepth?.destroy();
+          holder.ownDepth = device.createTexture({
+            size: [w, h],
+            format: "depth24plus",
+            usage: GPUTextureUsage.RENDER_ATTACHMENT,
+          });
+        }
+        depthTexture = holder.ownDepth;
       }
-      const clear = renderer.autoClear || renderer._background;
       const scale = (v) =>
         v.toArray().map((n) => Math.floor(n * renderer.ratio));
-      pass = {
-        format,
-        depth: "depth24plus",
+      return {
+        format: record ? textures.get(record.color).texture.format : format,
+        depth: depthTexture.format,
+        flip: !!target,
         width: w,
         height: h,
-        viewport: scale(renderer.viewport),
-        scissor: renderer.scissorTest ? scale(renderer.scissor) : null,
+        viewport: target ? target.viewport.toArray() : scale(renderer.viewport),
+        scissor: target
+          ? target.scissorTest && target.scissor.toArray()
+          : renderer.scissorTest && scale(renderer.scissor),
         color: {
-          view: context.getCurrentTexture().createView(),
+          view: record
+            ? textures.get(record.color).view
+            : context.getCurrentTexture().createView(),
           clearValue: [r, g, b, a],
-          loadOp: clear && renderer.autoClearColor ? "clear" : "load",
+          loadOp: clearColor ? "clear" : "load",
           storeOp: "store",
         },
         depthStencil: {
-          view: depth.createView(),
+          view: depthTexture.createView(),
           depthClearValue: 1,
-          depthLoadOp: clear && renderer.autoClearDepth ? "clear" : "load",
+          depthLoadOp: clearDepth ? "clear" : "load",
           depthStoreOp: "store",
         },
       };
+    },
+    clear(color, depthToo, renderer) {
+      const c = renderer.clearColor.clone().convertLinearToSRGB();
+      const cleared = backend.surface(
+        renderer,
+        c.r,
+        c.g,
+        c.b,
+        renderer.alpha,
+        color,
+        depthToo,
+      );
+      const encoder = device.createCommandEncoder();
+      encoder
+        .beginRenderPass({
+          colorAttachments: [cleared.color],
+          depthStencilAttachment: cleared.depthStencil,
+        })
+        .end();
+      device.queue.submit([encoder.finish()]);
+    },
+    begin(w, h, r, g, b, a, renderer) {
+      const clear = renderer.autoClear || renderer._background;
+      pass = backend.surface(
+        renderer,
+        r,
+        g,
+        b,
+        a,
+        clear && renderer.autoClearColor,
+        clear && renderer.autoClearDepth,
+      );
       commands = [];
+    },
+    shadow(key, shadow, id, world) {
+      const program = programs.get(key);
+      if (!program.members.has("sunParams")) return;
+      write(program, "sunParams", [
+        id == null ? 0 : shadow.intensity,
+        shadow?.bias ?? 0,
+        shadow?.normalBias ?? 0,
+        shadow?.radius ?? 1,
+      ]);
+      if (id != null)
+        write(program, "sunMatrix", shadow.matrix.clone().multiply(world));
+      program.bound.set("sunDepth", id ?? -1);
+    },
+    localShadows(key, state, receive, resolve) {
+      const program = programs.get(key);
+      if (!program.members.has("localShadowOn")) return;
+      write(program, "localShadowOn", state && receive ? 1 : 0);
+      if (!state) return;
+      program.bound.set("localShadowMap", resolve(state.texture));
+      write(program, "localShadowTile", state.tile);
+      write(program, "localShadowRange", state.range);
+      write(program, "localShadowFilter", state.filter);
+      write(program, "localShadowMatrix", state.matrix);
+      write(program, "localShadowAxes", state.axes);
     },
     draw(key, id, t, d, state, mode, first, n) {
       const program = programs.get(key),
@@ -709,12 +875,15 @@ function connect(canvas, opts) {
         constants.used += 4;
         return at * 4;
       });
+      write(program, "gpuFrame", [pass.flip ? -1 : 1, pass.height]);
+      const layout = variant(program, ids);
       commands.push({
         program,
         mesh,
         ids,
         fixed,
-        pipeline: pipeline(program, state, mode, mesh),
+        layout,
+        pipeline: pipeline(program, layout, state, mode, mesh),
         draw: stage(new Uint8Array(d.buffer, d.byteOffset, drawFloats * 4)),
         loose: stage(program.bytes),
         first,
@@ -756,16 +925,18 @@ function connect(canvas, opts) {
         colorAttachments: [pass.color],
         depthStencilAttachment: pass.depthStencil,
       });
+      const rows = (y, h) => (pass.flip ? y : pass.height - y - h);
       const [x, y, w, h] = pass.viewport;
-      draws.setViewport(x, pass.height - y - h, w, h, 0, 1);
+      draws.setViewport(x, rows(y, h), w, h, 0, 1);
       if (pass.scissor) {
         const [sx, sy, sw, sh] = pass.scissor;
-        draws.setScissorRect(sx, pass.height - sy - sh, sw, sh);
+        draws.setScissorRect(sx, rows(sy, sh), sw, sh);
       }
       for (const c of commands) {
         const { program } = c;
         const key =
           staging.epoch +
+          c.layout.kinds +
           ":" +
           c.ids.map((id) => textures.get(id)?.serial ?? 0).join();
         let group = program.groups.get(key);
@@ -780,20 +951,35 @@ function connect(canvas, opts) {
           ];
           program.samplers.forEach((s, i) => {
             const record = textures.get(c.ids[i]);
+            const kind = c.layout.kinds[i];
             const usable =
-              record?.dimension === s.dimension && !record.unfilterable;
+              record?.dimension === s.dimension && (!s.shadow || record.depth);
             entries.push(
               {
                 binding: s.binding,
-                resource: usable ? record.view : fallback[s.dimension],
+                resource: usable
+                  ? record.view
+                  : s.shadow
+                    ? fallback.depth
+                    : fallback[s.dimension],
               },
               {
                 binding: s.binding + 1,
-                resource: usable ? record.sampler : sampler(null, false),
+                resource:
+                  kind === "c"
+                    ? sampler(null, false, true)
+                    : kind === "u"
+                      ? sampler({
+                          minFilter: NearestFilter,
+                          magFilter: NearestFilter,
+                        })
+                      : usable
+                        ? record.sampler
+                        : sampler(null, false),
               },
             );
           });
-          group = device.createBindGroup({ layout: program.group, entries });
+          group = device.createBindGroup({ layout: c.layout.group, entries });
           if (program.groups.size > 256) program.groups.clear();
           program.groups.set(key, group);
         }
@@ -833,7 +1019,7 @@ function connect(canvas, opts) {
       staging.buffer?.destroy();
       constants.buffer?.destroy();
       lightBuffer?.destroy();
-      depth?.destroy();
+      backend.ownDepth?.destroy();
       context?.unconfigure();
     },
   };

@@ -286,6 +286,7 @@ export function makeRenderer(connect) {
       else gl.disable(gl.SCISSOR_TEST);
     }
     clear(color = true, depth = true, stencil = true, keepColor = false) {
+      if (this.backend.clear) return this.backend.clear(color, depth, this);
       const gl = this.getContext();
       if (color && !keepColor)
         gl.clearColor(
@@ -347,6 +348,7 @@ export function makeRenderer(connect) {
         throw RangeError("Invalid cube face");
       if (!this.backend.attachment)
         throw Error("Offscreen targets require WebGL 2");
+      if (this.backend.isWebGPUBackend) return this._gpuTarget(t, cube, face);
       const gl = this.getContext();
       if (t && !this.targets.has(t)) {
         const { width: w, height: h, texture } = t;
@@ -517,6 +519,70 @@ export function makeRenderer(connect) {
       this.target = t;
       this._applyViewport();
     }
+    // WebGPU has no framebuffer objects: a target is its textures, and the
+    // backend attaches them when a pass begins.
+    _gpuTarget(t, cube, face) {
+      if (cube) throw Error("Cube targets are not on the WebGPU backend yet");
+      if (t && !this.targets.has(t)) {
+        const { width: w, height: h, texture } = t;
+        const packed =
+          texture.format === RGBFormat &&
+          texture.type === UnsignedInt101111Type;
+        if (
+          !t.isWebGLRenderTarget ||
+          t.samples ||
+          (t.depthTexture &&
+            (t.stencilBuffer ||
+              ![UnsignedIntType, FloatType].includes(t.depthTexture.type))) ||
+          (!packed &&
+            (texture.format !== RGBAFormat ||
+              ![UnsignedByteType, HalfFloatType].includes(texture.type)))
+        )
+          throw Error(
+            "Expected single-sample RGBA target with optional depth renderbuffer",
+          );
+        const free = () => {
+          if (this.target === t) this.setRenderTarget(null);
+          this.resources.get(texture)?.free();
+          if (t.depthTexture) this.resources.get(t.depthTexture)?.free();
+          t.removeEventListener("dispose", free);
+          this.targets.delete(t);
+        };
+        const color = this._resource(texture, "target", texture.version, (id) =>
+          this.backend.attachment(
+            id,
+            w,
+            h,
+            packed
+              ? "rg11b10ufloat"
+              : texture.type === HalfFloatType
+                ? "rgba16float"
+                : "rgba8unorm",
+            texture,
+          ),
+        ).id;
+        const dt = t.depthTexture;
+        if (dt) {
+          dt.isRenderTargetTexture = true;
+          Object.assign(dt.image, { width: w, height: h });
+        }
+        const depth = dt
+          ? this._resource(dt, "target", dt.version, (id) =>
+              this.backend.attachment(
+                id,
+                w,
+                h,
+                dt.type === FloatType ? "depth32float" : "depth24plus",
+                dt,
+              ),
+            ).id
+          : null;
+        this.targets.set(t, { free, color, depth });
+        t.addEventListener("dispose", free);
+      }
+      this.cubeFace = face;
+      this.target = t;
+    }
     getContext() {
       return this.domElement.getContext("webgl2");
     }
@@ -662,7 +728,8 @@ export function makeRenderer(connect) {
       if (!casters.length) return;
       const limit = Math.min(
         8192,
-        this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE),
+        this.backend.maxTextureSize ??
+          this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE),
       );
       // Halve every map until the shelves fit one texture.
       let blocks, width, height;
