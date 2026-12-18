@@ -147,3 +147,25 @@ Press B to enter the Arrow. This test combines boarding and launch. The ship ris
 This is a flight and surface test. Projectiles are visual, with no combat targets. Flight is assisted relative to the local horizon. The 15.6 km radius sphere uses procedural terrain and an altitude-dependent sky. It has no orbital gravity simulation. The Arrow's WebGL shading uses the game's hull textures, packed occlusion, roughness and metalness, normal maps, and an approximate sky reflection. The gear uses standard materials in place of the Seeker plating shader.
 
 Run `npm run test:flight` for the keyboard and simulated gamepad round trip. Run `node tests/pbr.mjs`, `node tests/framebuffer.mjs` and `node tests/static-glb.mjs` for the renderer checks.
+
+### Optional TreeGen Native
+
+Build with `npm run build:treegen` (CMake 3.28+, Emscripten, Git and C++23).
+This fetches [TreeGen Native](https://github.com/SamG-Coder/treegen-native/tree/dfaaea67db2bad0f83940de74732bba616b3e582)
+at a pinned revision. Serve the generated treegen.wasm next to the importing bundle and distribute
+treegen.LICENSE with it. When bundling for browsers with esbuild, mark node:module
+and node:fs external for Emscripten's Node-only imports.
+
+```js
+import { createTreeGen } from '3cpp/treegen';
+const garden = await createTreeGen();
+const birch = garden.grow('Silver Birch', { seed: 7, resolution: 128 });
+scene.add(birch);
+```
+
+Use garden.species for names and kinds. Growth is synchronous. Generate once per
+recipe outside the frame loop, then reuse the geometry and materials for instances.
+Dispose geometries, materials and shared maps when done. Run `npm run test:treegen`
+after building the engine and addon. For native use, run `bash tools/treegen.sh native`
+or add cpp/treegen as a CMake subdirectory and link the treegen target. The native
+sample writes OBJ files, e.g. `.local/treegen-native-build/grow3cpp "Silver Birch" birch.obj seed 7`.

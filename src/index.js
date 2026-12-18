@@ -272,6 +272,21 @@ function web(canvas, opts) {
       wasm._texture(i, w, h, p, srgb);
       wasm._free(p);
       textures.set(i, gl.getParameter(gl.TEXTURE_BINDING_2D));
+      // Preserve authored coverage masks for cutout foliage at distance.
+      if (texture?.image && texture.mipmaps?.[0] === texture.image)
+        texture.mipmaps.slice(1).forEach(({ width, height, data }, i) => {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            i + 1,
+            srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+            width,
+            height,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            data,
+          );
+        });
       if (texture?.minFilter === NearestFilter)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       if (texture?.magFilter === NearestFilter)

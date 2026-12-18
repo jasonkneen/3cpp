@@ -6,7 +6,8 @@
   "description": "Three.js scene compatibility with C++ WebGL 2 and native Metal backends",
   "exports": {
     ".": "./src/index.js",
-    "./core": "./src/renderer.js"
+    "./core": "./src/renderer.js",
+    "./treegen": "./src/treegen.js"
   },
   "scripts": {
     "build": "node tools/build.mjs",
@@ -28,7 +29,9 @@
     "start:campaign": "node tools/campaign.mjs --serve",
     "test:title": "node tests/title.mjs",
     "test:skin": "node tests/skin.mjs",
-    "prestart:campaign": "WEB_ONLY=1 npm run build"
+    "prestart:campaign": "WEB_ONLY=1 npm run build",
+    "build:treegen": "bash tools/treegen.sh",
+    "test:treegen": "node tests/treegen.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
