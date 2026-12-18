@@ -36,15 +36,24 @@ try {
   scene.environment = compiled.environment ?? null;
   scene.fog = compiled.fog ?? null;
   scene.add(compiled.root);
-  const camera = compiled.activeCamera;
+  // A pack may leave the active camera unset; its first camera stands in.
+  let camera = compiled.activeCamera;
   if (!camera)
-    throw Error("Scene has no active camera: " + [...new Set((compiled.diagnostics ?? []).map((d) => d.message))].slice(0, 8).join("; "));
+    compiled.root.traverse((o) => {
+      if (o.isCamera) camera ??= o;
+    });
+  if (!camera) throw Error("Scene has no camera");
   Object.assign(demo, {
     renderer,
     scene,
     camera,
     compiled,
-    diagnostics: (compiled.diagnostics ?? []).map((d) => d.severity + ":" + (d.code === "runtime_compile_failed" ? d.message : d.code)),
+    diagnostics: (compiled.diagnostics ?? []).map(
+      (d) =>
+        d.severity +
+        ":" +
+        (d.code === "runtime_compile_failed" ? d.message : d.code),
+    ),
   });
   demo.draw = async () => {
     scene.updateMatrixWorld(true);
@@ -72,7 +81,10 @@ try {
     await new Promise((r) => requestAnimationFrame(r));
   }
   const info = renderer.info.render;
-  demo.stats = { calls: info.drawCalls ?? info.calls, triangles: info.triangles };
+  demo.stats = {
+    calls: info.drawCalls ?? info.calls,
+    triangles: info.triangles,
+  };
   demo.ready = true;
 } catch (error) {
   demo.error = String(error?.stack ?? error);

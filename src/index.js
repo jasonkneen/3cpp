@@ -162,6 +162,35 @@ function web(canvas, opts) {
       gl.bindTexture(gl.TEXTURE_2D, id == null ? null : textures.get(id));
       gl.activeTexture(gl.TEXTURE0);
     },
+    // Shadow tables are uploaded once per program for each frame's atlas.
+    localShadows(key, state, receive, resolve) {
+      const record = programs.get(key);
+      if (!record?.localShadow) return;
+      const loc = record.localShadow;
+      gl.useProgram(record.program);
+      gl.uniform1f(loc.on, state && receive ? 1 : 0);
+      if (!state) return;
+      gl.activeTexture(gl.TEXTURE13);
+      gl.bindTexture(gl.TEXTURE_2D, textures.get(resolve(state.texture)));
+      if (state.bound !== true) {
+        for (const [name, value] of [
+          [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+          [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+          [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
+          [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL],
+        ])
+          gl.texParameteri(gl.TEXTURE_2D, name, value);
+        state.bound = true;
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      if (record.localShadowState === state) return;
+      record.localShadowState = state;
+      gl.uniform4fv(loc.tile, state.tile);
+      gl.uniform4fv(loc.range, state.range);
+      gl.uniform4fv(loc.filter, state.filter);
+      gl.uniformMatrix4fv(loc.matrix, false, state.matrix);
+      gl.uniform3fv(loc.axes, state.axes);
+    },
     environment(key, tex, levels, intensity, view) {
       const { program, envParams, envView } = programs.get(key);
       gl.useProgram(program);
@@ -438,6 +467,21 @@ function web(canvas, opts) {
             ...programs.get(id),
             sunMatrix: loc("sunMatrix"),
             sunParams: loc("sunParams"),
+          });
+        }
+        if (fs.includes("sampler2DShadow localShadowMap;")) {
+          const loc = (name) => gl.getUniformLocation(program, name);
+          gl.uniform1i(loc("localShadowMap"), 13);
+          programs.set(id, {
+            ...programs.get(id),
+            localShadow: {
+              on: loc("localShadowOn"),
+              tile: loc("localShadowTile"),
+              range: loc("localShadowRange"),
+              filter: loc("localShadowFilter"),
+              matrix: loc("localShadowMatrix"),
+              axes: loc("localShadowAxes"),
+            },
           });
         }
         const block = gl.getUniformBlockIndex(program, "LocalLights");

@@ -776,6 +776,63 @@ function applyNodes(material, shader) {
   return textures.length;
 }
 
+// Point lights look up one of six atlas tiles by dominant axis; spot lights
+// project into a single tile. Both take five rotated disc taps, each a
+// hardware comparison with bilinear filtering.
+const localShadow = `uniform highp sampler2DShadow localShadowMap;
+uniform vec4 localShadowTile[8],localShadowRange[8],localShadowFilter[8];
+uniform mat4 localShadowMatrix[8];
+uniform vec3 localShadowAxes[18];
+uniform float localShadowOn;
+float localShadowTap(int s,vec2 at,vec2 cell,float depth){
+ vec4 tile=localShadowTile[s];
+ float edge=localShadowFilter[s].z;
+ return texture(localShadowMap,vec3(tile.xy+(cell+clamp(at,edge,1.-edge))*tile.zw,depth));
+}
+float localShadowCube(int s,vec3 d,float depth){
+ vec3 a=abs(d);
+ int f=a.x>=a.y&&a.x>=a.z?(d.x>0.?0:1):a.y>=a.z?(d.y>0.?2:3):(d.z>0.?4:5);
+ vec2 at=vec2(dot(d,localShadowAxes[f*3]),dot(d,localShadowAxes[f*3+1]))/-dot(d,localShadowAxes[f*3+2]);
+ return localShadowTap(s,at*.5+.5,vec2(float(f%3),float(f/3)),depth);
+}
+float localShadowed(int s,float kind,vec3 delta,vec3 N){
+ vec4 range=localShadowRange[s],filt=localShadowFilter[s];
+ float turn=6.28318530718*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ float lit=1.;
+ if(kind==1.){
+  vec3 d=transpose(mat3(viewMatrix))*(N*range.w-delta);
+  vec3 a=abs(d);
+  float z=max(a.x,max(a.y,a.z));
+  if(z<=range.y&&z>=range.x){
+   float depth=range.y*(z-range.x)/((range.y-range.x)*z)+range.z;
+   vec3 dir=normalize(d),ad=abs(dir);
+   vec3 tangent=normalize(cross(dir,ad.x>ad.z?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+   vec3 bitangent=cross(dir,tangent);
+   lit=0.;
+   for(int i=0;i<5;i++){
+    float angle=float(i)*2.399963229728653+turn;
+    vec2 o=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/5.)*filt.x;
+    lit+=localShadowCube(s,dir+tangent*o.x+bitangent*o.y,depth);
+   }
+   lit*=.2;
+  }
+ }else{
+  vec4 c=localShadowMatrix[s]*vec4(N*range.w-vViewPosition,1.);
+  vec3 p=c.xyz/c.w*.5+.5;
+  if(c.w>0.&&all(greaterThanEqual(p.xy,vec2(0.)))&&all(lessThanEqual(p,vec3(1.)))){
+   lit=0.;
+   for(int i=0;i<5;i++){
+    float angle=float(i)*2.399963229728653+turn;
+    vec2 o=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/5.)*filt.x;
+    lit+=localShadowTap(s,p.xy+o,vec2(0.),p.z+range.z);
+   }
+   lit*=.2;
+  }
+ }
+ return mix(1.,lit,filt.y);
+}
+`;
+
 export function materialPrograms(backend) {
   const cache = new WeakMap(),
     variants = new Map();
@@ -878,6 +935,14 @@ void main(){`,
           .replace(
             "/*sun_shadow*/",
             "sunLight=shadowVisibility(-vViewPosition,geometryNormal);",
+          );
+      }
+      if (backend.localShadows && fs.includes("/*light_shadow*/")) {
+        fs = fs
+          .replace("void main(){", localShadow + "void main(){")
+          .replace(
+            "/*light_shadow*/",
+            "if(params.z>0.&&localShadowOn>0.)atten*=localShadowed(int(params.z)-1,source.w,delta,geometryNormal);",
           );
       }
       if (

@@ -347,17 +347,53 @@ export class PlaneGeometry extends BufferGeometry {
 }
 export class BoxGeometry extends BufferGeometry {
   type = "BoxGeometry";
-  constructor(w = 1, h = 1, d = 1) {
+  constructor(w = 1, h = 1, d = 1, ws = 1, hs = 1, ds = 1) {
     super();
+    [ws, hs, ds] = [ws, hs, ds].map(Math.floor);
     this.parameters = {
       width: w,
       height: h,
       depth: d,
-      widthSegments: 1,
-      heightSegments: 1,
-      depthSegments: 1,
+      widthSegments: ws,
+      heightSegments: hs,
+      depthSegments: ds,
     };
-    this.box([w, h, d], 0, 1);
+    const p = [],
+      n = [],
+      uv = [],
+      ix = [];
+    // Face order, axes and UV directions follow Three so textures and
+    // tangent-dependent shading land the same way on every side.
+    const plane = (u, v, axis, udir, vdir, width, height, depth, gx, gy) => {
+      const first = p.length / 3,
+        start = ix.length,
+        point = [0, 0, 0];
+      for (let iy = 0; iy <= gy; iy++)
+        for (let jx = 0; jx <= gx; jx++) {
+          point[u] = (jx / gx - 0.5) * width * udir;
+          point[v] = (iy / gy - 0.5) * height * vdir;
+          point[axis] = depth / 2;
+          p.push(...point);
+          point[u] = point[v] = 0;
+          point[axis] = depth > 0 ? 1 : -1;
+          n.push(...point);
+          uv.push(jx / gx, 1 - iy / gy);
+        }
+      for (let iy = 0; iy < gy; iy++)
+        for (let jx = 0; jx < gx; jx++) {
+          const a = first + jx + (gx + 1) * iy,
+            b = first + jx + (gx + 1) * (iy + 1);
+          ix.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      this.addGroup(start, ix.length - start, this.groups.length);
+    };
+    plane(2, 1, 0, -1, -1, d, h, w, ds, hs);
+    plane(2, 1, 0, 1, -1, d, h, -w, ds, hs);
+    plane(0, 2, 1, 1, 1, w, d, h, ws, ds);
+    plane(0, 2, 1, 1, -1, w, d, -h, ws, ds);
+    plane(0, 1, 2, 1, -1, w, h, d, ws, hs);
+    plane(0, 1, 2, -1, -1, w, h, -d, ws, hs);
+    this.build(p, n, uv, ix);
   }
   box(dim, r, steps) {
     const p = [],

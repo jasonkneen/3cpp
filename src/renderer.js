@@ -626,6 +626,166 @@ export function makeRenderer(connect) {
         this.setRenderTarget(prev, face);
       }
     }
+    // Renders every shadowed point and spot light into one depth atlas. A
+    // point light takes six tiles, three across and two down.
+    _localDepth(scene, camera) {
+      const casters = [];
+      scene.traverseVisible((o) => {
+        if (
+          o.castShadow &&
+          (o.isPointLight || o.isSpotLight) &&
+          camera.layers.test(o.layers) &&
+          casters.length < 8
+        )
+          casters.push(o);
+      });
+      this.localShadows = null;
+      if (!casters.length) return;
+      const limit = Math.min(
+        8192,
+        this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE),
+      );
+      // Halve every map until the shelves fit one texture.
+      let blocks, width, height;
+      for (let scale = 1; ; scale /= 2) {
+        let x = 0,
+          y = 0,
+          shelf = 0;
+        width = 0;
+        blocks = casters.map((light) => {
+          const size = Math.max(1, Math.floor(light.shadow.mapSize.x * scale)),
+            w = size * (light.isPointLight ? 3 : 1),
+            h = size * (light.isPointLight ? 2 : 1);
+          if (x + w > limit) {
+            x = 0;
+            y += shelf;
+            shelf = 0;
+          }
+          const block = { light, size, x, y };
+          x += w;
+          width = Math.max(width, x);
+          shelf = Math.max(shelf, h);
+          return block;
+        });
+        height = y + shelf;
+        if (width <= limit && height <= limit) break;
+      }
+      const atlas = (this.shadowAtlas ??= new WebGLRenderTarget(width, height, {
+        depthTexture: new DepthTexture(width, height),
+      }));
+      if (atlas.width !== width || atlas.height !== height)
+        atlas.setSize(width, height);
+      const state = {
+        slots: new Map(),
+        tile: new Float32Array(32),
+        range: new Float32Array(32),
+        filter: new Float32Array(32),
+        matrix: new Float32Array(128),
+        axes: new Float32Array(54),
+        texture: atlas.depthTexture,
+      };
+      const prev = this.target,
+        face = this.cubeFace,
+        autoClear = this.autoClear;
+      const proxy = {
+        // As in Three, single-sided casters write their far faces, which
+        // keeps lit surfaces clear of their own depth without a bias.
+        overrideMaterial: (this.depthBack ??= new ShaderMaterial({
+          side: BackSide,
+        })),
+        overrideDouble: (this.depthMaterial ??= new ShaderMaterial({
+          side: DoubleSide,
+        })),
+        traverseVisible: (fn) =>
+          scene.traverseVisible((o) => {
+            if (o.isMesh && o.castShadow) fn(o);
+          }),
+      };
+      const forward = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+      ];
+      const origin = new Vector3();
+      try {
+        atlas.scissorTest = false;
+        atlas.viewport.set(0, 0, width, height);
+        this.setRenderTarget(atlas);
+        this.clear();
+        this.autoClear = false;
+        atlas.scissorTest = true;
+        blocks.forEach(({ light, size, x, y }, slot) => {
+          const shadow = light.shadow,
+            eye = shadow.camera;
+          origin.setFromMatrixPosition(light.matrixWorld);
+          eye.position.copy(origin);
+          eye.far = light.distance || eye.far;
+          eye.layers.mask = camera.layers.mask;
+          if (light.isSpotLight) eye.fov = (360 / Math.PI) * light.angle;
+          eye.updateProjectionMatrix();
+          const faces = light.isPointLight ? 6 : 1;
+          for (let i = 0; i < faces; i++) {
+            if (light.isPointLight) {
+              eye.up.set(
+                0,
+                i === 2 || i === 3 ? 0 : 1,
+                i === 2 || i === 3 ? 1 : 0,
+              );
+              eye.lookAt(
+                origin.x + forward[i][0],
+                origin.y + forward[i][1],
+                origin.z + forward[i][2],
+              );
+            } else eye.lookAt(light.target.getWorldPosition(new Vector3()));
+            eye.updateWorldMatrix(false, false);
+            if (light.isPointLight)
+              (state.axes.set(eye.matrixWorld.elements.slice(0, 3), i * 9),
+                state.axes.set(eye.matrixWorld.elements.slice(4, 7), i * 9 + 3),
+                state.axes.set(
+                  eye.matrixWorld.elements.slice(8, 11),
+                  i * 9 + 6,
+                ));
+            atlas.viewport.set(
+              x + (i % 3) * size,
+              y + Math.floor(i / 3) * size,
+              size,
+              size,
+            );
+            atlas.scissor.copy(atlas.viewport);
+            this._applyViewport();
+            this.render(proxy, eye);
+          }
+          shadow.matrix.multiplyMatrices(
+            eye.projectionMatrix,
+            eye.matrixWorldInverse,
+          );
+          state.slots.set(light, slot);
+          state.tile.set(
+            [x / width, y / height, size / width, size / height],
+            slot * 4,
+          );
+          state.range.set(
+            [eye.near, eye.far, shadow.bias, shadow.normalBias],
+            slot * 4,
+          );
+          state.filter.set(
+            [shadow.radius / size, shadow.intensity, 0.5 / size, 0],
+            slot * 4,
+          );
+          state.matrix.set(
+            shadow.matrix.clone().multiply(camera.matrixWorld).elements,
+            slot * 16,
+          );
+        });
+      } finally {
+        this.autoClear = autoClear;
+        this.setRenderTarget(prev, face);
+      }
+      this.localShadows = state;
+    }
     render(scene, camera) {
       if (this.disposed) throw Error("Renderer disposed");
       if (!camera?.isCamera) throw TypeError("Expected a camera");
@@ -644,6 +804,13 @@ export function makeRenderer(connect) {
           )
             this._sunDepth(scene, o, camera);
         });
+      if (
+        this.shadowMap.enabled &&
+        this.backend.localShadows &&
+        !scene.overrideMaterial
+      )
+        this._localDepth(scene, camera);
+      const shadows = this.localShadows;
       const view = camera.matrixWorldInverse;
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();
@@ -671,10 +838,11 @@ export function makeRenderer(connect) {
       scene.traverseVisible((o) => {
         if (!camera.layers.test(o.layers)) return;
         if (
-          o.isLight &&
+          (o.isDirectionalLight || o.isPointLight || o.isSpotLight) &&
           o.castShadow &&
           this.shadowMap.enabled &&
-          !(o.isDirectionalLight && this.backend.shadow)
+          !(o.isDirectionalLight && this.backend.shadow) &&
+          !((o.isPointLight || o.isSpotLight) && this.backend.localShadows)
         )
           throw Error("Unsupported shadow caster: " + o.constructor.name);
         if (o.isLOD && o.autoUpdate) o.update(camera);
@@ -724,6 +892,7 @@ export function makeRenderer(connect) {
             d[offset + 3] = o.isSpotLight ? 2 : 1;
             d[offset + 7] = o.distance;
             d[offset + 13] = o.decay;
+            d[offset + 14] = (shadows?.slots.get(o) ?? -1) + 1;
             if (o.isSpotLight) {
               p.sub(o.target.getWorldPosition(new Vector3()))
                 .transformDirection(view)
@@ -746,9 +915,12 @@ export function makeRenderer(connect) {
             return;
           const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
           for (const group of groups) {
-            const m =
-              scene.overrideMaterial ??
-              (group ? o.material[group.materialIndex] : o.material);
+            const own = group ? o.material[group.materialIndex] : o.material;
+            const m = scene.overrideMaterial
+              ? scene.overrideDouble && own?.side !== 0
+                ? scene.overrideDouble
+                : scene.overrideMaterial
+              : own;
             if (!m?.visible) continue;
             if (!(
               m.isMeshBasicMaterial ||
@@ -945,6 +1117,9 @@ export function makeRenderer(connect) {
             sm,
             sm?.map ? this._map(sm.map.depthTexture) : null,
             camera.matrixWorld,
+          );
+          backend.localShadows?.(program, shadows, o.receiveShadow, (t) =>
+            this._map(t),
           );
           if (m.isShaderMaterial || !units)
             backend.bindSamplers?.(program, values, (t) => this._map(t));

@@ -11,6 +11,7 @@ const options = {
   entryPoints: ["examples/space.js"],
   target: "es2022",
   bundle: true,
+  loader: { ".glsl": "text" },
 };
 const resolveThree = (native) => ({
   name: "space-three",

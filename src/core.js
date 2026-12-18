@@ -174,6 +174,8 @@ export class Object3D extends Events {
   visible = true;
   renderOrder = 0;
   frustumCulled = true;
+  castShadow = false;
+  receiveShadow = false;
   up = new Vector3(0, 1, 0);
   position = new Vector3();
   scale = new Vector3(1, 1, 1);
@@ -882,8 +884,20 @@ export class HemisphereLight extends Light {
     this.position.y = 1;
   }
 }
+const localShadow = (fov) => ({
+  mapSize: new Vector2(512, 512),
+  camera: new PerspectiveCamera(fov, 1, 0.5, 500),
+  matrix: new Matrix4(),
+  bias: 0,
+  normalBias: 0,
+  radius: 1,
+  intensity: 1,
+  autoUpdate: true,
+  needsUpdate: false,
+});
 export class PointLight extends Light {
   isPointLight = true;
+  shadow = localShadow(90);
   constructor(color, intensity = 1, distance = 0, decay = 2) {
     super(color, intensity);
     Object.assign(this, { distance, decay });
@@ -892,6 +906,7 @@ export class PointLight extends Light {
 export class SpotLight extends PointLight {
   isSpotLight = true;
   isPointLight = false;
+  shadow = localShadow(50);
   target = new Object3D();
   constructor(
     color,
