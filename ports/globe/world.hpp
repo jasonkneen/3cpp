@@ -84,6 +84,11 @@ struct Map {
               .032f * sin(26 * y - 13 * z) + .016f * sin(44 * x + 21 * y);
     f = max(island, min(f, dist - .256f + .016f * sin(29 * y + 11 * x)));
     int kind = ids[id];
+#ifdef BW_HARBOR_ISLAND
+    // The city mesh supplies its own vertical seawalls and paved surface.
+    if (kind == art::harbor)
+      return {id, -.105f, 1.f};
+#endif
     if (kind == art::ski)
       return {
           id, f,
