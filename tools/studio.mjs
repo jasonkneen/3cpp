@@ -71,7 +71,9 @@ writeFileSync(
 import * as TSL from "three/tsl";
 export { THREE, TSL };
 export const label = "3cpp";
-export const createRenderer = async () => new THREE.WebGLRenderer({ antialias: false });
+// ?aa draws antialiased, as Studio's own viewport does.
+const antialias = new URLSearchParams(location.search).has("aa");
+export const createRenderer = async () => new THREE.WebGLRenderer({ antialias });
 `,
 );
 writeFileSync(
@@ -88,8 +90,9 @@ writeFileSync(
 import * as TSL from "three/tsl";
 export { THREE, TSL };
 export const label = "3cpp WebGPU";
+const antialias = new URLSearchParams(location.search).has("aa");
 export const createRenderer = async () => {
-  const renderer = new THREE.WebGPURenderer({ antialias: false });
+  const renderer = new THREE.WebGPURenderer({ antialias });
   await renderer.init();
   return renderer;
 };
@@ -116,8 +119,9 @@ if (existsSync(reference + "three.webgpu.js")) {
 import * as TSL from "three/tsl";
 export { THREE, TSL };
 export const label = "Three.js";
+const antialias = new URLSearchParams(location.search).has("aa");
 export const createRenderer = async () => {
-  const renderer = new THREE.WebGPURenderer({ antialias: false });
+  const renderer = new THREE.WebGPURenderer({ antialias });
   await renderer.init();
   return renderer;
 };

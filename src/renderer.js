@@ -929,7 +929,7 @@ export function makeRenderer(connect) {
         throw Error("Unsupported background");
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       camera.updateWorldMatrix(true, false);
-      this._radiance = this._lighting(scene);
+      const lighting = this._lighting(scene);
       if (this.shadowMap.enabled && this.backend.shadow)
         scene.traverseVisible((o) => {
           if (
@@ -1117,6 +1117,8 @@ export function makeRenderer(connect) {
         .convertLinearToSRGB();
       const backend = this.backend;
       this._background = !!scene.background;
+      // Set here because the shadow passes above are renders of their own.
+      this._radiance = lighting;
       backend.begin(
         this.domElement.width,
         this.domElement.height,

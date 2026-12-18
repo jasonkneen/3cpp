@@ -624,7 +624,66 @@ export function featurePacks(template) {
       ]),
     },
   );
+  // Every optional lobe under an environment and a shadowed sun, which is
+  // also the largest mix of textures one program is handed.
+  const lobes = [
+    { clearcoat: 1, clearcoatRoughness: 0.1, roughness: 0.6 },
+    {
+      sheen: 1,
+      sheenColor: [0.9, 0.6, 0.2],
+      sheenRoughness: 0.4,
+      roughness: 0.9,
+    },
+    { iridescence: 1, roughness: 0.2, metalness: 1 },
+    { anisotropy: 0.8, roughness: 0.35, metalness: 1 },
+    { transmission: 1, thickness: 1, ior: 1.5, roughness: 0.1 },
+    { specularIntensity: 0.3, roughness: 0.2 },
+  ];
+  const layered = scenePack(
+    template,
+    [
+      entity("entity/camera", "perspectiveCamera", [0, 1.4, 11], {
+        camera: { fov: 34, near: 0.5, far: 60 },
+      }),
+      entity(
+        "entity/sun",
+        "directionalLight",
+        [3, 7, 6],
+        light(2, { castShadow: true, shadowMapSize: 2048 }),
+      ),
+      mesh(
+        "entity/floor",
+        [0, -0.1, 0],
+        "geometry/floor",
+        "material/floor",
+        true,
+      ),
+      ...lobes.map((_, i) =>
+        mesh(
+          "entity/lobe/" + i,
+          [i * 1.9 - 4.75, 1, 0],
+          "geometry/ball",
+          "material/lobe/" + i,
+          true,
+        ),
+      ),
+    ],
+    {
+      geometries: named([
+        box("geometry/floor", 14, 0.2, 8),
+        ball("geometry/ball", 0.8),
+      ]),
+      materials: named([
+        physical("material/floor", [0.5, 0.5, 0.5], { roughness: 0.6 }),
+        ...lobes.map((more, i) =>
+          physical("material/lobe/" + i, [0.7, 0.2, 0.25], more),
+        ),
+      ]),
+    },
+    { environment: { mode: "studio" } },
+  );
   return {
+    "feature-lobes": layered,
     "feature-glass": glass,
     "feature-spot": spot,
     "feature-instances": instances,

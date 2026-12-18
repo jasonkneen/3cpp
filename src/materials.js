@@ -190,6 +190,9 @@ void main(){
    sAlbedo=sMode==3.?rgb:albedo;
    sScatter=1.+f0*(1./Ess-1.);
    vec3 scatterF0=specularColor;
+   // The metal's reflectance and the normal environment reflections bend to.
+   vec3 scatterMetal=rgb;
+   vec3 envNormal=normal;
 #ifdef USE_CLEARCOAT
    sCoatN=geometryNormal;
    sCoatRough=min(1.,max(.0525,clearcoatRoughness)+geo);
@@ -204,6 +207,7 @@ void main(){
     sIridescence=mix(dielectric,metallic,metalnessFactor);
     sIridescenceAmount=iridescence;
     scatterF0=mix(specularColor,schlickToF0(dielectric,nv),iridescence);
+    scatterMetal=mix(rgb,schlickToF0(metallic,nv),iridescence);
    }
 #endif
 #ifdef USE_ANISOTROPY
@@ -220,6 +224,7 @@ void main(){
     scale=scale==0.?0.:inversesqrt(scale);
     T*=scale;B*=scale;
     sT=T*along.x+B*along.y;sB=B*along.x-T*along.y;
+    envNormal=normalize(mix(normalize(cross(cross(sB,V),sB)),normal,pow(1.-amount*(1.-rough),4.)));
    }
 #endif
    // Energy the specular lobe takes from ambient diffuse, with multiple scattering.
@@ -257,14 +262,14 @@ void main(){
    vec3 envIrradiance,envSpecular;
    mat3 envWorld=transpose(mat3(viewMatrix));
    {
-    vec3 R=normalize(mix(reflect(-V,normal),normal,pow(rough,4.)));
+    vec3 R=normalize(mix(reflect(-V,envNormal),envNormal,pow(rough,4.)));
     vec3 radiance=radianceSample(envWorld*R,rough)*radianceInfo.w;
     envIrradiance=radianceSample(envWorld*normal,1.)*radianceInfo.w;
     // Single and multiple scattering, for the dielectric and the metal.
     float Ems=1.-Ess;
     vec3 multi=single*average/(1.-Ems*average)*Ems;
-    vec3 metalSingle=rgb*dfg.x+specularF90*dfg.y;
-    vec3 metalAverage=rgb+(1.-rgb)*.047619;
+    vec3 metalSingle=scatterMetal*dfg.x+specularF90*dfg.y;
+    vec3 metalAverage=scatterMetal+(1.-scatterMetal)*.047619;
     vec3 metalMulti=metalSingle*metalAverage/(1.-Ems*metalAverage)*Ems;
     envSpecular=(radiance*mix(single,metalSingle,metalnessFactor)+envIrradiance*mix(multi,metalMulti,metalnessFactor))*indirectAO*reflectedLight.indirectSpecular;
     indirectDiffuse+=albedo*(1.-single-multi)*envIrradiance*indirectAO*reflectedLight.indirectDiffuse;
@@ -277,6 +282,7 @@ void main(){
     lightSheen+=indirect*sheen*cover*indirectAO;
 #ifdef USE_RADIANCE
     lightSheen+=envIrradiance*sheen*cover*indirectAO;
+    envSpecular*=1.-max(sheen.r,max(sheen.g,sheen.b))*cover;
 #endif
    }
 #endif

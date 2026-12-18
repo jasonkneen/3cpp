@@ -9,6 +9,8 @@ const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const candidateOnly = process.argv.includes("--candidate");
 // --evidence compares Studio's output-target capture path, not the canvas.
 const evidence = process.argv.includes("--evidence");
+// --aa creates both renderers antialiased, as Studio's viewport does.
+const antialiased = process.argv.includes("--aa");
 // --webgpu measures the WebGPU backend in place of the WebGL one.
 const candidatePage = process.argv.includes("--webgpu")
   ? "webgpu.html"
@@ -40,7 +42,11 @@ async function frame(name, stock) {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   try {
     await page.goto(
-      base + (stock ? "stock.html" : candidatePage) + "?scene=" + name,
+      base +
+        (stock ? "stock.html" : candidatePage) +
+        "?scene=" +
+        name +
+        (antialiased ? "&aa" : ""),
     );
     await page.waitForFunction(
       () => globalThis.demo?.ready || globalThis.demo?.error,
