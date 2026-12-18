@@ -27,10 +27,11 @@ function absent(geometry, name, size) {
   if (!count) return undefined;
   let made = zeros.get(geometry);
   if (!made) zeros.set(geometry, (made = {}));
-  return (made[name + size] ??= new BufferAttribute(
-    new Float32Array(count * size),
-    size,
-  ));
+  if (made[name + size]) return made[name + size];
+  const data = new Float32Array(count * size);
+  // Three reads a missing vec4 as (0, 0, 0, 1).
+  if (size === 4) for (let i = 3; i < data.length; i += 4) data[i] = 1;
+  return (made[name + size] = new BufferAttribute(data, size));
 }
 import {
   Color,

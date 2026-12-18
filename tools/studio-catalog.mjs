@@ -148,7 +148,13 @@ function graphFor(entry, params, port, [key, grey], driven) {
     // A shading frame is not a free vector, and a varying octave count
     // unrolls beyond what WGSL parses: those keep their defaults.
     const free = socket.required || !/normal|tangent|detail/i.test(name);
-    const source = driven && free && sources[type]?.[used[type] ?? 0];
+    // Some nodes take a scalar only as a constant; those keep it and are
+    // still driven through their vectors.
+    const source =
+      driven &&
+      free &&
+      (driven === "all" || type !== "float") &&
+      sources[type]?.[used[type] ?? 0];
     if (source) {
       used[type] = (used[type] ?? 0) + 1;
       for (const node of source[0]) if (!nodes.includes(node)) nodes.push(node);
@@ -190,7 +196,7 @@ export function variants() {
         }
         let reason;
         attempts: for (const route of routes[socket.type])
-          for (const driven of [true, false]) {
+          for (const driven of ["all", "vectors", false]) {
             const graph = graphFor(entry, params, port, route, driven);
             try {
               const compiled = compileShaderGraph({
@@ -327,6 +333,10 @@ export function catalogPacks(template) {
             height: 4,
             channels: 4,
             data: swatch,
+            wrapS: "repeat",
+            wrapT: "repeat",
+            minFilter: "linear",
+            magFilter: "linear",
           },
         },
       },

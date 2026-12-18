@@ -78,7 +78,21 @@ try {
   // Stock compiles pipelines asynchronously; wait for them, then draw a few
   // frames before capture.
   scene.updateMatrixWorld(true);
-  if (renderer.compileAsync)
+  // Stock cannot parse the WGSL it writes for a few node modes. A catalogue
+  // sphere whose pipeline never arrives is hidden, and is reported as having
+  // no reference rather than failing its neighbours.
+  if (renderer.compileAsync && name.startsWith("catalog-")) {
+    const spheres = [];
+    scene.traverse((o) => o.isMesh && spheres.push(o));
+    await Promise.all(
+      spheres.map((mesh) =>
+        Promise.race([
+          renderer.compileAsync(mesh, camera, scene),
+          new Promise((_, reject) => setTimeout(reject, 60000)),
+        ]).catch(() => (mesh.visible = false)),
+      ),
+    );
+  } else if (renderer.compileAsync)
     await Promise.race([
       renderer.compileAsync(scene, camera),
       new Promise((_, reject) =>

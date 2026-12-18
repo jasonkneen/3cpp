@@ -187,12 +187,36 @@ export const bitOr = operator("|", true);
 export const shiftLeft = operator("<<", true);
 export const shiftRight = operator(">>", true);
 
+const VECTOR_COMPARE = {
+  "<": "lessThan",
+  "<=": "lessThanEqual",
+  ">": "greaterThan",
+  ">=": "greaterThanEqual",
+  "==": "equal",
+  "!=": "notEqual",
+};
 function comparison(symbol) {
   return (first, second) => {
     const a = nodeObject(first),
       b = nodeObject(second, a.nodeType);
     const type =
       isInteger(a.nodeType) && isInteger(b.nodeType) ? a.nodeType : "float";
+    // Vectors compare by component and hold only where every one does, which
+    // is what Three makes of a vector comparison used as a condition.
+    const vector = wide([a, b]);
+    if (type === "float" && vector !== "float")
+      return new Node(
+        "bool",
+        [a, b],
+        (s) =>
+          "all(" +
+          VECTOR_COMPARE[symbol] +
+          "(" +
+          cast(s.build(a), a.nodeType, vector) +
+          "," +
+          cast(s.build(b), b.nodeType, vector) +
+          "))",
+      );
     return new Node(
       "bool",
       [a, b],
