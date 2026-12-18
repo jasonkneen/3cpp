@@ -1053,7 +1053,12 @@ function connect(canvas, opts) {
       const source = record
         ? textures.get(record.color).texture
         : context.getCurrentTexture();
-      const viewFormat = record ? source.format : format + "-srgb";
+      // The output target holds display-encoded colour, like the canvas.
+      const encoded =
+        !record ||
+        (renderer.target === renderer._outputTarget &&
+          source.format === "rgba8unorm");
+      const viewFormat = encoded ? source.format + "-srgb" : source.format;
       const levels =
         1 + Math.floor(Math.log2(Math.max(source.width, source.height)));
       const texture = device.createTexture({
