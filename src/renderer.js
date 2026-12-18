@@ -51,6 +51,36 @@ import {
   UnsignedByteType,
 } from "./core.js";
 
+// Moves packed vertices to their skinned pose, for a backend that does not
+// skin while uploading.
+function pose(vertices, g, palette) {
+  const { skinIndex, skinWeight } = g.attributes;
+  if (skinIndex?.itemSize !== 4 || skinWeight?.itemSize !== 4)
+    throw Error("Invalid joint data");
+  for (let i = 0, at = 0; i < skinIndex.count; i++, at += 11) {
+    const out = [0, 0, 0, 0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const weight = skinWeight.getComponent(i, k);
+      if (!weight) continue;
+      const m = skinIndex.getComponent(i, k) * 16;
+      if (m >= palette.length) throw RangeError("Invalid joint index");
+      for (let j = 0; j < 3; j++) {
+        out[j] +=
+          weight *
+          (palette[m + j] * vertices[at] +
+            palette[m + 4 + j] * vertices[at + 1] +
+            palette[m + 8 + j] * vertices[at + 2] +
+            palette[m + 12 + j]);
+        out[3 + j] +=
+          weight *
+          (palette[m + j] * vertices[at + 3] +
+            palette[m + 4 + j] * vertices[at + 4] +
+            palette[m + 8 + j] * vertices[at + 5]);
+      }
+    }
+    vertices.set(out, at);
+  }
+}
 function pack(g, wire, loop) {
   const { position: p, normal: n, color: c, uv } = g.attributes;
   if (!p) throw Error("Missing position attribute");
@@ -1009,8 +1039,7 @@ export function makeRenderer(connect) {
               );
             }
           }
-        } else if (o.isLight || (o.isSkinnedMesh && !this.backend.uploadPlanes))
-          throw Error("Unsupported 3cpp object: " + o.type);
+        } else if (o.isLight) throw Error("Unsupported 3cpp object: " + o.type);
         else if (o.isMesh || o.isLine || o.isPoints) {
           if (
             !o.isSkinnedMesh &&
@@ -1146,7 +1175,7 @@ export function makeRenderer(connect) {
                 o.isLineLoop,
                 skin,
               );
-              if (skin && count === undefined)
+              if (skin && backend.uploadPlanes && count === undefined)
                 throw Error("Unsupported skin attributes");
               const uploaded = () => {
                 for (const a of attrs) a?.onUploadCallback?.();
@@ -1156,6 +1185,7 @@ export function makeRenderer(connect) {
                 return count;
               }
               const [v, ix] = pack(g, wire, o.isLineLoop);
+              if (skin) pose(v, g, skin.palette());
               backend.upload(id, v, ix);
               uploaded();
               return ix.length;
