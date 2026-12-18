@@ -58,8 +58,8 @@ async function frame(name, stock) {
 }
 // A catalogue pack is a grid of spheres, one shader node mode each (see
 // tools/studio-catalog.mjs), so each sphere is judged on its own. A sphere
-// stock leaves pure black or does not draw is a material stock failed to
-// compile: there is no reference for it.
+// stock does not draw is a material stock failed to compile: there is no
+// reference for it.
 function cells(name, ours, theirs) {
   const materials = JSON.parse(
     readFileSync("dist/studio/scenes/" + name + ".json", "utf8"),
@@ -73,7 +73,6 @@ function cells(name, ours, theirs) {
       cy = Math.round(320 - (2.5 - Math.floor(i / 8)) * scale);
     let error = 0,
       count = 0,
-      lit = 0,
       drawn = false;
     for (let y = cy - 46; y < cy + 46; y++)
       for (let x = cx - 46; x < cx + 46; x++)
@@ -82,11 +81,10 @@ function cells(name, ours, theirs) {
           error += Math.abs(ours[at] - theirs[at]);
           count++;
           if (Math.hypot(x - cx, y - cy) < 30) {
-            lit = Math.max(lit, theirs[at]);
             drawn ||= theirs[at] !== theirs[c];
           }
         }
-    if (!lit || !drawn) unreferenced.push(material.name);
+    if (!drawn) unreferenced.push(material.name);
     else {
       compared++;
       if (error / count > gate.mean)

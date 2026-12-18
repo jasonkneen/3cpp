@@ -16,6 +16,10 @@ import {
 import { materialPrograms, drawFloats } from "./materials.js";
 import { BufferAttribute } from "./geometry.js";
 
+// Transmissive surfaces draw with the transparent ones, after what they show.
+const translucent = (m) =>
+  !!m.transparent || m.transmission > 0 || !!m.transmissionNode;
+
 // A node material may read an attribute its geometry lacks; it reads zeros.
 const zeros = new WeakMap();
 function absent(geometry, name, size) {
@@ -959,9 +963,9 @@ export function makeRenderer(connect) {
       else
         queue.sort(
           (a, b) =>
-            a.m.transparent - b.m.transparent ||
+            translucent(a.m) - translucent(b.m) ||
             a.o.renderOrder - b.o.renderOrder ||
-            (a.m.transparent ? a.z - b.z : b.z - a.z),
+            (translucent(a.m) ? a.z - b.z : b.z - a.z),
         );
       ambient.toArray(d, 56);
       dir.toArray(d, 64);
@@ -1011,7 +1015,12 @@ export function makeRenderer(connect) {
           backend.texture(0, 1, 1, new Uint8Array([255, 255, 255, 255]), false);
           this._white = true;
         }
+        let backdropped = false;
         for (const { o, m, group } of queue) {
+          if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
+            backend.backdrop?.();
+            backdropped = true;
+          }
           const g = o.geometry,
             wire = !!m.wireframe;
           o.onBeforeRender(this, scene, camera, g, m, group);

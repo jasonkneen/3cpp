@@ -32,6 +32,7 @@ function web(canvas, opts) {
     wasm.HEAPU8.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), p);
     return p;
   }
+  let backdropTexture, backdropDecode;
   let sortBuffer = 0,
     capacity = 0;
   return {
@@ -54,7 +55,9 @@ function web(canvas, opts) {
       const keys = new Float64Array(wasm.HEAPU8.buffer, sortBuffer, count * 4);
       for (let i = 0, j = 0; i < count; i++) {
         const { o, m, z } = source[i];
-        keys[j++] = Number(!!m.transparent);
+        keys[j++] = Number(
+          !!m.transparent || m.transmission > 0 || !!m.transmissionNode,
+        );
         keys[j++] = o.renderOrder;
         keys[j++] = z;
         keys[j++] = i;
@@ -163,6 +166,112 @@ function web(canvas, opts) {
       gl.activeTexture(gl.TEXTURE0);
     },
     // Shadow tables are uploaded once per program for each frame's atlas.
+    // Copies the frame drawn so far, with mips, for transmissive surfaces.
+    // A display-encoded frame is rewritten into an sRGB texture, so that
+    // filtering and the mip chain average light rather than encoded values.
+    backdrop() {
+      const target = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+      const [x, y, width, height] = gl.getParameter(gl.VIEWPORT);
+      backdropTexture ??= gl.createTexture();
+      gl.activeTexture(gl.TEXTURE12);
+      gl.bindTexture(gl.TEXTURE_2D, backdropTexture);
+      gl.copyTexImage2D(
+        gl.TEXTURE_2D,
+        0,
+        target
+          ? gl.RGBA16F
+          : gl.getContextAttributes().alpha
+            ? gl.RGBA8
+            : gl.RGB8,
+        x,
+        y,
+        width,
+        height,
+        0,
+      );
+      const smooth = (min) => {
+        for (const [name, value] of [
+          [gl.TEXTURE_MIN_FILTER, min],
+          [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+          [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+        ])
+          gl.texParameteri(gl.TEXTURE_2D, name, value);
+      };
+      if (!target) {
+        smooth(gl.NEAREST);
+        if (!backdropDecode) {
+          const program = gl.createProgram();
+          for (const [type, source] of [
+            [
+              gl.VERTEX_SHADER,
+              "#version 300 es\nvoid main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}",
+            ],
+            [
+              gl.FRAGMENT_SHADER,
+              "#version 300 es\nprecision highp float;uniform sampler2D frame;out vec4 o;void main(){vec4 c=texelFetch(frame,ivec2(gl_FragCoord.xy),0);o=vec4(mix(pow(c.rgb*.9478672986+.0521327014,vec3(2.4)),c.rgb*.0773993808,vec3(lessThanEqual(c.rgb,vec3(.04045)))),1.);}",
+            ],
+          ]) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+          }
+          gl.linkProgram(program);
+          gl.useProgram(program);
+          gl.uniform1i(gl.getUniformLocation(program, "frame"), 12);
+          backdropDecode = {
+            program,
+            texture: gl.createTexture(),
+            fbo: gl.createFramebuffer(),
+            vao: gl.createVertexArray(),
+          };
+        }
+        const saved = {
+          program: gl.getParameter(gl.CURRENT_PROGRAM),
+          vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
+          flags: [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST].map(
+            (flag) => [flag, gl.isEnabled(flag)],
+          ),
+        };
+        for (const [flag] of saved.flags) gl.disable(flag);
+        gl.activeTexture(gl.TEXTURE11);
+        gl.bindTexture(gl.TEXTURE_2D, backdropDecode.texture);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.SRGB8_ALPHA8,
+          width,
+          height,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
+        );
+        gl.bindFramebuffer(gl.FRAMEBUFFER, backdropDecode.fbo);
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_2D,
+          backdropDecode.texture,
+          0,
+        );
+        gl.viewport(0, 0, width, height);
+        gl.useProgram(backdropDecode.program);
+        gl.bindVertexArray(backdropDecode.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(x, y, width, height);
+        gl.useProgram(saved.program);
+        gl.bindVertexArray(saved.vao);
+        for (const [flag, on] of saved.flags) if (on) gl.enable(flag);
+        gl.activeTexture(gl.TEXTURE12);
+        gl.bindTexture(gl.TEXTURE_2D, backdropDecode.texture);
+      }
+      gl.generateMipmap(gl.TEXTURE_2D);
+      smooth(gl.LINEAR_MIPMAP_LINEAR);
+      gl.activeTexture(gl.TEXTURE0);
+    },
     localShadows(key, state, receive, resolve) {
       const record = programs.get(key);
       if (!record?.localShadow) return;
@@ -484,6 +593,8 @@ function web(canvas, opts) {
             },
           });
         }
+        if (fs.includes("sampler2D transmissionMap;"))
+          gl.uniform1i(gl.getUniformLocation(program, "transmissionMap"), 12);
         const block = gl.getUniformBlockIndex(program, "LocalLights");
         if (block !== gl.INVALID_INDEX)
           gl.uniformBlockBinding(program, block, 1);

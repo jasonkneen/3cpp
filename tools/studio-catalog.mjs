@@ -13,25 +13,50 @@ const stops = [
   { color: [0.9, 0.2, 0.1, 1], position: 0.5 },
   { color: [1, 0.9, 0.3, 1], position: 1 },
 ];
-const required = { name: "p", stops };
+export const textureId = "texture/catalog";
+// The swatch is one sRGB texture, so texture nodes are held to that space.
+const required = { name: "p", stops, textureId, colorSpace: "srgb" };
+// Where an output of each type is shown. Scalars become a grey base colour,
+// which the lit sphere shows far more plainly than a roughness would.
+const routes = {
+  surface: [["surface", false]],
+  color: [["baseColor", false]],
+  vec3: [["baseColor", false]],
+  float: [["baseColor", true]],
+  sameNumeric: [
+    ["baseColor", false],
+    ["baseColor", true],
+  ],
+};
 // Varying sources by socket type, so a node is not measured on one constant.
 const world = { id: "world", type: "input.worldPosition", params: {} };
 const normal = { id: "normal", type: "input.normal", params: {} };
 const view = { id: "view", type: "input.viewDirection", params: {} };
 const split = { id: "split", type: "blender.separateXYZ", params: {} };
 const uv = { id: "uv", type: "input.uv", params: {} };
-const size = { id: "size", type: "math.abs", params: {} };
-// |normal.x| stays in 0..1, where every scalar socket is defined.
-const unitEdges = [
-  {
-    from: { nodeId: "normal", port: "normal" },
-    to: { nodeId: "split", port: "vector" },
-  },
-  {
-    from: { nodeId: "split", port: "x" },
-    to: { nodeId: "size", port: "value" },
-  },
-];
+// fract() of a world coordinate stays in 0..1, where scalar sockets are defined.
+const splitEdge = {
+  from: { nodeId: "world", port: "position" },
+  to: { nodeId: "split", port: "vector" },
+};
+const saws = ["x", "y", "z"].map((axis) => {
+  const saw = {
+    id: "saw" + axis,
+    type: "blender.math",
+    params: { operation: "FRACT" },
+  };
+  return [
+    [world, split, saw],
+    { nodeId: saw.id, port: "value" },
+    [
+      splitEdge,
+      {
+        from: { nodeId: "split", port: axis },
+        to: { nodeId: saw.id, port: "value" },
+      },
+    ],
+  ];
+});
 // Successive sockets of one type take successive sources.
 const sources = {
   vec3: [
@@ -39,11 +64,16 @@ const sources = {
     [[normal], { nodeId: "normal", port: "normal" }],
     [[view], { nodeId: "view", port: "direction" }],
   ],
-  // One float only: a varying octave count unrolls beyond what WGSL parses.
-  float: [
-    [[normal, split, size], { nodeId: "size", port: "value" }, unitEdges],
-  ],
+  float: saws,
   vec2: [[[uv], { nodeId: "uv", port: "uv" }]],
+};
+// A generic socket takes the type its node is switched to.
+const generic = {
+  float: "float",
+  integer: "float",
+  vec2: "vec2",
+  vec3: "vec3",
+  color: "color",
 };
 const fixed = {
   color: {
@@ -53,13 +83,35 @@ const fixed = {
   },
 };
 
+// A 4x4 texture of distinct opaque colours.
+const swatch = Buffer.from(
+  Array.from({ length: 16 }, (_, i) => [
+    (i % 4) * 85,
+    (i >> 2) * 85,
+    255 - i * 15,
+    255,
+  ]).flat(),
+).toString("base64");
+
+// Stands in for the pack texture while checking that a graph compiles.
+const swatchTexture = {
+  isTexture: true,
+  userData: {
+    studioMinFilter: "linear",
+    studioMagFilter: "linear",
+    studioWrapS: "repeat",
+    studioWrapT: "repeat",
+  },
+};
+
 function modes(entry) {
   const base = {};
   const enums = [];
   for (const [key, p] of Object.entries(entry.params ?? {})) {
     if (key in required && p.required) base[key] = required[key];
     else if (p.default !== undefined) base[key] = p.default;
-    if (p.type === "enum") enums.push([key, p.values]);
+    else if (p.required && p.type === "enum") base[key] = p.values[0];
+    if (p.type === "enum" && !(key in required)) enums.push([key, p.values]);
   }
   let sets = [["", base]];
   const product = enums.reduce((n, [, values]) => n * values.length, 1);
@@ -78,26 +130,35 @@ function modes(entry) {
   return sets;
 }
 
-function graphFor(entry, params, port, key, driven) {
+function graphFor(entry, params, port, [key, grey], driven) {
   const nodes = [{ id: "n", type: entry.type, params }];
   const edges = [];
+  let shown = { nodeId: "n", port };
+  if (grey) {
+    nodes.push({ id: "show", type: "blender.combineXYZ", params: {} });
+    for (const axis of ["x", "y", "z"])
+      edges.push({ from: shown, to: { nodeId: "show", port: axis } });
+    shown = { nodeId: "show", port: "vector" };
+  }
   const used = {};
   for (const [name, socket] of Object.entries(entry.inputs ?? {})) {
-    // A shading frame is not a free vector: normals and tangents keep defaults.
-    const source =
-      driven &&
-      !/normal|tangent/i.test(name) &&
-      sources[socket.type]?.[used[socket.type] ?? 0];
+    const type = /^(sameNumeric|numeric)$/.test(socket.type)
+      ? (generic[params.valueType] ?? "vec3")
+      : socket.type;
+    // A shading frame is not a free vector, and a varying octave count
+    // unrolls beyond what WGSL parses: those keep their defaults.
+    const free = socket.required || !/normal|tangent|detail/i.test(name);
+    const source = driven && free && sources[type]?.[used[type] ?? 0];
     if (source) {
-      used[socket.type] = (used[socket.type] ?? 0) + 1;
+      used[type] = (used[type] ?? 0) + 1;
       for (const node of source[0]) if (!nodes.includes(node)) nodes.push(node);
       for (const edge of source[2] ?? [])
         if (!edges.includes(edge)) edges.push(edge);
       edges.push({ from: source[1], to: { nodeId: "n", port: name } });
-    } else if (socket.required && fixed[socket.type]) {
-      if (!nodes.includes(fixed[socket.type])) nodes.push(fixed[socket.type]);
+    } else if ((socket.required || type !== socket.type) && fixed[type]) {
+      if (!nodes.includes(fixed[type])) nodes.push(fixed[type]);
       edges.push({
-        from: { nodeId: fixed[socket.type].id, port: "value" },
+        from: { nodeId: fixed[type].id, port: "value" },
         to: { nodeId: "n", port: name },
       });
     }
@@ -108,7 +169,7 @@ function graphFor(entry, params, port, key, driven) {
     domain: "shader",
     nodes,
     edges,
-    outputs: { [key]: { nodeId: "n", port } },
+    outputs: { [key]: shown },
   };
 }
 
@@ -123,35 +184,121 @@ export function variants() {
     for (const [label, params] of modes(entry))
       for (const [port, socket] of Object.entries(entry.outputs ?? {})) {
         const name = entry.type + label + " ." + port;
-        const key = Object.entries(catalog.outputs).find(([, o]) =>
-          o.types.includes(socket.type),
-        )?.[0];
-        if (!key) {
-          skipped.push(name + ": no material output takes " + socket.type);
+        if (!routes[socket.type]) {
+          skipped.push(name + ": unmeasured, no route for " + socket.type);
           continue;
         }
         let reason;
-        for (const driven of [true, false]) {
-          const graph = graphFor(entry, params, port, key, driven);
-          try {
-            const compiled = compileShaderGraph({ TSL, graph });
-            const outputs = {};
-            for (const [k, node] of Object.entries(compiled.outputs ?? {}))
-              if (node?.isNode) outputs[k] = { node, type: node.nodeType };
-            TSL.compileNodes(outputs);
-            list.push({ name, graph });
-            reason = null;
-            break;
-          } catch (error) {
-            if (!error.code)
-              throw Error(name + ": " + error.message, { cause: error });
-            reason = error.code + " " + error.message;
+        attempts: for (const route of routes[socket.type])
+          for (const driven of [true, false]) {
+            const graph = graphFor(entry, params, port, route, driven);
+            try {
+              const compiled = compileShaderGraph({
+                TSL,
+                graph,
+                textureResolver: () => swatchTexture,
+              });
+              const outputs = {};
+              for (const [k, node] of Object.entries(compiled.outputs ?? {}))
+                if (node?.isNode) outputs[k] = { node, type: node.nodeType };
+              TSL.compileNodes(outputs);
+              list.push({ name, graph });
+              reason = null;
+              break attempts;
+            } catch (error) {
+              if (!error.code)
+                throw Error(name + ": " + error.message, { cause: error });
+              reason ??= error.code + " " + error.message;
+            }
           }
-        }
         if (reason) skipped.push(name + ": " + reason);
       }
   }
   return { list, skipped };
+}
+
+const entity = (id, kind, position, components, rotation = [0, 0, 0]) => ({
+  id,
+  kind,
+  name: id,
+  parentId: null,
+  children: [],
+  visible: true,
+  transform: { position, rotation, scale: [1, 1, 1] },
+  components,
+  tags: [],
+  scriptIds: [],
+  metadata: {},
+});
+const mesh = (id, position, geometryId, materialId, shadows = false) =>
+  entity(id, "mesh", position, {
+    mesh: {
+      geometryId,
+      materialIds: [materialId],
+      castShadow: shadows,
+      receiveShadow: shadows,
+    },
+  });
+const light = (intensity, more = {}) => ({
+  light: { color: [1, 1, 1], intensity, castShadow: false, ...more },
+});
+const named = (items) =>
+  Object.fromEntries(items.map((item) => [item.id, item]));
+const physical = (id, baseColor, more = {}) => ({
+  id,
+  kind: "physical",
+  name: id,
+  baseColor,
+  roughness: 0.5,
+  metalness: 0,
+  metadata: {},
+  ...more,
+});
+const box = (id, width, height, depth) => ({
+  id,
+  kind: "box",
+  name: id,
+  width,
+  height,
+  depth,
+  metadata: {},
+});
+const ball = (id, radius) => ({
+  id,
+  kind: "sphere",
+  name: id,
+  radius,
+  widthSegments: 32,
+  heightSegments: 20,
+  metadata: {},
+});
+
+// A Studio project pack holding one scene, built on a sample pack's envelope.
+function scenePack(template, entities, resources) {
+  const pack = structuredClone(template);
+  const doc = pack.document;
+  const scene = doc.scenes[doc.activeSceneId];
+  for (const key of Object.keys(doc.resources))
+    doc.resources[key] = resources[key] ?? {};
+  doc.scripts = Array.isArray(doc.scripts) ? [] : {};
+  Object.assign(scene, {
+    rootEntityIds: entities.map((e) => e.id),
+    entities: named(entities),
+    rootCollectionIds: [],
+    collections: {},
+    scriptIds: [],
+  });
+  Object.assign(scene.settings, {
+    background: {
+      mode: "color",
+      color: [0.02, 0.02, 0.03],
+      colorSpace: "linear-srgb",
+    },
+    environment: null,
+    fog: null,
+    activeCameraId: "entity/camera",
+  });
+  return pack;
 }
 
 // One pack per grid of spheres, in the Studio project-pack format.
@@ -159,66 +306,34 @@ export function catalogPacks(template) {
   const { list, skipped } = variants();
   const packs = [];
   for (let start = 0; start < list.length; start += columns * rows) {
-    const pack = structuredClone(template);
-    const doc = pack.document;
-    const scene = doc.scenes[doc.activeSceneId];
-    const entity = (id, kind, position, components) => ({
-      id,
-      kind,
-      name: id,
-      parentId: null,
-      children: [],
-      visible: true,
-      transform: { position, rotation: [0, 0, 0], scale: [1, 1, 1] },
-      components,
-      tags: [],
-      scriptIds: [],
-      metadata: {},
-    });
-    const light = (intensity) => ({
-      light: { color: [1, 1, 1], intensity, castShadow: false },
-    });
-    const entities = {
-      "entity/camera": entity(
-        "entity/camera",
-        "perspectiveCamera",
-        [0, 0, 20],
-        {
-          camera: { fov: 18.2, near: 1, far: 60 },
-        },
-      ),
-      "entity/sun": entity(
-        "entity/sun",
-        "directionalLight",
-        [3, 5, 8],
-        light(3),
-      ),
-      "entity/fill": entity(
-        "entity/fill",
-        "ambientLight",
-        [0, 0, 0],
-        light(0.4),
-      ),
-    };
+    const entities = [
+      entity("entity/camera", "perspectiveCamera", [0, 0, 20], {
+        camera: { fov: 18.2, near: 1, far: 60 },
+      }),
+      entity("entity/sun", "directionalLight", [3, 5, 8], light(3)),
+      entity("entity/fill", "ambientLight", [0, 0, 0], light(0.4)),
+    ];
     const resources = {
-      geometries: {
-        "geometry/ball": {
-          id: "geometry/ball",
-          kind: "sphere",
-          name: "Ball",
-          radius: 0.44,
-          widthSegments: 32,
-          heightSegments: 20,
-          metadata: {},
-        },
-      },
+      geometries: named([ball("geometry/ball", 0.44)]),
       materials: {},
       graphs: {},
+      textures: {
+        [textureId]: {
+          id: textureId,
+          name: "Catalogue swatch",
+          recipe: {
+            kind: "dataTexture",
+            width: 4,
+            height: 4,
+            channels: 4,
+            data: swatch,
+          },
+        },
+      },
     };
     list.slice(start, start + columns * rows).forEach(({ name, graph }, i) => {
       const graphId = "graph/catalog/" + i,
-        materialId = "material/catalog/" + i,
-        id = "entity/ball/" + i;
+        materialId = "material/catalog/" + i;
       resources.graphs[graphId] = {
         id: graphId,
         kind: "graph",
@@ -227,54 +342,161 @@ export function catalogPacks(template) {
         graph: { ...graph, id: graphId },
       };
       resources.materials[materialId] = {
-        id: materialId,
-        kind: "physical",
+        ...physical(materialId, [0.8, 0.8, 0.8], { graphId }),
         name,
-        baseColor: [0.8, 0.8, 0.8],
-        roughness: 0.5,
-        metalness: 0,
-        metadata: {},
-        graphId,
       };
-      entities[id] = entity(
-        id,
-        "mesh",
-        [
-          (i % columns) - (columns - 1) / 2,
-          (rows - 1) / 2 - Math.floor(i / columns),
-          0,
-        ],
-        {
-          mesh: {
-            geometryId: "geometry/ball",
-            materialIds: [materialId],
-            castShadow: false,
-            receiveShadow: false,
-          },
-        },
+      entities.push(
+        mesh(
+          "entity/ball/" + i,
+          [
+            (i % columns) - (columns - 1) / 2,
+            (rows - 1) / 2 - Math.floor(i / columns),
+            0,
+          ],
+          "geometry/ball",
+          materialId,
+        ),
       );
     });
-    for (const key of Object.keys(doc.resources))
-      doc.resources[key] = resources[key] ?? {};
-    doc.scripts = Array.isArray(doc.scripts) ? [] : {};
-    Object.assign(scene, {
-      rootEntityIds: Object.keys(entities),
-      entities,
-      rootCollectionIds: [],
-      collections: {},
-      scriptIds: [],
-    });
-    Object.assign(scene.settings, {
-      background: {
-        mode: "color",
-        color: [0.02, 0.02, 0.03],
-        colorSpace: "linear-srgb",
-      },
-      environment: null,
-      fog: null,
-      activeCameraId: "entity/camera",
-    });
-    packs.push(pack);
+    packs.push(scenePack(template, entities, resources));
   }
   return { packs, count: list.length, skipped };
+}
+
+// Scenes for renderer features no sample pack isolates.
+export function featurePacks(template) {
+  const stripes = [
+    [1, 0.1, 0.1],
+    [1, 1, 1],
+    [0.1, 0.3, 1],
+    [1, 0.8, 0.1],
+    [0.1, 0.8, 0.3],
+    [0.05, 0.05, 0.05],
+    [1, 0.3, 0.8],
+    [0.2, 0.9, 0.9],
+  ];
+  const glasses = [
+    { roughness: 0, thickness: 1.2, ior: 1.5 },
+    { roughness: 0.35, thickness: 1.2, ior: 1.5 },
+    {
+      roughness: 0.1,
+      thickness: 0.4,
+      ior: 1.33,
+      transmission: 0.6,
+      tint: [0.6, 0.9, 1],
+    },
+    { roughness: 0.7, thickness: 2, ior: 1.8 },
+  ];
+  const glass = scenePack(
+    template,
+    [
+      entity("entity/camera", "perspectiveCamera", [0, 1.6, 9], {
+        camera: { fov: 34, near: 0.5, far: 60 },
+      }),
+      entity("entity/sun", "directionalLight", [3, 6, 8], light(3)),
+      entity("entity/fill", "ambientLight", [0, 0, 0], light(0.5)),
+      mesh("entity/floor", [0, -0.1, 0], "geometry/floor", "material/floor"),
+      ...stripes.map((_, i) =>
+        mesh(
+          "entity/stripe/" + i,
+          [i - 3.5, 2, -2],
+          "geometry/stripe",
+          "material/stripe/" + i,
+        ),
+      ),
+      ...glasses.map((_, i) =>
+        mesh(
+          "entity/glass/" + i,
+          [i * 2 - 3, 1.1, 1.5],
+          "geometry/ball",
+          "material/glass/" + i,
+        ),
+      ),
+      mesh("entity/pane", [0, 2.9, 1.5], "geometry/pane", "material/glass/0"),
+    ],
+    {
+      geometries: named([
+        box("geometry/floor", 14, 0.2, 12),
+        box("geometry/stripe", 1, 4, 0.2),
+        box("geometry/pane", 3, 0.9, 0.1),
+        ball("geometry/ball", 0.8),
+      ]),
+      materials: named([
+        physical("material/floor", [0.4, 0.4, 0.42], { roughness: 0.8 }),
+        ...stripes.map((color, i) =>
+          physical("material/stripe/" + i, color, { roughness: 0.9 }),
+        ),
+        ...glasses.map(({ tint, ...more }, i) =>
+          physical("material/glass/" + i, tint ?? [1, 1, 1], {
+            transmission: 1,
+            ...more,
+          }),
+        ),
+      ]),
+    },
+  );
+  const cone = {
+    castShadow: true,
+    shadowMapSize: 1024,
+    distance: 30,
+    decay: 2,
+  };
+  const spot = scenePack(
+    template,
+    [
+      entity(
+        "entity/camera",
+        "perspectiveCamera",
+        [0, 4.5, 9],
+        { camera: { fov: 34, near: 0.5, far: 60 } },
+        [-0.42, 0, 0],
+      ),
+      entity("entity/fill", "ambientLight", [0, 0, 0], light(0.15)),
+      entity(
+        "entity/spot/soft",
+        "spotLight",
+        [-3, 6, 3],
+        light(160, { ...cone, angle: 0.45, penumbra: 0.5 }),
+      ),
+      entity(
+        "entity/spot/hard",
+        "spotLight",
+        [4, 5, 2],
+        light(120, { ...cone, color: [1, 0.6, 0.3], angle: 0.3, penumbra: 0 }),
+      ),
+      mesh(
+        "entity/floor",
+        [0, -0.1, 0],
+        "geometry/floor",
+        "material/floor",
+        true,
+      ),
+      mesh(
+        "entity/ball",
+        [-1, 0.8, 0.5],
+        "geometry/ball",
+        "material/prop",
+        true,
+      ),
+      mesh(
+        "entity/block",
+        [1.6, 0.75, -0.4],
+        "geometry/block",
+        "material/prop",
+        true,
+      ),
+    ],
+    {
+      geometries: named([
+        box("geometry/floor", 14, 0.2, 12),
+        box("geometry/block", 1, 1.5, 1),
+        ball("geometry/ball", 0.8),
+      ]),
+      materials: named([
+        physical("material/floor", [0.6, 0.6, 0.62], { roughness: 0.7 }),
+        physical("material/prop", [0.8, 0.3, 0.2], { roughness: 0.4 }),
+      ]),
+    },
+  );
+  return { "feature-glass": glass, "feature-spot": spot };
 }

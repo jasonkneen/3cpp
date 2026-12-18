@@ -9,7 +9,7 @@ import {
   readdirSync,
   writeFileSync,
 } from "node:fs";
-import { catalogPacks } from "./studio-catalog.mjs";
+import { catalogPacks, featurePacks } from "./studio-catalog.mjs";
 const studio = "../ThreeBrowserStudio/";
 const scenes = studio + "templates/starter-project/scenes/";
 const out = "dist/studio/";
@@ -30,11 +30,14 @@ for (const name of packs)
     scenes + "three-studio-" + name + ".json",
     out + "scenes/" + name + ".json",
   );
-const catalog = catalogPacks(
-  JSON.parse(
-    readFileSync(scenes + "three-studio-" + packs[0] + ".json", "utf8"),
-  ),
+const template = JSON.parse(
+  readFileSync(scenes + "three-studio-" + packs[0] + ".json", "utf8"),
 );
+for (const [name, pack] of Object.entries(featurePacks(template))) {
+  packs.push(name);
+  writeFileSync(out + "scenes/" + name + ".json", JSON.stringify(pack));
+}
+const catalog = catalogPacks(template);
 catalog.packs.forEach((pack, i) => {
   const name = "catalog-" + String(i).padStart(2, "0");
   packs.push(name);

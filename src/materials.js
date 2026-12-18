@@ -260,7 +260,20 @@ void main(){
    }
 #endif
    vec3 diffuseLight=lightDiffuse+indirectDiffuse;
-   /*transmission*/
+#ifdef USE_TRANSMISSION
+   {
+    mat3 toWorld=transpose(mat3(viewMatrix));
+    vec3 scale=vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));
+    vec3 ray=normalize(toWorld*refract(-V,normal,1./ior))*thickness*scale;
+    vec4 clip=projection*vec4(mat3(viewMatrix)*ray-vViewPosition,1.);
+    float lod=log2(float(textureSize(transmissionMap,0).x))*rough*clamp(ior*2.-2.,0.,1.);
+    vec4 behind=backdropSample(clip.xy/clip.w*.5+.5,lod);
+    vec3 transmittance=albedo;
+    if(attenuationDistance!=0.)transmittance*=exp(log(attenuationColor)/attenuationDistance*length(ray));
+    vec3 through=(1.-(sSpecular*dfg.x+sF90*dfg.y))*transmittance*behind.rgb;
+    diffuseLight=mix(diffuseLight,through,transmission);
+   }
+#endif
    rgb=diffuseLight+spec;
    /*environment*/
 #ifdef USE_CLEARCOAT
@@ -596,8 +609,37 @@ function features(m) {
       m.specularColorNode)
   )
     list.push("SPECULAR");
+  if (on("transmission")) {
+    if (!list.includes("SPECULAR")) list.push("SPECULAR");
+    list.push("TRANSMISSION");
+  }
   return list;
 }
+// What lies behind a transmissive surface is read from a copy of the frame
+// drawn so far, blurred by roughness through its mip chain as Three does.
+const transmissionPars = `uniform highp sampler2D transmissionMap;
+float bcW0(float a){return (1./6.)*(a*(a*(-a+3.)-3.)+1.);}
+float bcW1(float a){return (1./6.)*(a*a*(3.*a-6.)+4.);}
+float bcW2(float a){return (1./6.)*(a*(a*(-3.*a+3.)+3.)+1.);}
+float bcW3(float a){return (1./6.)*(a*a*a);}
+float bcG0(float a){return bcW0(a)+bcW1(a);}
+float bcG1(float a){return bcW2(a)+bcW3(a);}
+float bcH0(float a){return -1.+bcW1(a)/(bcW0(a)+bcW1(a));}
+float bcH1(float a){return 1.+bcW3(a)/(bcW2(a)+bcW3(a));}
+vec4 backdropBicubic(vec2 uv,float lod){
+ vec2 size=vec2(textureSize(transmissionMap,int(lod))),texel=1./size;
+ uv=uv*size+.5;
+ vec2 iuv=floor(uv),fuv=fract(uv);
+ float g0x=bcG0(fuv.x),g1x=bcG1(fuv.x),h0x=bcH0(fuv.x),h1x=bcH1(fuv.x),h0y=bcH0(fuv.y),h1y=bcH1(fuv.y);
+ vec2 p0=(vec2(iuv.x+h0x,iuv.y+h0y)-.5)*texel,p1=(vec2(iuv.x+h1x,iuv.y+h0y)-.5)*texel;
+ vec2 p2=(vec2(iuv.x+h0x,iuv.y+h1y)-.5)*texel,p3=(vec2(iuv.x+h1x,iuv.y+h1y)-.5)*texel;
+ return bcG0(fuv.y)*(g0x*textureLod(transmissionMap,p0,lod)+g1x*textureLod(transmissionMap,p1,lod))
+  +bcG1(fuv.y)*(g0x*textureLod(transmissionMap,p2,lod)+g1x*textureLod(transmissionMap,p3,lod));
+}
+vec4 backdropSample(vec2 uv,float lod){
+ return mix(backdropBicubic(uv,floor(lod)),backdropBicubic(uv,ceil(lod)),fract(lod));
+}
+`;
 function physicalInputs(m, shader, list) {
   let header = list.map((name) => "#define USE_" + name + "\n").join(""),
     inputs = "";
@@ -651,6 +693,21 @@ function physicalInputs(m, shader, list) {
     inputs +=
       "float ior=physicalIor,specularIntensity=physicalSpecular.a;vec3 specularTint=physicalSpecular.rgb;";
   }
+  if (list.includes("TRANSMISSION")) {
+    bind("physicalTransmission", () => [
+      m.transmission ?? 0,
+      m.thickness ?? 0,
+      Number.isFinite(m.attenuationDistance) ? m.attenuationDistance : 0,
+      0,
+    ]);
+    bind("physicalAttenuation", () => {
+      const c = m.attenuationColor ?? { r: 1, g: 1, b: 1 };
+      return [c.r, c.g, c.b, 0];
+    });
+    header += transmissionPars;
+    inputs +=
+      "float transmission=physicalTransmission.x,thickness=physicalTransmission.y,attenuationDistance=physicalTransmission.z;vec3 attenuationColor=physicalAttenuation.rgb;";
+  }
   shader.fragmentShader =
     header + shader.fragmentShader.replace("/*physical_inputs*/", inputs);
 }
@@ -675,6 +732,8 @@ const nodeTypes = {
   iridescenceNode: "float",
   iridescenceIORNode: "float",
   iridescenceThicknessNode: "float",
+  transmissionNode: "float",
+  thicknessNode: "float",
 };
 const nodeTargets = {
   roughnessNode: "roughnessFactor",
@@ -691,6 +750,8 @@ const nodeTargets = {
   iridescenceNode: "iridescence",
   iridescenceIORNode: "iridescenceIOR",
   iridescenceThicknessNode: "iridescenceThickness",
+  transmissionNode: "transmission",
+  thicknessNode: "thickness",
 };
 const started = performance.now();
 const clock = {
