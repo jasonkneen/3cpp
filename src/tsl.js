@@ -56,10 +56,14 @@ export class Node {
 function literal(type, value) {
   if (type === "bool") return value ? "true" : "false";
   if (type === "uint") return (value >>> 0) + "u";
-  if (type === "int") return String(Math.trunc(value) | 0);
+  if (type === "int") {
+    const whole = Math.trunc(value) | 0;
+    return whole < 0 ? "(" + whole + ")" : String(whole);
+  }
   if (!Number.isFinite(value)) return "0.0";
   const text = String(value);
-  return /[.e]/.test(text) ? text : text + ".0";
+  const number = /[.e]/.test(text) ? text : text + ".0";
+  return value < 0 ? "(" + number + ")" : number;
 }
 const constant = (type, value) =>
   new Node(type, [], () => literal(type, value), true);
@@ -253,10 +257,10 @@ export function select(condition, yes, no) {
 
 // Every argument is widened to one float type, which keeps each call a valid
 // genType overload whatever mix of scalars and vectors the graph supplies.
-function builtin(glsl, result = "wide", template) {
+function builtin(glsl, result = "wide", template, input) {
   return (...args) => {
     const nodes = args.map((a) => nodeObject(a));
-    const type = wide(nodes);
+    const type = input ?? wide(nodes);
     return new Node(result === "wide" ? type : result, nodes, (s) => {
       const built = nodes.map((n) => cast(s.build(n), n.nodeType, type));
       return template ? template(...built) : glsl + "(" + built.join(",") + ")";
@@ -274,6 +278,10 @@ const functions = {
   sin: builtin("sin"),
   cos: builtin("cos"),
   tan: builtin("tan"),
+  sinh: builtin("sinh"),
+  cosh: builtin("cosh"),
+  tanh: builtin("tanh"),
+  faceForward: builtin("faceforward"),
   asin: builtin("asin"),
   acos: builtin("acos"),
   atan: builtin("atan"),
@@ -298,7 +306,7 @@ const functions = {
   clamp: (x, low = 0, high = 1) => builtin("clamp")(x, low, high),
   smoothstep: builtin("smoothstep"),
   reflect: builtin("reflect"),
-  cross: builtin("cross"),
+  cross: builtin("cross", "vec3", null, "vec3"),
   normalize: builtin("normalize"),
   length: builtin("length", "float"),
   distance: builtin("distance", "float"),
@@ -326,6 +334,10 @@ export const {
   sin,
   cos,
   tan,
+  sinh,
+  cosh,
+  tanh,
+  faceForward,
   asin,
   acos,
   atan,
@@ -364,6 +376,44 @@ export const {
   pow4,
 } = functions;
 
+export const inversesqrt = inverseSqrt;
+export const faceforward = faceForward;
+export function refract(incident, normal, eta) {
+  const i = nodeObject(incident),
+    n = nodeObject(normal),
+    e = nodeObject(eta);
+  const type = wide([i, n]);
+  return new Node(
+    type,
+    [i, n, e],
+    (s) =>
+      "refract(" +
+      cast(s.build(i), i.nodeType, type) +
+      "," +
+      cast(s.build(n), n.nodeType, type) +
+      "," +
+      cast(s.build(e), e.nodeType, "float") +
+      ")",
+  );
+}
+export function remap(value, inLow, inHigh, outLow = 0, outHigh = 1) {
+  const t = div(sub(value, inLow), sub(inHigh, inLow));
+  return add(mul(t, sub(outHigh, outLow)), outLow);
+}
+export function remapClamp(value, inLow, inHigh, outLow = 0, outHigh = 1) {
+  const t = clamp(div(sub(value, inLow), sub(inHigh, inLow)));
+  return add(mul(t, sub(outHigh, outLow)), outLow);
+}
+// Values are fixed when the material compiles, so a uniform is its value.
+export const uniform = (value) => nodeObject(value);
+export function sRGBTransferEOTF(value) {
+  const c = nodeObject(value);
+  return new Node(c.nodeType, [c], (s) => {
+    const x = s.build(c),
+      t = c.nodeType;
+    return `mix(pow(${x}*0.9478672986+0.0521327014,${t}(2.4)),${x}*0.0773993808,${t}(lessThanEqual(${x},${t}(0.04045))))`;
+  });
+}
 export function floatBitsToUint(value) {
   const v = nodeObject(value);
   return new Node(
@@ -460,6 +510,106 @@ export const normalWorld = input(
   "normalize(mat3(modelMatrix)*normal)",
 );
 export const cameraPosition = input("vec3", "cameraPosition", "cameraPosition");
+// The interpolated normal before it is turned to face the viewer.
+export const normalViewGeometry = input(
+  "vec3",
+  "normalViewGeometry",
+  "normalize(viewNormal)",
+  "normalize(mat3(normalMatrix)*normal)",
+);
+const direction = (value, wrap) => {
+  const v = nodeObject(value);
+  return new Node("vec3", [v], (s) =>
+    wrap(cast(s.build(v), v.nodeType, "vec3"), s),
+  );
+};
+export function negateOnBackSide(value) {
+  const v = nodeObject(value);
+  return new Node(v.nodeType, [v], (s) =>
+    s.vertex ? s.build(v) : "(" + s.build(v) + "*faceDirection)",
+  );
+}
+export const directionToFaceDirection = negateOnBackSide;
+export const transformNormalToView = (value) =>
+  direction(value, (v) => "normalize(mat3(normalMatrix)*" + v + ")");
+// Matrices multiply vectors and transform directions; nothing else reads them.
+function matrix(size, emit) {
+  const node = new Node("mat" + size, [], emit, true);
+  node.mul = (value) => {
+    const v = nodeObject(value);
+    return new Node(
+      "vec" + size,
+      [node, v],
+      (s) =>
+        "(" +
+        s.build(node) +
+        "*" +
+        cast(s.build(v), v.nodeType, "vec" + size) +
+        ")",
+    );
+  };
+  // Three types the result after the direction it was given, so a vec4
+  // direction comes back as a point with w = 1.
+  node.transformDirection = (value) => {
+    const v = nodeObject(value);
+    const type = v.nodeType === "vec4" ? "vec4" : "vec3";
+    return new Node(type, [node, v], (s) => {
+      const d = cast(s.build(v), v.nodeType, "vec3");
+      const moved =
+        "normalize(" +
+        (size === 4
+          ? "(" + s.build(node) + "*vec4(" + d + ",0.)).xyz"
+          : s.build(node) + "*" + d) +
+        ")";
+      return type === "vec4" ? "vec4(" + moved + ",1.)" : moved;
+    });
+  };
+  return node;
+}
+export const cameraViewMatrix = matrix(4, () => "viewMatrix");
+export const modelWorldMatrix = matrix(4, () => "modelMatrix");
+export const modelWorldMatrixInverse = matrix(4, () => "inverse(modelMatrix)");
+// Tangent frame from screen-space derivatives of the first UV set, as Three
+// builds it for geometry without a tangent attribute.
+const frame = (s) => {
+  s.functions.add("frame");
+  return "nodeTangentFrame(geometryNormal,baseUV)";
+};
+export const TBNViewMatrix = matrix(3, frame);
+export const tangentView = new Node("vec3", [], (s) => frame(s) + "[0]");
+// Three interpolates the world tangent from the tangent attribute, so
+// geometry without one has no tangent here either.
+const tangentAttribute = attribute("tangent", "vec4");
+export const tangentWorld = new Node(
+  "vec3",
+  [tangentAttribute],
+  (s) => "normalize(mat3(modelMatrix)*" + s.build(tangentAttribute) + ".xyz)",
+);
+// A read-only table of vectors, indexed with element().
+export function buffer(data, type = "vec4", count = data.length / SIZE[type]) {
+  const size = SIZE[type];
+  const rows = [];
+  for (let i = 0; i < count; i++)
+    rows.push(
+      type +
+        "(" +
+        Array.from(data.subarray(i * size, i * size + size), (v) =>
+          literal("float", v),
+        ).join(",") +
+        ")",
+    );
+  const table = { text: "", name: "" };
+  return {
+    isNode: true,
+    element(index) {
+      const at = nodeObject(index);
+      return new Node(type, [at], (s) => {
+        const name = s.table(table, type, rows);
+        return name + "[int(" + s.build(at) + ")]";
+      });
+    },
+  };
+}
 export const time = input("float", "time", "nodeTime");
 export function uv(index = 0) {
   if (index) throw Error("Only the first UV set is available");
@@ -589,6 +739,16 @@ export const mx_fractal_noise_float = (
 
 const chunks = {
   noise,
+  frame: `
+mat3 nodeTangentFrame(vec3 N,vec2 st){
+ vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition);
+ vec2 st0=dFdx(st),st1=dFdy(st);
+ vec3 q1perp=cross(q1,N),q0perp=cross(N,q0);
+ vec3 T=q1perp*st0.x+q0perp*st1.x,B=q1perp*st0.y+q0perp*st1.y;
+ float det=max(dot(T,T),dot(B,B));
+ float scale=det==0.?0.:inversesqrt(det);
+ return mat3(T*scale,B*scale,N);
+}`,
   bump: `
 vec3 nodePerturbNormal(vec3 surfaceNormal,vec2 dHdxy){
  vec3 sigmaX=normalize(dFdx(-vViewPosition)),sigmaY=normalize(dFdy(-vViewPosition));
@@ -607,9 +767,18 @@ class Stage {
     this.inputs = new Set();
     this.attributes = new Map();
     this.functions = new Set();
+    this.tables = new Map();
     this.textures = textures;
     this.context = {};
     this.count = 0;
+  }
+  table(key, type, rows) {
+    if (!this.tables.has(key))
+      this.tables.set(
+        key,
+        `const ${type} nodeTable${this.tables.size}[${rows.length}]=${type}[${rows.length}](${rows.join(",")});`,
+      );
+    return "nodeTable" + [...this.tables.keys()].indexOf(key);
   }
   sampler(value) {
     let index = this.textures.indexOf(value);
@@ -670,6 +839,9 @@ export function compileNodes(outputs, vertex = false, textures = []) {
     inputs: stage.inputs,
     attributes: stage.attributes,
     textures: stage.textures,
-    functions: [...stage.functions].map((name) => chunks[name]).join("\n"),
+    functions: [
+      ...[...stage.functions].map((name) => chunks[name]),
+      ...stage.tables.values(),
+    ].join("\n"),
   };
 }

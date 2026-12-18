@@ -2,7 +2,7 @@
 // packs. Reports per-scene error; a scene passes only under the stated gate.
 import { serve } from "../tools/serve.mjs";
 import { chromium } from "playwright-core";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync, readFileSync } from "node:fs";
 import { once } from "node:events";
 const gate = { mean: 2, large: 3 };
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -18,7 +18,11 @@ const base = "http://127.0.0.1:" + server.address().port + "/studio/";
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || "chrome",
   headless: !process.env.HEADED,
-  args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=metal"],
+  args: [
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan",
+    "--use-angle=metal",
+  ],
 });
 async function frame(name, stock) {
   const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
@@ -26,18 +30,70 @@ async function frame(name, stock) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   try {
-    await page.goto(base + (stock ? "stock.html" : "index.html") + "?scene=" + name);
-    await page.waitForFunction(() => globalThis.demo?.ready || globalThis.demo?.error, null, { timeout: 120000 });
-    const state = await page.evaluate(() => ({ error: demo.error, stats: demo.stats, diagnostics: demo.diagnostics }));
+    await page.goto(
+      base + (stock ? "stock.html" : "index.html") + "?scene=" + name,
+    );
+    await page.waitForFunction(
+      () => globalThis.demo?.ready || globalThis.demo?.error,
+      null,
+      { timeout: 120000 },
+    );
+    const state = await page.evaluate(() => ({
+      error: demo.error,
+      stats: demo.stats,
+      diagnostics: demo.diagnostics,
+    }));
     if (state.error) return { error: state.error.split("\n")[0], errors };
     const shot = await page.evaluate(() => demo.capture());
-    writeFileSync(out + name + (stock ? ".stock.png" : ".3cpp.png"), Buffer.from(shot.png, "base64"));
+    writeFileSync(
+      out + name + (stock ? ".stock.png" : ".3cpp.png"),
+      Buffer.from(shot.png, "base64"),
+    );
     return { rgb: Buffer.from(shot.rgb, "base64"), ...state, errors };
   } catch (e) {
     return { error: String(e.message).split("\n")[0], errors };
   } finally {
     await page.close();
   }
+}
+// A catalogue pack is a grid of spheres, one shader node mode each (see
+// tools/studio-catalog.mjs), so each sphere is judged on its own. A sphere
+// stock leaves pure black or does not draw is a material stock failed to
+// compile: there is no reference for it.
+function cells(name, ours, theirs) {
+  const materials = JSON.parse(
+    readFileSync("dist/studio/scenes/" + name + ".json", "utf8"),
+  ).document.resources.materials;
+  const scale = 640 / (2 * 20 * Math.tan((18.2 * Math.PI) / 360));
+  const differing = [],
+    unreferenced = [];
+  let compared = 0;
+  for (const [i, material] of Object.values(materials).entries()) {
+    const cx = Math.round(480 + ((i % 8) - 3.5) * scale),
+      cy = Math.round(320 - (2.5 - Math.floor(i / 8)) * scale);
+    let error = 0,
+      count = 0,
+      lit = 0,
+      drawn = false;
+    for (let y = cy - 46; y < cy + 46; y++)
+      for (let x = cx - 46; x < cx + 46; x++)
+        for (let c = 0; c < 3; c++) {
+          const at = (y * 960 + x) * 3 + c;
+          error += Math.abs(ours[at] - theirs[at]);
+          count++;
+          if (Math.hypot(x - cx, y - cy) < 30) {
+            lit = Math.max(lit, theirs[at]);
+            drawn ||= theirs[at] !== theirs[c];
+          }
+        }
+    if (!lit || !drawn) unreferenced.push(material.name);
+    else {
+      compared++;
+      if (error / count > gate.mean)
+        differing.push(material.name + " " + (error / count).toFixed(1));
+    }
+  }
+  return { pass: !differing.length, compared, differing, unreferenced };
 }
 const rows = [];
 let failed = 0;
@@ -48,13 +104,25 @@ try {
     if (candidate.error) row.candidate = "ERROR " + candidate.error;
     else {
       row.draws = candidate.stats.calls;
-      const bad = [...new Set(candidate.diagnostics.filter((d) => d.startsWith("error")))];
-      if (bad.length) row.diagnostics = bad.slice(0, 6).join("; ").slice(0, 400);
+      const bad = [
+        ...new Set(candidate.diagnostics.filter((d) => d.startsWith("error"))),
+      ];
+      if (bad.length)
+        row.diagnostics = bad.slice(0, 6).join("; ").slice(0, 400);
     }
-    if (candidate.errors?.length) row.consoleErrors = [...new Set(candidate.errors)].slice(0, 3).join(" | ").slice(0, 300);
+    if (candidate.errors?.length)
+      row.consoleErrors = [...new Set(candidate.errors)]
+        .slice(0, 3)
+        .join(" | ")
+        .slice(0, 300);
     if (!candidateOnly) {
       const stock = await frame(name, true);
       if (stock.error) row.stock = "ERROR " + stock.error;
+      if (stock.errors?.length)
+        row.stockErrors = [...new Set(stock.errors)]
+          .slice(0, 2)
+          .join(" | ")
+          .slice(0, 300);
       if (candidate.rgb && stock.rgb) {
         let error = 0,
           large = 0;
@@ -66,6 +134,8 @@ try {
         row.mean = +(error / stock.rgb.length).toFixed(3);
         row.large = +((100 * large) / stock.rgb.length).toFixed(2);
         row.pass = row.mean <= gate.mean && row.large <= gate.large;
+        if (name.startsWith("catalog-"))
+          Object.assign(row, cells(name, candidate.rgb, stock.rgb));
       }
     }
     if (!row.pass) failed++;
@@ -77,5 +147,15 @@ try {
   server.close();
 }
 writeFileSync(out + "report.json", JSON.stringify({ gate, rows }, null, 1));
-console.log(rows.length - failed + " of " + rows.length + " scenes within gate (mean <= " + gate.mean + ", >12 on <= " + gate.large + "% of channels)");
+console.log(
+  rows.length -
+    failed +
+    " of " +
+    rows.length +
+    " scenes within gate (mean <= " +
+    gate.mean +
+    ", >12 on <= " +
+    gate.large +
+    "% of channels)",
+);
 if (!candidateOnly && failed) process.exitCode = 1;

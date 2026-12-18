@@ -75,7 +75,16 @@ try {
       rgb += String.fromCharCode(data[i], data[i + 1], data[i + 2]);
     return { rgb: btoa(rgb), png: copy.toDataURL("image/png").split(",")[1] };
   };
-  // Stock compiles pipelines asynchronously; draw a few frames before capture.
+  // Stock compiles pipelines asynchronously; wait for them, then draw a few
+  // frames before capture.
+  scene.updateMatrixWorld(true);
+  if (renderer.compileAsync)
+    await Promise.race([
+      renderer.compileAsync(scene, camera),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(Error("Pipelines did not compile")), 100000),
+      ),
+    ]);
   for (let i = 0; i < 4; i++) {
     await demo.draw();
     await new Promise((r) => requestAnimationFrame(r));

@@ -14,6 +14,20 @@ import {
   UnsignedInt101111Type,
 } from "./constants.js";
 import { materialPrograms, drawFloats } from "./materials.js";
+import { BufferAttribute } from "./geometry.js";
+
+// A node material may read an attribute its geometry lacks; it reads zeros.
+const zeros = new WeakMap();
+function absent(geometry, name, size) {
+  const count = geometry.attributes.position?.count;
+  if (!count) return undefined;
+  let made = zeros.get(geometry);
+  if (!made) zeros.set(geometry, (made = {}));
+  return (made[name + size] ??= new BufferAttribute(
+    new Float32Array(count * size),
+    size,
+  ));
+}
 import {
   Color,
   Mesh,
@@ -1140,7 +1154,7 @@ export function makeRenderer(connect) {
           }
           if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }, slot) => {
-            const a = g.attributes[name];
+            const a = g.attributes[name] ?? absent(g, name, size);
             if (backend.attribute && a?.itemSize === size) {
               backend.attribute(mesh.id, slot, a);
               return a.isInstancedBufferAttribute ? a : null;

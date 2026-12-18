@@ -1,7 +1,15 @@
 // Builds the ThreeBrowser Studio parity fixture from the sibling checkout.
 // Only the optional stock page uses the sibling Three.js build as ground truth.
 import { build } from "./independent.mjs";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
+import { catalogPacks } from "./studio-catalog.mjs";
 const studio = "../ThreeBrowserStudio/";
 const scenes = studio + "templates/starter-project/scenes/";
 const out = "dist/studio/";
@@ -18,7 +26,30 @@ export const packs = readdirSync(scenes)
   .filter((f) => f.startsWith("three-studio-") && f.endsWith(".json"))
   .map((f) => f.slice(13, -5));
 for (const name of packs)
-  copyFileSync(scenes + "three-studio-" + name + ".json", out + "scenes/" + name + ".json");
+  copyFileSync(
+    scenes + "three-studio-" + name + ".json",
+    out + "scenes/" + name + ".json",
+  );
+const catalog = catalogPacks(
+  JSON.parse(
+    readFileSync(scenes + "three-studio-" + packs[0] + ".json", "utf8"),
+  ),
+);
+catalog.packs.forEach((pack, i) => {
+  const name = "catalog-" + String(i).padStart(2, "0");
+  packs.push(name);
+  writeFileSync(out + "scenes/" + name + ".json", JSON.stringify(pack));
+});
+writeFileSync(out + "catalog-skipped.txt", catalog.skipped.join("\n") + "\n");
+console.log(
+  "Shader catalogue:",
+  catalog.count,
+  "node modes in",
+  catalog.packs.length,
+  "packs,",
+  catalog.skipped.length,
+  "not compiled by Studio",
+);
 const page = (title, imports) => `<!doctype html>
 <meta charset="utf-8" />
 <title>${title} | Studio fixture</title>
