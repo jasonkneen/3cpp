@@ -300,6 +300,16 @@ function web(canvas, opts) {
       gl.uniformMatrix4fv(loc.matrix, false, state.matrix);
       gl.uniform3fv(loc.axes, state.axes);
     },
+    // Binds the filtered environment atlas a physical material is lit by.
+    radiance(key, tex, info) {
+      const record = programs.get(key);
+      if (!record?.radianceInfo) return;
+      gl.useProgram(record.program);
+      gl.activeTexture(gl.TEXTURE0 + 11);
+      gl.bindTexture(gl.TEXTURE_2D, textures.get(tex));
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform4fv(record.radianceInfo, info);
+    },
     environment(key, tex, levels, intensity, view) {
       const { program, envParams, envView } = programs.get(key);
       gl.useProgram(program);
@@ -591,6 +601,13 @@ function web(canvas, opts) {
               matrix: loc("localShadowMatrix"),
               axes: loc("localShadowAxes"),
             },
+          });
+        }
+        if (fs.includes("highp sampler2D radianceMap;")) {
+          gl.uniform1i(gl.getUniformLocation(program, "radianceMap"), 11);
+          programs.set(id, {
+            ...programs.get(id),
+            radianceInfo: gl.getUniformLocation(program, "radianceInfo"),
           });
         }
         if (fs.includes("sampler2D transmissionMap;"))

@@ -1,6 +1,7 @@
 // One shader template for WebGL and Metal. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
 import dfg from "./shaders/dfg.glsl";
+import { radiancePars } from "./environment.js";
 import { compileNodes } from "./tsl.js";
 import { Vector4 } from "./spatial.js";
 const vertex = `
@@ -252,11 +253,31 @@ void main(){
    #include <aomap_fragment>
    spec=reflectedLight.directSpecular;
    vec3 indirectDiffuse=sAlbedo*indirect*ambientWeight*indirectAO*reflectedLight.indirectDiffuse;
+#ifdef USE_RADIANCE
+   vec3 envIrradiance,envSpecular;
+   mat3 envWorld=transpose(mat3(viewMatrix));
+   {
+    vec3 R=normalize(mix(reflect(-V,normal),normal,pow(rough,4.)));
+    vec3 radiance=radianceSample(envWorld*R,rough)*radianceInfo.w;
+    envIrradiance=radianceSample(envWorld*normal,1.)*radianceInfo.w;
+    // Single and multiple scattering, for the dielectric and the metal.
+    float Ems=1.-Ess;
+    vec3 multi=single*average/(1.-Ems*average)*Ems;
+    vec3 metalSingle=rgb*dfg.x+specularF90*dfg.y;
+    vec3 metalAverage=rgb+(1.-rgb)*.047619;
+    vec3 metalMulti=metalSingle*metalAverage/(1.-Ems*metalAverage)*Ems;
+    envSpecular=(radiance*mix(single,metalSingle,metalnessFactor)+envIrradiance*mix(multi,metalMulti,metalnessFactor))*indirectAO*reflectedLight.indirectSpecular;
+    indirectDiffuse+=albedo*(1.-single-multi)*envIrradiance*indirectAO*reflectedLight.indirectDiffuse;
+   }
+#endif
 #ifdef USE_SHEEN
    {
     float cover=sheenAlbedo(normal,V,sheenRoughness);
     indirectDiffuse*=1.-max(sheen.r,max(sheen.g,sheen.b))*cover;
     lightSheen+=indirect*sheen*cover*indirectAO;
+#ifdef USE_RADIANCE
+    lightSheen+=envIrradiance*sheen*cover*indirectAO;
+#endif
    }
 #endif
    vec3 diffuseLight=lightDiffuse+indirectDiffuse;
@@ -275,8 +296,19 @@ void main(){
    }
 #endif
    rgb=diffuseLight+spec;
+#ifdef USE_RADIANCE
+   rgb+=envSpecular;
+#endif
    /*environment*/
 #ifdef USE_CLEARCOAT
+#ifdef USE_RADIANCE
+   {
+    float coatNV=clamp(dot(sCoatN,V),0.,1.);
+    vec2 coatDfg=DFGLUT(sCoatRough,coatNV);
+    vec3 R=normalize(mix(reflect(-V,sCoatN),sCoatN,pow(sCoatRough,4.)));
+    lightCoat+=radianceSample(envWorld*R,sCoatRough)*radianceInfo.w*(.04*coatDfg.x+coatDfg.y);
+   }
+#endif
    rgb=rgb*(1.-clearcoat*(.04+.96*fresnelWeight(clamp(dot(sCoatN,V),0.,1.))))+lightCoat*clearcoat;
 #endif
 #ifdef USE_SHEEN
@@ -708,6 +740,7 @@ function physicalInputs(m, shader, list) {
     inputs +=
       "float transmission=physicalTransmission.x,thickness=physicalTransmission.y,attenuationDistance=physicalTransmission.z;vec3 attenuationColor=physicalAttenuation.rgb;";
   }
+  if (list.includes("RADIANCE")) header += radiancePars;
   shader.fragmentShader =
     header + shader.fragmentShader.replace("/*physical_inputs*/", inputs);
 }
@@ -904,6 +937,13 @@ export function materialPrograms(backend) {
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
     );
+    // Image-based lighting compiles in only while the scene has an environment.
+    if (
+      renderer._radiance &&
+      material.isMeshStandardMaterial &&
+      !material.fragmentShader
+    )
+      lobes.push("RADIANCE");
     if (
       !entry ||
       entry.version !== material.version ||

@@ -292,7 +292,7 @@ const ball = (id, radius) => ({
 });
 
 // A Studio project pack holding one scene, built on a sample pack's envelope.
-function scenePack(template, entities, resources) {
+function scenePack(template, entities, resources, settings = {}) {
   const pack = structuredClone(template);
   const doc = pack.document;
   const scene = doc.scenes[doc.activeSceneId];
@@ -315,6 +315,7 @@ function scenePack(template, entities, resources) {
     environment: null,
     fog: null,
     activeCameraId: "entity/camera",
+    ...settings,
   });
   return pack;
 }
@@ -520,5 +521,56 @@ export function featurePacks(template) {
       ]),
     },
   );
-  return { "feature-glass": glass, "feature-spot": spot };
+  // Image-based lighting alone: a mirror shows the orientation of the
+  // environment, and the ramps its filtering by roughness.
+  const ramp = [0, 0.15, 0.3, 0.5, 0.75, 1];
+  const lit = (mode, more) =>
+    scenePack(
+      template,
+      [
+        entity("entity/camera", "perspectiveCamera", [0, 1.2, 11], {
+          camera: { fov: 34, near: 0.5, far: 60 },
+        }),
+        mesh("entity/floor", [0, -1.1, 0], "geometry/floor", "material/floor"),
+        ...ramp.flatMap((_, i) => [
+          mesh(
+            "entity/metal/" + i,
+            [i * 1.9 - 4.75, 2.2, 0],
+            "geometry/ball",
+            "material/metal/" + i,
+          ),
+          mesh(
+            "entity/plastic/" + i,
+            [i * 1.9 - 4.75, 0.1, 0],
+            "geometry/ball",
+            "material/plastic/" + i,
+          ),
+        ]),
+      ],
+      {
+        geometries: named([
+          box("geometry/floor", 14, 0.2, 8),
+          ball("geometry/ball", 0.8),
+        ]),
+        materials: named([
+          physical("material/floor", [0.5, 0.5, 0.5], { roughness: 0.6 }),
+          ...ramp.flatMap((roughness, i) => [
+            physical("material/metal/" + i, [0.95, 0.93, 0.88], {
+              roughness,
+              metalness: 1,
+            }),
+            physical("material/plastic/" + i, [0.8, 0.25, 0.15], {
+              roughness,
+            }),
+          ]),
+        ]),
+      },
+      { environment: { mode, ...more } },
+    );
+  return {
+    "feature-glass": glass,
+    "feature-spot": spot,
+    "feature-environment-studio": lit("studio", {}),
+    "feature-environment-sky": lit("sky", { intensity: 1.5, rotation: 0.7 }),
+  };
 }

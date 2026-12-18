@@ -858,6 +858,13 @@ function connect(canvas, opts) {
       );
       commands = [];
     },
+    // Binds the filtered environment atlas a physical material is lit by.
+    radiance(key, id, info) {
+      const program = programs.get(key);
+      if (!program.members.has("radianceInfo")) return;
+      write(program, "radianceInfo", info);
+      program.bound.set("radianceMap", id);
+    },
     shadow(key, shadow, id, world) {
       const program = programs.get(key);
       if (!program.members.has("sunParams")) return;

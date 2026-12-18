@@ -7,6 +7,7 @@ import {
 import { Vector4 } from "./spatial.js";
 import {
   AdditiveBlending,
+  EquirectangularReflectionMapping,
   HalfFloatType,
   FloatType,
   UnsignedIntType,
@@ -14,6 +15,7 @@ import {
   UnsignedInt101111Type,
 } from "./constants.js";
 import { materialPrograms, drawFloats } from "./materials.js";
+import { radiance } from "./environment.js";
 import { BufferAttribute } from "./geometry.js";
 
 // Transmissive surfaces draw with the transparent ones, after what they show.
@@ -185,8 +187,18 @@ export function makeRenderer(connect) {
         },
       };
     }
+    // The filtered atlas of an equirectangular scene.environment, if any.
+    _lighting(scene) {
+      const env = scene.environment;
+      return this.backend.radiance &&
+        env?.mapping === EquirectangularReflectionMapping &&
+        !env.isRenderTargetTexture
+        ? radiance(this, env)
+        : null;
+    }
     compile(scene, camera) {
       if (!camera?.isCamera) throw TypeError("Expected a camera");
+      this._radiance = this._lighting(scene);
       this.backend.activate?.();
       const materials = new Set(),
         scratch = new Float32Array(drawFloats);
@@ -881,6 +893,7 @@ export function makeRenderer(connect) {
         throw Error("Unsupported background");
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       camera.updateWorldMatrix(true, false);
+      this._radiance = this._lighting(scene);
       if (this.shadowMap.enabled && this.backend.shadow)
         scene.traverseVisible((o) => {
           if (
@@ -1214,6 +1227,14 @@ export function makeRenderer(connect) {
           );
           if (m.isShaderMaterial || !units)
             backend.bindSamplers?.(program, values, (t) => this._map(t));
+          const lit = this._radiance;
+          if (lit && m.isMeshStandardMaterial)
+            backend.radiance(program, this._map(lit.texture), [
+              lit.info[0],
+              lit.info[1],
+              lit.info[2],
+              scene.environmentIntensity ?? 1,
+            ]);
           if (m.isMeshStandardMaterial && backend.environment) {
             const env = m.envMap ?? scene.environment;
             const hasProbe = env?.probeLevels != null;
