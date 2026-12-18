@@ -30,7 +30,6 @@ const routes = {
 };
 // Varying sources by socket type, so a node is not measured on one constant.
 const world = { id: "world", type: "input.worldPosition", params: {} };
-const normal = { id: "normal", type: "input.normal", params: {} };
 const view = { id: "view", type: "input.viewDirection", params: {} };
 const split = { id: "split", type: "blender.separateXYZ", params: {} };
 const uv = { id: "uv", type: "input.uv", params: {} };
@@ -57,11 +56,24 @@ const saws = ["x", "y", "z"].map((axis) => {
     ],
   ];
 });
+const mixed = { id: "mixed", type: "blender.combineXYZ", params: {} };
 // Successive sockets of one type take successive sources.
 const sources = {
   vec3: [
     [[world], { nodeId: "world", port: "position" }],
-    [[normal], { nodeId: "normal", port: "normal" }],
+    // The second vector is built from position too: stock miscompiles a
+    // conditional whose branches both read the surface normal.
+    [
+      [world, split, ...saws.map((saw) => saw[0][2]), mixed],
+      { nodeId: "mixed", port: "vector" },
+      [
+        ...saws.flatMap((saw) => saw[2]),
+        ...["z", "x", "y"].map((axis, i) => ({
+          from: { nodeId: "saw" + axis, port: "value" },
+          to: { nodeId: "mixed", port: "xyz"[i] },
+        })),
+      ],
+    ],
     [[view], { nodeId: "view", port: "direction" }],
   ],
   float: saws,

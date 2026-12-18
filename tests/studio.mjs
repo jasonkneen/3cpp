@@ -30,6 +30,9 @@ const browser = await chromium.launch({
 });
 async function frame(name, stock) {
   const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
+  // Both renderers read the clock for time nodes; hold it still so the two
+  // frames are taken at the same instant.
+  await page.addInitScript(() => (performance.now = () => 1000));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
