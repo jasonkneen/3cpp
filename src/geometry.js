@@ -320,20 +320,29 @@ export function mergeGeometries(gs, useGroups = false) {
 }
 export class PlaneGeometry extends BufferGeometry {
   type = "PlaneGeometry";
-  constructor(w = 1, h = 1) {
+  constructor(w = 1, h = 1, widthSegments = 1, heightSegments = 1) {
     super();
-    this.parameters = {
-      width: w,
-      height: h,
-      widthSegments: 1,
-      heightSegments: 1,
-    };
-    this.build(
-      [-w / 2, h / 2, 0, w / 2, h / 2, 0, -w / 2, -h / 2, 0, w / 2, -h / 2, 0],
-      [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
-      [0, 1, 1, 1, 0, 0, 1, 0],
-      [0, 2, 1, 2, 3, 1],
-    );
+    this.parameters = { width: w, height: h, widthSegments, heightSegments };
+    const cols = Math.max(1, Math.floor(widthSegments)),
+      rows = Math.max(1, Math.floor(heightSegments));
+    const positions = [],
+      normals = [],
+      uv = [],
+      indices = [];
+    for (let y = 0; y <= rows; y++)
+      for (let x = 0; x <= cols; x++) {
+        const u = x / cols,
+          v = y / rows;
+        positions.push(w * (u - 0.5), h * (0.5 - v), 0);
+        normals.push(0, 0, 1);
+        uv.push(u, 1 - v);
+        if (x < cols && y < rows) {
+          const a = y * (cols + 1) + x,
+            b = a + cols + 1;
+          indices.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+    this.build(positions, normals, uv, indices);
   }
 }
 export class BoxGeometry extends BufferGeometry {

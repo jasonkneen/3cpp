@@ -286,24 +286,91 @@ export class Group extends Object3D {
 }
 export class Camera extends Object3D {
   isCamera = true;
+  copy(source, recursive = true) {
+    super.copy(source, recursive);
+    this.matrixWorldInverse.copy(source.matrixWorldInverse);
+    this.projectionMatrix.copy(source.projectionMatrix);
+    this.projectionMatrixInverse.copy(source.projectionMatrixInverse);
+    for (const key of [
+      "fov",
+      "aspect",
+      "near",
+      "far",
+      "zoom",
+      "filmOffset",
+      "coordinateSystem",
+      "left",
+      "right",
+      "top",
+      "bottom",
+    ])
+      if (key in source) this[key] = source[key];
+    this.view = source.view ? { ...source.view } : null;
+    return this;
+  }
   projectionMatrix = new Matrix4();
+  projectionMatrixInverse = new Matrix4();
   matrixWorldInverse = new Matrix4();
 }
 export class PerspectiveCamera extends Camera {
+  zoom = 1;
+  coordinateSystem = 2000;
+  filmOffset = 0;
+  view = null;
+  getEffectiveFOV() {
+    return (
+      (360 / Math.PI) *
+      Math.atan(Math.tan((this.fov * Math.PI) / 360) / (this.zoom ?? 1))
+    );
+  }
   isPerspectiveCamera = true;
+  clearViewOffset() {
+    if (this.view) this.view.enabled = false;
+    this.updateProjectionMatrix();
+  }
+  setViewOffset(fullWidth, fullHeight, offsetX, offsetY, width, height) {
+    this.aspect = fullWidth / fullHeight;
+    this.view = {
+      enabled: true,
+      fullWidth,
+      fullHeight,
+      offsetX,
+      offsetY,
+      width,
+      height,
+    };
+    this.updateProjectionMatrix();
+  }
   constructor(fov = 50, aspect = 1, near = 0.1, far = 2000) {
     super();
     Object.assign(this, { fov, aspect, near, far });
     this.updateProjectionMatrix();
   }
   updateProjectionMatrix() {
-    mat4.perspective(
+    const height =
+        2 * this.near * Math.tan((this.getEffectiveFOV() * Math.PI) / 360),
+      width = height * this.aspect;
+    let left = -width / 2,
+      top = height / 2,
+      w = width,
+      h = height;
+    const v = this.view;
+    if (v?.enabled) {
+      left += (width * v.offsetX) / v.fullWidth;
+      top -= (height * v.offsetY) / v.fullHeight;
+      w *= v.width / v.fullWidth;
+      h *= v.height / v.fullHeight;
+    }
+    mat4.frustum(
       this.projectionMatrix.elements,
-      (this.fov * Math.PI) / 180,
-      this.aspect,
+      left,
+      left + w,
+      top - h,
+      top,
       this.near,
       this.far,
     );
+    this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
 }
 export class OrthographicCamera extends Camera {
@@ -330,6 +397,7 @@ export class OrthographicCamera extends Camera {
       this.near,
       this.far,
     );
+    this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
 }
 class Light extends Object3D {
@@ -617,6 +685,9 @@ export class Texture extends Events {
   }
 }
 export class DataTexture extends Texture {
+  minFilter = NearestFilter;
+  magFilter = NearestFilter;
+  generateMipmaps = false;
   flipY = false;
   isDataTexture = true;
   constructor(

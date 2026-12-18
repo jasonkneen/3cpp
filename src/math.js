@@ -15,6 +15,39 @@ export const MathUtils = {
   radToDeg: (x) => (x * 180) / Math.PI,
 };
 export class Vector2 {
+  clampLength(min, max) {
+    const length = this.length();
+    return this.multiplyScalar(
+      Math.max(min, Math.min(max, length)) / (length || 1),
+    );
+  }
+  lerp(v, t) {
+    return this.set(this.x + (v.x - this.x) * t, this.y + (v.y - this.y) * t);
+  }
+  divideScalar(n) {
+    return this.multiplyScalar(1 / n);
+  }
+  addScaledVector(v, n) {
+    return this.set(this.x + v.x * n, this.y + v.y * n);
+  }
+  equals(v) {
+    return this.x === v.x && this.y === v.y;
+  }
+  add(v) {
+    return this.set(this.x + v.x, this.y + v.y);
+  }
+  sub(v) {
+    return this.set(this.x - v.x, this.y - v.y);
+  }
+  lengthSq() {
+    return this.x * this.x + this.y * this.y;
+  }
+  dot(v) {
+    return this.x * v.x + this.y * v.y;
+  }
+  fromArray(a, i = 0) {
+    return this.set(a[i], a[i + 1]);
+  }
   copy(v) {
     return this.set(v.x, v.y);
   }
@@ -59,6 +92,36 @@ export class Vector2 {
   }
 }
 export class Vector3 {
+  min(v) {
+    return this.set(
+      Math.min(this.x, v.x),
+      Math.min(this.y, v.y),
+      Math.min(this.z, v.z),
+    );
+  }
+  max(v) {
+    return this.set(
+      Math.max(this.x, v.x),
+      Math.max(this.y, v.y),
+      Math.max(this.z, v.z),
+    );
+  }
+  clampScalar(lo, hi) {
+    return this.set(
+      MathUtils.clamp(this.x, lo, hi),
+      MathUtils.clamp(this.y, lo, hi),
+      MathUtils.clamp(this.z, lo, hi),
+    );
+  }
+  subScalar(n) {
+    return this.addScalar(-n);
+  }
+  setFromColor(c) {
+    return this.set(c.r, c.g, c.b);
+  }
+  round() {
+    return this.set(Math.round(this.x), Math.round(this.y), Math.round(this.z));
+  }
   setX(v) {
     this.x = v;
     return this;
@@ -260,6 +323,9 @@ export class Vector3 {
   }
 }
 export class Quaternion {
+  slerpQuaternions(a, b, t) {
+    return this.copy(a).slerp(b, t);
+  }
   isQuaternion = true;
   fromArray(a, i = 0) {
     return this.set(a[i], a[i + 1], a[i + 2], a[i + 3]);

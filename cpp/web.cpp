@@ -45,7 +45,7 @@ API int activate(int id) {
   current = &it->second;
   return emscripten_webgl_make_context_current(id) == EMSCRIPTEN_RESULT_SUCCESS;
 }
-API int create(const char *selector, int aa, int alpha, int preserve) {
+API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
   EmscriptenWebGLContextAttributes attrs;
   emscripten_webgl_init_context_attributes(&attrs);
   attrs.majorVersion = 2;
@@ -58,6 +58,11 @@ API int create(const char *selector, int aa, int alpha, int preserve) {
     return 0;
   contexts[id].ctx = id;
   activate(id);
+  return id;
+}
+API int create(const char *selector, int aa, int alpha, int preserve) {
+  int id = attachSurface(selector, aa, alpha, preserve);
+  if (!id) return 0;
   glGenBuffers(1, &current->ubo);
   glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
   glBufferData(GL_UNIFORM_BUFFER, sizeof(Draw), nullptr, GL_DYNAMIC_DRAW);
@@ -463,4 +468,107 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
   glDeleteFramebuffers(1, &fb);
   glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
   return ok;
+}
+
+// External pipelines share the current canvas with a host scene graph. Keep
+// attribute, texture and uniform bindings intact between host and native draws.
+API GLuint stageSource(GLenum type, const char *source) {
+  GLuint id = glCreateShader(type);
+  glShaderSource(id, 1, &source, nullptr);
+  glCompileShader(id);
+  return id;
+}
+
+API GLuint linkStages(GLuint vertex, GLuint fragment, int count,
+                      const char *const *outputs) {
+  GLuint program = glCreateProgram();
+  glAttachShader(program, vertex);
+  glAttachShader(program, fragment);
+  if (count)
+    glTransformFeedbackVaryings(program, count, outputs, GL_SEPARATE_ATTRIBS);
+  glLinkProgram(program);
+  return program;
+}
+
+API void submitBound(GLenum mode, GLint first, GLsizei count, GLenum type,
+                     GLsizei instances) {
+  const auto offset = reinterpret_cast<const void *>(uintptr_t(first));
+  if (type) {
+    if (instances)
+      glDrawElementsInstanced(mode, count, type, offset, instances);
+    else
+      glDrawElements(mode, count, type, offset);
+  } else if (instances)
+    glDrawArraysInstanced(mode, first, count, instances);
+  else
+    glDrawArrays(mode, first, count);
+}
+
+API void runFeedback(GLsizei count, int instanced) {
+  glBeginTransformFeedback(GL_POINTS);
+  if (instanced)
+    glDrawArraysInstanced(GL_POINTS, 0, 1, count);
+  else
+    glDrawArrays(GL_POINTS, 0, count);
+  glEndTransformFeedback();
+}
+
+// Static triangle lists. Preserve primitive order and fuse adjacent visible
+// meshlets so a fully visible model still costs a single GL call.
+struct Cluster {
+  float lo[3], hi[3];
+};
+struct ClusterList {
+  std::vector<Cluster> bounds;
+  int vertices;
+};
+API ClusterList *clusterTriangles(const float *p, int count) {
+  auto *list = new ClusterList{{}, count};
+  for (int start = 0; start < count; start += 192) {
+    Cluster box{};
+    for (int a = 0; a < 3; ++a) {
+      box.lo[a] = box.hi[a] = p[start*3+a];
+      for (int i=start+1;i<std::min(count,start+192);++i) {
+        box.lo[a] = std::min(box.lo[a],p[i*3+a]);
+        box.hi[a] = std::max(box.hi[a],p[i*3+a]);
+      }
+    }
+    list->bounds.push_back(box);
+  }
+  return list;
+}
+API void dropClusters(ClusterList *list) { delete list; }
+API int drawClusters(const ClusterList *list, const float *clip, int *stats, int width) {
+  auto draw = [width](int start,int count) {
+    if(width) glDrawElements(GL_TRIANGLES,count,width==4?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,
+                            reinterpret_cast<const void*>(uintptr_t(start)*width));
+    else glDrawArrays(GL_TRIANGLES,start,count);
+  };
+  float planes[6][4];
+  for(int i=0;i<6;++i)
+    for(int j=0;j<4;++j)
+      planes[i][j] = clip[4*j+3]+(i%2?1:-1)*clip[4*j+i/2];
+  int begin=-1, start=0, draws=0;
+  stats[0]=stats[1]=0;
+  for(const auto &box:list->bounds) {
+    bool visible=true;
+    for(const auto &p:planes) {
+      float d=p[3];
+      for(int a=0;a<3;++a)d+=p[a]*(p[a]>=0?box.hi[a]:box.lo[a]);
+      if(d < -0.0001f) {visible=false;break;}
+    }
+    ++stats[0];
+    if(!visible)++stats[1];
+    if(visible && begin<0)begin=start;
+    if(!visible && begin>=0) {
+      draw(begin,start-begin);
+      ++draws;begin=-1;
+    }
+    start+=192;
+  }
+  if(begin>=0) {
+    draw(begin,list->vertices-begin);
+    ++draws;
+  }
+  return draws;
 }
