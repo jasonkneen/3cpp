@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Rusthawk</title>
+<meta name="claude:search" content="Rusthawk is a playable 3D combat flight game in a chunky low-resolution pixel-art style, in the spirit of 1980s home-computer jet simulators. You fly a rust-red interceptor over islands, a canyon, a volcano, an airbase, a refinery and a carrier, shooting bandit jets, barrage balloons and patrol boats with a heat-limited cannon. Overhead, chase and cockpit views, mouse, keyboard and touch controls, synthesised sound.">
+<style>
+html,body{margin:0;height:100%;background:#0a0a14;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+#gl{cursor:crosshair}
+#hud{pointer-events:none}
+#touch{position:fixed;inset:0;pointer-events:none;display:none}
+#touch canvas{position:absolute;left:auto;top:auto;pointer-events:auto;opacity:.82;touch-action:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="touch"></div>
+<script type="module" src="main.js"></script>
+</body></html>
