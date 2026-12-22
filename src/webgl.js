@@ -1,9 +1,9 @@
-// Hands the renderer's work to the C++ engine: cpp/web.cpp in a browser and
-// cpp/metal.hpp in the Mac app, which take the same calls.
+// Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
+// a browser and cpp/metal.hpp in the Mac app, which take the same calls.
 import { open } from "#engine";
 import { NearestFilter, RepeatWrapping } from "./core.js";
 import { drawFloats, mapSlots } from "./materials.js";
-import { copy, heap, run, scene, scratch, wasm } from "./native.js";
+import { native } from "./native.js";
 // Where each part of a draw sits, in words. It matches Call in cpp/web.cpp.
 const at = {
   program: 256,
@@ -42,8 +42,11 @@ function flatten(v, out, offset, size) {
   for (let i = 0, n = Math.min(size, v.length); i < n; i++)
     out[offset + i] = v[i];
 }
-export function connect(canvas, opts) {
-  const { id, alpha } = open(canvas, opts),
+export const connect = (canvas, opts) =>
+  drive(native, open(canvas, opts), canvas);
+// `adopt` gives a texture made elsewhere to the engine.
+export function drive(engine, { id, alpha, adopt }, canvas) {
+  const { wasm, heap, copy, run, scratch, scene } = engine,
     extras = new Map(),
     programs = new Map(),
     adopted = new WeakMap(),
@@ -88,9 +91,7 @@ export function connect(canvas, opts) {
     if (known === undefined) {
       known = adoptedSerial++;
       adopted.set(t, known);
-      const name = wasm.GL.getNewId(wasm.GL.textures);
-      wasm.GL.textures[name] = t;
-      wasm._adoptTexture(known, name, false);
+      wasm._adoptTexture(known, adopt(t), false);
     }
     return known;
   }
@@ -184,7 +185,16 @@ export function connect(canvas, opts) {
     },
     attachment(i, w, h, format, texture, cube) {
       use();
-      if (!wasm._attachment(i, w, h, formats.indexOf(format), cube))
+      if (
+        !wasm._attachment(
+          i,
+          w,
+          h,
+          formats.indexOf(format),
+          cube,
+          sampling(texture),
+        )
+      )
         throw Error("Floating point attachments unavailable");
     },
     makeTarget(i, color, depth, { width, height, depthBuffer, stencilBuffer }) {
@@ -211,18 +221,16 @@ export function connect(canvas, opts) {
       use();
       wasm._area(pass.put(Int32Array.from(box)), scissor);
     },
-    clear(
-      color,
-      depth,
-      renderer,
-      stencil,
-      value = [
+    clear(color, depth, renderer, stencil) {
+      use();
+      wasm._clearFrame(
+        color,
+        depth,
+        stencil,
         ...renderer._clearValue(renderer.clearColor).toArray(),
         renderer.alpha,
-      ],
-    ) {
-      use();
-      wasm._clearFrame(color, depth, stencil, ...value);
+      );
+      wasm._finish();
     },
     reset() {
       use();
@@ -234,12 +242,14 @@ export function connect(canvas, opts) {
       clearCall();
       renderer._applyViewport();
       if (renderer.autoClear || renderer._background)
-        this.clear(
+        wasm._clearFrame(
           renderer.autoClearColor,
           renderer.autoClearDepth,
-          renderer,
           renderer.autoClearStencil,
-          [r, g, b, a],
+          r,
+          g,
+          b,
+          a,
         );
     },
     upload(i, v, ix) {

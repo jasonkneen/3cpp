@@ -1,4 +1,4 @@
-// Render targets, passes, probes and antialiasing, on WebGL and Metal.
+// Render targets, passes, probes and antialiasing, on WebGL, WebGPU and Metal.
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { serve } from "../tools/serve.mjs";
@@ -13,18 +13,17 @@ try {
   browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || "chrome",
   });
-  const run = (name) =>
-    inPage(
-      browser,
-      server,
-      failures,
-      "framebuffer-scenes",
-      name,
-      "WebGLRenderer",
+  const run = async (backend) => {
+    const [targets, edges] = await Promise.all(
+      ["targets", "edges"].map((name) =>
+        inPage(browser, server, failures, "framebuffer-scenes", name, backend),
+      ),
     );
-  const [targets, edges, mac] = await Promise.all([
-    run("targets"),
-    run("edges"),
+    return { targets, edges };
+  };
+  const [webgl, webgpu, mac] = await Promise.all([
+    run("WebGLRenderer"),
+    run("WebGPURenderer"),
     onMac(
       "framebuffer",
       `import * as T from "three";
@@ -38,7 +37,8 @@ import { targets, edges } from "./tests/framebuffer-scenes.js";
     ),
   ]);
   for (const [label, got] of [
-    ["WebGL", { targets, edges }],
+    ["WebGL", webgl],
+    ["WebGPU", webgpu],
     ["Metal", mac],
   ]) {
     if (!got) continue;

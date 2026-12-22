@@ -1,6 +1,7 @@
 // Compiles the browser's shaders for Metal, and finds out where they keep
 // their uniforms.
 #pragma once
+#include "loose.hpp"
 #include <algorithm>
 #include <shaderc/shaderc.hpp>
 #include <spirv_cross/spirv_msl.hpp>
@@ -8,13 +9,6 @@
 #include <unordered_map>
 #include <vector>
 
-// One uniform outside any block, laid out as std140 lays it out.
-struct Member {
-  std::string name;
-  bool whole; // Holds integers rather than floats.
-  unsigned offset, rows, columns, count, column, stride;
-};
-enum class Form { Flat, Solid, Cube, Depth };
 struct Sampled {
   unsigned unit;
   Form shape;

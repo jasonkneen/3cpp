@@ -2,9 +2,8 @@
 // from the same JavaScript and the same shaders. Everything is drawn bottom row
 // first, as WebGL stores it, and turned over when it reaches the window.
 #pragma once
-#include "compile.hpp"
 #define API static
-#include "api.hpp"
+#include "compile.hpp"
 #include "bind.hpp"
 #import <Metal/Metal.h>
 #include <array>
@@ -34,18 +33,6 @@ struct Texture {
 };
 struct Offscreen {
   id<MTLTexture> color = nil, depth = nil;
-};
-struct Param {
-  std::string name;
-  unsigned offset, size;
-};
-// Where one member of the loose block gets its value: from the engine, or from
-// the values a material supplies.
-struct Source {
-  enum { Material, View, Position, Orthographic, Exposure, LogDepth, SunMatrix,
-         SunParams, Probe, Radiance, LocalOn, Tile, Range, Filter, Matrix,
-         Axes } from;
-  unsigned offset;
 };
 struct Program {
   id<MTLFunction> vertex = nil, fragment = nil;
@@ -381,63 +368,20 @@ API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
   const auto units = findUnits(vertex, fragment);
   p.samplers = units.own;
   std::unordered_map<std::string, unsigned> varyings;
-  const struct {
-    const char *name;
-    bool own;
-    decltype(Source::from) from;
-  } known[] = {{"viewMatrix", true, Source::View},
-               {"cameraPosition", true, Source::Position},
-               {"isOrthographic", true, Source::Orthographic},
-               {"toneMappingExposure", true, Source::Exposure},
-               {"logDepthBufFC", true, Source::LogDepth},
-               {"sunMatrix", units.sun, Source::SunMatrix},
-               {"sunParams", units.sun, Source::SunParams},
-               {"probeView", units.probe, Source::View},
-               {"probeParams", units.probe, Source::Probe},
-               {"radianceInfo", units.radiance, Source::Radiance},
-               {"localShadowOn", units.local, Source::LocalOn},
-               {"localShadowTile", units.local, Source::Tile},
-               {"localShadowRange", units.local, Source::Range},
-               {"localShadowFilter", units.local, Source::Filter},
-               {"localShadowMatrix", units.local, Source::Matrix},
-               {"localShadowAxes", units.local, Source::Axes}};
-  unsigned size = 0;
   for (int i = 0; i < 2; ++i) {
     auto &stage = p.stages[i] =
         translate(i ? fragment : vertex, !i, varyings, units.units);
     (i ? p.fragment : p.vertex) =
         [library(stage.source) newFunctionWithName:@"main0"];
     need(i ? p.fragment : p.vertex, "Missing shader entry point");
-    for (const auto &m : stage.members) {
-      const auto engine =
-          std::find_if(std::begin(known), std::end(known),
-                       [&](const auto &k) { return k.own && m.name == k.name; });
-      if (engine != std::end(known)) {
-        p.sources[i].push_back({engine->from, 0});
-        continue;
-      }
-      auto param =
-          std::find_if(p.params.begin(), p.params.end(),
-                       [&](const Param &x) { return x.name == m.name; });
-      if (param == p.params.end()) {
-        p.params.push_back({m.name, size, m.count * m.columns * m.rows});
-        param = p.params.end() - 1;
-        size += param->size;
-      }
-      p.sources[i].push_back({Source::Material, param->offset});
-    }
+    p.sources[i] = findSources(stage.members, units, p.params);
   }
   current->programs[key] = std::move(p);
   return 1;
 }
 API const char *programInputs(unsigned key) {
-  static std::string text;
   const auto &p = current->programs.at(key);
-  text = p.samplers;
-  for (const auto &x : p.params)
-    text += x.name + " " + std::to_string(x.offset) + " " +
-            std::to_string(x.size) + "\n";
-  return text.c_str();
+  return listInputs(p.samplers, p.params);
 }
 API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
                 unsigned ni) {
@@ -489,25 +433,16 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
        MTLPixelFormatRGBA32Float, MTLPixelFormatRGBA32Float}};
   const unsigned width = 1u << kind, layers = std::max(1, d);
   std::vector<char> padded;
-  if (channels == 3) {
-    // Metal has no three-channel formats.
-    const size_t count = size_t(w) * h * layers;
-    const unsigned char one[3][4] = {{255}, {0, 0x3c}, {0, 0, 0x80, 0x3f}};
-    padded.resize(count * 4 * width);
-    for (size_t i = 0; i < count; ++i) {
-      std::memcpy(&padded[i * 4 * width],
-                  static_cast<const char *>(data) + i * 3 * width, 3 * width);
-      std::memcpy(&padded[(i * 4 + 3) * width], one[kind], width);
-    }
-    data = padded.data();
-  }
+  if (channels == 3)
+    data = pad(data, size_t(w) * h * layers, kind, padded);
   const auto made = image(formats[kind][channels - 1], w, h, false,
                           d ? MTLTextureType3D : MTLTextureType2D, layers);
   fillLevel(made, 0, w, h, layers, data, (channels == 3 ? 4 : channels) * width);
   current->textures[id] = {made, how, false};
 }
 // Makes an empty texture to draw into. Its format is an entry in this table.
-API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
+API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
+                    unsigned how) {
   static constexpr MTLPixelFormat formats[] = {
       MTLPixelFormatRGBA8Unorm, MTLPixelFormatRGBA16Float,
       MTLPixelFormatRG11B10Float, MTLPixelFormatDepth32Float,
@@ -515,7 +450,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
   const auto made = image(formats[format], w, h, cube,
                           cube ? MTLTextureTypeCube : MTLTextureType2D);
   blank(made);
-  auto &t = current->textures[id] = {made};
+  auto &t = current->textures[id] = {made, how};
   if (isDepth(made)) {
     t.how = NearMin | NearMag;
     // Depth reads as red alone. Metal would repeat it in green and blue.
@@ -719,45 +654,14 @@ static void setBlock(bool fragment, const void *data, size_t size,
 }
 static void bindLoose(const Call &call, const Program &p) {
   const auto &c = *current;
-  const auto *values = reinterpret_cast<const float *>(&call + 1);
-  const float none[16]{}, on = call.local != 0;
   static std::vector<char> block;
   for (int i = 0; i < 2; ++i) {
     const auto &stage = p.stages[i];
     if (!stage.size)
       continue;
     block.assign(stage.size, 0);
-    for (size_t j = 0; j < stage.members.size(); ++j) {
-      const auto &m = stage.members[j];
-      const auto &s = p.sources[i][j];
-      const float *v = values + s.offset;
-      switch (s.from) {
-      case Source::Material: break;
-      case Source::View: v = c.eye.view; break;
-      case Source::Position: v = c.eye.position; break;
-      case Source::Orthographic: v = &c.eye.orthographic; break;
-      case Source::Exposure: v = &c.eye.exposure; break;
-      case Source::LogDepth: v = &c.eye.logDepth; break;
-      case Source::SunMatrix: v = c.sun.matrix; break;
-      case Source::SunParams: v = call.sun ? c.sun.params : none; break;
-      case Source::Probe: v = call.probe; break;
-      case Source::Radiance: v = call.radiance; break;
-      case Source::LocalOn: v = &on; break;
-      case Source::Tile: v = c.local.tile; break;
-      case Source::Range: v = c.local.range; break;
-      case Source::Filter: v = c.local.filter; break;
-      case Source::Matrix: v = c.local.matrix; break;
-      case Source::Axes: v = c.local.axes; break;
-      }
-      for (unsigned n = 0; n < m.count; ++n)
-        for (unsigned column = 0; column < m.columns; ++column)
-          for (unsigned row = 0; row < m.rows; ++row, ++v) {
-            char *to = &block[m.offset + n * m.stride + column * m.column +
-                              row * 4];
-            const int whole = int(*v);
-            std::memcpy(to, m.whole ? (const void *)&whole : v, 4);
-          }
-    }
+    fillLoose(block.data(), stage.members, p.sources[i], call, c.eye, c.sun,
+              c.local);
     setBlock(i, block.data(), block.size(), LooseData);
   }
 }

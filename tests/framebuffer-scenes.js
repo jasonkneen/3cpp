@@ -1,7 +1,33 @@
 // Render targets, passes and probes, for tests/framebuffer.mjs. Returns pixels
 // for it to check, and throws at anything else that is wrong.
-// Reads the bound target or canvas, and any WebGL error.
+// Reads the bound target or canvas, counting rows from the bottom, and any
+// WebGL error.
 export function reader(r) {
+  if (r.backend.isWebGPUBackend) {
+    const copy = new OffscreenCanvas(1, 1).getContext("2d", {
+      willReadFrequently: true,
+    });
+    return {
+      error: () => 0,
+      async pixel(x, y) {
+        const target = r.getRenderTarget();
+        if (target)
+          return Array.from(
+            await r.readRenderTargetPixelsAsync(
+              target,
+              x,
+              target.height - 1 - y,
+              1,
+              1,
+            ),
+          );
+        const { height } = r.domElement;
+        copy.clearRect(0, 0, 1, 1);
+        copy.drawImage(r.domElement, x, height - 1 - y, 1, 1, 0, 0, 1, 1);
+        return Array.from(copy.getImageData(0, 0, 1, 1).data);
+      },
+    };
+  }
   const gl = r.getContext();
   return {
     error: () => gl?.getError() ?? 0,
@@ -13,15 +39,16 @@ export function reader(r) {
     },
   };
 }
-export async function targets(T) {
-  const r = new T.WebGLRenderer();
+export async function targets(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
   const { pixel, error } = reader(r);
   const target = new T.WebGLRenderTarget(64, 64);
   r.setDrawingBufferSize(32, 32, 2);
   r.setRenderTarget(target);
   r.setClearColor(0xff0000);
   r.clear();
-  const a = pixel(32, 32);
+  const a = await pixel(32, 32);
   r.setRenderTarget(null);
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(50, 1, 0.1, 10);
@@ -39,14 +66,14 @@ export async function targets(T) {
   r.setViewport(0, 0, 32, 32);
   await r.compileAsync(scene, cam);
   r.render(scene, cam);
-  const b = pixel(16, 32),
-    c = pixel(48, 32);
+  const b = await pixel(16, 32),
+    c = await pixel(48, 32);
   target.setSize(12, 12);
   r.setRenderTarget(target);
   r.setClearColor(0x00ff00);
   r.clear();
   r.clearDepth();
-  const d = pixel(4, 4);
+  const d = await pixel(4, 4);
   target.dispose();
   r.resetState();
   const composer = new T.EffectComposer(r);
@@ -62,16 +89,16 @@ export async function targets(T) {
   composer.addPass(new T.RenderPass(new T.Scene(), cam));
   composer.addPass(pass);
   composer.render();
-  const out = pixel(32, 32);
+  const out = await pixel(32, 32);
   const output = new T.OutputPass();
   composer.addPass(output);
   composer.render();
-  const displayed = pixel(32, 32);
+  const displayed = await pixel(32, 32);
   if (displayed[2] !== 255 || displayed[0] !== 0)
     throw Error("Output pass lost the sampled color: " + displayed);
   r.toneMapping = T.ACESFilmicToneMapping;
   composer.render();
-  const mapped = pixel(32, 32);
+  const mapped = await pixel(32, 32);
   if (mapped[2] === 255 || mapped[2] < 100)
     throw Error("ACES output invalid: " + mapped);
   for (let i = 0; i < 65536; i++) {
@@ -107,8 +134,8 @@ export async function targets(T) {
   bloom.render(r, null, hdr);
   pass.renderToScreen = true;
   pass.render(r, null, hdr);
-  const near = pixel(33, 32)[0],
-    far = pixel(62, 32)[0];
+  const near = (await pixel(33, 32))[0],
+    far = (await pixel(62, 32))[0];
   if (error() || near <= far || near > 78)
     throw Error("HDR bloom lost contrast " + JSON.stringify({ near, far }));
   hdr.dispose();
@@ -146,10 +173,10 @@ export async function targets(T) {
   scene.children[0].material = metal;
   r.setClearColor(0);
   r.render(scene, cam);
-  const smooth = pixel(32, 32);
+  const smooth = await pixel(32, 32);
   metal.roughness = 1;
   r.render(scene, cam);
-  const rough = pixel(32, 32);
+  const rough = await pixel(32, 32);
   if (
     error() ||
     smooth[0] < 150 ||
@@ -203,7 +230,7 @@ export async function targets(T) {
         new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map })),
       );
       r.render(sheet, straight);
-      const got = pixel(32, 32);
+      const got = await pixel(32, 32);
       if (want.some((x, i) => Math.abs(x - got[i]) > 2))
         throw Error(`A ${name} target came back as ${got}, not ${want}`);
     }
@@ -213,8 +240,32 @@ export async function targets(T) {
     r.setRenderTarget(null);
     kind.dispose();
   }
+  // A target can be read without smoothing: one red pixel beside a blue one.
+  const pair = new T.WebGLRenderTarget(2, 1);
+  pair.texture.minFilter = pair.texture.magFilter = T.NearestFilter;
+  r.setRenderTarget(pair);
+  r.setClearColor(0x0000ff);
+  r.clear();
+  pair.scissorTest = true;
+  pair.scissor.set(0, 0, 1, 1);
+  r.setRenderTarget(pair);
+  r.setClearColor(0xff0000);
+  r.clear();
+  r.setRenderTarget(null);
+  sheet.clear();
+  sheet.add(
+    new T.Mesh(
+      new T.PlaneGeometry(2, 2),
+      new T.MeshBasicMaterial({ map: pair.texture }),
+    ),
+  );
+  r.render(sheet, straight);
+  const beside = [await pixel(30, 32), await pixel(33, 32)];
+  if (String(beside) !== "255,0,0,255,0,0,255,255")
+    throw Error("A target was smoothed: " + beside);
+  pair.dispose();
   r.render(solid, straight);
-  if (pixel(32, 32)[1] !== 255) throw Error("Drawing stopped");
+  if ((await pixel(32, 32))[1] !== 255) throw Error("Drawing stopped");
   const plane = new T.PlaneGeometry().toNonIndexed();
   const welded = T.mergeVertices(plane);
   if (welded.attributes.position.count !== 4 || welded.index.count !== 6)
@@ -237,33 +288,35 @@ export async function edges(T, backend) {
   scene.add(sheet);
   for (const antialias of [false, true]) {
     const r = new T[backend]({ antialias, preserveDrawingBuffer: true });
+    await r.init?.();
     r.setSize(32, 32);
     const { pixel } = reader(r);
-    const between = () => {
+    const between = async () => {
       r.render(scene, camera);
       let n = 0;
       for (let y = 0; y < 32; y++)
         for (let x = 0; x < 32; x++) {
-          const [level] = pixel(x, y);
+          const [level] = await pixel(x, y);
           n += level > 20 && level < 235;
         }
       return n;
     };
-    const first = between(),
+    const first = await between(),
       target = new T.WebGLRenderTarget(8, 8);
     r.setRenderTarget(target);
     r.render(scene, camera);
     r.setRenderTarget(null);
-    out[antialias ? "smooth" : "stepped"] = [first, between()];
+    out[antialias ? "smooth" : "stepped"] = [first, await between()];
     target.dispose();
     r.dispose();
   }
   for (const alpha of [false, true]) {
     const r = new T[backend]({ alpha, preserveDrawingBuffer: true });
+    await r.init?.();
     r.setSize(8, 8);
     r.setClearColor(0xff0000, 0.5);
     r.clear();
-    out[alpha ? "clear" : "solid"] = reader(r).pixel(4, 4)[3];
+    out[alpha ? "clear" : "solid"] = (await reader(r).pixel(4, 4))[3];
     r.dispose();
   }
   return out;

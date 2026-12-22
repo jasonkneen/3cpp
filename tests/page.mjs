@@ -20,6 +20,14 @@ export async function inPage(browser, server, failures, module, run, backend) {
   );
   const got = await page.evaluate(
     async ({ module, run, backend }) => {
+      // WebGPU reports its errors late, so wait for each device to finish.
+      const devices = [],
+        open = globalThis.GPUAdapter?.prototype.requestDevice;
+      if (open)
+        GPUAdapter.prototype.requestDevice = async function (...args) {
+          devices.push(await open.apply(this, args));
+          return devices.at(-1);
+        };
       const T = await import("/3cpp.js");
       const all = await import("/" + module + ".js");
       const grab = (r, size) => {
@@ -29,7 +37,9 @@ export async function inPage(browser, server, failures, module, run, backend) {
         context.drawImage(r.domElement, 0, 0);
         return Array.from(context.getImageData(0, 0, size, size).data);
       };
-      return all[run](T, backend, grab);
+      const result = await all[run](T, backend, grab);
+      await Promise.all(devices.map((d) => d.queue.onSubmittedWorkDone()));
+      return result;
     },
     { module, run, backend },
   );

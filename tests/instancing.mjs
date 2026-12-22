@@ -1,5 +1,5 @@
 // Copies drawn together must look the same as the same copies drawn as
-// separate meshes, and WebGL and Metal must draw them in one call.
+// separate meshes, in one call.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
@@ -39,7 +39,7 @@ compare(T, "WebGLRenderer", grab).then(report);`,
     }
     console.log(backend, JSON.stringify(life));
     const { calls, triangles, moved, painted, afterDispose, none, gl } = life;
-    if (backend !== "webgpu" && calls !== 1)
+    if (calls !== 1)
       failures.push(backend + " drew 500 copies in " + calls + " calls");
     if (triangles !== 6000) failures.push(backend + " triangles " + triangles);
     if (!moved || !painted) failures.push(backend + " ignored an update");

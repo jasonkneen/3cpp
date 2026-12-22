@@ -491,7 +491,7 @@ layout(std140) uniform Draw {
       .replace(/\btexture2D\b/g, "texture")
       .replace(/\btextureCube\b/g, "texture");
     let body = text.replace(
-      /varying\s+(vec[234]|mat[234]|float)\s+([^;]+);/g,
+      /varying\s+((?:(?:low|medium|high)p\s+)?(?:vec[234]|mat[234]|float))\s+([^;]+);/g,
       (_, type, names) =>
         names
           .split(",")

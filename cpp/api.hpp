@@ -169,9 +169,6 @@ API void replaceItem(unsigned depth, unsigned item, const double *world) {
 API void placeItemCopy(unsigned depth, unsigned item, const double *local) {
   placeCopy(frameAt(depth), item, local);
 }
-API const Placed *placedItem(unsigned depth, int item) {
-  return &placed(frameAt(depth), item);
-}
 API void sortQueue(RenderKey *items, unsigned count) { sortKeys(items, count); }
 
 API int uploadPlanes(unsigned id, unsigned n, const float *position, const float *normal,

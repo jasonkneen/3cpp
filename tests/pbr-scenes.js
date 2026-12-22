@@ -1,7 +1,8 @@
 // Texture maps on a standard material, for tests/pbr.mjs.
 import { reader } from "./framebuffer-scenes.js";
-export async function maps(T) {
-  const r = new T.WebGLRenderer();
+export async function maps(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
   const { pixel, error: fault } = reader(r);
   r.setSize(64, 64);
   const scene = new T.Scene(),
@@ -35,25 +36,25 @@ export async function maps(T) {
     r.render(scene, camera);
     return pixel(40, 32);
   };
-  const placeholder = draw();
+  const placeholder = await draw();
   source.image = texture([255, 0, 0, 255, 0, 255, 0, 255]).image;
   source.needsUpdate = true;
-  const red = draw(),
-    green = pixel(56, 32);
+  const red = await draw(),
+    green = await pixel(56, 32);
   normalMap.image.data.set([255, 128, 128, 255]);
   normalMap.needsUpdate = true;
-  const unlit = draw();
+  const unlit = await draw();
   orm.image.data.set([0, 200, 0, 255]);
   orm.needsUpdate = true;
-  const occluded = draw();
+  const occluded = await draw();
   normalMap.image.data.set([128, 128, 255, 255]);
   normalMap.needsUpdate = true;
   orm.image.data.set([255, 200, 255, 255]);
   orm.needsUpdate = true;
-  const metal = draw();
+  const metal = await draw();
   orm.image.data.set([255, 20, 255, 255]);
   orm.needsUpdate = true;
-  const smooth = draw();
+  const smooth = await draw();
   const error = fault();
   r.dispose();
   return {

@@ -386,16 +386,13 @@ export function makeRenderer(connect) {
         cube = !!t?.isWebGLCubeRenderTarget;
       if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
         throw RangeError("Invalid cube face");
-      if (cube && backend.isWebGPUBackend)
-        throw Error("Cube targets are not on the WebGPU backend yet");
       if (t && !this.targets.has(t)) this._makeTarget(t, cube);
       this.cubeFace = cube ? face : 0;
       this.target = t;
       backend.bindTarget?.(t ? this.targets.get(t).frame : 0, this.cubeFace);
       this._applyViewport();
     }
-    // Gives a target its textures. WebGL also joins them into a framebuffer,
-    // where WebGPU attaches them when a pass begins.
+    // Gives a target its textures and joins them.
     _makeTarget(t, cube) {
       const { backend } = this,
         { width: w, height: h, texture, depthTexture: dt } = t;
@@ -1261,6 +1258,7 @@ export const webgpu = (Base) =>
     }
     async init() {
       await this.backend.init?.();
+      this._applyViewport();
       return this;
     }
     // Three's WebGPU renderer writes extra buffers through an MRT node. 3cpp
@@ -1287,16 +1285,31 @@ export const webgpu = (Base) =>
     async renderAsync(scene, camera) {
       this.render(scene, camera);
     }
+    readRenderTargetPixels() {
+      throw Error("Use readRenderTargetPixelsAsync with WebGPURenderer");
+    }
     // Rows come back top first, counted from the top, as Three's WebGPU
-    // renderer returns them.
+    // renderer returns them. The engine gives them bottom first.
     async readRenderTargetPixelsAsync(target, x, y, width, height) {
-      if (!this.targets.has(target)) this.initRenderTarget(target);
-      return this.backend.read(
-        this.targets.get(target).color,
-        x,
-        y,
-        width,
-        height,
-      );
+      const { target: previous, cubeFace } = this;
+      let reading;
+      this.setRenderTarget(target);
+      try {
+        reading = this.backend.read(
+          x,
+          target.height - y - height,
+          width,
+          height,
+          target.texture.type === HalfFloatType,
+        );
+      } finally {
+        this.setRenderTarget(previous, cubeFace);
+      }
+      const up = await reading,
+        row = 4 * width,
+        out = new up.constructor(up.length);
+      for (let i = 0; i < height; i++)
+        out.set(up.subarray(row * i, row * (i + 1)), row * (height - 1 - i));
+      return out;
     }
   };

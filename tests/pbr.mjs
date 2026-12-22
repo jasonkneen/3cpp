@@ -1,4 +1,4 @@
-// Texture maps on a standard material, on WebGL and Metal.
+// Texture maps on a standard material, on WebGL, WebGPU and Metal.
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { serve } from "../tools/serve.mjs";
@@ -13,25 +13,29 @@ try {
   browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || "chrome",
   });
-  const [webgl, metal] = await Promise.all([
-    inPage(browser, server, failures, "pbr-scenes", "maps", "WebGLRenderer"),
+  const run = (backend) =>
+    inPage(browser, server, failures, "pbr-scenes", "maps", backend);
+  const [webgl, webgpu, metal] = await Promise.all([
+    run("WebGLRenderer"),
+    run("WebGPURenderer"),
     onMac(
       "pbr",
       `import * as T from "three";
 import { maps } from "./tests/pbr-scenes.js";
-maps(T).then(report);`,
+maps(T, "WebGLRenderer").then(report);`,
     ),
   ]);
   check(webgl);
-  if (metal) {
-    check(metal);
+  for (const [backend, got] of Object.entries({ webgpu, metal })) {
+    if (!got) continue;
+    check(got);
     for (const [name, want] of Object.entries(webgl))
       [want]
         .flat()
         .forEach((v, i) =>
           assert.ok(
-            Math.abs([metal[name]].flat()[i] - v) <= 2,
-            `Metal ${name}: ${metal[name]}, WebGL ${want}`,
+            Math.abs([got[name]].flat()[i] - v) <= 2,
+            `${backend} ${name}: ${got[name]}, WebGL ${want}`,
           ),
         );
   }

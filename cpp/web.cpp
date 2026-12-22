@@ -460,7 +460,8 @@ API GLuint textureName(unsigned id) {
 }
 // Makes an empty texture to draw into. Its format is an entry in this table.
 // Fails if the browser can't draw to it.
-API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
+API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
+                    unsigned how) {
   static constexpr struct {
     GLenum stored, format, type;
   } formats[] = {
@@ -480,7 +481,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
   for (int i = 0; i < (cube ? 6 : 1); ++i)
     glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
                  f.stored, w, h, 0, f.format, f.type, nullptr);
-  sample(target, depth ? NearMin | NearMag : 0, GL_LINEAR);
+  sample(target, depth ? NearMin | NearMag : how, GL_LINEAR);
   return true;
 }
 API void cubeMipmaps(unsigned id) {

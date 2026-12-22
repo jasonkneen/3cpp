@@ -17,5 +17,10 @@ export function open(canvas, opts) {
   return {
     id,
     alpha: canvas.getContext("webgl2").getContextAttributes().alpha,
+    adopt(texture) {
+      const name = wasm.GL.getNewId(wasm.GL.textures);
+      wasm.GL.textures[name] = texture;
+      return name;
+    },
   };
 }

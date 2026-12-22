@@ -161,8 +161,6 @@ function scenes(T) {
         return mesh;
       });
       const meddle = (r) => {
-        const gl = r.getContext?.();
-        if (!gl?.useProgram) return;
         const other = new T.Scene(),
           target = new T.WebGLRenderTarget(4, 4);
         other.add(plane(2, 2, basic(0x00ff00)));
@@ -170,6 +168,8 @@ function scenes(T) {
         r.render(other, new T.OrthographicCamera(-1, 1, 1, -1, -1, 1));
         r.setRenderTarget(null);
         target.dispose();
+        const gl = r.getContext?.();
+        if (!gl?.useProgram) return;
         gl.useProgram(null);
         gl.bindVertexArray(null);
         gl.enable(gl.CULL_FACE);
@@ -195,6 +195,66 @@ function scenes(T) {
           after: both(() => {}, meddle),
         },
       };
+    },
+    // Points a quarter of the canvas wide. The second shows where in the point
+    // each pixel is, from its top left corner.
+    points() {
+      const at = (x, material) => {
+        const g = new T.BufferGeometry();
+        g.setAttribute(
+          "position",
+          new T.BufferAttribute(new Float32Array([x, 0.5, 0]), 3),
+        );
+        return new T.Points(g, material);
+      };
+      const scene = new T.Scene();
+      scene.add(
+        at(
+          0.5,
+          new T.PointsMaterial({
+            color: 0xffffff,
+            size: SIZE / 4,
+            sizeAttenuation: false,
+          }),
+        ),
+        at(
+          -0.5,
+          new T.ShaderMaterial({
+            vertexShader: `void main(){gl_PointSize=${SIZE / 4}.;
+gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+            fragmentShader:
+              "void main(){gl_FragColor=vec4(gl_PointCoord,0.,1.);}",
+          }),
+        ),
+      );
+      return single(scene);
+    },
+    // Declarations and calls that need rewriting for some backends.
+    shader() {
+      const map = new T.DataTexture(new Uint8Array(4).fill(255), 1, 1);
+      map.needsUpdate = true;
+      const scene = new T.Scene();
+      scene.add(
+        plane(
+          1,
+          1,
+          new T.ShaderMaterial({
+            uniforms: {
+              level: { value: 2.5 },
+              hue: { value: new T.Vector3(1, 0.5, 0.25) },
+              map: { value: map },
+            },
+            vertexShader: `uniform float level;uniform vec3 hue;varying highp vec2 at[2];varying mat3 turn;varying mediump vec3 paint;
+void main(){at[0]=uv;at[1]=uv.yx;turn=mat3(1.);paint=hue*level;
+gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+            fragmentShader: `uniform float level;uniform sampler2D map;varying highp vec2 at[2];varying mat3 turn;varying mediump vec3 paint;
+vec3 look(const in sampler2D from,const in vec2 where){return texture2D(from,where).rgb;}
+void main(){float whole;float part=modf(level,whole);
+gl_FragColor=vec4(turn*look(map,at[1])*paint/level*part,1.);}`,
+          }),
+        ),
+      );
+      return single(scene);
     },
     blend() {
       const scene = new T.Scene();
@@ -308,6 +368,23 @@ export const expected = {
       ],
     ]),
   ),
+  points: {
+    only: [
+      [0.7, 0.7, white],
+      [0.3, 0.3, white],
+      [0.8, 0.5, black],
+      [0.5, 0.2, black],
+      [-0.375, 0.625, [191, 64, 0], 6],
+      [-0.625, 0.375, [64, 191, 0], 6],
+      [-0.2, 0.5, black],
+    ],
+  },
+  shader: {
+    only: [
+      [0, 0, [128, 64, 32]],
+      [0.8, 0, black],
+    ],
+  },
   blend: {
     only: [
       [0, 0, [128, 0, 128]],

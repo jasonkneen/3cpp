@@ -13,6 +13,7 @@ const files = new Map([
   ["/3cpp-tsl.js", js],
   ["/draco_decoder_gltf.wasm", wasm],
   ["/engine.wasm", wasm],
+  ["/webgpu.wasm", wasm],
   ["/naga.wasm", wasm],
   ["/gl-matrix.LICENSE", text],
   ["/earcut.LICENSE", text],
