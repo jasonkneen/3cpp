@@ -1,4 +1,4 @@
-#include "maths.hpp"
+#include "shapes.hpp"
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <cstddef>
@@ -623,6 +623,18 @@ API unsigned clipKeep(const double *times, const double *values,
 }
 API void clipSample(unsigned id, double time, double *out) {
   sampleClip(id, time, out);
+}
+API void shapeMake(unsigned kind, const double *numbers, unsigned count,
+                   unsigned *sizes) {
+  makeShape(Kind(kind), numbers, count, sizes);
+}
+API unsigned shapeEdges(const double *p, unsigned n, const unsigned *index,
+                        unsigned count, double threshold) {
+  return edges(p, n, index, count, threshold);
+}
+API void shapeTake(float *position, float *normal, float *uv, unsigned *index,
+                   unsigned *groups) {
+  takeShape(position, normal, uv, index, groups);
 }
 API void clipDrop(unsigned id) { dropClip(id); }
 

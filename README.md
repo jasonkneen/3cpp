@@ -7,9 +7,9 @@
 | Browser | JavaScript modules | Emscripten C++ → WebAssembly → WebGL 2 |
 | macOS | JavaScriptCore with a minimal frame and canvas host | Objective-C++ → Metal with SDL3 presentation |
 
-3cpp implements its own scene graph, material classes, transforms and procedural geometry using gl-matrix and earcut. The bare `three` specifier is a compatibility key resolved to `3cpp.js` on the web and the native adapter on macOS. The build rejects upstream Three.js package inputs.
+3cpp implements its own scene graph, material classes and transforms using gl-matrix, and procedural geometry using earcut. The bare `three` specifier is a compatibility key resolved to `3cpp.js` on the web and the native adapter on macOS. The build rejects upstream Three.js package inputs.
 
-The JavaScript adapter traverses the scene, culls objects, sorts draws and caches geometry. C++ owns GPU resources and drawing. Both backends consume [the same vertex and uniform layout](cpp/abi.hpp). WebGL compiles GLSL ES directly. On macOS shaderc compiles GLSL to SPIR-V and SPIRV-Cross generates Metal shading language. Material variants compile on first use and stay cached for the renderer lifetime.
+JavaScript keeps the scene graph and the Three.js interface. C++ culls and sorts, owns GPU resources and drawing, and does the maths for shapes, picking, skinning and animation. [webgpu.js](src/webgpu.js) draws through WebGPU from JavaScript. Both backends consume [the same vertex and uniform layout](cpp/abi.hpp). WebGL compiles GLSL ES directly. On macOS shaderc compiles GLSL to SPIR-V and SPIRV-Cross generates Metal shading language. Material variants compile on first use and stay cached for the renderer lifetime.
 
 ## Run
 
@@ -40,7 +40,7 @@ Run `npm test` after a build, with Google Chrome installed. Each file starts its
 | File | Checks |
 | --- | --- |
 | `parity` | One fixed frame on WebGL against Metal, draw counts, texture updates and disposal |
-| `api` | Geometry, picking and animation on the native build, and that both builds export the same names |
+| `api` | Shapes, picking, skinning and animation against [known answers](tests/maths-cases.js), in Node and in the Mac app, and that both builds export the same names |
 | `backends` | Shadows, skinning, instancing, blending, environment light, glass and post-processing on WebGL and WebGPU, against pixels worked out by hand |
 | `instancing` | Copies in an `InstancedMesh` match separate meshes pixel for pixel, and WebGL draws them in one call |
 | `gltf` | Interleaved, skinned, animated and Draco files, and rejection of broken ones |

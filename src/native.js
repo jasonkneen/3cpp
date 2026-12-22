@@ -56,6 +56,9 @@ const calls = {
   keepClip: ["clipKeep"],
   sampleClip: ["clipSample", 1],
   dropClip: ["clipDrop"],
+  makeShape: ["shapeMake", 1],
+  edges: ["shapeEdges"],
+  takeShape: ["shapeTake", 5],
 };
 for (const [key, [name, outs]] of Object.entries(calls))
   engine[key] = (...args) => run(name, args, outs);

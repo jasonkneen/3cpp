@@ -158,7 +158,97 @@ export function cases(T) {
     Array.from(skin.palette()),
     [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, -1, 0, 1],
   );
+  for (const [name, got] of shapes(T)) is(name, got, SHAPES[name]);
   return out;
+}
+// Taken from the JavaScript builders that the C++ ones replaced.
+const SHAPES = {
+  plane: [30, 120, 0, 88.175, 0.12111111, 1.93333333, 2.77750002],
+  box: [
+    94, 312, 6, 276, 36, 5, 266.29166667, 0.0035461, -0.02836879, 2.9011525,
+  ],
+  rounded: [900, 0, 6, 750, 150, 5, 0.01753966, 0.00140203, 2.99233339],
+  cylinder: [
+    42, 126, 3, 105, 21, 2, 107.9047619, 0.47514815, 0.58933329, 2.8822462,
+  ],
+  cone: [
+    19, 30, 2, 15, 15, 2, 61.23333333, -0.50390325, -0.03605873, 2.75730874,
+  ],
+  lathe: [40, 162, 0, 116.64197531, 1.33752422, 0.08601266, 2.92916671],
+  capsule: [80, 378, 0, 236.1984127, -0.03397472, -0.10968913, 2.94087307],
+  sphere: [48, 168, 0, 140.41071429, -0.33569668, -0.16784834, 2.89702386],
+  torus: [48, 210, 0, 141.95714286, 4.51306945, 0.34484514, 2.97202386],
+  knot: [147, 720, 0, 436.95972222, 0.10631873, -0.03523144, 2.97029479],
+  circle: [7, 15, 0, 12.26666667, 1.64661203, 1.9047619, 2.93825872],
+  ring: [28, 108, 0, 81.22222222, 3.4500319, 1.92857143, 3.7433187],
+  tetrahedron: [48, 0, 0, -0.13967534, -0.13967534, 3.51527444],
+  octahedron: [216, 0, 0, -0.02726517, -0.02726517, 3.13139127],
+  dodecahedron: [108, 0, 0, 0.17037714, 0.0172291, 3.06216289],
+  icosahedron: [240, 0, 0, 0.03852363, 0.03852363, 3.19297468],
+  extrude: [48, 0, 2, 18, 30, 1, 5.35416667, 0.24271905, 3.80729167],
+  bevel: [108, 0, 2, 18, 90, 1, 4.36269787, 0.26702693, 4.79629624],
+  tube: [70, 324, 0, 205.83641975, 5.67807136, -0.01424697, 2.9384921],
+  loop: [54, 240, 0, 159.25, 4.04575823, 0.17247893, 2.91435187],
+  edges: [72, 0, 0, 0.02653727],
+};
+// What each shape comes to: its vertices, indices and groups counted, then a
+// weighted mean of every attribute, which moves if any value or its place does.
+export function shapes(T) {
+  const flat = (...pairs) => pairs.map((p) => new T.Vector2(...p)),
+    outline = new T.Shape(flat([0, 0], [2, 0], [2, 1], [1, 1.5], [0, 1])),
+    path = (closed, ...points) =>
+      new T.CatmullRomCurve3(
+        points.map((p) => new T.Vector3(...p)),
+        closed,
+      ),
+    bevel = { bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.2 };
+  const made = {
+    plane: new T.PlaneGeometry(2, 3, 4, 5),
+    box: new T.BoxGeometry(1, 2, 3, 2, 3, 4),
+    rounded: new T.RoundedBoxGeometry(1, 2, 3, 2, 0.2),
+    cylinder: new T.CylinderGeometry(1, 2, 3, 7, 2),
+    cone: new T.ConeGeometry(1, 2, 5),
+    lathe: new T.LatheGeometry(flat([0, 0], [1, 0.2], [0.5, 1], [0, 1.4]), 9),
+    capsule: new T.CapsuleGeometry(0.5, 2, 3, 9),
+    sphere: new T.SphereGeometry(2, 7, 5),
+    torus: new T.TorusGeometry(2, 0.3, 5, 7, 2),
+    knot: new T.TorusKnotGeometry(1, 0.2, 20, 6, 3, 4),
+    circle: new T.CircleGeometry(2, 5, 1, 2),
+    ring: new T.RingGeometry(1, 3, 6, 3, 0.5, 2),
+    tetrahedron: new T.TetrahedronGeometry(1, 1),
+    octahedron: new T.OctahedronGeometry(1, 2),
+    dodecahedron: new T.DodecahedronGeometry(2),
+    icosahedron: new T.IcosahedronGeometry(1, 1),
+    extrude: new T.ExtrudeGeometry(outline, { depth: 2 }),
+    bevel: new T.ExtrudeGeometry(outline, { depth: 1, ...bevel }),
+    tube: new T.TubeGeometry(
+      path(false, [0, 0, 0], [0, 1, 1], [1, 2, 1], [2, 0, 3]),
+      ...[9, 0.3, 6],
+    ),
+    loop: new T.TubeGeometry(
+      path(true, [0, 0, 0], [2, 0, 0], [2, 0, 2], [0, 1, 2]),
+      ...[8, 0.2, 5, true],
+    ),
+    edges: new T.EdgesGeometry(new T.CylinderGeometry(1, 1, 1, 12), 20),
+  };
+  const mean = (values) =>
+    Array.from(values).reduce((a, x, i) => a + x * (1 + (i % 11)), 0) /
+    values.length;
+  return Object.entries(made).map(
+    ([name, { attributes: a, index, groups }]) => [
+      name,
+      [
+        a.position.count,
+        index?.count ?? 0,
+        groups.length,
+        ...groups.slice(-1).flatMap((g) => [g.start, g.count, g.materialIndex]),
+        ...(index ? [mean(index.array)] : []),
+        ...["position", "normal", "uv"].flatMap((k) =>
+          a[k] ? [mean(a[k].array)] : [],
+        ),
+      ],
+    ],
+  );
 }
 // The names of the cases that went wrong, with both values.
 export const wrong = (T) =>

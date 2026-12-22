@@ -1,4 +1,4 @@
-#include "maths.hpp"
+#include "shapes.hpp"
 #include "compile.hpp"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <Metal/Metal.h>
@@ -113,6 +113,21 @@ static NSDictionary *maths() {
     },
     @"sampleClip" : ^(N id, double time, A out) {
       sampleClip(id, time, numbers<double>(out, 0));
+    },
+    @"makeShape" : ^(N kind, A values, N count, A sizes) {
+      makeShape(Kind(kind), numbers<double>(values, count), count,
+                numbers<unsigned>(sizes, 3));
+    },
+    @"edges" : ^N(A p, N n, A index, N count, double threshold) {
+      return edges(numbers<double>(p, 3 * n), n,
+                   numbers<unsigned>(index, count), count, threshold);
+    },
+    @"takeShape" : ^(A position, A normal, A uv, A index, A groups) {
+      takeShape(numbers<float>(position, shape.position.size()),
+                numbers<float>(normal, shape.normal.size()),
+                numbers<float>(uv, shape.uv.size()),
+                numbers<unsigned>(index, shape.index.size()),
+                numbers<unsigned>(groups, shape.groups.size()));
     },
     @"dropClip" : ^(N id) {
       dropClip(id);
