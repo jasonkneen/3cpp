@@ -1,3 +1,4 @@
+import { engine, indices, values } from "./engine.js";
 import {
   ShaderMaterial,
   ShaderLib,
@@ -92,70 +93,42 @@ import {
   UnsignedByteType,
 } from "./core.js";
 
-// Moves packed vertices to their skinned pose, for a backend that does not
-// skin while uploading.
-function pose(vertices, g, palette) {
-  const { skinIndex, skinWeight } = g.attributes;
-  if (skinIndex?.itemSize !== 4 || skinWeight?.itemSize !== 4)
-    throw Error("Invalid joint data");
-  for (let i = 0, at = 0; i < skinIndex.count; i++, at += 11) {
-    const out = [0, 0, 0, 0, 0, 0];
-    for (let k = 0; k < 4; k++) {
-      const weight = skinWeight.getComponent(i, k);
-      if (!weight) continue;
-      const m = skinIndex.getComponent(i, k) * 16;
-      if (m >= palette.length) throw RangeError("Invalid joint index");
-      for (let j = 0; j < 3; j++) {
-        out[j] +=
-          weight *
-          (palette[m + j] * vertices[at] +
-            palette[m + 4 + j] * vertices[at + 1] +
-            palette[m + 8 + j] * vertices[at + 2] +
-            palette[m + 12 + j]);
-        out[3 + j] +=
-          weight *
-          (palette[m + j] * vertices[at + 3] +
-            palette[m + 4 + j] * vertices[at + 4] +
-            palette[m + 8 + j] * vertices[at + 5]);
-      }
-    }
-    vertices.set(out, at);
+// What the engine packs into vertices: each attribute, the indices and, for a
+// skinned mesh, its joints. The order follows Planes in cpp/maths.hpp.
+function planes(g, wire, loop, skin) {
+  const { position, normal, color, uv, lineDistance, skinIndex, skinWeight } =
+    g.attributes;
+  if (!position) throw Error("Missing position attribute");
+  const n = position.count,
+    index = indices(g);
+  const take = (a, size, fill) =>
+    a ? values(a, size, Float32Array, n, fill) : null;
+  let joints = [null, null, null, 0];
+  if (skin) {
+    if ([skinIndex, skinWeight].some((a) => a?.itemSize !== 4 || a.count !== n))
+      throw Error("Invalid joint data");
+    const palette = skin.palette();
+    if (!palette.length) throw Error("Skeleton has no bones");
+    joints = [
+      values(skinIndex, 4, Uint32Array),
+      values(skinWeight, 4, Float32Array),
+      palette,
+      palette.length / 16,
+    ];
   }
-}
-function pack(g, wire, loop) {
-  const { position: p, normal: n, color: c, uv } = g.attributes;
-  if (!p) throw Error("Missing position attribute");
-  const vertices = new Float32Array(p.count * 11);
-  for (let i = 0; i < p.count; i++) {
-    vertices.set(
-      [
-        p.getX(i),
-        p.getY(i),
-        p.getZ(i),
-        n?.getX(i) ?? 0,
-        n?.getY(i) ?? 0,
-        n?.getZ(i) ?? 1,
-        c?.getX(i) ?? 1,
-        c?.getY(i) ?? 1,
-        c?.getZ(i) ?? 1,
-        g.attributes.lineDistance?.getX(i) ?? uv?.getX(i) ?? 0,
-        uv?.getY(i) ?? 0,
-      ],
-      11 * i,
-    );
-  }
-  const a = g.index
-    ? Uint32Array.from(g.index.array)
-    : Uint32Array.from({ length: p.count }, (_, i) => i);
-  for (const j of a)
-    if (j >= p.count) throw RangeError("Index outside vertex array");
-  if (wire) {
-    const lines = new Uint32Array(Math.floor(a.length / 3) * 6);
-    for (let i = 0; i + 2 < a.length; i += 3)
-      lines.set([a[i], a[i + 1], a[i + 1], a[i + 2], a[i + 2], a[i]], 2 * i);
-    return [vertices, lines];
-  }
-  return [vertices, loop ? new Uint32Array([...a, a[0]]) : a];
+  return [
+    n,
+    take(position, 3),
+    take(normal, 3, [0, 0, 1]),
+    take(color, 3, [1, 1, 1]),
+    take(uv, 2),
+    take(lineDistance, 1),
+    index,
+    index?.length ?? n,
+    !!wire,
+    !!loop,
+    ...joints,
+  ];
 }
 function pixels(t) {
   const { width: w, height: h, data } = t.image;
@@ -1270,27 +1243,21 @@ export function makeRenderer(connect) {
             wire ? "wire" : o.isLineLoop ? "loop" : "solid",
             skin ? Symbol() : version,
             (id) => {
-              const count = backend.uploadPlanes?.(
-                id,
-                g,
-                wire,
-                o.isLineLoop,
-                skin,
-              );
-              if (skin && backend.uploadPlanes && count === undefined)
-                throw Error("Unsupported skin attributes");
-              const uploaded = () => {
-                for (const a of attrs) a?.onUploadCallback?.();
-              };
-              if (count !== undefined) {
-                uploaded();
-                return count;
+              const given = planes(g, wire, o.isLineLoop, skin);
+              let count;
+              if (backend.uploadPlanes)
+                count = backend.uploadPlanes(id, ...given);
+              else {
+                const vertices = new Float32Array(11 * given[0]),
+                  indices = new Uint32Array(2 * given[7] + 1);
+                count = engine.pack(...given, vertices, indices);
+                if (count >= 0)
+                  backend.upload(id, vertices, indices.slice(0, count));
               }
-              const [v, ix] = pack(g, wire, o.isLineLoop);
-              if (skin) pose(v, g, skin.palette());
-              backend.upload(id, v, ix);
-              uploaded();
-              return ix.length;
+              if (count === -2) throw RangeError("Invalid joint index");
+              if (count < 0) throw RangeError("Index outside vertex array");
+              for (const a of attrs) a?.onUploadCallback?.();
+              return count;
             },
           );
           const t =

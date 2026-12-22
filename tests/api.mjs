@@ -9,10 +9,17 @@ import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { build } from "../tools/independent.mjs";
 import { serve } from "../tools/serve.mjs";
+import { engine } from "./engine.mjs";
+import { wrong } from "./maths-cases.js";
 
 // Node cannot import the shader files that src/ pulls in, so bundle first.
 const out = "dist/test/";
-const text = { ".vert": "text", ".frag": "text", ".glsl": "text", ".png": "dataurl" };
+const text = {
+  ".vert": "text",
+  ".frag": "text",
+  ".glsl": "text",
+  ".png": "dataurl",
+};
 await build({
   entryPoints: ["src/metal.js"],
   bundle: true,
@@ -20,7 +27,10 @@ await build({
   format: "esm",
   outfile: out + "metal.mjs",
 });
+// Node has no Metal, so the browser's engine stands in for it here.
+globalThis.__metal = { maths: engine };
 const T = await import("../" + out + "metal.mjs");
+assert.deepEqual(wrong(T), []);
 const v = (...args) => new T.Vector3(...args);
 
 const box = new T.Box3().setFromPoints([v(-1, -1, -1), v(1, 1, 1)]);
@@ -127,11 +137,11 @@ assert.equal(cube.position.x, 4);
 assert.equal(finished, 1);
 
 // Public names only the browser build has. Dropping one breaks its users.
-const browserOnly = `BokehPass Bone CubeCamera DRACOLoader DataUtils
+const browserOnly = `BokehPass CubeCamera DRACOLoader DataUtils
 EffectComposer FXAAShader FullScreenQuad GLTFLoader LineMaterial LineSegments2
 LineSegmentsGeometry OrbitControls OutputPass RenderPass RoomEnvironment
-SMAAPass ShaderPass Skeleton SkinnedMesh TSL TransformControls UniformsUtils
-UnrealBloomPass WebGPURenderer clone mergeVertices`.split(/\s+/);
+SMAAPass ShaderPass TSL TransformControls UniformsUtils
+UnrealBloomPass WebGPURenderer mergeVertices`.split(/\s+/);
 
 const server = serve();
 await once(server, "listening");
@@ -151,21 +161,24 @@ try {
   await page.waitForFunction(
     () => globalThis.demo?.renderer.info.render.frame > 0,
   );
-  const { pixels, missing } = await page.evaluate(async (names) => {
-    const T = await import("/3cpp.js");
-    const { renderer } = demo;
-    renderer.setAnimationLoop(null);
-    const { exercise } = await import("/api-scene.js");
-    const gl = renderer.getContext(),
-      pixels = {};
-    exercise(renderer, (name) => {
-      const data = new Uint8Array(4);
-      gl.readPixels(480, 320, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      if (gl.getError()) throw Error("WebGL error");
-      pixels[name] = Array.from(data);
-    });
-    return { pixels, missing: names.filter((k) => T[k] === undefined) };
-  }, [...Object.keys(T), ...browserOnly]);
+  const { pixels, missing } = await page.evaluate(
+    async (names) => {
+      const T = await import("/3cpp.js");
+      const { renderer } = demo;
+      renderer.setAnimationLoop(null);
+      const { exercise } = await import("/api-scene.js");
+      const gl = renderer.getContext(),
+        pixels = {};
+      exercise(renderer, (name) => {
+        const data = new Uint8Array(4);
+        gl.readPixels(480, 320, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        if (gl.getError()) throw Error("WebGL error");
+        pixels[name] = Array.from(data);
+      });
+      return { pixels, missing: names.filter((k) => T[k] === undefined) };
+    },
+    [...Object.keys(T), ...browserOnly],
+  );
   assert.deepEqual(pixels.custom, [51, 204, 102, 255]);
   assert.equal(pixels.unlit[0], 0);
   assert.ok(pixels.red[0] > 150 && pixels.red[1] === 0);
@@ -181,7 +194,10 @@ try {
       stdin: {
         resolveDir: process.cwd(),
         contents: `import { exercise } from "./tests/api-scene.js";
+import { wrong } from "./tests/maths-cases.js";
+import * as T from "three";
 import { WebGLRenderer } from "three";
+console.log("maths " + JSON.stringify(wrong(T)));
 const renderer = new WebGLRenderer();
 renderer.setSize(16, 16);
 renderer.setAnimationLoop(() => exercise(renderer, (name) => name === globalThis.pose));`,
@@ -205,7 +221,11 @@ renderer.setAnimationLoop(() => exercise(renderer, (name) => name === globalThis
           host + "\nglobalThis.pose=" + JSON.stringify(name) + ";",
         );
         const file = dir + "/frame.ppm";
-        await promisify(execFile)(dir + "/3cpp", ["--test", file]);
+        const { stderr } = await promisify(execFile)(dir + "/3cpp", [
+          "--test",
+          file,
+        ]);
+        assert.match(stderr, /maths \[\]$/m, "Metal " + stderr);
         const at = Buffer.byteLength("P6\n16 16\n255\n") + 3 * (16 * 8 + 8),
           got = [...readFileSync(file).subarray(at, at + 3)];
         assert.ok(

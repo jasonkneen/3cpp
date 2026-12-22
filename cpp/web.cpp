@@ -1,4 +1,4 @@
-#include "scene.hpp"
+#include "maths.hpp"
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <cstddef>
@@ -569,64 +569,62 @@ API const Placed *placedItem(unsigned depth, int item) {
 }
 API void sortQueue(RenderKey *items, unsigned count) { sortKeys(items, count); }
 
-// Pack planar attributes directly in Wasm memory. No per-vertex JS calls.
-API int uploadPlanes(unsigned id, unsigned n, const float *position,
-                     const float *normal, const float *color, const float *uv,
-                     const float *distance, const unsigned *index,
-                     unsigned count, bool wire, bool loop,
-                     const unsigned *joints, const float *weights,
-                     const float *palette, unsigned bones) {
+API int uploadPlanes(unsigned id, unsigned n, const float *position, const float *normal,
+          const float *color, const float *uv, const float *distance,
+          const unsigned *index, unsigned count, bool wire, bool loop,
+          const unsigned *joints, const float *weights, const float *palette,
+          unsigned bones) {
   std::vector<Vertex> vertices(n);
-  for (unsigned i = 0; i < n; ++i) {
-    auto &v = vertices[i];
-    for (unsigned j = 0; j < 3; ++j) {
-      v.xyz[j] = position[3 * i + j];
-      v.normal[j] = normal ? normal[3 * i + j] : j == 2;
-      v.rgb[j] = color ? color[3 * i + j] : 1.f;
-    }
-    if (palette) {
-      float point[3] = {}, direction[3] = {};
-      for (unsigned k = 0; k < 4; ++k) {
-        const unsigned joint = joints[4 * i + k];
-        const float weight = weights[4 * i + k];
-        if (!weight)
-          continue;
-        if (joint >= bones)
-          return -2;
-        const auto *m = palette + 16 * joint;
-        for (unsigned j = 0; j < 3; ++j) {
-          point[j] += weight * (m[j] * v.xyz[0] + m[4 + j] * v.xyz[1] +
-                                m[8 + j] * v.xyz[2] + m[12 + j]);
-          direction[j] +=
-              weight * (m[j] * v.normal[0] + m[4 + j] * v.normal[1] +
-                        m[8 + j] * v.normal[2]);
-        }
-      }
-      std::copy_n(point, 3, v.xyz);
-      std::copy_n(direction, 3, v.normal);
-    }
-    v.uv[0] = distance ? distance[i] : uv ? uv[2 * i] : 0.f;
-    v.uv[1] = uv ? uv[2 * i + 1] : 0.f;
-  }
-  std::vector<unsigned> indices;
-  indices.reserve(wire ? 2 * count : count + 1);
-  for (unsigned i = 0; i < count; ++i) {
-    unsigned a = index ? index[i] : i;
-    if (a >= n)
-      return -1;
-    if (!wire)
-      indices.push_back(a);
-    else if (i % 3 == 2) {
-      unsigned b = index ? index[i - 2] : i - 2,
-               c = index ? index[i - 1] : i - 1;
-      indices.insert(indices.end(), {b, c, c, a, a, b});
-    }
-  }
-  if (loop && !wire && count)
-    indices.push_back(indices.front());
-  upload(id, vertices.data(), n, indices.data(), indices.size());
-  return indices.size();
+  std::vector<unsigned> indices(2 * count + 1);
+  const int size =
+      pack({n, position, normal, color, uv, distance, index, count, wire,
+                  loop, joints, weights, palette, bones},
+           vertices.data(), indices.data());
+  if (size >= 0)
+    upload(id, vertices.data(), n, indices.data(), size);
+  return size;
 }
+API int packPlanes(unsigned n, const float *position, const float *normal,
+          const float *color, const float *uv, const float *distance,
+          const unsigned *index, unsigned count, bool wire, bool loop,
+          const unsigned *joints, const float *weights, const float *palette,
+          unsigned bones, Vertex *vertices, unsigned *indices) {
+  return pack({n, position, normal, color, uv, distance, index, count, wire,
+                  loop, joints, weights, palette, bones},
+              vertices, indices);
+}
+API void measure(const double *p, unsigned n, double *out) {
+  bounds(p, n, out);
+}
+API bool findNormals(const double *p, unsigned n, const unsigned *index,
+                     unsigned count, float *out) {
+  return normals(p, n, index, count, out);
+}
+API void movePoints(const double *p, const double *normal, unsigned n,
+                    const double *m, double *outP, double *outN) {
+  transform(p, normal, n, m, outP, outN);
+}
+API void findPalette(const double *matrices, unsigned n, float *out) {
+  palette(matrices, n, out);
+}
+API bool rayReach(const Target *target, const double *copies, unsigned count) {
+  return reach(*target, copies, count);
+}
+API unsigned rayStrike(const Target *target, const double *copies,
+                       unsigned count, const double *p, unsigned n,
+                       const unsigned *index, unsigned first, unsigned last,
+                       unsigned side) {
+  return strike(*target, copies, count, p, n, index, first, last, side);
+}
+API void rayStruck(Hit *out) { struck(out); }
+API unsigned clipKeep(const double *times, const double *values,
+                      const Track *tracks, unsigned count) {
+  return keepClip(times, values, tracks, count);
+}
+API void clipSample(unsigned id, double time, double *out) {
+  sampleClip(id, time, out);
+}
+API void clipDrop(unsigned id) { dropClip(id); }
 
 API bool attribute(unsigned id, unsigned slot, unsigned width,
                    const float *data, unsigned count, unsigned divisor) {

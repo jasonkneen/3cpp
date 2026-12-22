@@ -1,5 +1,6 @@
 // The C++ engine and typed views of its memory, which move when it grows.
 import createEngine from "../dist/engine.mjs";
+import { engine } from "./engine.js";
 export const wasm = await createEngine();
 let views = {};
 export function heap() {
@@ -19,6 +20,45 @@ export function copy(a) {
   wasm.HEAPU8.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), p);
   return p;
 }
+// Calls the engine with arrays copied in. The last `outs` of them are results,
+// copied back out instead.
+export function run(name, args, outs = 0) {
+  const first = args.length - outs,
+    held = [],
+    results = [];
+  try {
+    const given = args.map((a, i) => {
+      if (!ArrayBuffer.isView(a)) return a ?? 0;
+      const p = i < first ? copy(a) : wasm._malloc(a.byteLength);
+      held.push(p);
+      if (i >= first) results.push([a, p]);
+      return p;
+    });
+    const result = wasm["_" + name](...given);
+    for (const [a, p] of results)
+      new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(
+        wasm.HEAPU8.subarray(p, p + a.byteLength),
+      );
+    return result;
+  } finally {
+    for (const p of held) wasm._free(p);
+  }
+}
+const calls = {
+  bounds: ["measure", 1],
+  normals: ["findNormals", 1],
+  transform: ["movePoints", 2],
+  palette: ["findPalette", 1],
+  pack: ["packPlanes", 2],
+  reach: ["rayReach"],
+  strike: ["rayStrike"],
+  struck: ["rayStruck", 1],
+  keepClip: ["clipKeep"],
+  sampleClip: ["clipSample", 1],
+  dropClip: ["clipDrop"],
+};
+for (const [key, [name, outs]] of Object.entries(calls))
+  engine[key] = (...args) => run(name, args, outs);
 // A buffer that is kept between calls and grows as needed.
 export function scratch() {
   let at = 0,

@@ -1,5 +1,5 @@
-import { quat } from "gl-matrix";
 import { Events } from "./geometry.js";
+import { engine } from "./engine.js";
 import { LoopOnce, LoopRepeat } from "./constants.js";
 
 export class Timer {
@@ -135,32 +135,33 @@ export class PropertyBinding {
     else this.target[this.key] = a[i];
   }
 }
-function sample(track) {
+// How a track's values run between its keys, as numbered in cpp/maths.hpp.
+const kind = (track, width) =>
+  track.interpolation === "STEP"
+    ? 1
+    : width === 4 && track.name.endsWith(".quaternion")
+      ? 2
+      : 0;
+// Some tracks sample themselves, or hold names or switches the engine cannot.
+function sampler(track) {
+  const { times, values } = track;
   if (track.createInterpolant) {
-    const interp = track.createInterpolant();
-    return (t) => interp.evaluate(t);
+    const own = track.createInterpolant();
+    return (t) => own.evaluate(t);
   }
-  const { times, values } = track,
-    n = values.length / times.length;
+  const n = values.length / times.length;
   if (!times.length || !Number.isInteger(n))
     throw Error("Invalid animation track");
+  if (typeof values[0] === "number") return null;
   return (t) => {
-    let i = 0;
-    while (i + 1 < times.length && times[i + 1] <= t) i++;
-    const a = values.slice(i * n, (i + 1) * n);
-    if (
-      track.interpolation === "STEP" ||
-      i === times.length - 1 ||
-      t <= times[i]
-    )
-      return a;
-    const b = values.slice((i + 1) * n, (i + 2) * n),
-      u = (t - times[i]) / (times[i + 1] - times[i]);
-    if (n === 4 && track.name.endsWith(".quaternion"))
-      return quat.slerp([], a, b, u);
-    return Array.from(a, (x, j) => x + (b[j] - x) * u);
+    const i = Math.max(
+      0,
+      times.findLastIndex((time) => time <= t),
+    );
+    return values.slice(i * n, (i + 1) * n);
   };
 }
+const dropped = new FinalizationRegistry((id) => engine.dropClip(id));
 class Action {
   loop = LoopRepeat;
   repetitions = Infinity;
@@ -172,7 +173,7 @@ class Action {
     this.reset();
     this.tracks = clip.tracks.map((t) => ({
       binding: new PropertyBinding(root, t.name),
-      sample: sample(t),
+      sample: sampler(t),
     }));
   }
   getClip() {
@@ -201,18 +202,55 @@ class Action {
   isScheduled() {
     return this.scheduled;
   }
+  // Hands the engine the tracks it samples.
+  _load() {
+    const tracks = this.clip.tracks.filter((_, i) => !this.tracks[i].sample),
+      widths = tracks.map((t) => t.values.length / t.times.length);
+    const joined = (key) =>
+      Float64Array.from(tracks.flatMap((t) => [...t[key]]));
+    this._unload();
+    this.id = engine.keepClip(
+      joined("times"),
+      joined("values"),
+      Uint32Array.from(
+        tracks.flatMap((t, i) => [
+          t.times.length,
+          widths[i],
+          kind(t, widths[i]),
+        ]),
+      ),
+      tracks.length,
+    );
+    dropped.register(this, this.id, this);
+    this.values = new Float64Array(widths.reduce((sum, n) => sum + n, 0));
+    let at = 0;
+    for (const t of this.tracks)
+      if (!t.sample) {
+        t.at = at;
+        at += widths.shift();
+      }
+  }
+  _unload() {
+    if (!this.id) return;
+    dropped.unregister(this);
+    engine.dropClip(this.id);
+    this.id = 0;
+  }
   play() {
-    if (!this.scheduled)
+    if (!this.scheduled) {
+      this._load();
       for (const t of this.tracks) {
         t.rest = [];
         t.binding.getValue(t.rest);
       }
+    }
     this.scheduled = true;
     return this;
   }
   stop() {
     if (this.scheduled) for (const t of this.tracks) t.binding.setValue(t.rest);
     this.scheduled = false;
+    this._unload();
     return this.reset();
   }
   advance(dt) {
@@ -229,7 +267,10 @@ class Action {
         !d || this.loop === LoopOnce || this.cycles >= this.repetitions;
       this.time = finished ? (step < 0 ? 0 : d) : ((this.time % d) + d) % d;
     }
-    for (const t of this.tracks) t.binding.setValue(t.sample(this.time));
+    engine.sampleClip(this.id, this.time, this.values);
+    for (const t of this.tracks)
+      if (t.sample) t.binding.setValue(t.sample(this.time));
+      else t.binding.setValue(this.values, t.at);
     if (finished) {
       if (this.clampWhenFinished) this.paused = true;
       else this.enabled = false;

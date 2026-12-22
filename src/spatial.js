@@ -1,3 +1,4 @@
+import { bounds, engine, indices, values } from "./engine.js";
 import { Vector3 as V, Matrix4 } from "./math.js";
 const axes = ["x", "y", "z"];
 export class Vector4 {
@@ -131,10 +132,9 @@ export class Box3 {
     return this;
   }
   setFromBufferAttribute(a) {
-    this.makeEmpty();
-    const v = new V();
-    for (let i = 0; i < a.count; i++)
-      this.expandByPoint(v.fromBufferAttribute(a, i));
+    const b = bounds(a);
+    this.min.fromArray(b);
+    this.max.fromArray(b, 3);
     return this;
   }
   setFromCenterAndSize(c, s) {
@@ -478,61 +478,55 @@ export class Raycaster {
     return this.intersectObjects([o], recursive, out);
   }
   intersectObjects(objects, recursive = true, out = []) {
+    // The ray, then a world matrix and box for each object: Target in
+    // cpp/maths.hpp.
+    const target = new Float64Array(30);
+    this.ray.origin.toArray(target);
+    this.ray.direction.toArray(target, 3);
+    target[6] = this.near;
+    target[7] = this.far;
     const visit = (o) => {
       if (o.layers.mask & this.layers.mask) {
         if (o.raycast) o.raycast(this, out);
         else if (o.isMesh) {
           const g = o.geometry,
-            p = g.attributes.position,
-            idx = g.index?.array;
-          for (let j = 0; j < (o.isInstancedMesh ? o.count : 1); j++) {
-            const m = o.matrixWorld.clone();
-            if (o.isInstancedMesh) {
-              const instance = new Matrix4();
-              o.getMatrixAt(j, instance);
-              m.multiply(instance);
-            }
-            const ray = this.ray.clone().applyMatrix4(m.clone().invert());
-            if (!g.boundingBox) g.computeBoundingBox();
-            if (!ray.intersectBox(g.boundingBox, new V())) continue;
-            const v = (i) => new V().fromBufferAttribute(p, idx ? idx[i] : i);
-            for (
-              let i = g.drawRange.start;
-              i + 2 <
-              Math.min(
-                idx?.length ?? p.count,
-                g.drawRange.start + g.drawRange.count,
-              );
-              i += 3
-            ) {
-              const a = v(i),
-                b = v(i + 1),
-                c = v(i + 2),
-                side = o.material.side;
-              const hit = ray.intersectTriangle(
-                side === 1 ? c : a,
-                b,
-                side === 1 ? a : c,
-                side !== 2,
-                new V(),
-              );
-              if (!hit) continue;
-              const point = hit.applyMatrix4(m),
-                distance = point.distanceTo(this.ray.origin);
-              if (distance >= this.near && distance <= this.far)
-                out.push({
-                  distance,
-                  point,
-                  object: o,
-                  faceIndex: i / 3,
-                  face: {
-                    normal: Triangle.getNormal(a, b, c, new V()),
-                    a: idx?.[i] ?? i,
-                    b: idx?.[i + 1] ?? i + 1,
-                    c: idx?.[i + 2] ?? i + 2,
-                  },
-                  instanceId: o.isInstancedMesh ? j : undefined,
-                });
+            { position } = g.attributes;
+          if (!g.boundingBox) g.computeBoundingBox();
+          target.set(o.matrixWorld.elements, 8);
+          g.boundingBox.min.toArray(target, 24);
+          g.boundingBox.max.toArray(target, 27);
+          const near = [
+            target,
+            o.isInstancedMesh
+              ? Float64Array.from(o.instanceMatrix.array)
+              : null,
+            o.isInstancedMesh ? o.count : 1,
+          ];
+          // Only then is it worth handing over the triangles.
+          if (engine.reach(...near)) {
+            const index = indices(g),
+              { start, count } = g.drawRange;
+            const n = engine.strike(
+              ...near,
+              values(position, 3, Float64Array),
+              position.count,
+              index,
+              start,
+              Math.min(index?.length ?? position.count, start + count),
+              o.material.side ?? 0,
+            );
+            const hits = new Float64Array(12 * n);
+            if (n) engine.struck(hits);
+            for (let i = 0; i < hits.length; i += 12) {
+              const [a, b, c, faceIndex, copy] = hits.subarray(i + 7, i + 12);
+              out.push({
+                distance: hits[i],
+                point: new V().fromArray(hits, i + 1),
+                object: o,
+                faceIndex,
+                face: { normal: new V().fromArray(hits, i + 4), a, b, c },
+                instanceId: o.isInstancedMesh ? copy : undefined,
+              });
             }
           }
         }

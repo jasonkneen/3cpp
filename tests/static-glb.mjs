@@ -1,3 +1,4 @@
+import "./engine.mjs";
 import assert from "node:assert/strict";
 import { GLTFLoader } from "../src/gltf.js";
 import { Vector3 } from "../src/core.js";

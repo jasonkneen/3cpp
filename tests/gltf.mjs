@@ -1,5 +1,6 @@
 // Builds small GLB files in memory and checks what the loader makes of them
 // against hand-computed values.
+import "./engine.mjs";
 import assert from "node:assert/strict";
 import draco from "draco3dgltf";
 import { GLTFLoader } from "../src/gltf.js";

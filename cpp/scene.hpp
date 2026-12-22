@@ -62,19 +62,23 @@ inline void face(double *m, const double *sprite) {
   for (int i = 0; i < 2; ++i)
     m[12 + i] += (.5 - sprite[2]) * m[i] + (.5 - sprite[3]) * m[4 + i];
 }
+// The inverse transpose, which for a flattened object has no scale.
+inline void normalMatrix(double *out, const double *m) {
+  cross(out, m + 4, m + 8);
+  cross(out + 3, m + 8, m);
+  cross(out + 6, m, m + 4);
+  const double volume = dot(m, out);
+  if (volume)
+    for (int i = 0; i < 9; ++i)
+      out[i] /= volume;
+}
 inline void place(Placed &out, const double *world, const double *view,
                   const double *sprite) {
   double m[16], normal[9], side[3];
   multiply(m, view, world);
   if (sprite[0])
     face(m, sprite);
-  // The inverse transpose, which for a flattened object has no scale.
-  cross(normal, m + 4, m + 8);
-  cross(normal + 3, m + 8, m);
-  cross(normal + 6, m, m + 4);
-  double volume = dot(m, normal);
-  if (volume == 0)
-    volume = 1;
+  normalMatrix(normal, m);
   std::memset(&out, 0, sizeof(out));
   for (int i = 0; i < 16; ++i) {
     out.modelView[i] = m[i];
@@ -82,7 +86,7 @@ inline void place(Placed &out, const double *world, const double *view,
   }
   for (int c = 0; c < 3; ++c)
     for (int r = 0; r < 3; ++r)
-      out.normal[4 * c + r] = normal[3 * c + r] / volume;
+      out.normal[4 * c + r] = normal[3 * c + r];
   out.normal[15] = 1;
   cross(side, world + 4, world + 8);
   out.mirrored = dot(world, side) < 0;

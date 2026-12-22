@@ -1,4 +1,4 @@
-#include "scene.hpp"
+#include "maths.hpp"
 #include "compile.hpp"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <Metal/Metal.h>
@@ -36,9 +36,15 @@ static NSData *bytes(JSValue *a, JSTypedArrayType type) {
 }
 // The contents of a typed array, to read or fill in place.
 template <class T> static T *numbers(JSValue *a, size_t count) {
+  if (a.isNull || a.isUndefined)
+    return nullptr;
   auto ctx = a.context.JSGlobalContextRef;
   check(JSValueGetTypedArrayType(ctx, a.JSValueRef, nullptr) ==
-        kJSTypedArrayTypeFloat64Array);
+        (std::is_same_v<T, unsigned> || std::is_same_v<T, Track>
+             ? kJSTypedArrayTypeUint32Array
+         : std::is_same_v<T, float> || std::is_same_v<T, Vertex>
+             ? kJSTypedArrayTypeFloat32Array
+             : kJSTypedArrayTypeFloat64Array));
   auto obj = JSValueToObject(ctx, a.JSValueRef, nullptr);
   check(JSObjectGetTypedArrayByteOffset(ctx, obj, nullptr) == 0 &&
         JSObjectGetTypedArrayByteLength(ctx, obj, nullptr) >=
@@ -51,6 +57,67 @@ static std::vector<double> matrix(JSValue *a) {
     m.push_back(x.doubleValue);
   check(m.size() == 16);
   return m;
+}
+// What src/engine.js calls. Arrays are read and filled in where they are.
+static NSDictionary *maths() {
+  using A = JSValue *;
+  using N = unsigned;
+  return @{
+    @"bounds" : ^(A p, N n, A out) {
+      bounds(numbers<double>(p, 3 * n), n, numbers<double>(out, 10));
+    },
+    @"normals" : ^bool(A p, N n, A index, N count, A out) {
+      return normals(numbers<double>(p, 3 * n), n,
+                     numbers<unsigned>(index, count), count,
+                     numbers<float>(out, 3 * n));
+    },
+    @"transform" : ^(A p, A normal, N n, A m, A outP, A outN) {
+      transform(numbers<double>(p, 3 * n), numbers<double>(normal, 3 * n), n,
+                numbers<double>(m, 16), numbers<double>(outP, 3 * n),
+                numbers<double>(outN, 3 * n));
+    },
+    @"palette" : ^(A matrices, N n, A out) {
+      palette(numbers<double>(matrices, 32 * (n + 1)), n,
+              numbers<float>(out, 16 * n));
+    },
+    @"pack" : ^int(N n, A position, A normal, A color, A uv, A distance,
+                   A index, N count, bool wire, bool loop, A joints, A weights,
+                   A palette, N bones, A vertices, A indices) {
+      return pack({n, numbers<float>(position, 3 * n),
+                   numbers<float>(normal, 3 * n), numbers<float>(color, 3 * n),
+                   numbers<float>(uv, 2 * n), numbers<float>(distance, n),
+                   numbers<unsigned>(index, count), count, wire, loop,
+                   numbers<unsigned>(joints, 4 * n),
+                   numbers<float>(weights, 4 * n),
+                   numbers<float>(palette, 16 * bones), bones},
+                  numbers<Vertex>(vertices, n),
+                  numbers<unsigned>(indices, 2 * count + 1));
+    },
+    @"reach" : ^bool(A target, A copies, N count) {
+      return reach(*numbers<Target>(target, 1),
+                   numbers<double>(copies, 16 * count), count);
+    },
+    @"strike" : ^N(A target, A copies, N count, A p, N n, A index, N first,
+                   N last, N side) {
+      return strike(*numbers<Target>(target, 1),
+                    numbers<double>(copies, 16 * count), count,
+                    numbers<double>(p, 3 * n), n,
+                    numbers<unsigned>(index, last), first, last, side);
+    },
+    @"struck" : ^(A out) {
+      struck(numbers<Hit>(out, hits.size()));
+    },
+    @"keepClip" : ^N(A times, A values, A tracks, N count) {
+      return keepClip(numbers<double>(times, 0), numbers<double>(values, 0),
+                      numbers<Track>(tracks, count), count);
+    },
+    @"sampleClip" : ^(N id, double time, A out) {
+      sampleClip(id, time, numbers<double>(out, 0));
+    },
+    @"dropClip" : ^(N id) {
+      dropClip(id);
+    }
+  };
 }
 int main(int argc, char **argv) {
   @autoreleasepool {
@@ -137,6 +204,7 @@ int main(int argc, char **argv) {
     js[@"__metal"] = @{
       @"name" : @"Metal",
       @"compile":compile,
+      @"maths" : maths(),
       @"arrange" : ^(unsigned depth, JSValue *items, unsigned count,
                      JSValue *view, JSValue *order) {
         arrange(frameAt(depth), numbers<Item>(items, count), count,

@@ -1,4 +1,5 @@
 import { Object3D, Mesh, Matrix4 } from "./core.js";
+import { engine } from "./engine.js";
 
 export class Bone extends Object3D {
   isBone = true;
@@ -37,15 +38,22 @@ export class SkinnedMesh extends Mesh {
   }
   palette() {
     const { bones, boneInverses } = this.skeleton;
-    const matrices = new Float32Array(bones.length * 16);
+    const n = bones.length,
+      given = new Float64Array(32 * (n + 1)),
+      matrices = new Float32Array(16 * n);
     this.bindMatrixInverse.copy(this.matrixWorld).invert();
-    const m = new Matrix4();
-    for (let i = 0; i < bones.length; i++) {
-      m.multiplyMatrices(this.bindMatrixInverse, bones[i].matrixWorld)
-        .multiply(boneInverses[i])
-        .multiply(this.bindMatrix);
-      matrices.set(m.elements, i * 16);
+    given.set(this.bindMatrixInverse.elements);
+    given.set(this.bindMatrix.elements, 16);
+    // Copied by hand: filling from ordinary arrays is quicker this way.
+    for (let i = 0, at = 32; i < n; i++, at += 32) {
+      const world = bones[i].matrixWorld.elements,
+        inverse = boneInverses[i].elements;
+      for (let j = 0; j < 16; j++) {
+        given[at + j] = world[j];
+        given[at + 16 + j] = inverse[j];
+      }
     }
+    engine.palette(given, n, matrices);
     return matrices;
   }
 }

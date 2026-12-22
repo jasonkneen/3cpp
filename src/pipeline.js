@@ -1,5 +1,4 @@
-import createEngine from "../dist/engine.mjs";
-const wasm = await createEngine();
+import { wasm } from "./native.js";
 
 // Host supplies the scene graph and resource bindings. 3cpp owns shader
 // compilation, linking, feedback dispatch and submission on the same surface.

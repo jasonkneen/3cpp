@@ -1,6 +1,7 @@
 import { Box3, Sphere } from "./spatial.js";
 import earcut from "earcut";
-import { Vector2, Vector3, Matrix3, Matrix4 } from "./math.js";
+import { bounds, engine, indices, values } from "./engine.js";
+import { Vector2, Vector3, Matrix4 } from "./math.js";
 const tau = 2 * Math.PI;
 export class Events {
   #listeners = new Map();
@@ -212,75 +213,59 @@ export class BufferGeometry extends Events {
     return this;
   }
   translate(x, y, z) {
-    const a = this.attributes.position;
-    for (let i = 0; i < a.count; i++)
-      a.setXYZ(i, a.getX(i) + x, a.getY(i) + y, a.getZ(i) + z);
-    a.needsUpdate = true;
-    this.boundingSphere = this.boundingBox = null;
-    return this;
+    return this._move(new Matrix4().makeTranslation(x, y, z), null);
   }
   applyMatrix4(m) {
-    const { position: p, normal: n } = this.attributes;
-    const nm = new Matrix3().getNormalMatrix(m),
-      v = new Vector3();
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i)
-        .applyMatrix4(m)
-        .toArray(p.array, i * 3);
-      if (n)
-        v.fromBufferAttribute(n, i)
-          .applyMatrix3(nm)
-          .normalize()
-          .toArray(n.array, i * 3);
-    }
-    p.needsUpdate = true;
-    if (n) n.needsUpdate = true;
+    return this._move(m, this.attributes.normal);
+  }
+  _move(m, normal) {
+    const { position } = this.attributes,
+      n = position.count,
+      from = [position, normal].map((a) => a && values(a, 3, Float64Array)),
+      to = from.map((a) => a && new Float64Array(a.length));
+    engine.transform(...from, n, Float64Array.from(m.elements), ...to);
+    [position, normal].forEach((a, k) => {
+      if (!a) return;
+      if (!a.data && a.itemSize === 3) a.array.set(to[k]);
+      else
+        for (let i = 0; i < n; i++)
+          a.setXYZ(i, ...to[k].subarray(3 * i, 3 * i + 3));
+      a.needsUpdate = true;
+    });
     this.boundingSphere = this.boundingBox = null;
     return this;
   }
   computeBoundingBox() {
-    let min = new Vector3().setScalar(Infinity),
-      max = new Vector3().setScalar(-Infinity);
-    const p = this.attributes.position;
-    for (let i = 0; i < p.count; i++)
-      for (const [j, k] of ["x", "y", "z"].entries()) {
-        const v = p.getComponent(i, j);
-        min[k] = Math.min(min[k], v);
-        max[k] = Math.max(max[k], v);
-      }
-    this.boundingBox = new Box3(min, max);
+    this._measure();
   }
   computeBoundingSphere() {
-    this.computeBoundingBox();
-    const { min, max } = this.boundingBox,
-      center = min.clone().add(max).multiplyScalar(0.5);
-    let radius = 0;
-    const p = this.attributes.position,
-      v = new Vector3();
-    for (let i = 0; i < p.count; i++)
-      radius = Math.max(radius, v.fromBufferAttribute(p, i).distanceTo(center));
-    this.boundingSphere = new Sphere(center, radius);
+    const b = this._measure();
+    this.boundingSphere = new Sphere(new Vector3().fromArray(b, 6), b[9]);
+  }
+  _measure() {
+    const b = bounds(this.attributes.position);
+    this.boundingBox = new Box3(
+      new Vector3().fromArray(b),
+      new Vector3().fromArray(b, 3),
+    );
+    return b;
   }
   computeVertexNormals() {
-    const p = this.attributes.position,
-      ix = this.index?.array ?? Array.from({ length: p.count }, (_, i) => i),
-      n = new Float32Array(p.count * 3);
-    const v = (i) => new Vector3().fromBufferAttribute(p, i);
-    for (let i = 0; i < ix.length; i += 3) {
-      const a = v(ix[i]),
-        normal = v(ix[i + 1])
-          .sub(a)
-          .cross(v(ix[i + 2]).sub(a));
-      for (let j = i; j < i + 3; j++) {
-        let k = ix[j] * 3;
-        n[k] += normal.x;
-        n[k + 1] += normal.y;
-        n[k + 2] += normal.z;
-      }
-    }
-    for (let i = 0; i < n.length; i += 3)
-      new Vector3().fromArray(n, i).normalize().toArray(n, i);
-    this.setAttribute("normal", new BufferAttribute(n, 3));
+    const { position } = this.attributes,
+      index = indices(this),
+      n = position.count,
+      normals = new Float32Array(3 * n);
+    if (
+      !engine.normals(
+        values(position, 3, Float64Array),
+        n,
+        index,
+        index?.length ?? n,
+        normals,
+      )
+    )
+      throw RangeError("Index outside vertex array");
+    this.setAttribute("normal", new BufferAttribute(normals, 3));
   }
   build(p, n, uv, idx) {
     this.setAttribute("position", new Float32BufferAttribute(p, 3));

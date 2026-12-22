@@ -1,3 +1,4 @@
+import "./engine.mjs";
 import { Sphere } from "../src/spatial.js";
 import assert from "node:assert/strict";
 import {

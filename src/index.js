@@ -1,6 +1,6 @@
 import { NearestFilter, RepeatWrapping } from "./core.js";
 import { drawFloats, mapSlots } from "./materials.js";
-import { copy, heap, scene, scratch, wasm } from "./native.js";
+import { copy, heap, run, scene, scratch, wasm } from "./native.js";
 import { makeRenderer } from "./renderer.js";
 export * from "./core.js";
 export * as TSL from "./tsl.js";
@@ -117,66 +117,7 @@ function web(canvas, opts) {
       wasm._activate(id);
       wasm._lights(pass.put(data), data.byteLength);
     },
-    uploadPlanes(id, g, wire, loop, skin) {
-      const { position, normal, color, uv, lineDistance } = g.attributes;
-      const planes = [position, normal, color, uv, lineDistance];
-      const sizes = [3, 3, 3, 2, 1];
-      if (
-        !position ||
-        !Number.isInteger(position.count) ||
-        planes.some(
-          (a, i) =>
-            a &&
-            (a.itemSize !== sizes[i] ||
-              a.count !== position.count ||
-              a.data ||
-              !(a.array instanceof Float32Array) ||
-              a.array.length !== a.count * a.itemSize),
-        )
-      )
-        return;
-      const indices = g.index ? Uint32Array.from(g.index.array) : null;
-      const pointers = [];
-      try {
-        for (const a of planes) pointers.push(a ? copy(a.array) : 0);
-        pointers.push(indices ? copy(indices) : 0);
-        let bones = 0;
-        if (skin) {
-          const { skinIndex, skinWeight } = g.attributes;
-          for (const a of [skinIndex, skinWeight])
-            if (
-              a?.itemSize !== 4 ||
-              a.count !== position.count ||
-              a.data ||
-              a.array.length !== position.count * 4
-            )
-              throw Error("Invalid joint data");
-          const matrices = skin.palette();
-          bones = matrices.length / 16;
-          if (!bones) throw Error("Skeleton has no bones");
-          pointers.push(copy(Uint32Array.from(skinIndex.array)));
-          pointers.push(copy(Float32Array.from(skinWeight.array)));
-          pointers.push(copy(matrices));
-        }
-        const count = wasm._uploadPlanes(
-          id,
-          position.count,
-          ...pointers.slice(0, 6),
-          indices?.length ?? position.count,
-          !!wire,
-          !!loop,
-          pointers[6] ?? 0,
-          pointers[7] ?? 0,
-          pointers[8] ?? 0,
-          bones,
-        );
-        if (count === -2) throw RangeError("Invalid joint index");
-        if (count < 0) throw RangeError("Index outside vertex array");
-        return count;
-      } finally {
-        for (const ptr of pointers) wasm._free(ptr);
-      }
-    },
+    uploadPlanes: (...args) => run("uploadPlanes", args),
     name: "WebAssembly / WebGL 2",
     activate() {
       wasm._activate(id);
