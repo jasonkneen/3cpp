@@ -170,6 +170,60 @@ try {
     output.dispose();
     pass.dispose();
     composer.dispose();
+    // Every kind of target holds what was drawn and is sampled back.
+    const solid = new T.Scene(),
+      sheet = new T.Scene(),
+      straight = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3);
+    straight.position.z = 2;
+    solid.add(
+      new T.Mesh(
+        new T.PlaneGeometry(2, 2),
+        new T.MeshBasicMaterial({ color: 0x00ffff }),
+      ),
+    );
+    const depth = (type) => {
+      const texture = new T.DepthTexture(16, 16);
+      texture.type = type;
+      return texture;
+    };
+    const kinds = {
+      half: { type: T.HalfFloatType },
+      packed: { type: T.UnsignedInt101111Type, format: T.RGBFormat },
+      stencil: { stencilBuffer: true },
+      bare: { depthBuffer: false },
+      depth24: { depthTexture: depth(T.UnsignedIntType) },
+      depth32: { depthTexture: depth(T.FloatType) },
+    };
+    for (const [name, options] of Object.entries(kinds)) {
+      const kind = new T.WebGLRenderTarget(16, 16, options);
+      r.setRenderTarget(kind);
+      r.render(solid, straight);
+      r.setRenderTarget(null);
+      for (const [map, want] of [
+        [kind.texture, [0, 255, 255]],
+        [kind.depthTexture, [188, 0, 0]],
+      ]) {
+        if (!map) continue;
+        sheet.clear();
+        sheet.add(
+          new T.Mesh(
+            new T.PlaneGeometry(2, 2),
+            new T.MeshBasicMaterial({ map }),
+          ),
+        );
+        r.render(sheet, straight);
+        const got = pixel(32, 32);
+        if (want.some((x, i) => Math.abs(x - got[i]) > 2))
+          throw Error(`A ${name} target came back as ${got}, not ${want}`);
+      }
+      // Losing its texture first must not stop the engine.
+      kind.texture.dispose();
+      r.setRenderTarget(kind);
+      r.setRenderTarget(null);
+      kind.dispose();
+    }
+    r.render(solid, straight);
+    if (pixel(32, 32)[1] !== 255) throw Error("Drawing stopped");
     const plane = new T.PlaneGeometry().toNonIndexed();
     const welded = T.mergeVertices(plane);
     if (welded.attributes.position.count !== 4 || welded.index.count !== 6)

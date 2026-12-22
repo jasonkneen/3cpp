@@ -28,8 +28,8 @@ struct Texture {
 };
 // Textures that draws go to, with a depth buffer if it needs its own.
 struct Offscreen {
-  GLuint frame = 0, buffer = 0;
-  unsigned color = 0;
+  // The cube texture whose faces it draws, if it has one.
+  GLuint frame = 0, buffer = 0, cube = 0;
 };
 // A uniform the engine sets itself, with the value the program last received.
 struct Setting {
@@ -532,6 +532,10 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   sample(target, how, GL_LINEAR);
 }
+API GLuint textureName(unsigned id) {
+  auto it = current->textures.find(id);
+  return it == current->textures.end() ? 0 : it->second.name;
+}
 // Makes an empty texture to draw into. Its format is an entry in this table.
 // Fails if the browser can't draw to it.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
@@ -563,22 +567,14 @@ API void cubeMipmaps(unsigned id) {
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
 }
-static void attach(GLenum point, unsigned texture, int face) {
-  const auto &t = current->textures.at(texture);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, point,
-                         t.target == GL_TEXTURE_CUBE_MAP
-                             ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + face
-                             : t.target,
-                         t.name, 0);
-}
 // Draws go to this target, or to the canvas if there is no such target.
 API void bindTarget(unsigned id, int face) {
   const auto it = current->targets.find(id);
-  const bool found = it != current->targets.end();
-  glBindFramebuffer(GL_FRAMEBUFFER, found ? it->second.frame : 0);
-  if (found &&
-      current->textures.at(it->second.color).target == GL_TEXTURE_CUBE_MAP)
-    attach(GL_COLOR_ATTACHMENT0, it->second.color, face);
+  const Offscreen t = it == current->targets.end() ? Offscreen{} : it->second;
+  glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
+  if (t.cube)
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, 0);
 }
 API void dropTarget(unsigned id) {
   const auto it = current->targets.find(id);
@@ -593,12 +589,19 @@ API void dropTarget(unsigned id) {
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
                     bool buffer, bool stencil) {
   auto &t = current->targets[id];
-  t.color = color;
+  const auto it = current->textures.find(color);
+  if (it == current->textures.end())
+    return false;
   glGenFramebuffers(1, &t.frame);
-  glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
-  attach(GL_COLOR_ATTACHMENT0, color, 0);
+  if (it->second.target == GL_TEXTURE_CUBE_MAP)
+    t.cube = it->second.name;
+  bindTarget(id, 0);
+  if (!t.cube)
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           it->second.name, 0);
   if (depth)
-    attach(GL_DEPTH_ATTACHMENT, depth, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
+                           textureName(depth), 0);
   else if (buffer) {
     glGenRenderbuffers(1, &t.buffer);
     glBindRenderbuffer(GL_RENDERBUFFER, t.buffer);
@@ -652,10 +655,6 @@ API void reset() {
 API void adoptTexture(unsigned id, GLuint name, bool cube) {
   current->textures[id] = {
       name, GLenum(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D), false};
-}
-API GLuint textureName(unsigned id) {
-  auto it = current->textures.find(id);
-  return it == current->textures.end() ? 0 : it->second.name;
 }
 
 API void arrangeItems(unsigned depth, const Item *items, unsigned count,
