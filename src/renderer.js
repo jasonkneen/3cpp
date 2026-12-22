@@ -337,17 +337,14 @@ export function makeRenderer(connect) {
       return this.scissorTest;
     }
     _applyViewport() {
-      if (!this.backend.activate) return;
-      const gl = this.getContext();
-      const target = this.target;
+      const { target } = this;
       const pixels = (v) => v.toArray().map((n) => Math.floor(n * this.ratio));
-      gl.viewport(
-        ...(target ? target.viewport.toArray() : pixels(this.viewport)),
+      this.backend.area?.(
+        target
+          ? [...target.viewport.toArray(), ...target.scissor.toArray()]
+          : [...pixels(this.viewport), ...pixels(this.scissor)],
+        target ? target.scissorTest : this.scissorTest,
       );
-      gl.scissor(...(target ? target.scissor.toArray() : pixels(this.scissor)));
-      if (target ? target.scissorTest : this.scissorTest)
-        gl.enable(gl.SCISSOR_TEST);
-      else gl.disable(gl.SCISSOR_TEST);
     }
     // Whether the bound target holds linear colour. The output target takes
     // display-encoded colour, as the canvas does.
@@ -363,20 +360,8 @@ export function makeRenderer(connect) {
       const c = color.clone();
       return this._linear() ? c : c.convertLinearToSRGB();
     }
-    clear(color = true, depth = true, stencil = true, keepColor = false) {
-      if (this.backend.clear) return this.backend.clear(color, depth, this);
-      const gl = this.getContext();
-      if (color && !keepColor)
-        gl.clearColor(
-          ...this._clearValue(this.clearColor).toArray(),
-          this.alpha,
-        );
-      if (depth) gl.depthMask(true);
-      gl.clear(
-        (color ? gl.COLOR_BUFFER_BIT : 0) |
-          (depth ? gl.DEPTH_BUFFER_BIT : 0) |
-          (stencil ? gl.STENCIL_BUFFER_BIT : 0),
-      );
+    clear(color = true, depth = true, stencil = true) {
+      this.backend.clear(color, depth, this, stencil);
     }
     clearDepth() {
       this.clear(false, true, false);
@@ -385,25 +370,9 @@ export function makeRenderer(connect) {
       this.extensions.get("WEBGL_lose_context")?.loseContext();
     }
     resetState() {
-      const gl = this.getContext();
       this.backend.forget?.();
       this.setRenderTarget(null);
-      gl.bindVertexArray(null);
-      gl.useProgram(null);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.disable(gl.BLEND);
-      gl.disable(gl.CULL_FACE);
-      gl.disable(gl.STENCIL_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.depthMask(true);
-      gl.colorMask(true, true, true, true);
-      gl.blendFuncSeparate(
-        gl.SRC_ALPHA,
-        gl.ONE_MINUS_SRC_ALPHA,
-        gl.ONE,
-        gl.ONE_MINUS_SRC_ALPHA,
-      );
+      this.backend.reset?.();
     }
     getRenderTarget() {
       return this.target;
@@ -412,255 +381,84 @@ export function makeRenderer(connect) {
       return this.cubeFace ?? 0;
     }
     generateCubeMipmaps(t) {
-      const gl = this.getContext();
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.targets.get(t).cube);
-      gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-      gl.texParameteri(
-        gl.TEXTURE_CUBE_MAP,
-        gl.TEXTURE_MIN_FILTER,
-        gl.LINEAR_MIPMAP_LINEAR,
-      );
+      this.backend.cubeMipmaps(this.targets.get(t).color);
     }
     setRenderTarget(t, face = 0) {
-      const cube = !!t?.isWebGLCubeRenderTarget;
+      const { backend } = this,
+        cube = !!t?.isWebGLCubeRenderTarget;
       if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
         throw RangeError("Invalid cube face");
-      if (!this.backend.attachment)
-        throw Error("Offscreen targets require WebGL 2");
-      if (this.backend.isWebGPUBackend) return this._gpuTarget(t, cube, face);
-      const gl = this.getContext();
-      if (t && !this.targets.has(t)) {
-        const { width: w, height: h, texture } = t;
-        const packed =
-          !cube &&
-          texture.format === RGBFormat &&
-          texture.type === UnsignedInt101111Type;
-        if (
-          !t.isWebGLRenderTarget ||
-          t.samples ||
-          (t.depthTexture &&
-            (cube ||
-              t.stencilBuffer ||
-              ![UnsignedIntType, FloatType].includes(t.depthTexture.type))) ||
-          (!packed &&
-            (texture.format !== RGBAFormat ||
-              ![UnsignedByteType, HalfFloatType].includes(texture.type)))
-        )
-          throw Error(
-            "Expected single-sample RGBA target with optional depth renderbuffer",
-          );
-        const half = texture.type === HalfFloatType;
-        if (half && !gl.getExtension("EXT_color_buffer_float"))
-          throw Error("Floating point attachments unavailable");
-        const fbo = gl.createFramebuffer(),
-          depth =
-            t.depthBuffer && !t.depthTexture ? gl.createRenderbuffer() : null;
-        let cubeHandle;
-        const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
-        const free = () => {
-          if (this.target === t) this.setRenderTarget(null);
-          this.resources.get(texture)?.free();
-          if (t.depthTexture) this.resources.get(t.depthTexture)?.free();
-          gl.deleteFramebuffer(fbo);
-          if (depth) gl.deleteRenderbuffer(depth);
-          t.removeEventListener("dispose", free);
-          this.targets.delete(t);
-        };
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        try {
-          const { count: handle } = this._resource(
-            texture,
-            "target",
-            texture.version,
-            (id) =>
-              cube
-                ? this.backend.cubeAttachment(id, w, half)
-                : this.backend.attachment(id, w, h),
-          );
-          if (cube) cubeHandle = handle;
-          if (packed)
-            gl.texImage2D(
-              gl.TEXTURE_2D,
-              0,
-              gl.R11F_G11F_B10F,
-              w,
-              h,
-              0,
-              gl.RGB,
-              gl.UNSIGNED_INT_10F_11F_11F_REV,
-              null,
-            );
-          if (half && !cube)
-            gl.texImage2D(
-              gl.TEXTURE_2D,
-              0,
-              gl.RGBA16F,
-              w,
-              h,
-              0,
-              gl.RGBA,
-              gl.HALF_FLOAT,
-              null,
-            );
-          if (!cube)
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-          gl.framebufferTexture2D(
-            gl.FRAMEBUFFER,
-            gl.COLOR_ATTACHMENT0,
-            cube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + face : gl.TEXTURE_2D,
-            handle,
-            0,
-          );
-          if (t.depthTexture) {
-            const dt = t.depthTexture;
-            dt.isRenderTargetTexture = true;
-            Object.assign(dt.image, { width: w, height: h });
-            const { count: depthHandle } = this._resource(
-              dt,
-              "target",
-              dt.version,
-              (id) => {
-                const handle = this.backend.attachment(id, w, h);
-                const float = dt.type === FloatType;
-                gl.texImage2D(
-                  gl.TEXTURE_2D,
-                  0,
-                  float ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24,
-                  w,
-                  h,
-                  0,
-                  gl.DEPTH_COMPONENT,
-                  float ? gl.FLOAT : gl.UNSIGNED_INT,
-                  null,
-                );
-                gl.texParameteri(
-                  gl.TEXTURE_2D,
-                  gl.TEXTURE_MIN_FILTER,
-                  gl.NEAREST,
-                );
-                gl.texParameteri(
-                  gl.TEXTURE_2D,
-                  gl.TEXTURE_MAG_FILTER,
-                  gl.NEAREST,
-                );
-                return handle;
-              },
-            );
-            gl.framebufferTexture2D(
-              gl.FRAMEBUFFER,
-              gl.DEPTH_ATTACHMENT,
-              gl.TEXTURE_2D,
-              depthHandle,
-              0,
-            );
-          }
-          if (depth) {
-            gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-            gl.renderbufferStorage(
-              gl.RENDERBUFFER,
-              t.stencilBuffer ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24,
-              w,
-              h,
-            );
-            gl.framebufferRenderbuffer(
-              gl.FRAMEBUFFER,
-              t.stencilBuffer
-                ? gl.DEPTH_STENCIL_ATTACHMENT
-                : gl.DEPTH_ATTACHMENT,
-              gl.RENDERBUFFER,
-              depth,
-            );
-            gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-          }
-          if (
-            gl.checkFramebufferStatus(gl.FRAMEBUFFER) !==
-            gl.FRAMEBUFFER_COMPLETE
-          )
-            throw Error("Incomplete framebuffer");
-        } catch (e) {
-          free();
-          gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
-          throw e;
-        }
-        this.targets.set(t, { fbo, free, cube: cubeHandle });
-        t.addEventListener("dispose", free);
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, t ? this.targets.get(t).fbo : null);
-      if (cube)
-        gl.framebufferTexture2D(
-          gl.FRAMEBUFFER,
-          gl.COLOR_ATTACHMENT0,
-          gl.TEXTURE_CUBE_MAP_POSITIVE_X + face,
-          this.targets.get(t).cube,
-          0,
-        );
+      if (!backend.attachment) throw Error("Offscreen targets require WebGL 2");
+      if (cube && backend.isWebGPUBackend)
+        throw Error("Cube targets are not on the WebGPU backend yet");
+      if (t && !this.targets.has(t)) this._makeTarget(t, cube);
       this.cubeFace = cube ? face : 0;
       this.target = t;
+      backend.bindTarget?.(t ? this.targets.get(t).frame : 0, this.cubeFace);
       this._applyViewport();
     }
-    // WebGPU has no framebuffer objects: a target is its textures, and the
-    // backend attaches them when a pass begins.
-    _gpuTarget(t, cube, face) {
-      if (cube) throw Error("Cube targets are not on the WebGPU backend yet");
-      if (t && !this.targets.has(t)) {
-        const { width: w, height: h, texture } = t;
-        const packed =
-          texture.format === RGBFormat &&
-          texture.type === UnsignedInt101111Type;
-        if (
-          !t.isWebGLRenderTarget ||
-          t.samples ||
-          (t.depthTexture &&
-            (t.stencilBuffer ||
-              ![UnsignedIntType, FloatType].includes(t.depthTexture.type))) ||
-          (!packed &&
-            (texture.format !== RGBAFormat ||
-              ![UnsignedByteType, HalfFloatType].includes(texture.type)))
-        )
-          throw Error(
-            "Expected single-sample RGBA target with optional depth renderbuffer",
-          );
-        const free = () => {
-          if (this.target === t) this.setRenderTarget(null);
-          this.resources.get(texture)?.free();
-          if (t.depthTexture) this.resources.get(t.depthTexture)?.free();
-          t.removeEventListener("dispose", free);
-          this.targets.delete(t);
-        };
-        const color = this._resource(texture, "target", texture.version, (id) =>
-          this.backend.attachment(
-            id,
-            w,
-            h,
-            packed
-              ? "rg11b10ufloat"
-              : texture.type === HalfFloatType
-                ? "rgba16float"
-                : "rgba8unorm",
-            texture,
-          ),
+    // Gives a target its textures. WebGL also joins them into a framebuffer,
+    // where WebGPU attaches them when a pass begins.
+    _makeTarget(t, cube) {
+      const { backend } = this,
+        { width: w, height: h, texture, depthTexture: dt } = t;
+      const packed =
+        !cube &&
+        texture.format === RGBFormat &&
+        texture.type === UnsignedInt101111Type;
+      if (
+        !t.isWebGLRenderTarget ||
+        t.samples ||
+        (dt &&
+          (cube ||
+            t.stencilBuffer ||
+            ![UnsignedIntType, FloatType].includes(dt.type))) ||
+        (!packed &&
+          (texture.format !== RGBAFormat ||
+            ![UnsignedByteType, HalfFloatType].includes(texture.type)))
+      )
+        throw Error(
+          "Expected single-sample RGBA target with optional depth renderbuffer",
+        );
+      const frame = this.serial++;
+      const free = () => {
+        if (this.target === t) this.setRenderTarget(null);
+        this.resources.get(texture)?.free();
+        if (dt) this.resources.get(dt)?.free();
+        backend.dropTarget?.(frame);
+        t.removeEventListener("dispose", free);
+        this.targets.delete(t);
+      };
+      const attach = (texture, format) =>
+        this._resource(texture, "target", texture.version, (id) =>
+          backend.attachment(id, w, h, format, texture, cube),
         ).id;
-        const dt = t.depthTexture;
+      try {
+        const color = attach(
+          texture,
+          packed
+            ? "rg11b10ufloat"
+            : texture.type === HalfFloatType
+              ? "rgba16float"
+              : "rgba8unorm",
+        );
+        let depth = null;
         if (dt) {
           dt.isRenderTargetTexture = true;
           Object.assign(dt.image, { width: w, height: h });
+          depth = attach(
+            dt,
+            dt.type === FloatType ? "depth32float" : "depth24plus",
+          );
         }
-        const depth = dt
-          ? this._resource(dt, "target", dt.version, (id) =>
-              this.backend.attachment(
-                id,
-                w,
-                h,
-                dt.type === FloatType ? "depth32float" : "depth24plus",
-                dt,
-              ),
-            ).id
-          : null;
-        this.targets.set(t, { free, color, depth });
-        t.addEventListener("dispose", free);
+        backend.makeTarget?.(frame, color, depth, t);
+        this.targets.set(t, { free, color, depth, frame });
+      } catch (e) {
+        free();
+        this.setRenderTarget(this.target, this.cubeFace);
+        throw e;
       }
-      this.cubeFace = face;
-      this.target = t;
+      t.addEventListener("dispose", free);
     }
     getContext() {
       return this.domElement.getContext("webgl2");

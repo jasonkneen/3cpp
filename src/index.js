@@ -14,6 +14,14 @@ const at = {
   textures: 274,
   values: 292,
 };
+// What a target can hold, in the order cpp/web.cpp lists them.
+const formats = [
+  "rgba8unorm",
+  "rgba16float",
+  "rg11b10ufloat",
+  "depth24plus",
+  "depth32float",
+];
 const KEEP = 0xffffffff,
   NOTHING = 0xfffffffe;
 const sampling = (t) =>
@@ -179,41 +187,65 @@ function web(canvas, opts) {
       f32[p + at.probe + 1] = intensity;
       setTexture(15, texture);
     },
-    cubeAttachment(i, size, half) {
+    attachment(i, w, h, format, texture, cube) {
       wasm._activate(id);
-      wasm._cubeAttachment(i, size, half);
-      return handle(i);
+      if (!wasm._attachment(i, w, h, formats.indexOf(format), cube))
+        throw Error("Floating point attachments unavailable");
     },
-    attachment(i, w, h) {
+    makeTarget(i, color, depth, { width, height, depthBuffer, stencilBuffer }) {
       wasm._activate(id);
-      wasm._texture(i, w, h, 0, false, 0);
-      return handle(i);
+      const sizes = [width, height];
+      if (
+        !wasm._makeTarget(i, color, depth, ...sizes, depthBuffer, stencilBuffer)
+      )
+        throw Error("Incomplete framebuffer");
+    },
+    bindTarget(i, face) {
+      wasm._activate(id);
+      wasm._bindTarget(i, face);
+    },
+    dropTarget(i) {
+      wasm._activate(id);
+      wasm._dropTarget(i);
+    },
+    cubeMipmaps(i) {
+      wasm._activate(id);
+      wasm._cubeMipmaps(i);
+    },
+    area(box, scissor) {
+      wasm._activate(id);
+      wasm._area(pass.put(Int32Array.from(box)), scissor);
+    },
+    clear(
+      color,
+      depth,
+      renderer,
+      stencil,
+      value = [
+        ...renderer._clearValue(renderer.clearColor).toArray(),
+        renderer.alpha,
+      ],
+    ) {
+      wasm._activate(id);
+      wasm._clearFrame(color, depth, stencil, ...value);
+    },
+    reset() {
+      wasm._activate(id);
+      wasm._reset();
     },
     begin(w, h, r, g, b, a, renderer) {
       wasm._activate(id);
       clearPass();
       clearCall();
-      if (
-        !renderer.target &&
-        renderer.autoClear &&
-        renderer.autoClearDepth &&
-        renderer.autoClearColor &&
-        !renderer.scissorTest
-      ) {
-        wasm._begin(w, h, r, g, b, a);
-        renderer._applyViewport();
-        return;
-      }
       renderer._applyViewport();
-      gl.clearColor(r, g, b, a);
       if (renderer.autoClear || renderer._background)
-        renderer.clear(
+        this.clear(
           renderer.autoClearColor,
           renderer.autoClearDepth,
+          renderer,
           renderer.autoClearStencil,
-          true,
+          [r, g, b, a],
         );
-      wasm._forget();
     },
     upload(i, v, ix) {
       const va = copy(v),

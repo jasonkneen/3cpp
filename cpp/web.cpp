@@ -26,6 +26,11 @@ struct Texture {
   GLenum target = GL_TEXTURE_2D;
   bool owned = true;
 };
+// Textures that draws go to, with a depth buffer if it needs its own.
+struct Offscreen {
+  GLuint frame = 0, buffer = 0;
+  unsigned color = 0;
+};
 // A uniform the engine sets itself, with the value the program last received.
 struct Setting {
   GLint location = -1;
@@ -79,6 +84,7 @@ struct Context {
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
+  std::unordered_map<unsigned, Offscreen> targets;
   Eye eye{};
   Sun sun{};
   Local local{};
@@ -448,13 +454,6 @@ static void sendParams(Program &p, const float *values) {
   }
   std::copy_n(values, p.values.size(), p.values.data());
 }
-API void begin(int w, int h, float r, float g, float b, float a) {
-  glViewport(0, 0, w, h);
-  glDepthMask(GL_TRUE);
-  glClearColor(r, g, b, a);
-  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-  forget();
-}
 API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
                 unsigned ni) {
   auto &m = current->meshes[id];
@@ -475,17 +474,6 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * sizeof(unsigned), ix,
                GL_STATIC_DRAW);
-}
-API void cubeAttachment(unsigned id, int size, bool half) {
-  textureAt(id, GL_TEXTURE_CUBE_MAP);
-  for (unsigned i = 0; i < 6; i++)
-    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0,
-                 half ? GL_RGBA16F : GL_RGBA8, size, size, 0, GL_RGBA,
-                 half ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
-  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 enum Sampling : unsigned {
   NearMin = 1,
@@ -543,6 +531,122 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
     glTexImage2D(target, 0, s, w, h, 0, f, type[kind], bytes);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   sample(target, how, GL_LINEAR);
+}
+// Makes an empty texture to draw into. Its format is an entry in this table.
+// Fails if the browser can't draw to it.
+API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
+  static constexpr struct {
+    GLenum stored, format, type;
+  } formats[] = {
+      {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
+      {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT},
+      {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
+      {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
+      {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT}};
+  const auto &f = formats[format];
+  const bool depth = f.format == GL_DEPTH_COMPONENT;
+  if (format && !depth &&
+      !emscripten_webgl_enable_extension(current->ctx,
+                                         "EXT_color_buffer_float"))
+    return false;
+  const GLenum target = cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+  textureAt(id, target);
+  for (int i = 0; i < (cube ? 6 : 1); ++i)
+    glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
+                 f.stored, w, h, 0, f.format, f.type, nullptr);
+  sample(target, depth ? NearMin | NearMag : 0, GL_LINEAR);
+  return true;
+}
+API void cubeMipmaps(unsigned id) {
+  textureAt(id, GL_TEXTURE_CUBE_MAP);
+  glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
+                  GL_LINEAR_MIPMAP_LINEAR);
+}
+static void attach(GLenum point, unsigned texture, int face) {
+  const auto &t = current->textures.at(texture);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, point,
+                         t.target == GL_TEXTURE_CUBE_MAP
+                             ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + face
+                             : t.target,
+                         t.name, 0);
+}
+// Draws go to this target, or to the canvas if there is no such target.
+API void bindTarget(unsigned id, int face) {
+  const auto it = current->targets.find(id);
+  const bool found = it != current->targets.end();
+  glBindFramebuffer(GL_FRAMEBUFFER, found ? it->second.frame : 0);
+  if (found &&
+      current->textures.at(it->second.color).target == GL_TEXTURE_CUBE_MAP)
+    attach(GL_COLOR_ATTACHMENT0, it->second.color, face);
+}
+API void dropTarget(unsigned id) {
+  const auto it = current->targets.find(id);
+  if (it == current->targets.end())
+    return;
+  glDeleteFramebuffers(1, &it->second.frame);
+  glDeleteRenderbuffers(1, &it->second.buffer);
+  current->targets.erase(it);
+}
+// Joins textures into a target. Depth is a texture, a buffer of its own, with
+// or without stencil, or nothing.
+API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
+                    bool buffer, bool stencil) {
+  auto &t = current->targets[id];
+  t.color = color;
+  glGenFramebuffers(1, &t.frame);
+  glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
+  attach(GL_COLOR_ATTACHMENT0, color, 0);
+  if (depth)
+    attach(GL_DEPTH_ATTACHMENT, depth, 0);
+  else if (buffer) {
+    glGenRenderbuffers(1, &t.buffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, t.buffer);
+    glRenderbufferStorage(GL_RENDERBUFFER,
+                          stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24,
+                          w, h);
+    glFramebufferRenderbuffer(
+        GL_FRAMEBUFFER,
+        stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
+        GL_RENDERBUFFER, t.buffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+  }
+  return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+// The viewport, then the scissor box.
+API void area(const int *box, bool scissor) {
+  glViewport(box[0], box[1], box[2], box[3]);
+  glScissor(box[4], box[5], box[6], box[7]);
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
+  else
+    glDisable(GL_SCISSOR_TEST);
+}
+API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
+                    float b, float a) {
+  glClearColor(r, g, b, a);
+  if (depth) {
+    glDepthMask(GL_TRUE);
+    current->state = keep;
+  }
+  glClear((color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0) |
+          (stencil ? GL_STENCIL_BUFFER_BIT : 0));
+}
+// Leaves the context as other code would expect to find it.
+API void reset() {
+  glBindVertexArray(0);
+  glUseProgram(0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glDisable(GL_BLEND);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_STENCIL_TEST);
+  glDepthFunc(GL_LEQUAL);
+  glDepthMask(GL_TRUE);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
+                      GL_ONE_MINUS_SRC_ALPHA);
+  forget();
 }
 // Lets draws sample a texture that belongs to someone else.
 API void adoptTexture(unsigned id, GLuint name, bool cube) {
@@ -921,6 +1025,8 @@ API void destroy(int id) {
     release(current->meshes.begin()->first, 0);
   while (!current->batches.empty())
     dropCopies(current->batches.begin()->first);
+  while (!current->targets.empty())
+    dropTarget(current->targets.begin()->first);
   while (!current->textures.empty())
     release(current->textures.begin()->first, 1);
   glDeleteBuffers(1, &current->ubo);
