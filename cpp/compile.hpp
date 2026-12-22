@@ -99,11 +99,12 @@ translate(std::string source, bool vertex,
     }
   }
   for (const auto &sampler : resources.sampled_images) {
+    // The last unit named for a sampler counts, as when WebGL sets them in turn.
     const auto unit =
-        std::find_if(units.begin(), units.end(),
+        std::find_if(units.rbegin(), units.rend(),
                      [&](const auto &u) { return u.first == sampler.name; });
     // A sampler nobody has given a unit reads the first, as in WebGL.
-    const unsigned at = unit == units.end() ? 0 : unit->second;
+    const unsigned at = unit == units.rend() ? 0 : unit->second;
     if (at > 15)
       throw std::runtime_error("Too many textures: " + sampler.name);
     msl.set_decoration(sampler.id, spv::DecorationBinding, at);
@@ -132,8 +133,10 @@ translate(std::string source, bool vertex,
       next = std::max(next, at + 1);
     const auto &type = msl.get_type(v.type_id);
     varyings[v.name] = next;
-    if (type.columns > 1)
-      varyings[v.name + " last"] = next + type.columns - 1;
+    // Each column of a matrix and each entry of an array takes a location.
+    const unsigned count = type.columns * (type.array.empty() ? 1 : type.array[0]);
+    if (count > 1)
+      varyings[v.name + " last"] = next + count - 1;
     msl.set_decoration(v.id, spv::DecorationLocation, next);
   }
   stage.source = msl.compile();

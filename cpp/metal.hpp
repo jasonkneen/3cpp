@@ -29,6 +29,8 @@ struct Texture {
   id<MTLTexture> data = nil;
   unsigned how = 0;
   bool mips = false;
+  // How a shader sees it, where that is not simply `data`.
+  id<MTLTexture> view = nil;
 };
 struct Offscreen {
   id<MTLTexture> color = nil, depth = nil;
@@ -513,8 +515,21 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube) {
   const auto made = image(formats[format], w, h, cube,
                           cube ? MTLTextureTypeCube : MTLTextureType2D);
   blank(made);
-  current->textures[id] = {made, isDepth(made) ? NearMin | NearMag : 0u,
-                           false};
+  auto &t = current->textures[id] = {made};
+  if (isDepth(made)) {
+    t.how = NearMin | NearMag;
+    // Depth reads as red alone. Metal would repeat it in green and blue.
+    t.view = [made
+        newTextureViewWithPixelFormat:made.pixelFormat
+                          textureType:made.textureType
+                               levels:NSMakeRange(0, 1)
+                               slices:NSMakeRange(0, 1)
+                              swizzle:MTLTextureSwizzleChannelsMake(
+                                          MTLTextureSwizzleRed,
+                                          MTLTextureSwizzleZero,
+                                          MTLTextureSwizzleZero,
+                                          MTLTextureSwizzleOne)];
+  }
   return true;
 }
 API void cubeMipmaps(unsigned id) {
@@ -680,6 +695,8 @@ static void bindTextures(const Call &call, const Program &p) {
           (compare && !isDepth(t.data)))
         t = {empty(shape), 0, false};
       const auto how = sampler(compare ? 0 : t.how, t.mips, compare);
+      if (t.view && !compare)
+        t.data = t.view;
       if (i) {
         [pass setFragmentTexture:t.data atIndex:unit];
         [pass setFragmentSamplerState:how atIndex:unit];
@@ -991,6 +1008,10 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   [blit endEncoding];
   submit(true);
   std::memcpy(out, to.contents, row * h);
+  // A canvas made without alpha is opaque, whatever was drawn.
+  if (!current->target && !current->alpha)
+    for (size_t i = 3; i < row * h; i += 4)
+      static_cast<unsigned char *>(out)[i] = 255;
   return true;
 }
 API void release(unsigned id, bool texture) {

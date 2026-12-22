@@ -261,32 +261,29 @@ globalThis.Image = class Image extends EventTarget {
   width = 0;
   height = 0;
   #src = "";
+  #loaded;
+  // Settles once the picture given to src has been read.
+  async decode() {
+    if (!this.#loaded) throw Error("No picture to decode");
+    await this.#loaded;
+  }
   get src() {
     return this.#src;
   }
   set src(url) {
     this.#src = String(url);
     this.complete = false;
-    fetch(url)
+    this.#loaded = fetch(url)
       .then(async (response) => {
         if (!response.ok) throw Error("HTTP " + response.status);
         return decode(new Uint8Array(await response.arrayBuffer()));
       })
-      .then(
-        (image) => {
-          Object.assign(this, image, { complete: true });
-          this.dispatchEvent(new Event("load"));
-        },
-        (error) => {
-          this.complete = true;
-          this.dispatchEvent(new Event("error", { error }));
-        },
-      )
-      // A mistake in the page's own handler is not a failed load.
-      .catch((error) =>
-        setTimeout(() => {
-          throw error;
-        }),
-      );
+      .then((image) => void Object.assign(this, image));
+    const done = (event) => () => {
+      this.complete = true;
+      // Outside the promise, so a mistake in a handler is reported.
+      setTimeout(() => this.dispatchEvent(new Event(event)));
+    };
+    this.#loaded.then(done("load"), done("error"));
   }
 };

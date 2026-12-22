@@ -1,245 +1,68 @@
+// Render targets, passes, probes and antialiasing, on WebGL and Metal.
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { serve } from "../tools/serve.mjs";
 import { once } from "node:events";
+import { onMac } from "./mac.mjs";
+import { inPage } from "./page.mjs";
 const server = serve();
 await once(server, "listening");
 let browser;
+const failures = [];
 try {
-  browser = await chromium.launch({ channel: "chrome" });
-  const page = await browser.newPage();
-  page.on("console", (m) => {
-    if (m.type() === "error") console.error(m.text().slice(0, 500));
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
   });
-  await page.goto(
-    "http://127.0.0.1:" + server.address().port + "/gl-matrix.LICENSE",
-  );
-  const results = await page.evaluate(async () => {
-    const T = await import("/3cpp.js");
-    const r = new T.WebGLRenderer();
-    const gl = r.getContext();
-    const target = new T.WebGLRenderTarget(64, 64);
-    const pixel = (x, y) => {
-      const buf = new Uint8Array(4);
-      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      return Array.from(buf);
-    };
-    r.setDrawingBufferSize(32, 32, 2);
-    r.setRenderTarget(target);
-    r.setClearColor(0xff0000);
-    r.clear();
-    const a = pixel(32, 32);
-    r.setRenderTarget(null);
-    const scene = new T.Scene(),
-      cam = new T.PerspectiveCamera(50, 1, 0.1, 10);
-    cam.position.z = 2;
-    scene.add(
-      new T.Mesh(
-        new T.PlaneGeometry(2, 2),
-        new T.MeshBasicMaterial({ map: target.texture }),
-      ),
+  const run = (name) =>
+    inPage(
+      browser,
+      server,
+      failures,
+      "framebuffer-scenes",
+      name,
+      "WebGLRenderer",
     );
-    r.setClearColor(0x0000ff);
-    r.clear();
-    r.setScissor(0, 0, 16, 32);
-    r.setScissorTest(true);
-    r.setViewport(0, 0, 32, 32);
-    await r.compileAsync(scene, cam);
-    r.render(scene, cam);
-    const b = pixel(16, 32),
-      c = pixel(48, 32);
-    target.setSize(12, 12);
-    r.setRenderTarget(target);
-    r.setClearColor(0x00ff00);
-    r.clear();
-    r.clearDepth();
-    const d = pixel(4, 4);
-    target.dispose();
-    r.resetState();
-    const composer = new T.EffectComposer(r);
-    const pass = new T.ShaderPass({
-      uniforms: { tDiffuse: { value: null } },
-      vertexShader:
-        "varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader:
-        "uniform sampler2D tDiffuse; varying vec2 vUv; void main(){gl_FragColor=texture2D(tDiffuse,vUv).bgra;}",
-    });
-    r.setScissorTest(false);
-    r.setClearColor(0xff0000);
-    composer.addPass(new T.RenderPass(new T.Scene(), cam));
-    composer.addPass(pass);
-    composer.render();
-    const out = pixel(32, 32);
-    const output = new T.OutputPass();
-    composer.addPass(output);
-    composer.render();
-    const displayed = pixel(32, 32);
-    if (displayed[2] !== 255 || displayed[0] !== 0)
-      throw Error("Output pass lost the sampled color: " + displayed);
-    r.toneMapping = T.ACESFilmicToneMapping;
-    composer.render();
-    const mapped = pixel(32, 32);
-    if (mapped[2] === 255 || mapped[2] < 100)
-      throw Error("ACES output invalid: " + mapped);
-    for (let i = 0; i < 65536; i++) {
-      if ((i & 0x7c00) === 0x7c00) continue;
-      if (T.DataUtils.toHalfFloat(T.DataUtils.fromHalfFloat(i)) !== i)
-        throw Error("Half float mismatch " + i);
-    }
-    const smaa = new T.SMAAPass();
-    await Promise.all([smaa._areaTexture.ready, smaa._searchTexture.ready]);
-    const post = [
-      new T.BokehPass(scene, cam),
-      new T.ShaderPass(T.FXAAShader),
-      smaa,
-    ];
-    scene.children[0].material.map = null;
-    scene.children[0].material.needsUpdate = true;
-    for (const effect of post) composer.addPass(effect);
-    composer.render();
-    if (gl.getError()) throw Error("Postprocessing GL error");
-    for (const effect of post) effect.dispose();
-    // Model a bright planet next to a dark ship in a linear HDR frame.
-    const hdr = new T.WebGLRenderTarget(64, 64, { type: T.HalfFloatType });
-    const bloom = new T.UnrealBloomPass(new T.Vector2(64, 64), 0.3, 0.3, 0.85);
-    r.setRenderTarget(hdr);
-    gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 1]));
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(0, 0, 32, 64);
-    gl.clearBufferfv(gl.COLOR, 0, new Float32Array([500, 500, 500, 1]));
-    gl.disable(gl.SCISSOR_TEST);
-    bloom.render(r, null, hdr);
-    pass.renderToScreen = true;
-    pass.render(r, null, hdr);
-    const near = pixel(33, 32)[0],
-      far = pixel(62, 32)[0];
-    if (gl.getError() || near <= far || near > 78)
-      throw Error("HDR bloom lost contrast " + JSON.stringify({ near, far }));
-    hdr.dispose();
-    bloom.dispose();
-    const gear = scene.children[0];
-    gear.onBeforeRender = () => gear.geometry.setDrawRange(0, 0);
-    gear.onAfterRender = () => gear.geometry.setDrawRange(0, Infinity);
-    r.render(scene, cam);
-    if (gear.geometry.drawRange.count !== Infinity)
-      throw Error("Culled landing gear retained an empty draw range");
-    gear.onBeforeRender = gear.onAfterRender = () => {};
-    const cube = new T.WebGLCubeRenderTarget(16);
-    const probe = new T.CubeCamera(0.1, 100, cube);
-    const room = new T.RoomEnvironment();
-    probe.update(r, room);
-    if (r.getRenderTarget() !== null || gl.getError())
-      throw Error("Cube rendering failed");
-    const pmrem = new T.PMREMGenerator(r);
-    pmrem.compileCubemapShader();
-    for (let face = 0; face < 6; face++) {
-      r.setRenderTarget(cube, face);
-      r.setClearColor(face === 4 ? 0xff0000 : 0x0000ff);
-      r.clear();
-    }
-    r.setRenderTarget(null);
-    const filtered = pmrem.fromCubemap(cube.texture);
-    if (pmrem.fromCubemap(cube.texture, filtered) !== filtered)
-      throw Error("Probe target was replaced");
-    scene.environment = filtered.texture;
-    const metal = new T.MeshStandardMaterial({
-      roughness: 0,
-      metalness: 1,
-      color: 0xffffff,
-    });
-    scene.children[0].material = metal;
-    r.setClearColor(0);
-    r.render(scene, cam);
-    const smooth = pixel(32, 32);
-    metal.roughness = 1;
-    r.render(scene, cam);
-    const rough = pixel(32, 32);
-    if (
-      gl.getError() ||
-      smooth[0] < 150 ||
-      rough[0] >= smooth[0] ||
-      rough[2] <= smooth[2]
-    )
-      throw Error(
-        "Unexpected probe pixels " + JSON.stringify({ smooth, rough }),
-      );
-    pmrem.dispose();
-    filtered.dispose();
-    room.dispose();
-    cube.dispose();
-    output.dispose();
-    pass.dispose();
-    composer.dispose();
-    // Every kind of target holds what was drawn and is sampled back.
-    const solid = new T.Scene(),
-      sheet = new T.Scene(),
-      straight = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3);
-    straight.position.z = 2;
-    solid.add(
-      new T.Mesh(
-        new T.PlaneGeometry(2, 2),
-        new T.MeshBasicMaterial({ color: 0x00ffff }),
-      ),
-    );
-    const depth = (type) => {
-      const texture = new T.DepthTexture(16, 16);
-      texture.type = type;
-      return texture;
-    };
-    const kinds = {
-      half: { type: T.HalfFloatType },
-      packed: { type: T.UnsignedInt101111Type, format: T.RGBFormat },
-      stencil: { stencilBuffer: true },
-      bare: { depthBuffer: false },
-      depth24: { depthTexture: depth(T.UnsignedIntType) },
-      depth32: { depthTexture: depth(T.FloatType) },
-    };
-    for (const [name, options] of Object.entries(kinds)) {
-      const kind = new T.WebGLRenderTarget(16, 16, options);
-      r.setRenderTarget(kind);
-      r.render(solid, straight);
-      r.setRenderTarget(null);
-      for (const [map, want] of [
-        [kind.texture, [0, 255, 255]],
-        [kind.depthTexture, [188, 0, 0]],
-      ]) {
-        if (!map) continue;
-        sheet.clear();
-        sheet.add(
-          new T.Mesh(
-            new T.PlaneGeometry(2, 2),
-            new T.MeshBasicMaterial({ map }),
-          ),
-        );
-        r.render(sheet, straight);
-        const got = pixel(32, 32);
-        if (want.some((x, i) => Math.abs(x - got[i]) > 2))
-          throw Error(`A ${name} target came back as ${got}, not ${want}`);
-      }
-      // Losing its texture first must not stop the engine.
-      kind.texture.dispose();
-      r.setRenderTarget(kind);
-      r.setRenderTarget(null);
-      kind.dispose();
-    }
-    r.render(solid, straight);
-    if (pixel(32, 32)[1] !== 255) throw Error("Drawing stopped");
-    const plane = new T.PlaneGeometry().toNonIndexed();
-    const welded = T.mergeVertices(plane);
-    if (welded.attributes.position.count !== 4 || welded.index.count !== 6)
-      throw Error("Vertex welding failed");
-    r.dispose();
-    return [a, b, c, d, out, gl.getError()];
-  });
-  assert.deepEqual(results, [
-    [255, 0, 0, 255],
-    [255, 0, 0, 255],
-    [0, 0, 255, 255],
-    [0, 255, 0, 255],
-    [0, 0, 255, 255],
-    0,
+  const [targets, edges, mac] = await Promise.all([
+    run("targets"),
+    run("edges"),
+    onMac(
+      "framebuffer",
+      `import * as T from "three";
+import { targets, edges } from "./tests/framebuffer-scenes.js";
+(async () => {
+  const out = {};
+  for (const [name, run] of Object.entries({ targets, edges }))
+    out[name] = await run(T, "WebGLRenderer").catch((e) => String(e) + "\\n" + e.stack);
+  report(out);
+})();`,
+    ),
   ]);
+  for (const [label, got] of [
+    ["WebGL", { targets, edges }],
+    ["Metal", mac],
+  ]) {
+    if (!got) continue;
+    console.log(label, JSON.stringify(got.edges));
+    assert.deepEqual(
+      got.targets,
+      [
+        [255, 0, 0, 255],
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        0,
+      ],
+      label,
+    );
+    const { stepped, smooth, solid, clear } = got.edges;
+    assert.deepEqual(stepped, [0, 0], label);
+    assert.ok(smooth[0] > 20 && smooth[1] === smooth[0], label + smooth);
+    assert.equal(solid, 255, label);
+    assert.ok(Math.abs(clear - 128) <= 1, label + clear);
+  }
 } finally {
   await browser?.close();
   server.close();
 }
+assert.deepEqual(failures, []);

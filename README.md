@@ -31,7 +31,7 @@ npm start
 
 Open [the demos](http://127.0.0.1:5830/). Their source is in [examples/demos](examples/demos), listed in [examples/demos.mjs](examples/demos.mjs). To add one, write `examples/demos/<name>.js`, add its entry, run `node tests/demos.mjs --thumbnails` after a build to draw its picture, then build again.
 
-In a second terminal run `npm run desktop` for the Metal window, which shows the parity scene. Press Escape to close it.
+In a second terminal run `npm run desktop` for the Metal window, which shows the parity scene. Press Escape to close it. The first launch after a shader changes waits for macOS to compile it, which can take several seconds; later launches use the system's cache.
 
 ## Test
 
@@ -45,7 +45,8 @@ Run `npm test` after a build, with Google Chrome installed. Each file starts its
 | `instancing` | Copies in an `InstancedMesh` match separate meshes pixel for pixel, and WebGL and Metal draw them in one call |
 | `gltf` | Interleaved, skinned, animated and Draco files, and rejection of broken ones |
 | `controls` | OrbitControls with real mouse input |
-| `framebuffer`, `pbr`, `static-glb`, `math` | Render targets and probes, texture maps, static models, vector maths |
+| `framebuffer`, `pbr` | Render targets, passes, probes, antialiasing and texture maps on WebGL and Metal |
+| `static-glb`, `math` | Static models, vector maths |
 | `demos` | Every demo loads, moves, answers a drag, stays off the network and looks the same in the Mac app |
 | `host` | The Mac app's pictures, models, Draco, timers and input |
 

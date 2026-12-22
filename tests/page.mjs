@@ -9,10 +9,10 @@ export async function inPage(browser, server, failures, module, run, backend) {
     "console",
     (m) => ["error", "warning"].includes(m.type()) && said.add(m.text()),
   );
-  await page.route("**/" + module + ".js", (route) =>
+  await page.route("**/*-scenes.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      path: resolve("tests/" + module + ".js"),
+      path: resolve("tests" + new URL(route.request().url()).pathname),
     }),
   );
   await page.goto(
