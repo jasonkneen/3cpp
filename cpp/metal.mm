@@ -1,4 +1,4 @@
-#include "abi.hpp"
+#include "scene.hpp"
 #include "compile.hpp"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <Metal/Metal.h>
@@ -33,6 +33,24 @@ static NSData *bytes(JSValue *a, JSTypedArrayType type) {
   auto p = JSObjectGetTypedArrayBytesPtr(ctx, obj, nullptr);
   check(p || !len);
   return [NSData dataWithBytes:p length:len];
+}
+// The contents of a typed array, to read or fill in place.
+template <class T> static T *numbers(JSValue *a, size_t count) {
+  auto ctx = a.context.JSGlobalContextRef;
+  check(JSValueGetTypedArrayType(ctx, a.JSValueRef, nullptr) ==
+        kJSTypedArrayTypeFloat64Array);
+  auto obj = JSValueToObject(ctx, a.JSValueRef, nullptr);
+  check(JSObjectGetTypedArrayByteOffset(ctx, obj, nullptr) == 0 &&
+        JSObjectGetTypedArrayByteLength(ctx, obj, nullptr) >=
+            count * sizeof(T));
+  return static_cast<T *>(JSObjectGetTypedArrayBytesPtr(ctx, obj, nullptr));
+}
+static std::vector<double> matrix(JSValue *a) {
+  std::vector<double> m;
+  for (NSNumber *x in a.toArray)
+    m.push_back(x.doubleValue);
+  check(m.size() == 16);
+  return m;
 }
 int main(int argc, char **argv) {
   @autoreleasepool {
@@ -119,6 +137,20 @@ int main(int argc, char **argv) {
     js[@"__metal"] = @{
       @"name" : @"Metal",
       @"compile":compile,
+      @"arrange" : ^(unsigned depth, JSValue *items, unsigned count,
+                     JSValue *view, JSValue *order) {
+        arrange(frameAt(depth), numbers<Item>(items, count), count,
+                *numbers<View>(view, 1), numbers<Order>(order, count));
+      },
+      @"replace" : ^(unsigned depth, unsigned item, JSValue *world) {
+        replace(frameAt(depth), item, matrix(world).data());
+      },
+      @"placeCopy" : ^(unsigned depth, unsigned item, JSValue *local) {
+        placeCopy(frameAt(depth), item, matrix(local).data());
+      },
+      @"sort" : ^(JSValue *keys, unsigned count) {
+        sortKeys(numbers<RenderKey>(keys, count), count);
+      },
       @"begin" : ^(int w, int h, double r, double g, double b, double alpha){
           check(w > 0 && h > 0 && w <= 16384 && h <= 16384 && !enc);
     if (target.width != w || target.height != h) {
@@ -169,8 +201,12 @@ int main(int argc, char **argv) {
  if(t.mipmapLevelCount>1){auto upload=[queue commandBuffer];auto blit=[upload blitCommandEncoder];[blit generateMipmapsForTexture:t];[blit endEncoding];[upload commit];}
  textures[@(i)]=t;
  },
- @"draw":^(unsigned key,unsigned i,unsigned tex,JSValue *v,unsigned flags,unsigned mode,unsigned start,unsigned n){
- auto data=bytes(v,kJSTypedArrayTypeFloat32Array);
+ @"draw":^(unsigned key,unsigned i,unsigned tex,JSValue *v,unsigned flags,unsigned mode,unsigned start,unsigned n,unsigned copies,unsigned batch,unsigned depth,int item){
+ auto data=[NSMutableData dataWithData:bytes(v,kJSTypedArrayTypeFloat32Array)];
+ check(data.length==sizeof(Draw));
+ const auto &at=placed(frameAt(depth),item);
+ fill(*static_cast<Draw*>(data.mutableBytes),at);
+ if(at.mirrored)flags|=Flip;
  id<MTLBuffer> ib=indices[@(i)];
  check(enc&&ib&&textures[@(tex)]&&mode<=Strip&&validRange(start,n,ib.length/4)&&data.length==sizeof(Draw));
  [enc setRenderPipelineState:pipelines[@(2*key+(flags&1))]];[enc setDepthStencilState:depths[(flags>>1)&3]];

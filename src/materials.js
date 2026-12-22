@@ -17,6 +17,9 @@ void main(){
  #include <begin_vertex>
  #include <project_vertex>
 }`;
+// The one place fragments read a draw's own matrix.
+const volumeScale =
+  "vec3 scale=vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));";
 const fragment = `
 #include <common>
 layout(location=0) out vec4 resultColor;
@@ -290,7 +293,7 @@ void main(){
 #ifdef USE_TRANSMISSION
    {
     mat3 toWorld=transpose(mat3(viewMatrix));
-    vec3 scale=vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));
+    ${volumeScale}
     vec3 ray=normalize(toWorld*refract(-V,normal,1./ior))*thickness*scale;
     vec4 clip=projection*vec4(mat3(viewMatrix)*ray-vViewPosition,1.);
     float lod=log2(float(textureSize(transmissionMap,0).x))*rough*clamp(ior*2.-2.,0.,1.);
@@ -338,17 +341,44 @@ const projection = `
  baseUV=vMapUv;`;
 
 export const drawFloats = 256;
-function sources(shader, metal) {
+// How a program receives the copies of an InstancedMesh. Plain meshes have
+// none. Otherwise the draw block holds one copy, or attributes hold them all.
+export const Plain = 0,
+  OneCopy = 1,
+  AllCopies = 2;
+// The block then describes the whole mesh. These names add the copy to it, so
+// the rest of the shader reads the same either way.
+const allCopies = {
+  vertex: `layout(location=11) in mat4 instanceMatrix;
+layout(location=15) in vec3 copyColor;
+flat out vec3 copyTint;
+mat4 copyNormalMatrix(){
+ mat3 m=mat3(instanceMatrix),c=mat3(cross(m[1],m[2]),cross(m[2],m[0]),cross(m[0],m[1]));
+ float volume=dot(m[0],c[0]);
+ return mat4(mat3(meshNormalMatrix)*c/(volume==0.?1.:volume));
+}
+#define modelView (meshModelView*instanceMatrix)
+#define normalMatrix copyNormalMatrix()
+#define modelMatrix (objectToWorld*instanceMatrix)
+#define materialColor vec4(meshColor.rgb*copyColor,meshColor.a)
+`,
+  fragment: `flat in vec3 copyTint;
+#define materialColor vec4(meshColor.rgb*copyTint,meshColor.a)
+`,
+};
+function sources(shader, metal, copies) {
+  const all = copies === AllCopies;
   const header =
     (metal ? "#version 450\n" : "#version 300 es\nprecision highp float;\n") +
     (metal ? "layout(std140,binding=1)" : "layout(std140)") +
     ` uniform Draw {
- mat4 projection,modelView,normalMatrix;
- vec4 materialColor,emission,ambient,sun,direction,fog,options,coating;
- mat4 modelMatrix;
+ mat4 projection,${all ? "meshModelView,meshNormalMatrix" : "modelView,normalMatrix"};
+ vec4 ${all ? "meshColor" : "materialColor"},emission,ambient,sun,direction,fog,options,coating;
+ mat4 ${all ? "objectToWorld" : "modelMatrix"};
  vec4 extra[8];
- ${metal ? "vec4 lights[32];" : "mat4 instanceMatrix,objectToWorld; vec4 reserved[24];"}
-};\n`;
+ ${metal ? "vec4 lights[32];" : all ? "vec4 reserved[32];" : "mat4 instanceMatrix,objectToWorld; vec4 reserved[24];"}
+};\n` +
+    (copies ? "#define USE_INSTANCING\n" : "");
   const attributes = [];
   const varyings = new Map(),
     uniforms = new Map();
@@ -374,14 +404,13 @@ function sources(shader, metal) {
         .replace(/\bvColor\b/g, "vertexTint")
         .replace(/\bNUM_DIR_LIGHTS\b/g, "1")
         .replace(/directionalLights\[0\]\.direction/g, "direction.xyz");
-      if (vert && text.includes("instanceMatrix")) {
-        // The draw transform already folds in the instance. Shader hooks
-        // also need access to the original object and instance separately.
-        text = text
-          .replace(/\bmodelMatrix\b/g, "objectToWorld")
-          .replace(/\bmodelViewMatrix\b/g, "(viewMatrix*objectToWorld)");
-      }
     }
+    // The draw transform already folds in the instance. Shaders that apply it
+    // themselves need the original object and instance separately.
+    if (copies && vert && text.includes("instanceMatrix"))
+      text = text
+        .replace(/\bmodelMatrix\b/g, "objectToWorld")
+        .replace(/\bmodelViewMatrix\b/g, "(viewMatrix*objectToWorld)");
     if (!shader.custom)
       text = text.replace(/\bmodelViewMatrix\b/g, "modelView");
     const log = shader.logDepth && !metal;
@@ -532,8 +561,13 @@ function sources(shader, metal) {
           );
         },
       );
+    if (all && vert)
+      body =
+        body.replace(/void\s+main\s*\(/g, "void copyMain(") +
+        "\nvoid main(){copyTint=copyColor;copyMain();}";
     return (
       header +
+      (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
       (metal
         ? ""
         : "layout(std140) uniform LocalLights {vec4 lights[1024];};\n") +
@@ -935,9 +969,11 @@ float localShadowed(int s,float kind,vec3 delta,vec3 N){
 `;
 
 export function materialPrograms(backend) {
-  const cache = new WeakMap(),
+  const caches = [new WeakMap(), new WeakMap(), new WeakMap()],
     variants = new Map();
-  return (material, renderer, d) => {
+  return (material, renderer, d, copies = Plain) => {
+    // One material can cover plain meshes and copies at the same time.
+    const cache = caches[copies];
     let entry = cache.get(material);
     // Transmission reads the frame behind it, which a backend must provide.
     const lobes = features(material).filter(
@@ -1019,10 +1055,23 @@ export function materialPrograms(backend) {
       }
       if (units && nodeTextures)
         throw Error("Texture nodes cannot be combined with material maps");
-      let { vs, fs, uniforms, attributes } = sources(
-        shader,
-        backend.name === "Metal",
-      );
+      const metal = backend.name === "Metal";
+      let made = sources(shader, metal, copies),
+        together = copies === AllCopies;
+      // Fragments only receive a copy's colour, and copies need five of the
+      // attribute locations. Draw the rest one at a time.
+      if (
+        together &&
+        (made.attributes.length > 7 ||
+          lobes.includes("TRANSMISSION") ||
+          /\b(modelMatrix|modelView|modelViewMatrix|normalMatrix|instanceMatrix|objectToWorld)\b/.test(
+            shader.fragmentShader.replace(volumeScale, ""),
+          ))
+      ) {
+        together = false;
+        made = sources(shader, metal, OneCopy);
+      }
+      let { vs, fs, uniforms, attributes } = made;
       if (backend.shadow && !shader.custom && !material.isMeshBasicMaterial) {
         fs = fs
           .replace(
@@ -1107,6 +1156,7 @@ void main(){`,
         version: material.version,
         lobes: lobes.join(),
         id,
+        together,
         uniforms,
         attributes,
         units,

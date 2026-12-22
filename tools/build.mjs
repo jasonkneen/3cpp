@@ -1,6 +1,12 @@
 import { build } from "./independent.mjs";
 import { execFileSync } from "node:child_process";
-import { copyFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import demos from "../examples/demos.mjs";
 import { resolve } from "node:path";
 const run = (file) => execFileSync("bash", [file], { stdio: "inherit" });
 run("tools/wasm.sh");
@@ -37,8 +43,39 @@ copyFileSync(
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
 copyFileSync("node_modules/earcut/LICENSE", "dist/earcut.LICENSE");
-copyFileSync("examples/index.html", "dist/index.html");
-const entry = process.argv[2] || "examples/demo.js";
+mkdirSync("dist/demos", { recursive: true });
+writeFileSync(
+  "dist/index.html",
+  readFileSync("examples/index.html", "utf8").replace(
+    "{{demos}}",
+    demos
+      .map(
+        ({ name, title, about }) =>
+          `<li><a href="/demos/${name}.html"><img src="/demos/${name}.jpg" alt="" width="1280" height="800" /><h2>${title}</h2><p>${about}</p></a></li>`,
+      )
+      .join("\n"),
+  ),
+);
+copyFileSync("examples/scene.html", "dist/scene.html");
+const template = readFileSync("examples/demo.html", "utf8");
+for (const demo of demos) {
+  writeFileSync(
+    "dist/demos/" + demo.name + ".html",
+    template.replace(/{{(\w+)}}/g, (_, key) => demo[key]),
+  );
+  copyFileSync(
+    "examples/demos/" + demo.name + ".jpg",
+    "dist/demos/" + demo.name + ".jpg",
+  );
+}
+await build({
+  ...bundle,
+  entryPoints: demos.map((demo) => "examples/demos/" + demo.name + ".js"),
+  outdir: "dist/demos",
+  format: "esm",
+  external: ["three"],
+});
+const entry = process.argv[2] || "tests/parity-scene.js";
 await build({
   ...bundle,
   entryPoints: [entry],

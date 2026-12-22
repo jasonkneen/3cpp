@@ -14,9 +14,50 @@ import {
   RGBFormat,
   UnsignedInt101111Type,
 } from "./constants.js";
-import { materialPrograms, drawFloats } from "./materials.js";
+import {
+  AllCopies,
+  OneCopy,
+  Plain,
+  drawFloats,
+  materialPrograms,
+} from "./materials.js";
 import { radiance } from "./environment.js";
 import { BufferAttribute } from "./geometry.js";
+
+// Objects on their way to the engine, 24 numbers each: a world matrix, a
+// bounding sphere and how a sprite faces the camera. See Item in cpp/scene.hpp.
+let records = new Float64Array(24 * 64),
+  placements = new Float64Array(2 * 64),
+  keys = new Float64Array(4 * 64);
+const fit = (a, length) => {
+  if (a.length >= length) return a;
+  const next = new Float64Array(length * 2);
+  next.set(a);
+  return next;
+};
+function record(o, i, culled) {
+  records = fit(records, 24 * (i + 1));
+  const at = 24 * i;
+  records.fill(0, at + 16, at + 24);
+  records.set(o.matrixWorld.elements, at);
+  if (culled) {
+    const bounds = o.isInstancedMesh ? o : o.geometry;
+    if (!bounds.boundingSphere) bounds.computeBoundingSphere();
+    const { center, radius } = bounds.boundingSphere;
+    records[at + 16] = center.x;
+    records[at + 17] = center.y;
+    records[at + 18] = center.z;
+    records[at + 19] = radius;
+  } else records[at + 19] = -1;
+  if (o.isSprite) {
+    records[at + 20] = 1;
+    records[at + 21] = o.material.rotation;
+    records[at + 22] = o.center.x;
+    records[at + 23] = o.center.y;
+  }
+}
+// How many renders are under way: an object's hook can start another.
+let depth = 0;
 
 // Transmissive surfaces draw with the transparent ones, after what they show.
 const translucent = (m) =>
@@ -38,12 +79,12 @@ function absent(geometry, name, size) {
 import {
   Color,
   Mesh,
+  Object3D,
   BoxGeometry,
   Matrix4,
   Matrix3,
   Vector3,
   Vector2,
-  Frustum,
   DoubleSide,
   BackSide,
   SRGBColorSpace,
@@ -231,15 +272,23 @@ export function makeRenderer(connect) {
       this._radiance = this._lighting(scene);
       this.backend.activate?.();
       const materials = new Set(),
+        batched = new Set(),
         scratch = new Float32Array(drawFloats);
       scene.traverse((o) => {
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-          if (m && !materials.has(m)) {
-            this.program(m, this, scratch);
-            materials.add(m);
+          const done = o.isInstancedMesh ? batched : materials;
+          if (m && !done.has(m)) {
+            this.program(
+              m,
+              this,
+              scratch,
+              this._copies(o, this.backend.copies),
+            );
+            done.add(m);
           }
         }
       });
+      for (const m of batched) materials.add(m);
       return materials;
     }
     async compileAsync(scene, camera) {
@@ -327,12 +376,26 @@ export function makeRenderer(connect) {
         gl.enable(gl.SCISSOR_TEST);
       else gl.disable(gl.SCISSOR_TEST);
     }
+    // Whether the bound target holds linear colour. The output target takes
+    // display-encoded colour, as the canvas does.
+    _linear() {
+      return (
+        !!this.target &&
+        this.target !== this._outputTarget &&
+        this.target.texture.colorSpace !== SRGBColorSpace
+      );
+    }
+    // A clear bypasses the shaders, so it is encoded here instead.
+    _clearValue(color) {
+      const c = color.clone();
+      return this._linear() ? c : c.convertLinearToSRGB();
+    }
     clear(color = true, depth = true, stencil = true, keepColor = false) {
       if (this.backend.clear) return this.backend.clear(color, depth, this);
       const gl = this.getContext();
       if (color && !keepColor)
         gl.clearColor(
-          ...this.clearColor.clone().convertLinearToSRGB().toArray(),
+          ...this._clearValue(this.clearColor).toArray(),
           this.alpha,
         );
       if (depth) gl.depthMask(true);
@@ -350,6 +413,7 @@ export function makeRenderer(connect) {
     }
     resetState() {
       const gl = this.getContext();
+      this.backend.forget?.();
       this.setRenderTarget(null);
       gl.bindVertexArray(null);
       gl.useProgram(null);
@@ -709,6 +773,11 @@ export function makeRenderer(connect) {
       }
       return item;
     }
+    // Metal's draw block has no room for a separate copy matrix.
+    _copies(o, batch) {
+      if (!o.isInstancedMesh || !this.backend.lights) return Plain;
+      return batch ? AllCopies : OneCopy;
+    }
     _sunDepth(scene, light, camera) {
       const shadow = light.shadow;
       if (
@@ -950,7 +1019,8 @@ export function makeRenderer(connect) {
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();
       stats.frame++;
-      const d = this.uniform;
+      // A render inside another must leave the outer one's values alone.
+      const d = depth ? this.uniform.slice() : this.uniform;
       d.fill(0);
       d.set(camera.projectionMatrix.elements);
       const fog = scene.fog;
@@ -963,10 +1033,8 @@ export function makeRenderer(connect) {
         d[71] = fog.near;
         d[73] = fog.far;
       }
-      const frustum = new Frustum().setFromProjectionMatrix(
-        new Matrix4().multiplyMatrices(camera.projectionMatrix, view),
-      );
       const queue = [],
+        found = [],
         ambient = new Color(0),
         dir = new Vector3(0, 1, 0);
       let sun = null;
@@ -1041,55 +1109,10 @@ export function makeRenderer(connect) {
           }
         } else if (o.isLight) throw Error("Unsupported 3cpp object: " + o.type);
         else if (o.isMesh || o.isLine || o.isPoints) {
-          if (
-            !o.isSkinnedMesh &&
-            o.frustumCulled &&
-            !frustum.intersectsObject(o)
-          )
-            return;
-          const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
-          for (const group of groups) {
-            const own = group ? o.material[group.materialIndex] : o.material;
-            const m = scene.overrideMaterial
-              ? scene.overrideDouble && own?.side !== 0
-                ? scene.overrideDouble
-                : scene.overrideMaterial
-              : own;
-            if (!m?.visible) continue;
-            if (!(
-              m.isMeshBasicMaterial ||
-              m.isMeshStandardMaterial ||
-              m.isMeshLambertMaterial ||
-              m.isMeshPhongMaterial ||
-              m.isMeshToonMaterial ||
-              m.isLineBasicMaterial ||
-              m.isPointsMaterial ||
-              m.isShaderMaterial
-            ))
-              throw Error("Unsupported 3cpp material: " + m.type);
-            const z = new Vector3()
-              .setFromMatrixPosition(o.matrixWorld)
-              .applyMatrix4(view).z;
-            queue.push({ o, m, group, z });
-          }
+          record(o, found.length, !o.isSkinnedMesh && o.frustumCulled);
+          found.push(o);
         }
       });
-      this.backend.lights?.(d.subarray(128, 128 + 16 * d[79]));
-      if (this.backend.sortQueue) this.backend.sortQueue(queue);
-      else
-        queue.sort(
-          (a, b) =>
-            translucent(a.m) - translucent(b.m) ||
-            a.o.renderOrder - b.o.renderOrder ||
-            (translucent(a.m) ? a.z - b.z : b.z - a.z),
-        );
-      ambient.toArray(d, 56);
-      dir.toArray(d, 64);
-      if (sun)
-        sun.color
-          .clone()
-          .multiplyScalar(sun.intensity / Math.PI)
-          .toArray(d, 60);
       if (sky) {
         if (!this.skyMesh) {
           const material = new ShaderMaterial({
@@ -1101,20 +1124,76 @@ export function makeRenderer(connect) {
           });
           this.skyMesh = new Mesh(new BoxGeometry(), material);
         }
-        const o = this.skyMesh,
-          m = o.material;
-        m.map = sky;
-        m.uniforms.backgroundIntensity.value = scene.backgroundIntensity ?? 1;
-        o.matrixWorld.makeTranslation(
+        const { material, matrixWorld } = this.skyMesh;
+        material.map = sky;
+        material.uniforms.backgroundIntensity.value =
+          scene.backgroundIntensity ?? 1;
+        matrixWorld.makeTranslation(
           new Vector3().setFromMatrixPosition(camera.matrixWorld),
         );
-        queue.unshift({ o, m, group: null });
+        record(this.skyMesh, found.length, false);
       }
-      const bg = (
-        scene.background?.isColor ? scene.background : this.clearColor
-      )
-        .clone()
-        .convertLinearToSRGB();
+      const eye = new Float64Array(32);
+      eye.set(camera.projectionMatrix.elements);
+      eye.set(view.elements, 16);
+      const count = found.length + !!sky,
+        level = depth;
+      placements = fit(placements, 2 * count);
+      this.backend.arrange(level, records, count, eye, placements);
+      found.forEach((o, item) => {
+        const z = placements[2 * item];
+        if (!placements[2 * item + 1]) return;
+        const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
+        for (const group of groups) {
+          const own = group ? o.material[group.materialIndex] : o.material;
+          const m = scene.overrideMaterial
+            ? scene.overrideDouble && own?.side !== 0
+              ? scene.overrideDouble
+              : scene.overrideMaterial
+            : own;
+          if (!m?.visible) continue;
+          if (!(
+            m.isMeshBasicMaterial ||
+            m.isMeshStandardMaterial ||
+            m.isMeshLambertMaterial ||
+            m.isMeshPhongMaterial ||
+            m.isMeshToonMaterial ||
+            m.isLineBasicMaterial ||
+            m.isPointsMaterial ||
+            m.isShaderMaterial
+          ))
+            throw Error("Unsupported 3cpp material: " + m.type);
+          const at = 4 * queue.length;
+          keys = fit(keys, at + 4);
+          keys[at] = +translucent(m);
+          keys[at + 1] = o.renderOrder;
+          keys[at + 2] = z;
+          keys[at + 3] = queue.length;
+          queue.push({ o, m, group, item });
+        }
+      });
+      this.backend.sort(keys, queue.length);
+      const ordered = queue.map((_, i) => queue[keys[4 * i + 3]]);
+      if (sky)
+        ordered.unshift({
+          o: this.skyMesh,
+          m: this.skyMesh.material,
+          group: null,
+          item: found.length,
+        });
+      // Copied, because instances borrow the space these came from.
+      const lights = this.backend.lights && d.slice(128, 128 + 16 * d[79]);
+      this.backend.lights?.(lights);
+      ambient.toArray(d, 56);
+      dir.toArray(d, 64);
+      if (sun)
+        sun.color
+          .clone()
+          .multiplyScalar(sun.intensity / Math.PI)
+          .toArray(d, 60);
+      const bg = this._clearValue(
+        scene.background?.isColor ? scene.background : this.clearColor,
+      );
       const backend = this.backend;
       this._background = !!scene.background;
       // Set here because the shadow passes above are renders of their own.
@@ -1128,20 +1207,41 @@ export function makeRenderer(connect) {
         scene.background ? 1 : this.alpha,
         this,
       );
+      depth++;
       try {
         if (!this._white) {
           backend.texture(0, 1, 1, new Uint8Array([255, 255, 255, 255]), false);
           this._white = true;
         }
         let backdropped = false;
-        for (const { o, m, group } of queue) {
+        const { onBeforeRender, onAfterRender } = Object3D.prototype,
+          radiance = this._radiance;
+        const hook = (o, name, ...rest) => {
+          if (o[name] === Object3D.prototype[name]) return;
+          const { frame } = stats;
+          o[name](this, scene, camera, ...rest);
+          backend.forget?.();
+          if (stats.frame === frame) return;
+          this._radiance = radiance;
+          backend.lights?.(lights);
+        };
+        for (const { o, m, group, item } of ordered) {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
             backend.backdrop?.(this);
             backdropped = true;
           }
           const g = o.geometry,
             wire = !!m.wireframe;
-          o.onBeforeRender(this, scene, camera, g, m, group);
+          // Hooks can read these, move the object, or draw something else.
+          if (
+            o.onBeforeRender !== onBeforeRender ||
+            o.onAfterRender !== onAfterRender
+          ) {
+            o.modelViewMatrix.multiplyMatrices(view, o.matrixWorld);
+            o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
+            hook(o, "onBeforeRender", g, m, group);
+            backend.replace(level, item, o.matrixWorld.elements);
+          }
           if (!g.attributes.normal && o.isMesh && !m.isMeshBasicMaterial)
             g.computeVertexNormals();
           const attrs = [
@@ -1207,7 +1307,7 @@ export function makeRenderer(connect) {
             size = Math.min(mesh.count, end * (wire ? 2 : 1)) - first;
           if (size <= 0) {
             // Visibility hooks can temporarily trim the entire draw range.
-            o.onAfterRender(this, scene, camera, g, m, group);
+            hook(o, "onAfterRender", g, m, group);
             continue;
           }
           const mode = o.isPoints
@@ -1243,12 +1343,16 @@ export function makeRenderer(connect) {
           );
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
+          const batch = o.isInstancedMesh && backend.copies?.(o, mesh.id);
           const {
             id: program,
             attributes,
             units,
             values,
-          } = this.program(m, this, d);
+            together: batched,
+          } = this.program(m, this, d, this._copies(o, batch));
+          // One draw covers every copy, rather than one each.
+          const together = !!backend.copies && (!o.isInstancedMesh || batched);
           backend.uniforms?.(program, values, camera, this);
           const sm =
             o.receiveShadow && this.shadowMap.enabled && sun?.castShadow
@@ -1292,7 +1396,7 @@ export function makeRenderer(connect) {
           const bindings = attributes.map(({ name, size }, slot) => {
             const a = g.attributes[name] ?? absent(g, name, size);
             if (backend.attribute && a?.itemSize === size) {
-              backend.attribute(mesh.id, slot, a);
+              backend.attribute(mesh.id, slot, a, together);
               return a.isInstancedBufferAttribute ? a : null;
             }
             if (!a?.isInstancedBufferAttribute || a.itemSize !== size)
@@ -1311,7 +1415,13 @@ export function makeRenderer(connect) {
           const savedLights =
             d[79] * 16 + 128 > firstSlot ? d.slice(firstSlot) : null;
           const instances = o.isInstancedMesh
-            ? o.count
+            ? batched
+              ? Math.min(
+                  o.count,
+                  batch.count,
+                  ...bindings.filter(Boolean).map((a) => a.count),
+                )
+              : o.count
             : g.isInstancedBufferGeometry
               ? Math.min(
                   g.instanceCount,
@@ -1325,80 +1435,63 @@ export function makeRenderer(connect) {
             d[97] = m.dashSize;
             d[98] = m.gapSize;
           }
-          d[63] =
-            +m.vertexColors +
-            // The output target takes display-encoded colour, as the canvas does.
-            (this.target &&
-            this.target !== this._outputTarget &&
-            this.target.texture.colorSpace !== SRGBColorSpace
-              ? 2
-              : 0);
+          d[63] = +m.vertexColors + (this._linear() ? 2 : 0);
           d[72] = m.alphaTest;
           d[75] = (m.size ?? 1) * this.ratio;
           const matrix = new Matrix4(),
             tint = new Color(),
             instanceTint = new Color();
-          for (let i = 0; i < instances; i++) {
-            bindings.forEach((a, slot) => {
-              if (!a) return;
-              if (backend.attribute) return backend.instanceValue(slot, a, i);
-              for (let j = 0; j < a.itemSize; j++)
-                d[128 + (31 - slot) * 4 + j] = a.getComponent(i, j);
-            });
-            if (o.isInstancedMesh) {
+          const draws = together ? Math.min(1, instances) : instances,
+            copies = together ? instances : 1,
+            apart = o.isInstancedMesh && !batched;
+          for (let i = 0; i < draws; i++) {
+            if (!together)
+              bindings.forEach((a, slot) => {
+                if (!a) return;
+                if (backend.attribute) return backend.instanceValue(slot, a, i);
+                for (let j = 0; j < a.itemSize; j++)
+                  d[128 + (31 - slot) * 4 + j] = a.getComponent(i, j);
+              });
+            if (apart) {
               o.getMatrixAt(i, matrix);
+              backend.placeCopy(level, item, matrix.elements);
               // WebGL has uploaded lights into its own block before the draw.
               if (backend.lights) {
                 d.set(matrix.elements, 128);
                 d.set(o.matrixWorld.elements, 144);
               }
-              matrix.premultiply(o.matrixWorld);
-            } else matrix.copy(o.matrixWorld);
-            o.modelViewMatrix.multiplyMatrices(view, matrix);
-            if (o.isSprite) {
-              const e = o.modelViewMatrix.elements,
-                sx = Math.hypot(e[0], e[1], e[2]),
-                sy = Math.hypot(e[4], e[5], e[6]);
-              const c = Math.cos(m.rotation),
-                s = Math.sin(m.rotation);
-              e[0] = sx * c;
-              e[1] = sx * s;
-              e[2] = 0;
-              e[4] = -sy * s;
-              e[5] = sy * c;
-              e[6] = 0;
-              e[12] += (0.5 - o.center.x) * e[0] + (0.5 - o.center.y) * e[4];
-              e[13] += (0.5 - o.center.x) * e[1] + (0.5 - o.center.y) * e[5];
             }
-            o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
-            d.set(o.modelViewMatrix.elements, 16);
-            d.set(new Matrix4().setFromMatrix3(o.normalMatrix).elements, 32);
             // A colour graph replaces the material colour but not instance tint.
             if (m.colorNode) tint.setScalar(1);
             else tint.copy(m.color);
-            if (o.instanceColor) {
+            if (apart && o.instanceColor) {
               o.getColorAt(i, instanceTint);
               tint.multiply(instanceTint);
             }
             tint.toArray(d, 48);
-            d.set(matrix.elements, 80);
             backend.draw(
               program,
               mesh.id,
               texture,
               d,
-              flags + (matrix.determinant() < 0 ? 32 : 0),
+              flags,
               mode,
               first,
               size,
+              copies,
+              batched ? batch.id : 0,
+              level,
+              apart ? -1 : item,
             );
             stats.calls++;
-            if (mode === 0) stats.triangles += size / 3;
+            if (mode === 0) stats.triangles += (size / 3) * copies;
           }
+          backend.drawn?.();
           if (savedLights) d.set(savedLights, firstSlot);
-          o.onAfterRender(this, scene, camera, g, m, group);
+          hook(o, "onAfterRender", g, m, group);
         }
       } finally {
+        depth--;
         backend.end();
       }
     }

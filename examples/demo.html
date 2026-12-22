@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{title}} | 3cpp</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #07080b; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100dvh; touch-action: none; }
+    a, p { position: fixed; margin: 0; font: 500 14px/1.4 system-ui, sans-serif; color: #fff; }
+    a, p { padding: 7px 12px; border-radius: 6px; background: #0b0c0fb0; }
+    a { top: 16px; left: 16px; text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+    p { bottom: 16px; left: 16px; max-width: calc(100vw - 56px); pointer-events: none; }
+  </style>
+  <a href="/">All demos</a>
+  <p>{{hint}}</p>
+  <script type="importmap">
+    { "imports": { "three": "/3cpp.js" } }
+  </script>
+  <script type="module" src="./{{name}}.js"></script>
+</html>

@@ -3,6 +3,7 @@
 // backends shade from one source.
 import { NearestFilter, RepeatWrapping } from "./core.js";
 import { drawFloats, mapSlots } from "./materials.js";
+import { heap, scene, wasm } from "./native.js";
 import { makeRenderer } from "./renderer.js";
 
 let naga;
@@ -826,7 +827,7 @@ function connect(canvas, opts) {
       };
     },
     clear(color, depthToo, renderer) {
-      const c = renderer.clearColor.clone().convertLinearToSRGB();
+      const c = renderer._clearValue(renderer.clearColor);
       const cleared = backend.surface(
         renderer,
         c.r,
@@ -890,7 +891,14 @@ function connect(canvas, opts) {
       write(program, "localShadowMatrix", state.matrix);
       write(program, "localShadowAxes", state.axes);
     },
-    draw(key, id, t, d, state, mode, first, n) {
+    ...scene,
+    draw(key, id, t, d, state, mode, first, n, copies, batch, depth, item) {
+      // The engine worked out where the object is; see Placed in scene.hpp.
+      const at = wasm._placedItem(depth, item) >> 2,
+        { f32 } = heap();
+      d.set(f32.subarray(at, at + 32), 16);
+      d.set(f32.subarray(at + 32, at + 48), 80);
+      if (f32[at + 48]) state += 32;
       const program = programs.get(key),
         mesh = meshes.get(id);
       if (!mesh || first + n > mesh.count) return;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { GLTFLoader } from "../src/gltf.js";
-import { Raycaster, Vector3 } from "../src/metal.js";
+import { Vector3 } from "../src/core.js";
+import { Raycaster } from "../src/spatial.js";
 const json = {
   asset: { version: "2.0" },
   buffers: [{ byteLength: 36 }],
