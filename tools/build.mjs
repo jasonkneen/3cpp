@@ -42,7 +42,7 @@ copyFileSync(
 );
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
-copyFileSync("node_modules/earcut/LICENSE", "dist/earcut.LICENSE");
+copyFileSync("cpp/earcut.LICENSE", "dist/earcut.LICENSE");
 mkdirSync("dist/demos", { recursive: true });
 writeFileSync(
   "dist/index.html",

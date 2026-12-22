@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Three.js scene compatibility with C++ WebGL 2 and native Metal backends",
+  "description": "Three.js scene compatibility with C++ WebGL 2, WebGPU and native Metal backends",
   "exports": {
     ".": "./src/index.js",
     "./core": "./src/renderer.js",
@@ -29,10 +29,10 @@
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
-    "earcut": "^3.2.5",
     "gl-matrix": "^3.4.4"
   },
   "devDependencies": {
+    "earcut": "^3.2.5",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0"
   }

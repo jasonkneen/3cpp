@@ -1,5 +1,4 @@
 import { Box3, Sphere } from "./spatial.js";
-import earcut from "earcut";
 import { bounds, engine, indices, values } from "./engine.js";
 import { Vector2, Vector3, Matrix4 } from "./math.js";
 const tau = 2 * Math.PI;
@@ -486,17 +485,8 @@ export class ExtrudeGeometry extends BufferGeometry {
     { depth = 1, bevelEnabled = false, bevelSize = 0, bevelThickness = 0 } = {},
   ) {
     super();
-    const poly = shape.points.slice(),
-      len = poly.length;
-    const area = poly.reduce(
-      (a, [x, y], i) =>
-        a + x * poly[(i + 1) % len][1] - y * poly[(i + 1) % len][0],
-      0,
-    );
-    if (area > 0) poly.reverse();
-    const outline = poly.flat(),
-      bevel = [bevelEnabled, bevelSize, bevelThickness];
-    this._shape(12, [depth, ...bevel, len, ...outline, ...earcut(outline)]);
+    const bevel = [bevelEnabled, bevelSize, bevelThickness];
+    this._shape(12, [depth, ...bevel, ...shape.points.flat()]);
   }
 }
 export class InterleavedBuffer extends BufferAttribute {
@@ -592,31 +582,18 @@ export class EllipseCurve {
 export class ShapeGeometry extends BufferGeometry {
   constructor(shapes, segments = 12) {
     super();
-    const p = [],
-      n = [],
-      uv = [],
-      idx = [];
-    for (const [i, shape] of (Array.isArray(shapes)
-      ? shapes
-      : [shapes]
-    ).entries()) {
-      const base = p.length / 3,
-        start = idx.length,
-        flat = [],
-        holes = [];
+    const numbers = [];
+    for (const shape of [shapes].flat()) {
+      numbers.push(1 + shape.holes.length);
       for (const contour of [shape, ...shape.holes]) {
-        if (contour !== shape) holes.push(flat.length / 2);
-        for (const { x, y } of contour.getPoints(segments)) {
-          flat.push(x, y);
-          uv.push(x, y);
-          p.push(x, y, 0);
-          n.push(0, 0, 1);
-        }
+        const points = contour.getPoints(segments);
+        numbers.push(points.length);
+        for (const { x, y } of points) numbers.push(x, y);
       }
-      for (const k of earcut(flat, holes)) idx.push(base + k);
-      this.addGroup(start, idx.length - start, i);
     }
-    this.build(p, n, uv, idx);
+    this._shape(14, numbers);
+    // Without an index an outline of no area would draw its corners.
+    if (!this.index) this.setIndex([]);
   }
 }
 export class CircleGeometry extends BufferGeometry {

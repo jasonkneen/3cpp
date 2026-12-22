@@ -1,3 +1,54 @@
+import earcut from "earcut";
+// Outlines that are hard to fill: crossing themselves, with points repeated or
+// in line, and with holes that touch or stick out. The same ones every time.
+export function* outlines(count, seed = 1) {
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < count; i++) {
+    const grid = random() < 0.6 ? 1 + Math.floor(random() * 12) : 0,
+      tidy = random() < 0.6;
+    const ring = (n, x, y, r) =>
+      Array.from({ length: n }, (_, j) => {
+        const a = ((tidy ? j : random() * n) / n) * 2 * Math.PI,
+          d = r * (0.3 + 0.7 * random());
+        return [x + d * Math.cos(a), y + d * Math.sin(a)].map((v) =>
+          grid ? Math.round(v * grid) / grid : v,
+        );
+      });
+    const holes = Math.floor(random() * 6);
+    yield [
+      ring(3 + Math.floor(random() ** 3 * 200), 0, 0, 10),
+      ...Array.from({ length: holes }, () =>
+        ring(
+          1 + Math.floor(random() ** 2 * 30),
+          random() * 12 - 6,
+          random() * 12 - 6,
+          3 * random(),
+        ),
+      ),
+    ];
+  }
+}
+// How many of them C++ fills with other triangles than earcut does.
+export function misfilled(T, count, seed) {
+  let wrong = 0;
+  const path = (Kind, ring) =>
+    new Kind(ring.map(([x, y]) => new T.Vector2(x, y)));
+  for (const [outline, ...holes] of outlines(count, seed)) {
+    const shape = path(T.Shape, outline),
+      starts = [];
+    shape.holes = holes.map((ring) => path(T.Path, ring));
+    let n = outline.length;
+    for (const ring of holes) {
+      starts.push(n);
+      n += ring.length;
+    }
+    const want = earcut([outline, ...holes].flat(2), starts),
+      { index } = new T.ShapeGeometry(shape);
+    wrong +=
+      index.count !== want.length || want.some((v, i) => v !== index.array[i]);
+  }
+  return wrong;
+}
 // Results the C++ maths must give on every backend: each case's name, what it
 // got and what is right.
 export function cases(T) {
@@ -12,6 +63,8 @@ export function cases(T) {
         3,
       ),
     );
+
+  is("filled outlines", [misfilled(T, 400)], [0]);
 
   const packed = new T.BufferGeometry().setAttribute(
     "position",

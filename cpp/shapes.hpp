@@ -1,4 +1,5 @@
 #pragma once
+#include "earcut.hpp"
 #include "maths.hpp"
 #include <algorithm>
 #include <array>
@@ -59,7 +60,8 @@ enum class Kind {
   Ring,
   Solid,
   Extrude,
-  Tube
+  Tube,
+  Flat
 };
 
 inline void plane(Shape &s, double w, double h, unsigned cols, unsigned rows) {
@@ -387,11 +389,18 @@ inline void solid(Shape &s, unsigned faces, double r, unsigned detail) {
   if (!detail)
     s.flatten();
 }
-// Raises an outline of x and y pairs. Its cap comes ready divided into
-// triangles, as indices into the outline.
+// Raises an outline of x and y pairs.
 inline void extrude(Shape &s, double depth, bool bevel, double size,
-                    double thickness, const double *outline, unsigned length,
-                    const double *cap, unsigned capLength) {
+                    double thickness, const double *points, unsigned length) {
+  std::vector<double> outline(points, points + 2 * length);
+  double area = 0;
+  for (unsigned i = 0, j = 1; i < length; ++i, j = (i + 1) % length)
+    area += points[2 * i] * points[2 * j + 1] - points[2 * i + 1] * points[2 * j];
+  if (area > 0)
+    for (unsigned i = 0; i < length; ++i)
+      std::copy_n(points + 2 * (length - 1 - i), 2, &outline[2 * i]);
+  std::vector<unsigned> cap;
+  Earcut(cap).cut(outline.data(), {length});
   const auto at = [&](unsigned i) {
     return V3{outline[2 * (i % length)], outline[2 * (i % length) + 1], 0};
   };
@@ -416,12 +425,12 @@ inline void extrude(Shape &s, double depth, bool bevel, double size,
              ringAt(depth + thickness, 0)};
   else
     rings = {ringAt(0, 0), ringAt(depth, 0)};
-  for (unsigned i = capLength; i--;) {
-    const V3 p = rings.front()[unsigned(cap[i])];
+  for (unsigned i = cap.size(); i--;) {
+    const V3 p = rings.front()[cap[i]];
     s.add(p, {}, p.x, p.y);
   }
-  for (unsigned i = 0; i < capLength; ++i) {
-    const V3 p = rings.back()[unsigned(cap[i])];
+  for (unsigned i : cap) {
+    const V3 p = rings.back()[i];
     s.add(p, {}, p.x, p.y);
   }
   s.group(0, s.count());
@@ -436,6 +445,27 @@ inline void extrude(Shape &s, double depth, bool bevel, double size,
   }
   s.group(start, s.count());
   s.flatten();
+}
+// Fills outlines. Each comes as a count of contours, itself first and then its
+// holes, and each contour as a count of points followed by x and y pairs.
+inline void flat(Shape &s, const double *v, const double *end) {
+  while (v < end) {
+    const unsigned first = s.count(), start = s.index.size();
+    std::vector<double> points;
+    std::vector<unsigned> ends;
+    for (unsigned left = *v++; left--;) {
+      const unsigned length = *v++;
+      points.insert(points.end(), v, v + 2 * length);
+      ends.push_back(points.size() / 2);
+      v += 2 * length;
+    }
+    for (size_t i = 0; i < points.size(); i += 2)
+      s.add({points[i], points[i + 1], 0}, {0, 0, 1}, points[i], points[i + 1]);
+    Earcut(s.index).cut(points.data(), ends);
+    for (size_t i = start; i < s.index.size(); ++i)
+      s.index[i] += first;
+    s.group(start, s.index.size());
+  }
 }
 // Follows a path given as a point and a direction for each ring.
 inline void tube(Shape &s, double radius, unsigned sides, bool closed,
@@ -507,11 +537,13 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
     solid(s, v[0], v[1], whole(v[2]));
     break;
   case Kind::Extrude:
-    extrude(s, v[0], v[1], v[2], v[3], v + 5, v[4], v + 5 + 2 * unsigned(v[4]),
-            count - 5 - 2 * unsigned(v[4]));
+    extrude(s, v[0], v[1], v[2], v[3], v + 4, (count - 4) / 2);
     break;
   case Kind::Tube:
     tube(s, v[0], whole(v[1]), v[2], v + 3, (count - 3) / 6);
+    break;
+  case Kind::Flat:
+    flat(s, v, v + count);
   }
   sizes[0] = s.count();
   sizes[1] = s.index.size();
