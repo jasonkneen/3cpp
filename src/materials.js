@@ -1,4 +1,4 @@
-// One shader template for WebGL and Metal. Preserve Three's insertion points so
+// One shader template for every backend. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
 import dfg from "./shaders/dfg.glsl";
 import { radiancePars } from "./environment.js";
@@ -366,39 +366,25 @@ mat4 copyNormalMatrix(){
 #define materialColor vec4(meshColor.rgb*copyTint,meshColor.a)
 `,
 };
-function sources(shader, metal, copies) {
+function sources(shader, copies) {
   const all = copies === AllCopies;
   const header =
-    (metal ? "#version 450\n" : "#version 300 es\nprecision highp float;\n") +
-    (metal ? "layout(std140,binding=1)" : "layout(std140)") +
-    ` uniform Draw {
+    `#version 300 es
+precision highp float;
+layout(std140) uniform Draw {
  mat4 projection,${all ? "meshModelView,meshNormalMatrix" : "modelView,normalMatrix"};
  vec4 ${all ? "meshColor" : "materialColor"},emission,ambient,sun,direction,fog,options,coating;
  mat4 ${all ? "objectToWorld" : "modelMatrix"};
  vec4 extra[8];
- ${metal ? "vec4 lights[32];" : all ? "vec4 reserved[32];" : "mat4 instanceMatrix,objectToWorld; vec4 reserved[24];"}
-};\n` +
-    (copies ? "#define USE_INSTANCING\n" : "");
+ ${all ? "vec4 reserved[32];" : "mat4 instanceMatrix,objectToWorld; vec4 reserved[24];"}
+};\n` + (copies ? "#define USE_INSTANCING\n" : "");
   const attributes = [];
-  const varyings = new Map(),
-    uniforms = new Map();
   function stage(text, vert) {
     const io = vert ? "out" : "in";
-    function varying(type, name) {
-      if (!varyings.has(name)) varyings.set(name, varyings.size);
-      return (
-        (metal ? "layout(location=" + varyings.get(name) + ") " : "") +
-        io +
-        " " +
-        type +
-        " " +
-        name +
-        ";"
-      );
-    }
+    const varying = (type, name) => `${io} ${type} ${name};`;
     if (!shader.custom)
       text = text.replace(/\bnormalMatrix\b/g, "mat3(normalMatrix)");
-    if (!shader.custom && !metal) {
+    if (!shader.custom) {
       text = text
         .replace(/\bmap\b/g, "baseMap")
         .replace(/\bvColor\b/g, "vertexTint")
@@ -413,7 +399,7 @@ function sources(shader, metal, copies) {
         .replace(/\bmodelViewMatrix\b/g, "(viewMatrix*objectToWorld)");
     if (!shader.custom)
       text = text.replace(/\bmodelViewMatrix\b/g, "modelView");
-    const log = shader.logDepth && !metal;
+    const log = shader.logDepth;
     if (!vert && text.includes("#include <colorspace_fragment>")) {
       text =
         fragment.slice(
@@ -467,37 +453,16 @@ function sources(shader, metal, copies) {
       : ["viewNormal", "vViewPosition", "vertexTint", "baseUV"]
           .map((name) => varying(name === "baseUV" ? "vec2" : "vec3", name))
           .join("\n");
-    const sampler = vert
-      ? ""
-      : (metal ? "layout(binding=0) " : "") + "uniform sampler2D baseMap;\n";
-    // Instance data grows backwards from the end of the light block.
+    const sampler = vert ? "" : "uniform sampler2D baseMap;\n";
     if (vert)
       text = text.replace(
         /attribute\s+(float|vec[234])\s+(\w+)\s*;/g,
         (_, type, name) => {
           const slot = attributes.length,
             size = type === "float" ? 1 : Number(type[3]);
-          if (slot >= 32) throw Error("Too many instanced attributes");
+          if (slot >= 12) throw Error("Too many shader attributes");
           attributes.push({ name, size });
-          if (!metal)
-            return (
-              "layout(location=" +
-              (4 + slot) +
-              ") in " +
-              type +
-              " " +
-              name +
-              ";"
-            );
-          return (
-            "\n#define " +
-            name +
-            " lights[" +
-            (31 - slot) +
-            "]." +
-            "xyzw".slice(0, size) +
-            "\n"
-          );
+          return `layout(location=${4 + slot}) in ${type} ${name};`;
         },
       );
     if (shader.custom) {
@@ -521,10 +486,6 @@ function sources(shader, metal, copies) {
           .replace(/\bmodelViewMatrix\b/g, "modelView")
           .replace(/\bgl_FragColor\b/g, "resultColor")
           .replace(/\btexture2D\b/g, "texture");
-      if (vert && metal)
-        text =
-          text.replace(/void\s+main\s*\(/, "void userMain(") +
-          "\nvoid main(){userMain();gl_Position.z=.5*(gl_Position.z+gl_Position.w);}";
     }
     text = text
       .replace(/\btexture2D\b/g, "texture")
@@ -537,30 +498,6 @@ function sources(shader, metal, copies) {
           .map((name) => varying(type, name.trim()))
           .join("\n"),
     );
-    if (metal)
-      body = body.replace(
-        /uniform\s+(float|vec[234])\s+(\w+)\s*;/g,
-        (_, type, name) => {
-          if (!uniforms.has(name))
-            uniforms.set(name, {
-              index: uniforms.size,
-              type,
-              ref: shader.uniforms[name],
-            });
-          const u = uniforms.get(name);
-          if (!u.ref || u.index >= 8 || u.type !== type)
-            throw Error("Unsupported shader uniform " + name);
-          return (
-            "\n#define " +
-            name +
-            " extra[" +
-            u.index +
-            "]." +
-            "xyzw".slice(0, type === "float" ? 1 : Number(type[3])) +
-            "\n"
-          );
-        },
-      );
     if (all && vert)
       body =
         body.replace(/void\s+main\s*\(/g, "void copyMain(") +
@@ -568,26 +505,16 @@ function sources(shader, metal, copies) {
     return (
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
-      (metal
-        ? ""
-        : "layout(std140) uniform LocalLights {vec4 lights[1024];};\n") +
-      (metal
-        ? ""
-        : "precision highp sampler3D;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
-          (log ? "#define USE_LOGDEPTHBUF\n" : "")) +
-      (metal
-        ? ""
-        : "uniform mat4 viewMatrix;\nuniform vec3 cameraPosition;\nuniform bool isOrthographic;\n") +
+      "layout(std140) uniform LocalLights {vec4 lights[1024];};\n" +
+      "precision highp sampler3D;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
+      (log ? "#define USE_LOGDEPTHBUF\n" : "") +
+      "uniform mat4 viewMatrix;\nuniform vec3 cameraPosition;\nuniform bool isOrthographic;\n" +
       shared +
       "\n" +
       sampler +
       body
         .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
-        .replace(
-          "#include <project_vertex>",
-          projection +
-            (metal ? "\ngl_Position.z=.5*(gl_Position.z+gl_Position.w);" : ""),
-        )
+        .replace("#include <project_vertex>", projection)
         .replace(
           /#include <(common|uv_vertex|begin_vertex|color_fragment|roughnessmap_fragment|metalnessmap_fragment|normal_fragment_maps|emissivemap_fragment)>/g,
           "",
@@ -596,7 +523,7 @@ function sources(shader, metal, copies) {
   }
   const vs = stage(shader.vertexShader, true),
     fs = stage(shader.fragmentShader, false);
-  return { vs, fs, attributes, uniforms: [...uniforms.values()] };
+  return { vs, fs, attributes };
 }
 
 // WebGL map variants. A shared occlusion/roughness/metalness atlas is
@@ -1055,8 +982,7 @@ export function materialPrograms(backend) {
       }
       if (units && nodeTextures)
         throw Error("Texture nodes cannot be combined with material maps");
-      const metal = backend.name === "Metal";
-      let made = sources(shader, metal, copies),
+      let made = sources(shader, copies),
         together = copies === AllCopies;
       // Fragments only receive a copy's colour, and copies need five of the
       // attribute locations. Draw the rest one at a time.
@@ -1069,9 +995,9 @@ export function materialPrograms(backend) {
           ))
       ) {
         together = false;
-        made = sources(shader, metal, OneCopy);
+        made = sources(shader, OneCopy);
       }
-      let { vs, fs, uniforms, attributes } = made;
+      let { vs, fs, attributes } = made;
       if (backend.shadow && !shader.custom && !material.isMeshBasicMaterial) {
         fs = fs
           .replace(
@@ -1157,7 +1083,6 @@ void main(){`,
         lobes: lobes.join(),
         id,
         together,
-        uniforms,
         attributes,
         units,
         values: shader.uniforms,
@@ -1167,11 +1092,6 @@ void main(){`,
         uniforms: shader.uniforms,
       });
       cache.set(material, entry);
-    }
-    for (const { index, ref, type } of entry.uniforms) {
-      const offset = 96 + 4 * index;
-      if (type === "float") d[offset] = ref.value;
-      else ref.value.toArray(d, offset);
     }
     return entry;
   };

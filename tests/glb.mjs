@@ -1,0 +1,80 @@
+// Builds small GLB files in memory.
+import assert from "node:assert/strict";
+import draco from "draco3dgltf";
+const float = { componentType: 5126 };
+export function glb(json, views) {
+  let length = 0;
+  const bufferViews = views.map(({ data, byteStride }) => {
+    const view = { buffer: 0, byteOffset: length, byteLength: data.byteLength };
+    if (byteStride) view.byteStride = byteStride;
+    length += Math.ceil(data.byteLength / 4) * 4;
+    return view;
+  });
+  const text = Buffer.from(
+    JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: length }],
+      bufferViews,
+      ...json,
+    }),
+  );
+  const size = Math.ceil(text.length / 4) * 4;
+  const out = new Uint8Array(28 + size + length);
+  const words = new DataView(out.buffer);
+  [0x46546c67, 2, out.length, size, 0x4e4f534a].forEach((v, i) =>
+    words.setUint32(4 * i, v, true),
+  );
+  out.fill(32, 20, 20 + size);
+  out.set(text, 20);
+  words.setUint32(20 + size, length, true);
+  words.setUint32(24 + size, 0x004e4942, true);
+  views.forEach(({ data }, i) =>
+    out.set(
+      new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+      28 + size + bufferViews[i].byteOffset,
+    ),
+  );
+  return out.buffer;
+}
+// Triangles encoded with Google's Draco encoder.
+export async function dracoModel(points, faces) {
+  const e = await draco.createEncoderModule({});
+  const encoder = new e.Encoder(),
+    builder = new e.MeshBuilder(),
+    mesh = new e.Mesh(),
+    bytes = new e.DracoInt8Array();
+  builder.AddFacesToMesh(mesh, faces.length / 3, new Uint32Array(faces));
+  const id = builder.AddFloatAttributeToMesh(
+    mesh,
+    e.POSITION,
+    points.length / 3,
+    3,
+    new Float32Array(points),
+  );
+  const length = encoder.EncodeMeshToDracoBuffer(mesh, bytes);
+  assert.ok(length > 0, "Draco encoding failed");
+  const extension = { bufferView: 0, attributes: { POSITION: id } };
+  return glb(
+    {
+      extensionsRequired: ["KHR_draco_mesh_compression"],
+      accessors: [
+        { type: "VEC3", count: points.length / 3, ...float },
+        { type: "SCALAR", count: faces.length, componentType: 5125 },
+      ],
+      meshes: [
+        {
+          primitives: [
+            {
+              attributes: { POSITION: 0 },
+              indices: 1,
+              extensions: { KHR_draco_mesh_compression: extension },
+            },
+          ],
+        },
+      ],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    },
+    [{ data: Uint8Array.from({ length }, (_, i) => bytes.GetValue(i)) }],
+  );
+}

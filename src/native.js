@@ -1,7 +1,7 @@
 // The C++ engine and typed views of its memory, which move when it grows.
-import createEngine from "../dist/engine.mjs";
+import { wasm } from "#engine";
 import { engine } from "./engine.js";
-export const wasm = await createEngine();
+export { wasm };
 let views = {};
 export function heap() {
   const { buffer } = wasm.HEAPU8;
@@ -98,8 +98,7 @@ const items = scratch(),
   order = scratch(),
   view = scratch(),
   world = scratch();
-// Scene work that WebGL and WebGPU both hand to the engine. Metal has the
-// same functions, built from the same source.
+// Scene work that every backend hands to the engine.
 export const scene = {
   arrange(depth, list, count, eye, out) {
     const p = order.reserve(count * 16);

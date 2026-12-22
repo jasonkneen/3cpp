@@ -89,7 +89,10 @@ if (process.platform === "darwin" && !process.env.WEB_ONLY) {
     entryPoints: [entry],
     outfile: "dist/scene.js",
     format: "iife",
-    alias: { three: resolve("src/metal.js") },
+    alias: { three: resolve("src/index.js") },
+    conditions: ["metal"],
+    define: { "import.meta.url": "document.baseURI" },
+    external: ["node:fs"],
   });
   run("tools/metal.sh");
 }

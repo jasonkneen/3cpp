@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import demos from "../examples/demos.mjs";
 import { serve } from "../tools/serve.mjs";
+import { onMac } from "./mac.mjs";
 
 const thumbnails = process.argv.includes("--thumbnails");
 // The moment each picture is taken, in seconds.
@@ -80,8 +81,7 @@ try {
     const moved = changed(early, late);
     assert.ok(moved > 15, `${name} barely moves: ${moved} samples changed`);
     // Dragging turns the view.
-    const facing = () =>
-      page.evaluate(() => demo.camera.quaternion.toArray());
+    const facing = () => page.evaluate(() => demo.camera.quaternion.toArray());
     const before = await facing();
     await page.mouse.move(640, 400);
     await page.mouse.down();
@@ -94,6 +94,44 @@ try {
     assert.deepEqual(errors, [], name);
     console.log(name, levels, "levels,", moved, "of 640 samples moved");
     await page.close();
+  }
+  // The Mac app must draw a demo's first second as the browser does.
+  async function onBoth({ name }) {
+    // Samples the picture on a grid. Rows come bottom first.
+    const sample = `(read) => {
+      demo.renderer.setAnimationLoop(null);
+      for (let t = 0; t <= 1; t += 1 / 30) demo.draw(t * 1000);
+      const { width, height } = demo.renderer.domElement, grid = [];
+      for (let y = 0; y < 20; y++) for (let x = 0; x < 32; x++)
+        grid.push(...read(demo.renderer,
+          Math.floor(((x + 0.5) / 32) * width), Math.floor(((y + 0.5) / 20) * height)));
+      return grid;
+    }`;
+    const mac = await onMac(
+      "demo-" + name,
+      `import "./examples/demos/${name}.js";
+report((${sample})((r, x, y) => Array.from(r.backend.read(x, y, 1, 1))));`,
+      { first: "__resized(1280, 800, 1);" },
+    );
+    if (!mac) return;
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+    });
+    // Frames come only from the test.
+    await page.addInitScript(
+      () => (globalThis.requestAnimationFrame = () => 1),
+    );
+    await page.goto(origin + "/demos/" + name + ".html");
+    await page.waitForFunction(() => globalThis.demo, null, { polling: 100 });
+    const web = await page.evaluate(`(${sample})((r, x, y) => {
+      const gl = r.getContext(), out = new Uint8Array(4);
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return Array.from(out);
+    })`);
+    await page.close();
+    const off = web.filter((v, i) => Math.abs(v - mac[i]) > 6).length;
+    console.log(name, "on the Mac:", off, "of", web.length, "values differ");
+    assert.ok(off < web.length * 0.005, `${name} differs on the Mac: ${off}`);
   }
   async function photograph({ name }) {
     const { page } = await open("/demos/" + name + ".html");
@@ -134,6 +172,7 @@ try {
   else {
     await gallery();
     await Promise.all(demos.map(visit));
+    await Promise.all(demos.map(onBoth));
   }
 } finally {
   await browser?.close();

@@ -2,47 +2,13 @@
 // against hand-computed values.
 import "./engine.mjs";
 import assert from "node:assert/strict";
-import draco from "draco3dgltf";
+import { dracoModel, glb } from "./glb.mjs";
 import { GLTFLoader } from "../src/gltf.js";
 import { DRACOLoader } from "../src/draco.js";
 import { AnimationMixer } from "../src/animation.js";
 import { clone } from "../src/skeleton.js";
 import { Vector3, Matrix4 } from "../src/core.js";
 
-function glb(json, views) {
-  let length = 0;
-  const bufferViews = views.map(({ data, byteStride }) => {
-    const view = { buffer: 0, byteOffset: length, byteLength: data.byteLength };
-    if (byteStride) view.byteStride = byteStride;
-    length += Math.ceil(data.byteLength / 4) * 4;
-    return view;
-  });
-  const text = Buffer.from(
-    JSON.stringify({
-      asset: { version: "2.0" },
-      buffers: [{ byteLength: length }],
-      bufferViews,
-      ...json,
-    }),
-  );
-  const size = Math.ceil(text.length / 4) * 4;
-  const out = new Uint8Array(28 + size + length);
-  const words = new DataView(out.buffer);
-  [0x46546c67, 2, out.length, size, 0x4e4f534a].forEach((v, i) =>
-    words.setUint32(4 * i, v, true),
-  );
-  out.fill(32, 20, 20 + size);
-  out.set(text, 20);
-  words.setUint32(20 + size, length, true);
-  words.setUint32(24 + size, 0x004e4942, true);
-  views.forEach(({ data }, i) =>
-    out.set(
-      new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-      28 + size + bufferViews[i].byteOffset,
-    ),
-  );
-  return out.buffer;
-}
 function near(got, want, label) {
   assert.equal(got.length, want.length, label);
   want.forEach((v, i) =>
@@ -206,43 +172,11 @@ const float = { componentType: 5126 };
   near(vertex(scene, 0), [0, 2, 0], "source rig is untouched");
 }
 
-// Draco: three faces of a cube corner, encoded with Google's encoder.
+// Draco: three faces of a cube corner.
 {
-  const e = await draco.createEncoderModule({});
-  const points = new Float32Array([0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3]),
-    faces = new Uint32Array([0, 1, 2, 0, 2, 3, 0, 3, 1]);
-  const encoder = new e.Encoder(),
-    builder = new e.MeshBuilder(),
-    mesh = new e.Mesh(),
-    bytes = new e.DracoInt8Array();
-  builder.AddFacesToMesh(mesh, 3, faces);
-  const id = builder.AddFloatAttributeToMesh(mesh, e.POSITION, 4, 3, points);
-  const length = encoder.EncodeMeshToDracoBuffer(mesh, bytes);
-  assert.ok(length > 0, "Draco encoding failed");
-  const extension = { bufferView: 0, attributes: { POSITION: id } };
-  const file = glb(
-    {
-      extensionsRequired: ["KHR_draco_mesh_compression"],
-      accessors: [
-        { type: "VEC3", count: 4, ...float },
-        { type: "SCALAR", count: 9, componentType: 5125 },
-      ],
-      meshes: [
-        {
-          primitives: [
-            {
-              attributes: { POSITION: 0 },
-              indices: 1,
-              extensions: { KHR_draco_mesh_compression: extension },
-            },
-          ],
-        },
-      ],
-      nodes: [{ mesh: 0 }],
-      scenes: [{ nodes: [0] }],
-    },
-    [{ data: Uint8Array.from({ length }, (_, i) => bytes.GetValue(i)) }],
-  );
+  const points = [0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3],
+    faces = [0, 1, 2, 0, 2, 3, 0, 3, 1];
+  const file = await dracoModel(points, faces);
   await assert.rejects(new GLTFLoader().parseAsync(file), /DRACOLoader/);
   const { scene } = await new GLTFLoader()
     .setDRACOLoader(new DRACOLoader())
@@ -250,9 +184,7 @@ const float = { componentType: 5126 };
   // Draco may reorder points and rotate a face, but not flip its winding.
   function triangles(index, positions) {
     const point = (i) =>
-      [0, 1, 2]
-        .map((k) => Math.round(positions[3 * i + k] * 100) / 100)
-        .join();
+      [0, 1, 2].map((k) => Math.round(positions[3 * i + k] * 100) / 100).join();
     return [0, 3, 6]
       .map((at) => {
         const c = [0, 1, 2].map((k) => point(index[at + k]));
@@ -294,4 +226,6 @@ const float = { componentType: 5126 };
   ])
     await assert.rejects(loader.parseAsync(file(accessor, more)), message);
 }
-console.log("Interleaved, skinned, animated, Draco and invalid GLB checks passed");
+console.log(
+  "Interleaved, skinned, animated, Draco and invalid GLB checks passed",
+);

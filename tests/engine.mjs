@@ -7,5 +7,5 @@ globalThis.fetch = async (url, ...rest) =>
         headers: { "content-type": "application/wasm" },
       })
     : fetch(url, ...rest);
-await import("../src/native.js");
+export const { wasm } = await import("../src/native.js");
 export { engine } from "../src/engine.js";

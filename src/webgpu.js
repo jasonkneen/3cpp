@@ -4,7 +4,7 @@
 import { NearestFilter, RepeatWrapping } from "./core.js";
 import { drawFloats, mapSlots } from "./materials.js";
 import { heap, scene, wasm } from "./native.js";
-import { makeRenderer } from "./renderer.js";
+import { makeRenderer, webgpu } from "./renderer.js";
 
 let naga;
 async function translator() {
@@ -1154,51 +1154,4 @@ function connect(canvas, opts) {
   return backend;
 }
 
-const Base = makeRenderer(connect);
-export class WebGPURenderer extends Base {
-  constructor(opts) {
-    super(opts);
-    this.isWebGLRenderer = false;
-    this.isWebGPURenderer = true;
-  }
-  async init() {
-    await this.backend.init();
-    return this;
-  }
-  // Three's WebGPU renderer writes extra buffers through an MRT node. 3cpp
-  // draws one colour attachment, so only clearing the setting is accepted.
-  setMRT(mrt) {
-    if (mrt) throw Error("Multiple render targets are not supported");
-    return this;
-  }
-  getMRT() {
-    return null;
-  }
-  setOutputRenderTarget(target) {
-    this._outputTarget = target ?? null;
-  }
-  getOutputRenderTarget() {
-    return this._outputTarget ?? null;
-  }
-  initRenderTarget(target) {
-    const previous = this.target,
-      face = this.cubeFace;
-    this.setRenderTarget(target);
-    this.setRenderTarget(previous, face);
-  }
-  async renderAsync(scene, camera) {
-    this.render(scene, camera);
-  }
-  // Rows come back top first, counted from the top, as Three's WebGPU
-  // renderer returns them.
-  async readRenderTargetPixelsAsync(target, x, y, width, height) {
-    if (!this.targets.has(target)) this.initRenderTarget(target);
-    return this.backend.read(
-      this.targets.get(target).color,
-      x,
-      y,
-      width,
-      height,
-    );
-  }
-}
+export const WebGPURenderer = webgpu(makeRenderer(connect));

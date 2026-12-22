@@ -201,9 +201,7 @@ export function makeRenderer(connect) {
         useProgram: (program) => this.getContext().useProgram(program),
       };
       this.shadowMap = { enabled: false };
-      this.uniform = new Float32Array(
-        this.backend.lights ? 128 + 4096 : drawFloats,
-      );
+      this.uniform = new Float32Array(128 + 4096);
       this.program = materialPrograms(this.backend);
       this._white = false;
       this.autoClear =
@@ -217,12 +215,12 @@ export function makeRenderer(connect) {
       this.target = null;
       this.targets = new Map();
       this.extensions = {
-        get: (name) => this.getContext().getExtension(name),
-        has: (name) => !!this.getContext().getExtension(name),
+        get: (name) => this.getContext()?.getExtension(name) ?? null,
+        has: (name) => !!this.getContext()?.getExtension(name),
       };
       this.capabilities = {
         logarithmicDepthBuffer: !!opts.logarithmicDepthBuffer,
-        isWebGL2: !!this.backend.activate,
+        isWebGL2: !this.backend.isWebGPUBackend,
         getMaxAnisotropy: () => {
           const ext = this.extensions.get("EXT_texture_filter_anisotropic");
           return ext
@@ -304,7 +302,7 @@ export function makeRenderer(connect) {
               t.image.height,
               pixels(t),
               t.colorSpace === SRGBColorSpace,
-              ...(this.backend.maps ? [t] : []),
+              t,
             ),
           ).id
         : 0;
@@ -388,7 +386,6 @@ export function makeRenderer(connect) {
         cube = !!t?.isWebGLCubeRenderTarget;
       if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
         throw RangeError("Invalid cube face");
-      if (!backend.attachment) throw Error("Offscreen targets require WebGL 2");
       if (cube && backend.isWebGPUBackend)
         throw Error("Cube targets are not on the WebGPU backend yet");
       if (t && !this.targets.has(t)) this._makeTarget(t, cube);
@@ -462,6 +459,19 @@ export function makeRenderer(connect) {
     }
     getContext() {
       return this.domElement.getContext("webgl2");
+    }
+    // Rows come bottom first. `out` is bytes, or half floats for a target that
+    // holds them.
+    readRenderTargetPixels(t, x, y, w, h, out, face = 0) {
+      const { target, cubeFace } = this;
+      this.setRenderTarget(t, face);
+      try {
+        out.set(
+          this.backend.read(x, y, w, h, t.texture.type === HalfFloatType),
+        );
+      } finally {
+        this.setRenderTarget(target, cubeFace);
+      }
     }
     setPixelRatio(r) {
       this.ratio = r;
@@ -544,9 +554,8 @@ export function makeRenderer(connect) {
       }
       return item;
     }
-    // Metal's draw block has no room for a separate copy matrix.
     _copies(o, batch) {
-      if (!o.isInstancedMesh || !this.backend.lights) return Plain;
+      if (!o.isInstancedMesh) return Plain;
       return batch ? AllCopies : OneCopy;
     }
     _sunDepth(scene, light, camera) {
@@ -953,8 +962,8 @@ export function makeRenderer(connect) {
           item: found.length,
         });
       // Copied, because instances borrow the space these came from.
-      const lights = this.backend.lights && d.slice(128, 128 + 16 * d[79]);
-      this.backend.lights?.(lights);
+      const lights = d.slice(128, 128 + 16 * d[79]);
+      this.backend.lights(lights);
       ambient.toArray(d, 56);
       dir.toArray(d, 64);
       if (sun)
@@ -994,7 +1003,7 @@ export function makeRenderer(connect) {
           backend.forget?.();
           if (stats.frame === frame) return;
           this._radiance = radiance;
-          backend.lights?.(lights);
+          backend.lights(lights);
         };
         for (const { o, m, group, item } of ordered) {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
@@ -1160,25 +1169,11 @@ export function makeRenderer(connect) {
           if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }, slot) => {
             const a = g.attributes[name] ?? absent(g, name, size);
-            if (backend.attribute && a?.itemSize === size) {
-              backend.attribute(mesh.id, slot, a, together);
-              return a.isInstancedBufferAttribute ? a : null;
-            }
-            if (!a?.isInstancedBufferAttribute || a.itemSize !== size)
-              throw Error("Expected instanced attribute " + name);
-            return a;
+            if (a?.itemSize !== size)
+              throw Error("Expected attribute " + name + " of size " + size);
+            backend.attribute(mesh.id, slot, a, together);
+            return a.isInstancedBufferAttribute ? a : null;
           });
-          const firstSlot = backend.attribute
-            ? d.length
-            : 128 + (32 - bindings.length) * 4;
-          if (
-            !m.isShaderMaterial &&
-            bindings.length &&
-            d[79] * 16 + 128 > firstSlot
-          )
-            throw Error("Instance data overlaps active lights");
-          const savedLights =
-            d[79] * 16 + 128 > firstSlot ? d.slice(firstSlot) : null;
           const instances = o.isInstancedMesh
             ? batched
               ? Math.min(
@@ -1212,19 +1207,14 @@ export function makeRenderer(connect) {
           for (let i = 0; i < draws; i++) {
             if (!together)
               bindings.forEach((a, slot) => {
-                if (!a) return;
-                if (backend.attribute) return backend.instanceValue(slot, a, i);
-                for (let j = 0; j < a.itemSize; j++)
-                  d[128 + (31 - slot) * 4 + j] = a.getComponent(i, j);
+                if (a) backend.instanceValue(slot, a, i);
               });
             if (apart) {
               o.getMatrixAt(i, matrix);
               backend.placeCopy(level, item, matrix.elements);
-              // WebGL has uploaded lights into its own block before the draw.
-              if (backend.lights) {
-                d.set(matrix.elements, 128);
-                d.set(o.matrixWorld.elements, 144);
-              }
+              // The lights that were here have already been handed over.
+              d.set(matrix.elements, 128);
+              d.set(o.matrixWorld.elements, 144);
             }
             // A colour graph replaces the material colour but not instance tint.
             if (m.colorNode) tint.setScalar(1);
@@ -1252,7 +1242,6 @@ export function makeRenderer(connect) {
             if (mode === 0) stats.triangles += (size / 3) * copies;
           }
           backend.drawn?.();
-          if (savedLights) d.set(savedLights, firstSlot);
           hook(o, "onAfterRender", g, m, group);
         }
       } finally {
@@ -1262,3 +1251,52 @@ export function makeRenderer(connect) {
     }
   };
 }
+// What Three's WebGPU renderer adds to the one above.
+export const webgpu = (Base) =>
+  class WebGPURenderer extends Base {
+    constructor(opts) {
+      super(opts);
+      this.isWebGLRenderer = false;
+      this.isWebGPURenderer = true;
+    }
+    async init() {
+      await this.backend.init?.();
+      return this;
+    }
+    // Three's WebGPU renderer writes extra buffers through an MRT node. 3cpp
+    // draws one colour attachment, so only clearing the setting is accepted.
+    setMRT(mrt) {
+      if (mrt) throw Error("Multiple render targets are not supported");
+      return this;
+    }
+    getMRT() {
+      return null;
+    }
+    setOutputRenderTarget(target) {
+      this._outputTarget = target ?? null;
+    }
+    getOutputRenderTarget() {
+      return this._outputTarget ?? null;
+    }
+    initRenderTarget(target) {
+      const previous = this.target,
+        face = this.cubeFace;
+      this.setRenderTarget(target);
+      this.setRenderTarget(previous, face);
+    }
+    async renderAsync(scene, camera) {
+      this.render(scene, camera);
+    }
+    // Rows come back top first, counted from the top, as Three's WebGPU
+    // renderer returns them.
+    async readRenderTargetPixelsAsync(target, x, y, width, height) {
+      if (!this.targets.has(target)) this.initRenderTarget(target);
+      return this.backend.read(
+        this.targets.get(target).color,
+        x,
+        y,
+        width,
+        height,
+      );
+    }
+  };

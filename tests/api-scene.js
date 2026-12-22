@@ -14,24 +14,24 @@ export function exercise(renderer, read) {
   scene.add(mesh);
   function draw(name) {
     renderer.render(scene, camera);
-    return read(name);
+    read(name);
   }
-  if (draw("custom")) return;
+  draw("custom");
   mesh.material = new T.MeshLambertMaterial();
-  if (draw("unlit")) return;
+  draw("unlit");
   const light = new T.PointLight(0xff0000, 2);
   light.position.z = 1;
   scene.add(light);
-  if (draw("red")) return;
+  draw("red");
   scene.remove(light);
   scene.add(new T.HemisphereLight(0x00ff00, 0x00ff00, 2));
-  if (draw("green")) return;
+  draw("green");
   scene.fog = new T.FogExp2(0x0000ff, 2);
-  if (draw("blue")) return;
+  draw("blue");
   scene.clear();
   scene.fog = null;
   scene.add(new T.Sprite(new T.SpriteMaterial({ color: 0xff00ff })));
-  if (draw("sprite")) return;
+  draw("sprite");
   scene.clear();
   // Only its bone brings this square into view.
   const square = new T.PlaneGeometry().translate(5, 0, 0),
@@ -55,7 +55,7 @@ export function exercise(renderer, read) {
   skinned.bind(new T.Skeleton([bone]));
   bone.position.x = -5;
   scene.add(skinned);
-  if (draw("skinned")) return;
+  draw("skinned");
   scene.clear();
   const g = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry());
   g.setAttribute(
@@ -69,7 +69,7 @@ export function exercise(renderer, read) {
       "varying vec3 paint;void main(){gl_FragColor=vec4(paint,1.);}",
   });
   scene.add(new T.Mesh(g, material));
-  if (draw("instances")) return;
+  draw("instances");
   const instance = scene.children[0];
   instance.position.x = 0.75;
   mesh.renderOrder = 1;

@@ -1,4 +1,3 @@
-#include "shapes.hpp"
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <cstddef>
@@ -9,7 +8,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-using namespace cpp3;
+#define API extern "C" EMSCRIPTEN_KEEPALIVE
+#include "api.hpp"
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
@@ -54,29 +54,6 @@ struct Program {
   GLint tile = -1, range = -1, filter = -1, matrix = -1, axes = -1;
   unsigned localSerial = 0;
 };
-constexpr unsigned units = 16, keep = ~0u, nothing = ~0u - 1;
-// One draw as JavaScript packs it. The material's own values follow.
-struct Call {
-  Draw draw;
-  unsigned program, mesh, flags, mode, first, size, copies, batch, depth;
-  int item;
-  unsigned sun, local;
-  float probe[2], radiance[4];
-  unsigned textures[units];
-};
-static_assert(offsetof(Call, program) == 1024 &&
-              offsetof(Call, probe) == 1072 &&
-              offsetof(Call, textures) == 1096 && sizeof(Call) % 16 == 0);
-// Everything that stays the same for one pass over the scene.
-struct Eye {
-  float view[16], position[3], orthographic, exposure, logDepth;
-};
-struct Sun {
-  float params[4], matrix[16];
-};
-struct Local {
-  float tile[32], range[32], filter[32], matrix[128], axes[54];
-};
 struct Context {
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = 0;
   GLuint ubo = 0, lights = 0;
@@ -102,7 +79,6 @@ struct Context {
 };
 static std::unordered_map<int, Context> contexts;
 static Context *current;
-#define API extern "C" EMSCRIPTEN_KEEPALIVE
 // Other code may have changed the context, so assume nothing about it.
 API void forget() {
   auto &c = *current;
@@ -259,64 +235,17 @@ static unsigned floatsIn(GLenum type) {
   }
   return 0;
 }
-// Names declared as "uniform sampler2D name;" or sampler3D, in order. The
-// engine's own samplers carry a precision, which keeps them out.
-static void findSamplers(const std::string &source, std::string &list) {
-  const char *space = " \t\r\n";
-  for (size_t at = 0; (at = source.find("uniform", at)) != std::string::npos;) {
-    at += 7;
-    size_t type = source.find_first_not_of(space, at);
-    if (type == std::string::npos || type == at)
-      continue;
-    if (source.compare(type, 9, "sampler2D") &&
-        source.compare(type, 9, "sampler3D"))
-      continue;
-    const size_t name = source.find_first_not_of(space, type + 9);
-    if (name == std::string::npos || name == type + 9)
-      continue;
-    const size_t end = source.find_first_of(" \t\r\n;", name),
-                 stop = source.find_first_not_of(space, end);
-    if (stop == std::string::npos || source[stop] != ';')
-      continue;
-    const auto word = source.substr(name, end - name);
-    if (word != "baseMap" &&
-        ("\n" + list).find("\n" + word + "\n") == std::string::npos)
-      list += word + "\n";
-  }
-}
 static void reflect(Program &p, const char *vertex, const char *fragment) {
   const auto find = [&](const char *name) {
     return glGetUniformLocation(p.id, name);
   };
-  const auto unit = [&](const std::string &name, int i) {
+  const auto found = findUnits(vertex, fragment);
+  p.samplers = found.own;
+  for (const auto &[name, i] : found.units) {
     const GLint at = find(name.c_str());
     if (at >= 0)
       glUniform1i(at, i);
-  };
-  findSamplers(vertex, p.samplers);
-  findSamplers(fragment, p.samplers);
-  for (size_t at = 0, i = 1; at < p.samplers.size(); ++i) {
-    const size_t end = p.samplers.find('\n', at);
-    unit(p.samplers.substr(at, end - at), i);
-    at = end + 1;
   }
-  for (int i = 1; i < 6; ++i)
-    unit("detailMap" + std::to_string(i), i);
-  // The engine lights a shader that declares its sampler exactly as below. In
-  // any other shader the same names are the material's own.
-  const auto lit = [&](const char *declaration, const char *name, int i) {
-    const bool found = std::strstr(fragment, declaration);
-    if (found)
-      unit(name, i);
-    return found;
-  };
-  lit("highp sampler2D transmissionMap;", "transmissionMap", 12);
-  const bool radiance =
-                 lit("highp sampler2D radianceMap;", "radianceMap", 11),
-             local = lit("sampler2DShadow localShadowMap;", "localShadowMap",
-                         13),
-             sun = lit("uniform highp sampler2D sunDepth;", "sunDepth", 14),
-             probe = lit("uniform highp samplerCube probeMap;", "probeMap", 15);
   const auto light = glGetUniformBlockIndex(p.id, "LocalLights");
   if (light != GL_INVALID_INDEX)
     glUniformBlockBinding(p.id, light, 1);
@@ -332,17 +261,17 @@ static void reflect(Program &p, const char *vertex, const char *fragment) {
       {"isOrthographic", true, &p.orthographic},
       {"toneMappingExposure", true, &p.exposure},
       {"logDepthBufFC", true, &p.logDepth},
-      {"sunMatrix", sun, &p.sunMatrix},
-      {"sunParams", sun, &p.sunParams},
-      {"probeView", probe, &p.probeView},
-      {"probeParams", probe, &p.probeParams},
-      {"radianceInfo", radiance, &p.radiance},
-      {"localShadowOn", local, &p.localOn},
-      {"localShadowTile", local, nullptr, &p.tile},
-      {"localShadowRange", local, nullptr, &p.range},
-      {"localShadowFilter", local, nullptr, &p.filter},
-      {"localShadowMatrix", local, nullptr, &p.matrix},
-      {"localShadowAxes", local, nullptr, &p.axes}};
+      {"sunMatrix", found.sun, &p.sunMatrix},
+      {"sunParams", found.sun, &p.sunParams},
+      {"probeView", found.probe, &p.probeView},
+      {"probeParams", found.probe, &p.probeParams},
+      {"radianceInfo", found.radiance, &p.radiance},
+      {"localShadowOn", found.local, &p.localOn},
+      {"localShadowTile", found.local, nullptr, &p.tile},
+      {"localShadowRange", found.local, nullptr, &p.range},
+      {"localShadowFilter", found.local, nullptr, &p.filter},
+      {"localShadowMatrix", found.local, nullptr, &p.matrix},
+      {"localShadowAxes", found.local, nullptr, &p.axes}};
   GLint total = 0;
   glGetProgramiv(p.id, GL_ACTIVE_UNIFORMS, &total);
   unsigned offset = 0;
@@ -475,13 +404,6 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * sizeof(unsigned), ix,
                GL_STATIC_DRAW);
 }
-enum Sampling : unsigned {
-  NearMin = 1,
-  NearMag = 2,
-  RepeatS = 4,
-  RepeatT = 8,
-  RepeatR = 16
-};
 static void sample(GLenum target, unsigned how, GLenum smooth) {
   const auto wrap = [&](GLenum axis, unsigned bit) {
     glTexParameteri(target, axis, how & bit ? GL_REPEAT : GL_CLAMP_TO_EDGE);
@@ -657,90 +579,6 @@ API void adoptTexture(unsigned id, GLuint name, bool cube) {
       name, GLenum(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D), false};
 }
 
-API void arrangeItems(unsigned depth, const Item *items, unsigned count,
-                      const View *view, Order *order) {
-  arrange(frameAt(depth), items, count, *view, order);
-}
-API void replaceItem(unsigned depth, unsigned item, const double *world) {
-  replace(frameAt(depth), item, world);
-}
-API void placeItemCopy(unsigned depth, unsigned item, const double *local) {
-  placeCopy(frameAt(depth), item, local);
-}
-API const Placed *placedItem(unsigned depth, int item) {
-  return &placed(frameAt(depth), item);
-}
-API void sortQueue(RenderKey *items, unsigned count) { sortKeys(items, count); }
-
-API int uploadPlanes(unsigned id, unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones) {
-  std::vector<Vertex> vertices(n);
-  std::vector<unsigned> indices(2 * count + 1);
-  const int size =
-      pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
-           vertices.data(), indices.data());
-  if (size >= 0)
-    upload(id, vertices.data(), n, indices.data(), size);
-  return size;
-}
-API int packPlanes(unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones, Vertex *vertices, unsigned *indices) {
-  return pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
-              vertices, indices);
-}
-API void measure(const double *p, unsigned n, double *out) {
-  bounds(p, n, out);
-}
-API bool findNormals(const double *p, unsigned n, const unsigned *index,
-                     unsigned count, float *out) {
-  return normals(p, n, index, count, out);
-}
-API void movePoints(const double *p, const double *normal, unsigned n,
-                    const double *m, double *outP, double *outN) {
-  transform(p, normal, n, m, outP, outN);
-}
-API void findPalette(const double *matrices, unsigned n, float *out) {
-  palette(matrices, n, out);
-}
-API bool rayReach(const Target *target, const double *copies, unsigned count) {
-  return reach(*target, copies, count);
-}
-API unsigned rayStrike(const Target *target, const double *copies,
-                       unsigned count, const double *p, unsigned n,
-                       const unsigned *index, unsigned first, unsigned last,
-                       unsigned side) {
-  return strike(*target, copies, count, p, n, index, first, last, side);
-}
-API void rayStruck(Hit *out) { struck(out); }
-API unsigned clipKeep(const double *times, const double *values,
-                      const Track *tracks, unsigned count) {
-  return keepClip(times, values, tracks, count);
-}
-API void clipSample(unsigned id, double time, double *out) {
-  sampleClip(id, time, out);
-}
-API void shapeMake(unsigned kind, const double *numbers, unsigned count,
-                   unsigned *sizes) {
-  makeShape(Kind(kind), numbers, count, sizes);
-}
-API unsigned shapeEdges(const double *p, unsigned n, const unsigned *index,
-                        unsigned count, double threshold) {
-  return edges(p, n, index, count, threshold);
-}
-API void shapeTake(float *position, float *normal, float *uv, unsigned *index,
-                   unsigned *groups) {
-  takeShape(position, normal, uv, index, groups);
-}
-API void clipDrop(unsigned id) { dropClip(id); }
-
 API bool attribute(unsigned id, unsigned slot, unsigned width,
                    const float *data, unsigned count, unsigned divisor) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
@@ -762,8 +600,6 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
   glVertexAttribDivisor(slot + 4, divisor);
   return true;
 }
-// Returns 0 when no copy is mirrored, 1 when all are and 2 for a mixture,
-// which one draw cannot show because winding is fixed for its whole length.
 API int uploadCopies(unsigned id, const float *matrices, unsigned count,
                      const float *colors, unsigned tints) {
   auto &b = current->batches[id];
@@ -777,18 +613,9 @@ API int uploadCopies(unsigned id, const float *matrices, unsigned count,
   glBufferSubData(GL_ARRAY_BUFFER, 0, size, matrices);
   if (colors)
     glBufferSubData(GL_ARRAY_BUFFER, size, size_t(tints) * 12, colors);
-  bool plain = false, mirrored = false;
-  for (const float *m = matrices, *end = m + size_t(count) * 16; m < end;
-       m += 16) {
-    const double x = double(m[5]) * m[10] - double(m[6]) * m[9],
-                 y = double(m[6]) * m[8] - double(m[4]) * m[10],
-                 z = double(m[4]) * m[9] - double(m[5]) * m[8],
-                 volume = m[0] * x + m[1] * y + m[2] * z;
-    plain |= volume > 0;
-    mirrored |= volume < 0;
-  }
-  b.mirrored = mirrored;
-  return mirrored ? 1 + plain : 0;
+  const int winding = mirrors(matrices, count);
+  b.mirrored = winding;
+  return winding;
 }
 API void dropCopies(unsigned id) {
   auto it = current->batches.find(id);
@@ -995,6 +822,12 @@ void main(){
   glGenerateMipmap(GL_TEXTURE_2D);
   sample(GL_TEXTURE_2D, 0, GL_LINEAR_MIPMAP_LINEAR);
 }
+// Reads back part of whatever is being drawn to, bottom row first.
+API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
+  glReadPixels(x, y, w, h, GL_RGBA, kind ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
+               out);
+  return glGetError() == GL_NO_ERROR;
+}
 API void release(unsigned id, int texture) {
   if (texture) {
     auto it = current->textures.find(id);
@@ -1041,118 +874,13 @@ API void destroy(int id) {
   current = nullptr;
 }
 
-// Attribute tuples, including UVs and normals, keep seam vertices distinct.
-struct TupleHash {
-  size_t operator()(const std::vector<int32_t> &key) const {
-    uint32_t h = 2166136261u;
-    for (auto x : key)
-      h = (h ^ static_cast<uint32_t>(x)) * 16777619u;
-    return h;
-  }
-};
-API int weld(const int32_t *keys, unsigned stride, unsigned vertexCount,
-             uint32_t *indices, unsigned count, uint32_t *sources) {
-  std::unordered_map<std::vector<int32_t>, uint32_t, TupleHash> lookup;
-  std::vector<int32_t> tuple(stride);
-  for (unsigned j = 0; j < count; ++j) {
-    const auto vertex = indices[j];
-    if (vertex >= vertexCount)
-      return -1;
-    std::copy_n(keys + vertex * stride, stride, tuple.begin());
-    auto [entry, added] = lookup.try_emplace(tuple, lookup.size());
-    if (added)
-      sources[entry->second] = vertex;
-    indices[j] = entry->second;
-  }
-  return lookup.size();
-}
-
-// Sky Reach stores noise and depth data in IEEE binary16. Match the
-// source texture writer's truncation of low mantissa bits.
-API unsigned toHalf(float value) {
-  union {
-    float f;
-    uint32_t u;
-  } bits{value};
-  const unsigned sign = (bits.u >> 16) & 0x8000;
-  int exponent = int((bits.u >> 23) & 255) - 127;
-  unsigned fraction = bits.u & 0x7fffff;
-  if (exponent > 15)
-    return sign | (exponent == 128 && fraction ? 0x7e00 : 0x7bff);
-  if (exponent < -24)
-    return sign;
-  if (exponent < -14)
-    return sign | ((fraction | 0x800000) >> (-exponent - 1));
-  return sign | ((exponent + 15) << 10) | (fraction >> 13);
-}
-API float fromHalf(unsigned value) {
-  unsigned exponent = (value >> 10) & 31, fraction = value & 1023;
-  union {
-    uint32_t u;
-    float f;
-  } bits{(value & 0x8000) << 16};
-  if (!exponent && fraction) {
-    int e = -14;
-    while (!(fraction & 1024)) {
-      fraction <<= 1;
-      --e;
-    }
-    bits.u |= ((e + 127) << 23) | ((fraction & 1023) << 13);
-  } else if (exponent)
-    bits.u |=
-        ((exponent == 31 ? 255 : exponent + 112) << 23) | (fraction << 13);
-  return bits.f;
-}
-
 // Convolve the captured scene into a separate mip chain. Each mip encodes
 // roughness linearly. Never read from a face attached to the draw buffer.
 constexpr GLuint probeKey = ~0u;
 API bool compileProbe() {
   if (current->programs.count(probeKey))
     return true;
-  const char *vs = R"(#version 300 es
-out vec2 uv;
-void main(){
-  uv=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
-  gl_Position=vec4(uv,0.,1.);
-})";
-  const char *fs = R"(#version 300 es
-precision highp float;
-precision highp int;
-uniform highp samplerCube source;
-uniform int face;
-uniform float rough;
-in vec2 uv;
-out vec4 color;
-void main(){
-  vec3 n=normalize(face==0?vec3(1.,-uv.y,-uv.x):
-    face==1?vec3(-1.,-uv.y,uv.x):
-    face==2?vec3(uv.x,1.,uv.y):
-    face==3?vec3(uv.x,-1.,-uv.y):
-    face==4?vec3(uv.x,-uv.y,1.):vec3(-uv.x,-uv.y,-1.));
-  if(rough==0.){color=textureLod(source,n,0.);return;}
-  vec3 x=normalize(cross(abs(n.z)<.999?vec3(0,0,1):vec3(1,0,0),n));
-  vec3 y=cross(n,x);
-  float a=rough*rough;
-  vec3 sum=vec3(0);
-  float weight=0.;
-  // Hammersley sequence, importance sampled GGX half-vectors.
-  for(int i=0;i<128;i++){
-    int k=i;
-    float v=0.;
-    for(int j=0;j<7;j++){v+=float(k&1)/float(2<<j);k>>=1;}
-    float phi=6.28318530718*v;
-    float u=(float(i)+.5)/128.;
-    float c=sqrt((1.-u)/(1.+(a*a-1.)*u));
-    vec3 h=n*c+(x*cos(phi)+y*sin(phi))*sqrt(max(0.,1.-c*c));
-    vec3 l=reflect(-n,h);
-    float w=max(0.,dot(l,n));
-    sum+=w*textureLod(source,l,0.).rgb;
-    weight+=w;
-  }
-  color=vec4(sum/weight,1.);
-})";
-  if (compileProgram(probeKey, vs, fs))
+  if (compileProgram(probeKey, probeVertex, probeFragment))
     return true;
   current->programs.erase(probeKey);
   return false;

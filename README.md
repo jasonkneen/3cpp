@@ -5,11 +5,11 @@
 | Platform | Scene code | Graphics |
 | --- | --- | --- |
 | Browser | JavaScript modules | Emscripten C++ → WebAssembly → WebGL 2 |
-| macOS | JavaScriptCore with a minimal frame and canvas host | Objective-C++ → Metal with SDL3 presentation |
+| macOS | JavaScriptCore with [stand-ins](src/host.js) for the browser features scenes use | Objective-C++ → Metal with SDL3 presentation |
 
-3cpp implements its own scene graph, material classes and transforms using gl-matrix, and procedural geometry using earcut. The bare `three` specifier is a compatibility key resolved to `3cpp.js` on the web and the native adapter on macOS. The build rejects upstream Three.js package inputs.
+3cpp implements its own scene graph, material classes and transforms using gl-matrix, and procedural geometry using earcut. The bare `three` specifier is a compatibility key resolved to `3cpp.js` on the web and to the same source on macOS, where `#engine` picks the built-in engine over the WebAssembly one. The build rejects upstream Three.js package inputs.
 
-JavaScript keeps the scene graph and the Three.js interface. C++ culls and sorts, owns GPU resources and drawing, and does the maths for shapes, picking, skinning and animation. [webgpu.js](src/webgpu.js) draws through WebGPU from JavaScript. Both backends consume [the same vertex and uniform layout](cpp/abi.hpp). WebGL compiles GLSL ES directly. On macOS shaderc compiles GLSL to SPIR-V and SPIRV-Cross generates Metal shading language. Material variants compile on first use and stay cached for the renderer lifetime.
+JavaScript keeps the scene graph and the Three.js interface. C++ culls and sorts, owns GPU resources and drawing, and does the maths for shapes, picking, skinning and animation. [webgpu.js](src/webgpu.js) draws through WebGPU from JavaScript. The [WebGL](cpp/web.cpp) and [Metal](cpp/metal.hpp) engines take the same calls, [memory layout](cpp/abi.hpp) and shaders, and share [what is not specific to either](cpp/api.hpp). WebGL compiles GLSL ES directly. On macOS shaderc compiles it to SPIR-V and SPIRV-Cross generates Metal shading language. Material variants compile on first use and stay cached for the renderer lifetime.
 
 ## Run
 
@@ -41,12 +41,13 @@ Run `npm test` after a build, with Google Chrome installed. Each file starts its
 | --- | --- |
 | `parity` | One fixed frame on WebGL against Metal, draw counts, texture updates and disposal |
 | `api` | Shapes, picking, skinning and animation against [known answers](tests/maths-cases.js), in Node and in the Mac app, and that both builds export the same names |
-| `backends` | Shadows, skinning, instancing, blending, environment light, glass and post-processing on WebGL and WebGPU, against pixels worked out by hand |
-| `instancing` | Copies in an `InstancedMesh` match separate meshes pixel for pixel, and WebGL draws them in one call |
+| `backends` | Shadows, skinning, instancing, blending, environment light, glass and post-processing on WebGL, WebGPU and Metal, against pixels worked out by hand |
+| `instancing` | Copies in an `InstancedMesh` match separate meshes pixel for pixel, and WebGL and Metal draw them in one call |
 | `gltf` | Interleaved, skinned, animated and Draco files, and rejection of broken ones |
 | `controls` | OrbitControls with real mouse input |
 | `framebuffer`, `pbr`, `static-glb`, `math` | Render targets and probes, texture maps, static models, vector maths |
-| `demos` | Every demo loads, moves, answers a drag and stays off the network |
+| `demos` | Every demo loads, moves, answers a drag, stays off the network and looks the same in the Mac app |
+| `host` | The Mac app's pictures, models, Draco, timers and input |
 
 ## Try another scene
 
@@ -54,13 +55,13 @@ Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare i
 
 ### Compatibility today
 
-- Perspective and orthographic cameras, transforms, groups, layers, indexed and non-indexed buffer geometry, material groups, draw ranges, wireframes, lines and fixed-size points. In WebGL an InstancedMesh or InstancedBufferGeometry takes one draw however many copies it has. Its copies are still drawn one at a time on WebGPU and Metal, for transmissive materials, and when only some of them are mirrored. As in Three.js, set `needsUpdate` after changing `instanceMatrix` or `instanceColor`.
+- Perspective and orthographic cameras, transforms, groups, layers, indexed and non-indexed buffer geometry, material groups, draw ranges, wireframes, lines and fixed-size points. On WebGL and Metal an InstancedMesh or InstancedBufferGeometry takes one draw however many copies it has. Its copies are still drawn one at a time on WebGPU, for transmissive materials, and when only some of them are mirrored. As in Three.js, set `needsUpdate` after changing `instanceMatrix` or `instanceColor`.
 - Basic materials, vertex colors, linear fog, opacity, alpha testing, depth and face culling. Standard and Physical materials support GGX highlights, metallic response and a clearcoat approximation under ambient light and one directional light. Up to eight additional point, spot or hemisphere lights provide diffuse lighting. Phong remains approximate.
-- Selected `onBeforeCompile` hooks for vertex positions, UVs, color, normal, roughness, metalness and emission. Up to eight extra float or vector uniforms per variant. Hooks that require other chunks or defines may not work.
+- Selected `onBeforeCompile` hooks for vertex positions, UVs, color, normal, roughness, metalness and emission. Hooks that require other chunks or defines may not work.
 - RGBA8 DataTexture maps, plus browser images readable by a 2D canvas. Sampling supports linear or nearest filtering, and clamped or repeating edges. Set `needsUpdate` after changing buffer or texture data.
-- Native supports one renderer and a minimal animation loop. It lacks browser DOM interaction, network loaders and WebGL context access. Native antialiasing options are currently ignored.
+- The Mac app shows one canvas and has no page around it: no HTML elements, 2D canvas or WebGL context. Scenes get the mouse, keyboard, window size, timers, `fetch` and picture loading.
 - A [WebGPU renderer](src/webgpu.js) is available in the browser as `WebGPURenderer`. It draws the scenes in `tests/backends.mjs` the same as WebGL.
-- Morph targets, XR and most addons remain outstanding. Native Metal has a smaller feature set than the browser. Some unsupported options are ignored. This is an early compatibility layer.
+- Morph targets, XR and most addons remain outstanding. Some unsupported options are ignored. This is an early compatibility layer.
 
 ## Original globe port
 

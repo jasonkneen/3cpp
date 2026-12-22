@@ -1,34 +1,26 @@
 // Checks the math, geometry, picking and animation API without a browser, then
 // draws tests/api-scene.js on WebGL and Metal and compares the colours.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { build } from "../tools/independent.mjs";
 import { serve } from "../tools/serve.mjs";
-import { engine } from "./engine.mjs";
+import { wasm } from "./engine.mjs";
+import { bundling, onMac } from "./mac.mjs";
 import { wrong } from "./maths-cases.js";
 
 // Node cannot import the shader files that src/ pulls in, so bundle first.
 const out = "dist/test/";
-const text = {
-  ".vert": "text",
-  ".frag": "text",
-  ".glsl": "text",
-  ".png": "dataurl",
-};
+const { alias, ...options } = bundling;
 await build({
-  entryPoints: ["src/metal.js"],
-  bundle: true,
-  loader: text,
+  ...options,
+  entryPoints: ["src/index.js"],
   format: "esm",
   outfile: out + "metal.mjs",
 });
 // Node has no Metal, so the browser's engine stands in for it here.
-globalThis.__metal = { maths: engine };
+globalThis.__metal = wasm;
 const T = await import("../" + out + "metal.mjs");
 assert.deepEqual(wrong(T), []);
 const v = (...args) => new T.Vector3(...args);
@@ -136,13 +128,6 @@ mixer.update(1);
 assert.equal(cube.position.x, 4);
 assert.equal(finished, 1);
 
-// Public names only the browser build has. Dropping one breaks its users.
-const browserOnly = `BokehPass CubeCamera DRACOLoader DataUtils
-EffectComposer FXAAShader FullScreenQuad GLTFLoader LineMaterial LineSegments2
-LineSegmentsGeometry OrbitControls OutputPass RenderPass RoomEnvironment
-SMAAPass ShaderPass TSL TransformControls UniformsUtils
-UnrealBloomPass WebGPURenderer mergeVertices`.split(/\s+/);
-
 const server = serve();
 await once(server, "listening");
 let browser;
@@ -161,24 +146,21 @@ try {
   await page.waitForFunction(
     () => globalThis.demo?.renderer.info.render.frame > 0,
   );
-  const { pixels, missing } = await page.evaluate(
-    async (names) => {
-      const T = await import("/3cpp.js");
-      const { renderer } = demo;
-      renderer.setAnimationLoop(null);
-      const { exercise } = await import("/api-scene.js");
-      const gl = renderer.getContext(),
-        pixels = {};
-      exercise(renderer, (name) => {
-        const data = new Uint8Array(4);
-        gl.readPixels(480, 320, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        if (gl.getError()) throw Error("WebGL error");
-        pixels[name] = Array.from(data);
-      });
-      return { pixels, missing: names.filter((k) => T[k] === undefined) };
-    },
-    [...Object.keys(T), ...browserOnly],
-  );
+  const { pixels, missing } = await page.evaluate(async (names) => {
+    const T = await import("/3cpp.js");
+    const { renderer } = demo;
+    renderer.setAnimationLoop(null);
+    const { exercise } = await import("/api-scene.js");
+    const gl = renderer.getContext(),
+      pixels = {};
+    exercise(renderer, (name) => {
+      const data = new Uint8Array(4);
+      gl.readPixels(480, 320, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      if (gl.getError()) throw Error("WebGL error");
+      pixels[name] = Array.from(data);
+    });
+    return { pixels, missing: names.filter((k) => T[k] === undefined) };
+  }, Object.keys(T));
   assert.deepEqual(pixels.custom, [51, 204, 102, 255]);
   assert.equal(pixels.unlit[0], 0);
   assert.ok(pixels.red[0] > 150 && pixels.red[1] === 0);
@@ -188,53 +170,25 @@ try {
   assert.deepEqual(pixels.restored, pixels.red);
   assert.deepEqual(pixels.sprite, [255, 0, 255, 255]);
   assert.deepEqual(pixels.skinned, [255, 255, 0, 255]);
-  if (process.platform === "darwin" && !process.env.WEB_ONLY) {
-    const { outputFiles } = await (
-      await import("esbuild")
-    ).build({
-      stdin: {
-        resolveDir: process.cwd(),
-        contents: `import { exercise } from "./tests/api-scene.js";
+  const mac = await onMac(
+    "api",
+    `import * as T from "three";
+import { exercise } from "./tests/api-scene.js";
 import { wrong } from "./tests/maths-cases.js";
-import * as T from "three";
-import { WebGLRenderer } from "three";
-console.log("maths " + JSON.stringify(wrong(T)));
-const renderer = new WebGLRenderer();
+const renderer = new T.WebGLRenderer(), pixels = {};
 renderer.setSize(16, 16);
-renderer.setAnimationLoop(() => exercise(renderer, (name) => name === globalThis.pose));`,
-      },
-      alias: { three: resolve("src/metal.js") },
-      loader: text,
-      bundle: true,
-      write: false,
-      format: "iife",
-    });
-    const host = readFileSync("dist/host.js", "utf8");
-    // The host reads its scripts from beside the executable, one pose each.
-    await Promise.all(
-      Object.entries(pixels).map(async ([name, expected]) => {
-        const dir = resolve(out, "pose-" + name);
-        mkdirSync(dir, { recursive: true });
-        copyFileSync("dist/3cpp", dir + "/3cpp");
-        writeFileSync(dir + "/scene.js", outputFiles[0].contents);
-        writeFileSync(
-          dir + "/host.js",
-          host + "\nglobalThis.pose=" + JSON.stringify(name) + ";",
-        );
-        const file = dir + "/frame.ppm";
-        const { stderr } = await promisify(execFile)(dir + "/3cpp", [
-          "--test",
-          file,
-        ]);
-        assert.match(stderr, /maths \[\]$/m, "Metal " + stderr);
-        const at = Buffer.byteLength("P6\n16 16\n255\n") + 3 * (16 * 8 + 8),
-          got = [...readFileSync(file).subarray(at, at + 3)];
-        assert.ok(
-          got.every((c, i) => Math.abs(c - expected[i]) <= 2),
-          `Metal ${name}: got ${got}, WebGL drew ${expected}`,
-        );
-      }),
-    );
+exercise(renderer, (name) => {
+  pixels[name] = Array.from(renderer.backend.read(8, 8, 1, 1));
+});
+report({ wrong: wrong(T), pixels });`,
+  );
+  if (mac) {
+    assert.deepEqual(mac.wrong, []);
+    for (const [name, expected] of Object.entries(pixels))
+      assert.ok(
+        mac.pixels[name].every((c, i) => Math.abs(c - expected[i]) <= 2),
+        `Metal ${name}: got ${mac.pixels[name]}, WebGL drew ${expected}`,
+      );
   }
   assert.deepEqual(missing, [], "names missing from the browser build");
   console.log("API, geometry, animation and WebGL/Metal colour checks passed");

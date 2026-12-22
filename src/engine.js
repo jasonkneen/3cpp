@@ -1,5 +1,5 @@
-// The C++ maths, from cpp/maths.hpp. native.js fills this in for browsers and
-// metal.js for the Mac app, before anything here is called.
+// The C++ maths, from cpp/maths.hpp. native.js fills this in before anything
+// here is called.
 export const engine = {};
 // An attribute's values as one plain array for the engine, `size` to a vertex.
 // Whatever the attribute lacks comes from `fill`.
