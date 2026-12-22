@@ -14,9 +14,14 @@ export function heap() {
     };
   return views;
 }
+function allocate(bytes) {
+  const p = wasm._malloc(bytes);
+  if (!p) throw new RangeError("3cpp is out of memory");
+  return p;
+}
 // Copies an array into the engine. The caller frees it.
 export function copy(a) {
-  const p = wasm._malloc(a.byteLength);
+  const p = allocate(a.byteLength);
   wasm.HEAPU8.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), p);
   return p;
 }
@@ -29,7 +34,7 @@ export function run(name, args, outs = 0) {
   try {
     const given = args.map((a, i) => {
       if (!ArrayBuffer.isView(a)) return a ?? 0;
-      const p = i < first ? copy(a) : wasm._malloc(a.byteLength);
+      const p = i < first ? copy(a) : allocate(a.byteLength);
       held.push(p);
       if (i >= first) results.push([a, p]);
       return p;
@@ -69,9 +74,9 @@ export function scratch() {
   return {
     reserve(bytes) {
       if (bytes > size) {
-        wasm._free(at);
+        this.free();
+        at = allocate(Math.max(256, bytes * 2));
         size = Math.max(256, bytes * 2);
-        at = wasm._malloc(size);
       }
       return at;
     },

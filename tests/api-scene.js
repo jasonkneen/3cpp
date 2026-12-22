@@ -33,6 +33,30 @@ export function exercise(renderer, read) {
   scene.add(new T.Sprite(new T.SpriteMaterial({ color: 0xff00ff })));
   if (draw("sprite")) return;
   scene.clear();
+  // Only its bone brings this square into view.
+  const square = new T.PlaneGeometry().translate(5, 0, 0),
+    bone = new T.Bone();
+  square.setAttribute(
+    "skinIndex",
+    new T.BufferAttribute(new Uint16Array(16), 4),
+  );
+  square.setAttribute(
+    "skinWeight",
+    new T.BufferAttribute(
+      Float32Array.from({ length: 16 }, (_, i) => +(i % 4 === 0)),
+      4,
+    ),
+  );
+  const skinned = new T.SkinnedMesh(
+    square,
+    new T.MeshBasicMaterial({ color: 0xffff00 }),
+  );
+  skinned.add(bone);
+  skinned.bind(new T.Skeleton([bone]));
+  bone.position.x = -5;
+  scene.add(skinned);
+  if (draw("skinned")) return;
+  scene.clear();
   const g = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry());
   g.setAttribute(
     "instanceTint",

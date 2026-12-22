@@ -143,6 +143,26 @@ export function cases(T) {
   mixer.update(2);
   is("late", state(), [2, 1, 4, 0, 0, -1, 0, 3, 3, 3, 0, 7]);
 
+  // One clip played on two objects, one of them stopped and started again.
+  const pair = [new T.Object3D(), new T.Object3D()],
+    slide = new T.AnimationClip("slide", 4, [
+      track("position", [0, 4], [0, 0, 0, 4, 0, 0]),
+    ]);
+  for (const o of pair) o.name = "node";
+  const both = new T.AnimationMixer(pair[0]),
+    [one, two] = pair.map((o) => both.clipAction(slide, o));
+  const at = () => pair.map((o) => o.position.x);
+  one.play().play();
+  two.play();
+  both.update(1);
+  is("both", at(), [1, 1]);
+  one.stop();
+  both.update(1);
+  is("one stopped", at(), [0, 2]);
+  one.stop().play();
+  both.update(1);
+  is("one again", at(), [1, 3]);
+
   const bone = new T.Bone(),
     skin = new T.SkinnedMesh(triangle(), new T.MeshBasicMaterial());
   bone.position.x = 1;

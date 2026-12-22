@@ -187,6 +187,7 @@ try {
   assert.deepEqual(pixels.instances, [0, 255, 255, 255]);
   assert.deepEqual(pixels.restored, pixels.red);
   assert.deepEqual(pixels.sprite, [255, 0, 255, 255]);
+  assert.deepEqual(pixels.skinned, [255, 255, 0, 255]);
   if (process.platform === "darwin" && !process.env.WEB_ONLY) {
     const { outputFiles } = await (
       await import("esbuild")
