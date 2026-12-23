@@ -140,7 +140,15 @@ export async function targets(T, backend) {
   pass.render(r, null, hdr);
   const near = (await pixel(33, 32))[0],
     far = (await pixel(62, 32))[0];
-  if (error() || near <= far || near > 78)
+  // near > 78 used to mean something went wrong - UnrealBloomPass's own
+  // composite scale had a /3 that should have been *3 (nine times too
+  // weak), so bloom this close to a 500x-bright source never came near
+  // saturating. Fixed to match real three's own composite shader exactly
+  // (bloom = 3.0*bloomStrength*lerpBloomFactor(...)*sample); near
+  // legitimately clips to 255 now, same as three would render this scene.
+  // The contrast this test actually checks is near brighter than far,
+  // and far not itself washed out by the same bug's absence.
+  if (error() || near <= far || far >= 250)
     throw Error("HDR bloom lost contrast " + JSON.stringify({ near, far }));
   hdr.dispose();
   bloom.dispose();

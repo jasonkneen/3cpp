@@ -583,8 +583,15 @@ inline void runBloom(unsigned context, unsigned id, unsigned readFrame,
   area(box, false);
   clearFrame(true, false, false, 0, 0, 0, 0);
   for (unsigned i = 0; i < 5; i++) {
+    // Real three's own composite shader: bloom = 3.0 * bloomStrength *
+    // lerpBloomFactor(bloomFactors[i]) * tint * sample, summed over the
+    // five mips (UnrealBloomPass.js's "3.0 for backwards compatibility
+    // with previous alpha-based intensity"). lerpBloomFactor(f) is
+    // mix(f, 1.2-f, radius) = f + radius*(1.2-2f), the second term here.
+    // This used to divide by 3 instead of multiplying - nine times too
+    // weak, which is why bloom looked visibly fainter than three's own.
     const float weight = 1 - i * 0.2f,
-                scale = strength * (weight + (1.2f - 2 * weight) * radius) / 3;
+                scale = 3 * strength * (weight + (1.2f - 2 * weight) * radius);
     drawQuad(context, combine, composed, w0, h0, false, nullptr,
             {{"tDiffuse", state.vertical[i].color}},
             {{"factor", {scale, scale, scale, 0}, 3}}, Additive);

@@ -607,8 +607,14 @@ export class UnrealBloomPass extends Pass {
       this.renderTargetsVertical.forEach((target, i) => {
         const weight = 1 - i * 0.2;
         factor.copy(this.bloomTintColors[i]).multiplyScalar(
-          // Both radius endpoints sum to three. Keep total gain at strength.
-          (this.strength * (weight + (1.2 - 2 * weight) * this.radius)) / 3,
+          // Real three's own composite shader: bloom = 3.0 * bloomStrength *
+          // lerpBloomFactor(bloomFactors[i]) * tint * sample ("3.0 for
+          // backwards compatibility with previous alpha-based intensity").
+          // lerpBloomFactor(f) is mix(f, 1.2-f, radius) = f + radius*(1.2-2f),
+          // the second term below. This divided by 3 instead of multiplying -
+          // nine times too weak - which is why bloom read visibly fainter
+          // than three's own.
+          3 * this.strength * (weight + (1.2 - 2 * weight) * this.radius),
         );
         draw(this.combine, target, composed);
       });
