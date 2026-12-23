@@ -30,9 +30,13 @@ echo. >> "%~dp0result.txt"
 echo --- windowed run (no flags), closed automatically after a few seconds --- >> "%~dp0result.txt"
 del "%~dp0windowed-result.txt" >nul 2>&1
 start "3cpp" /B "%~dp03cpp.exe" > "%~dp0windowed-result.txt" 2>&1
-timeout /t 5 /nobreak >nul
+rem ping as a sleep: "timeout" is an external .exe some minimal Windows
+rem setups (and this project's own Wine rehearsal) don't carry, while ping
+rem is always present and -n counts the packets, not the seconds after
+rem the first (so -n 6 is a 5-second wait).
+ping -n 6 127.0.0.1 >nul
 taskkill /IM 3cpp.exe >nul 2>&1
-timeout /t 1 /nobreak >nul
+ping -n 2 127.0.0.1 >nul
 type "%~dp0windowed-result.txt" >> "%~dp0result.txt" 2>nul
 
 type "%~dp0result.txt"
