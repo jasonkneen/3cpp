@@ -42,7 +42,7 @@ static void resize(int w, int h) {
 static JSValue webEngine(JSContext *js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  SHARED_BINDINGS(BIND)
+  SHARED_BINDINGS(BIND) NATIVE_BINDINGS(BIND)
   shared::bind<desktopCreate>(js, object, "_create");
   BIND(resize)
   BIND(attachSurface) BIND(programName) BIND(textureName) BIND(adoptTexture)

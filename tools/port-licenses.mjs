@@ -15,11 +15,11 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // added to dist/ (tested by tests/port-check.mjs).
 export const thirdPartyFiles = {
   "dist/webgpu.wasm": null, // 3cpp's own code; the third-party pieces linked
-  // into it (earcut, gl-matrix, draco) are covered below.
+  // into it (earcut, gl-matrix) are covered below.
   "dist/naga.wasm": "dist/naga.LICENSE",
+  "dist/draco_decoder_gltf.wasm": "dist/draco.LICENSE",
   "dist/earcut.LICENSE": null,
   "dist/gl-matrix.LICENSE": null,
-  "dist/draco.LICENSE": null,
   "dist/THREE-LICENSE": null,
 };
 

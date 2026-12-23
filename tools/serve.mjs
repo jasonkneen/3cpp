@@ -11,6 +11,7 @@ const files = new Map([
   ["/demo.js", js],
   ["/3cpp.js", js],
   ["/3cpp-tsl.js", js],
+  ["/draco_decoder_gltf.wasm", wasm],
   ["/webgpu.wasm", wasm],
   ["/naga.wasm", wasm],
   ["/gl-matrix.LICENSE", text],

@@ -7,9 +7,7 @@
   BIND(attribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
   BIND(compileProgram) BIND(constant) BIND(cubeMipmaps) BIND(dataTexture)     \
-  BIND(destroy) BIND(draw) BIND(dracoAttribute) BIND(dracoClose)              \
-  BIND(dracoFaceCount) BIND(dracoIndices) BIND(dracoOpen)                     \
-  BIND(dropCopies) BIND(dropTarget)                                          \
+  BIND(destroy) BIND(draw) BIND(dropCopies) BIND(dropTarget)                  \
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \
   BIND(forget) BIND(fromHalf) BIND(gltfAccessor) BIND(gltfBounds)             \
   BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints)                \
@@ -25,3 +23,10 @@
   BIND(nodeAlloc) BIND(nodeFree) BIND(nodeAttach) BIND(nodeDetach)            \
   BIND(nodeAddress) BIND(nodePlace) BIND(nodeCompose)                         \
   BIND(nodeResolveQuaternion) BIND(worldUpdate) BIND(nodeLayout)
+// Functions only the native apps give JavaScript: the browser decodes Draco
+// with its own separate, lazily-fetched build (cpp/draco-web.cpp) instead of
+// linking cpp/draco.hpp into the page's own module, so these are not in
+// SHARED_BINDINGS and the web build does not define them.
+#define NATIVE_BINDINGS(BIND) \
+  BIND(dracoAttribute) BIND(dracoClose) BIND(dracoFaceCount)                  \
+  BIND(dracoIndices) BIND(dracoOpen)

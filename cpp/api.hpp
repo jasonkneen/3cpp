@@ -2,7 +2,10 @@
 // over for drawing. The browser and Mac engines both build this file, and
 // define API to export a function in their own way.
 #pragma once
-#include "draco.hpp"
+#ifndef __EMSCRIPTEN__
+#include "draco.hpp" // native only: the browser gets its own separate,
+                      // lazily-fetched build instead (cpp/draco-web.cpp)
+#endif
 #include "gltf.hpp"
 #include "shapes.hpp"
 #include <cstddef>
@@ -328,8 +331,11 @@ API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
                               normalized, sparseCount, sparseIndexComponentType,
                               sparseIndexOffset, sparseValueOffset, out);
 }
-// Draco (KHR_draco_mesh_compression): one mesh open at a time, matching
-// draco.js's open/read-every-attribute/close call sequence.
+#ifndef __EMSCRIPTEN__
+// Draco (KHR_draco_mesh_compression), native apps only: one mesh open at a
+// time, matching draco.js's open/read-every-attribute/close call sequence.
+// Not compiled for the browser: cpp/draco-web.cpp gives it its own build
+// instead, fetched only when a file actually uses Draco.
 API uint32_t dracoOpen(const uint8_t *data, uint32_t length) {
   return cpp3::draco::dracoOpen(data, length);
 }
@@ -339,6 +345,7 @@ API int dracoAttribute(uint32_t uniqueId, uint32_t size, float *out) {
 }
 API int dracoIndices(uint32_t *out) { return cpp3::draco::dracoIndices(out); }
 API void dracoClose() { cpp3::draco::dracoClose(); }
+#endif
 // prefilterPlan/prefilterEquirect moved to environment.hpp: that header now
 // needs Call/owned/the API macro from backend.hpp, included at its tail
 // instead of from here, to avoid a circular include.

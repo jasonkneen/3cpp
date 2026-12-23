@@ -39,9 +39,12 @@ await build({
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
 copyFileSync("cpp/earcut.LICENSE", "dist/earcut.LICENSE");
-// Draco's decoder is compiled straight into the engine now (cpp/draco/),
-// the same as earcut and gl-matrix above -- no separate binary to ship.
+// Draco's decoder (cpp/draco/) links straight into the native apps;
+// tools/wasm.sh already wrote the browser's own separate build of the same
+// source to dist/draco_decoder_gltf.wasm, kept at draco3dgltf's old name
+// for the existing tooling below.
 copyFileSync("cpp/draco.LICENSE", "dist/draco.LICENSE");
+copyFileSync("cpp/draco.AUTHORS", "dist/draco.AUTHORS");
 mkdirSync("dist/demos", { recursive: true });
 writeFileSync(
   "dist/index.html",

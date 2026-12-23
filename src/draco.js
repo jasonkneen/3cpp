@@ -1,24 +1,76 @@
 import { BufferAttribute } from "./core.js";
 import { native, wasm } from "./native.js";
 
-// Google's decoder, compiled from source straight into the engine (see
-// cpp/draco.hpp): one mesh open between dracoOpen and dracoClose at a time.
+// Google's decoder (cpp/draco.hpp): native apps link it straight into their
+// own engine module, so dracoOpen etc. are just more calls on `wasm`
+// (wasm.name is set for every native build, unset only in the real
+// browser). The browser instead gets its own separate, standalone module
+// (cpp/draco-web.cpp, built by tools/wasm.sh), fetched only once a file
+// actually uses Draco -- linking it into the page's own engine module would
+// cost every page, since that module starts synchronously inside its script.
+function nativeBackend() {
+  return {
+    malloc: (n) => native.allocate(n),
+    free: (p) => wasm._free(p),
+    buffer: () => wasm.HEAPU8.buffer,
+    open: (p, n) => wasm._dracoOpen(p, n),
+    faceCount: () => wasm._dracoFaceCount(),
+    attribute: (id, size, p) => wasm._dracoAttribute(id, size, p),
+    indices: (p) => wasm._dracoIndices(p),
+    close: () => wasm._dracoClose(),
+  };
+}
+async function webBackend(path) {
+  const url = path
+    ? new URL(path + "draco_decoder_gltf.wasm", document.baseURI)
+    : new URL("./draco_decoder_gltf.wasm", import.meta.url);
+  const response = await fetch(url);
+  if (!response.ok) throw Error("Draco decoder HTTP " + response.status);
+  const { instance } = await WebAssembly.instantiate(
+    await response.arrayBuffer(),
+    {},
+  );
+  const e = instance.exports;
+  e._initialize();
+  return {
+    malloc: e.malloc,
+    free: e.free,
+    buffer: () => e.memory.buffer,
+    open: e.dracoOpen,
+    faceCount: e.dracoFaceCount,
+    attribute: e.dracoAttribute,
+    indices: e.dracoIndices,
+    close: e.dracoClose,
+  };
+}
+
 export class DRACOLoader {
-  setDecoderPath() {
+  setDecoderPath(path) {
+    this.path = path;
     return this;
   }
+  async backend() {
+    // Native apps link Draco straight into their own engine module, so it
+    // shows up right on `wasm`; a real browser (and this test harness's
+    // Node build of the same WebGL engine) never has it there and needs
+    // the separate module fetched instead.
+    if (wasm._dracoOpen) return nativeBackend();
+    return (this.pending ??= webBackend(this.path));
+  }
   dispose() {
+    this.pending = null;
     return this;
   }
   async decodePrimitive(data, extension, primitive, accessors) {
-    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-      inPtr = native.allocate(bytes.byteLength);
-    wasm.HEAPU8.set(bytes, inPtr);
+    const d = await this.backend(),
+      bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+      inPtr = d.malloc(bytes.byteLength);
+    new Uint8Array(d.buffer(), inPtr, bytes.byteLength).set(bytes);
     let count;
     try {
-      count = wasm._dracoOpen(inPtr, bytes.byteLength);
+      count = d.open(inPtr, bytes.byteLength);
     } finally {
-      wasm._free(inPtr);
+      d.free(inPtr);
     }
     if (!count) throw Error("Failed to decode Draco mesh");
     try {
@@ -28,13 +80,13 @@ export class DRACOLoader {
         if (spec.count !== count) throw Error("Invalid Draco attribute " + key);
         const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[spec.type],
           out = new Float32Array(count * size),
-          outPtr = native.allocate(out.byteLength);
+          outPtr = d.malloc(out.byteLength);
         try {
-          if (!wasm._dracoAttribute(id, size, outPtr))
+          if (!d.attribute(id, size, outPtr))
             throw Error("Invalid Draco attribute " + key);
-          out.set(new Float32Array(wasm.HEAPU8.buffer, outPtr, out.length));
+          out.set(new Float32Array(d.buffer(), outPtr, out.length));
         } finally {
-          wasm._free(outPtr);
+          d.free(outPtr);
         }
         if (spec.normalized) {
           const max = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[
@@ -46,25 +98,24 @@ export class DRACOLoader {
         }
         decoded[key] = new BufferAttribute(out, size);
       }
-      const indexCount = 3 * wasm._dracoFaceCount();
+      const indexCount = 3 * d.faceCount();
       if (
         primitive.indices != null &&
         indexCount !== accessors[primitive.indices].count
       )
         throw Error("Invalid Draco index count");
       const index = new Uint32Array(indexCount),
-        indexPtr = native.allocate(index.byteLength);
+        indexPtr = d.malloc(index.byteLength);
       try {
-        if (!wasm._dracoIndices(indexPtr))
-          throw Error("Invalid Draco mesh");
-        index.set(new Uint32Array(wasm.HEAPU8.buffer, indexPtr, index.length));
+        if (!d.indices(indexPtr)) throw Error("Invalid Draco mesh");
+        index.set(new Uint32Array(d.buffer(), indexPtr, index.length));
       } finally {
-        wasm._free(indexPtr);
+        d.free(indexPtr);
       }
       decoded.index = new BufferAttribute(index, 1);
       return decoded;
     } finally {
-      wasm._dracoClose();
+      d.close();
     }
   }
 }

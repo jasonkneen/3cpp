@@ -180,7 +180,7 @@ const float = { componentType: 5126 };
   const file = await dracoModel(points, faces);
   await assert.rejects(new GLTFLoader().parseAsync(file), /DRACOLoader/);
   const { scene } = await new GLTFLoader()
-    .setDRACOLoader(new DRACOLoader())
+    .setDRACOLoader(new DRACOLoader().setDecoderPath("./"))
     .parseAsync(file);
   // Draco may reorder points and rotate a face, but not flip its winding.
   function triangles(index, positions) {
@@ -225,7 +225,7 @@ const float = { componentType: 5126 };
   };
   const file = await dracoModel(points, faces, extra);
   const { scene } = await new GLTFLoader()
-    .setDRACOLoader(new DRACOLoader())
+    .setDRACOLoader(new DRACOLoader().setDecoderPath("./"))
     .parseAsync(file);
   const geometry = scene.children[0].geometry;
 
@@ -309,11 +309,11 @@ const float = { componentType: 5126 };
     })(),
   ])
     await assert.rejects(
-      new GLTFLoader().setDRACOLoader(new DRACOLoader()).parseAsync(damaged),
+      new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath("./")).parseAsync(damaged),
       /Draco/,
     );
   const { scene } = await new GLTFLoader()
-    .setDRACOLoader(new DRACOLoader())
+    .setDRACOLoader(new DRACOLoader().setDecoderPath("./"))
     .parseAsync(good);
   assert.equal(scene.children[0].geometry.attributes.position.array.length, 9);
 }
