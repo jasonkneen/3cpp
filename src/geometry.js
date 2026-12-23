@@ -1,7 +1,8 @@
 import { Box3, Sphere } from "./spatial.js";
 import { bounds, engine, indices, values } from "./engine.js";
-import { Vector2, Vector3, Matrix4 } from "./math.js";
+import { Vector2, Vector3, Matrix4, MathUtils } from "./math.js";
 import { Shape } from "./curves.js";
+import { StaticDrawUsage, FloatType } from "./constants.js";
 export * from "./curves.js";
 const tau = 2 * Math.PI;
 export class Events {
@@ -28,10 +29,17 @@ export class Events {
 // ("class Car extends THREE.EventDispatcher"), so it has to be the same
 // class real code attaches methods/fields onto, not a lookalike.
 export { Events as EventDispatcher };
-export class BufferAttribute {
+let bufferAttributeId = 0;
+// Matches three: extends EventDispatcher (Events here), so dispose() and a
+// project's own addEventListener('dispose', ...) actually work, not just
+// named-but-inert.
+export class BufferAttribute extends Events {
   isBufferAttribute = true;
   version = 0;
   updateRanges = [];
+  name = "";
+  usage = StaticDrawUsage;
+  gpuType = FloatType;
   addUpdateRange(start, count) {
     this.updateRanges.push({ start, count });
   }
@@ -39,6 +47,8 @@ export class BufferAttribute {
     this.updateRanges.length = 0;
   }
   constructor(array, itemSize, normalized = false) {
+    super();
+    Object.defineProperty(this, "id", { value: bufferAttributeId++ });
     Object.assign(this, {
       array,
       itemSize,
@@ -46,6 +56,9 @@ export class BufferAttribute {
       count: array.length / itemSize,
     });
   }
+  // Real three defines this as a plain overridable method, not a setter --
+  // onUpload(fn) below is 3cpp's existing shorthand for assigning it.
+  onUploadCallback() {}
   onUpload(fn) {
     this.onUploadCallback = fn;
     return this;
@@ -56,6 +69,71 @@ export class BufferAttribute {
   }
   set needsUpdate(v) {
     if (v) this.version++;
+  }
+  copy(source) {
+    this.name = source.name;
+    this.array = new source.array.constructor(source.array);
+    this.itemSize = source.itemSize;
+    this.count = source.count;
+    this.normalized = source.normalized;
+    this.usage = source.usage;
+    this.gpuType = source.gpuType;
+    return this;
+  }
+  copyAt(index1, attribute, index2) {
+    index1 *= this.itemSize;
+    index2 *= attribute.itemSize;
+    for (let i = 0; i < this.itemSize; i++)
+      this.array[index1 + i] = attribute.array[index2 + i];
+    return this;
+  }
+  copyArray(array) {
+    this.array.set(array);
+    return this;
+  }
+  applyMatrix3(m) {
+    if (this.itemSize === 2) {
+      const v = new Vector2();
+      for (let i = 0; i < this.count; i++) {
+        v.fromBufferAttribute(this, i).applyMatrix3(m);
+        this.setXY(i, v.x, v.y);
+      }
+    } else if (this.itemSize === 3) {
+      const v = new Vector3();
+      for (let i = 0; i < this.count; i++) {
+        v.fromBufferAttribute(this, i).applyMatrix3(m);
+        this.setXYZ(i, v.x, v.y, v.z);
+      }
+    }
+    return this;
+  }
+  applyMatrix4(m) {
+    const v = new Vector3();
+    for (let i = 0; i < this.count; i++) {
+      v.fromBufferAttribute(this, i).applyMatrix4(m);
+      this.setXYZ(i, v.x, v.y, v.z);
+    }
+    return this;
+  }
+  applyNormalMatrix(m) {
+    const v = new Vector3();
+    for (let i = 0; i < this.count; i++) {
+      v.fromBufferAttribute(this, i).applyNormalMatrix(m);
+      this.setXYZ(i, v.x, v.y, v.z);
+    }
+    return this;
+  }
+  transformDirection(m) {
+    const v = new Vector3();
+    for (let i = 0; i < this.count; i++) {
+      v.fromBufferAttribute(this, i).transformDirection(m);
+      this.setXYZ(i, v.x, v.y, v.z);
+    }
+    return this;
+  }
+  set(value, offset = 0) {
+    this.array.set(value, offset);
+    return this;
   }
   getComponent(i, j) {
     const value = this.array[i * this.itemSize + j];
@@ -86,6 +164,13 @@ export class BufferAttribute {
   getW(i) {
     return this.getComponent(i, 3);
   }
+  // Matches getComponent/setX/Y/Z's existing style: normalized integer
+  // attributes aren't denormalized on write here, same as those three
+  // (pre-existing, not newly introduced by this method).
+  setComponent(i, j, value) {
+    this.array[i * this.itemSize + j] = value;
+    return this;
+  }
   setX(i, x) {
     this.array[i * this.itemSize] = x;
     return this;
@@ -110,12 +195,28 @@ export class BufferAttribute {
     this.array.set([x, y, z, w], i * this.itemSize);
     return this;
   }
+  setW(i, w) {
+    this.array[i * this.itemSize + 3] = w;
+    return this;
+  }
   clone() {
     return new this.constructor(
       this.array.slice(),
       this.itemSize,
       this.normalized,
     );
+  }
+  toJSON() {
+    const data = {
+      itemSize: this.itemSize,
+      type: this.array.constructor.name,
+      array: Array.from(this.array),
+      normalized: this.normalized,
+      name: this.name,
+      usage: this.usage,
+      gpuType: this.gpuType,
+    };
+    return data;
   }
 }
 export class Float32BufferAttribute extends BufferAttribute {
@@ -148,6 +249,10 @@ export class Float16BufferAttribute extends BufferAttribute {
 }
 export class InstancedBufferAttribute extends BufferAttribute {
   isInstancedBufferAttribute = true;
+  constructor(array, itemSize, normalized, meshPerAttribute = 1) {
+    super(array, itemSize, normalized);
+    this.meshPerAttribute = meshPerAttribute;
+  }
 }
 // A vertex attribute whose buffer the GPU is told to read directly, for
 // custom pipelines that hand the renderer their own GL/WebGPU buffer object.
@@ -185,8 +290,21 @@ export class GLBufferAttribute {
     if (v) this.version++;
   }
 }
+let bufferGeometryId = 0;
 export class BufferGeometry extends Events {
   morphAttributes = {};
+  morphTargetsRelative = false;
+  name = "";
+  type = this.constructor.name;
+  indirect = null;
+  indirectOffset = 0;
+  constructor() {
+    super();
+    Object.defineProperty(this, "id", { value: bufferGeometryId++ });
+  }
+  get uuid() {
+    return (this._uuid ??= MathUtils.generateUUID());
+  }
   applyQuaternion(q) {
     return this.applyMatrix4(
       new Matrix4().compose(new Vector3(), q, new Vector3(1, 1, 1)),
@@ -203,6 +321,28 @@ export class BufferGeometry extends Events {
   userData = {};
   boundingSphere = null;
   boundingBox = null;
+  getIndex() {
+    return this.index;
+  }
+  hasAttribute(k) {
+    return this.attributes[k] !== undefined;
+  }
+  setIndirect(indirect, indirectOffset = 0) {
+    this.indirect = indirect;
+    this.indirectOffset = indirectOffset;
+    return this;
+  }
+  getIndirect() {
+    return this.indirect;
+  }
+  normalizeNormals() {
+    const normals = this.attributes.normal,
+      v = new Vector3();
+    for (let i = 0; i < normals.count; i++) {
+      v.fromBufferAttribute(normals, i).normalize();
+      normals.setXYZ(i, v.x, v.y, v.z);
+    }
+  }
   setFromPoints(points) {
     return this.setAttribute(
       "position",
@@ -237,10 +377,17 @@ export class BufferGeometry extends Events {
   }
   copy(source) {
     const g = this;
+    g.name = source.name;
     g.attributes = {};
     for (const [k, v] of Object.entries(source.attributes))
       g.setAttribute(k, v.clone());
+    g.morphAttributes = {};
+    for (const [k, arr] of Object.entries(source.morphAttributes))
+      g.morphAttributes[k] = arr.map((a) => a.clone());
+    g.morphTargetsRelative = source.morphTargetsRelative;
     g.index = source.index?.clone() ?? null;
+    g.indirect = source.indirect?.clone() ?? null;
+    g.indirectOffset = source.indirectOffset;
     g.groups = source.groups.map((x) => ({ ...x }));
     g.drawRange = { ...source.drawRange };
     g.boundingBox = source.boundingBox?.clone() ?? null;
@@ -465,6 +612,7 @@ export class BufferGeometry extends Events {
         generator: "BufferGeometry.toJSON",
       },
     };
+    data.uuid = this.uuid;
     data.type = this.type ?? "BufferGeometry";
     if (this.name) data.name = this.name;
     if (Object.keys(this.userData).length) data.userData = this.userData;
@@ -473,6 +621,7 @@ export class BufferGeometry extends Events {
     // parametric geometries.
     if (this.parameters) return Object.assign(data, this.parameters);
     const d = (data.data = { attributes: {} });
+    if (this.morphTargetsRelative) d.morphTargetsRelative = true;
     if (this.index)
       d.index = {
         type: this.index.array.constructor.name,
@@ -559,7 +708,6 @@ export function mergeGeometries(gs, useGroups = false) {
   return g;
 }
 export class PlaneGeometry extends BufferGeometry {
-  type = "PlaneGeometry";
   constructor(w = 1, h = 1, widthSegments = 1, heightSegments = 1) {
     super();
     this.parameters = { width: w, height: h, widthSegments, heightSegments };
@@ -568,9 +716,11 @@ export class PlaneGeometry extends BufferGeometry {
     );
     this._shape(0, [w, h, ...steps]);
   }
+  static fromJSON(data) {
+    return new PlaneGeometry(data.width, data.height, data.widthSegments, data.heightSegments);
+  }
 }
 export class BoxGeometry extends BufferGeometry {
-  type = "BoxGeometry";
   constructor(w = 1, h = 1, d = 1, ws = 1, hs = 1, ds = 1) {
     super();
     [ws, hs, ds] = [ws, hs, ds].map(Math.floor);
@@ -584,6 +734,9 @@ export class BoxGeometry extends BufferGeometry {
     };
     this._shape(1, [w, h, d, ws, hs, ds]);
   }
+  static fromJSON(data) {
+    return new BoxGeometry(data.width, data.height, data.depth, data.widthSegments, data.heightSegments, data.depthSegments);
+  }
 }
 export class RoundedBoxGeometry extends BoxGeometry {
   constructor(w, h, d, steps = 1, r = 0.1) {
@@ -595,7 +748,6 @@ export class RoundedBoxGeometry extends BoxGeometry {
   }
 }
 export class CylinderGeometry extends BufferGeometry {
-  type = "CylinderGeometry";
   constructor(
     top = 1,
     bottom = 1,
@@ -617,43 +769,71 @@ export class CylinderGeometry extends BufferGeometry {
     };
     this._shape(3, [top, bottom, h, segments, rows, open]);
   }
+  static fromJSON(data) {
+    return new CylinderGeometry(data.radiusTop, data.radiusBottom, data.height, data.radialSegments, data.heightSegments, data.openEnded);
+  }
 }
 export class ConeGeometry extends CylinderGeometry {
   constructor(r, h, ...args) {
     super(0, r, h, ...args);
+    // Overrides CylinderGeometry's parameters (radiusTop/radiusBottom) with
+    // a Cone's own simpler shape, matching three's ConeGeometry exactly.
+    const { radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength } = this.parameters;
+    this.parameters = { radius: radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength };
+  }
+  static fromJSON(data) {
+    return new ConeGeometry(data.radius, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
   }
 }
 export class LatheGeometry extends BufferGeometry {
   constructor(profile, segments = 12) {
     super();
+    // phiStart/phiLength aren't supported yet (a full lathe revolution is
+    // always drawn); recorded only as what was actually used, like three's
+    // own parameters bag, not a claim of support.
+    this.parameters = { points: profile, segments };
     this._shape(4, [segments, ...profile.flatMap(({ x, y }) => [x, y])]);
   }
 }
 export class CapsuleGeometry extends BufferGeometry {
   constructor(r = 1, h = 1, cap = 4, segments = 8) {
     super();
+    // heightSegments isn't a separate parameter here yet.
+    this.parameters = { radius: r, height: h, capSegments: cap, radialSegments: segments };
     this._shape(5, [r, h, cap, segments]);
+  }
+  static fromJSON(data) {
+    return new CapsuleGeometry(data.radius, data.height, data.capSegments, data.radialSegments);
   }
 }
 export class SphereGeometry extends BufferGeometry {
-  type = "SphereGeometry";
   constructor(r = 1, w = 32, h = 16) {
     super();
     this.parameters = { radius: r, widthSegments: w, heightSegments: h };
     this._shape(6, [r, w, h]);
   }
+  static fromJSON(data) {
+    return new SphereGeometry(data.radius, data.widthSegments, data.heightSegments);
+  }
 }
 export class TorusGeometry extends BufferGeometry {
-  type = "TorusGeometry";
   constructor(r = 1, t = 0.4, rows = 12, cols = 48, arc = tau) {
     super();
+    this.parameters = { radius: r, tube: t, radialSegments: rows, tubularSegments: cols, arc };
     this._shape(7, [r, t, rows, cols, arc]);
+  }
+  static fromJSON(data) {
+    return new TorusGeometry(data.radius, data.tube, data.radialSegments, data.tubularSegments, data.arc);
   }
 }
 export class TorusKnotGeometry extends BufferGeometry {
   constructor(r = 1, t = 0.4, cols = 64, rows = 8, p = 2, q = 3) {
     super();
+    this.parameters = { radius: r, tube: t, tubularSegments: cols, radialSegments: rows, p, q };
     this._shape(8, [r, t, cols, rows, p, q]);
+  }
+  static fromJSON(data) {
+    return new TorusKnotGeometry(data.radius, data.tube, data.tubularSegments, data.radialSegments, data.p, data.q);
   }
 }
 export class ExtrudeGeometry extends BufferGeometry {
@@ -669,12 +849,18 @@ export class ExtrudeGeometry extends BufferGeometry {
   ) {
     super();
     const bevel = [bevelEnabled, bevelSize, bevelThickness];
+    this.parameters = {
+      shapes: shape,
+      options: { depth, bevelEnabled, bevelSize, bevelThickness, curveSegments },
+    };
     this._shape(12, [
       depth,
       ...bevel,
       ...shape.getPoints(curveSegments).flatMap((p) => [p.x, p.y]),
     ]);
   }
+  // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
+  // builds one (step 4): left for that step, not added here as a stub.
 }
 export class InterleavedBuffer extends BufferAttribute {
   isInterleavedBuffer = true;
@@ -682,9 +868,23 @@ export class InterleavedBuffer extends BufferAttribute {
     super(data, stride);
     this.stride = stride;
   }
+  get uuid() {
+    return (this._uuid ??= MathUtils.generateUUID());
+  }
+}
+// Three's own InstancedInterleavedBuffer: the same storage, but per-instance
+// (meshPerAttribute controls how many instances share one set of values)
+// rather than per-vertex.
+export class InstancedInterleavedBuffer extends InterleavedBuffer {
+  isInstancedInterleavedBuffer = true;
+  constructor(array, stride, meshPerAttribute = 1) {
+    super(array, stride);
+    this.meshPerAttribute = meshPerAttribute;
+  }
 }
 export class InterleavedBufferAttribute {
   isInterleavedBufferAttribute = true;
+  name = "";
   constructor(data, itemSize, offset, normalized = false) {
     Object.assign(this, { data, itemSize, offset, normalized });
   }
@@ -700,6 +900,12 @@ export class InterleavedBufferAttribute {
   getComponent(i, j) {
     return this.array[i * this.data.stride + this.offset + j];
   }
+  // Matches BufferAttribute's own setComponent/setX/Y/Z/W: not normalized on
+  // write here either, same pre-existing simplification as its siblings.
+  setComponent(i, j, value) {
+    this.array[i * this.data.stride + this.offset + j] = value;
+    return this;
+  }
   getX(i) {
     return this.getComponent(i, 0);
   }
@@ -712,6 +918,22 @@ export class InterleavedBufferAttribute {
   getW(i) {
     return this.getComponent(i, 3);
   }
+  setX(i, x) {
+    this.array[i * this.data.stride + this.offset] = x;
+    return this;
+  }
+  setY(i, y) {
+    this.array[i * this.data.stride + this.offset + 1] = y;
+    return this;
+  }
+  setZ(i, z) {
+    this.array[i * this.data.stride + this.offset + 2] = z;
+    return this;
+  }
+  setW(i, w) {
+    this.array[i * this.data.stride + this.offset + 3] = w;
+    return this;
+  }
   setXYZ(i, x, y, z) {
     this.array.set([x, y, z], this.data.stride * i + this.offset);
     return this;
@@ -719,6 +941,68 @@ export class InterleavedBufferAttribute {
   setXY(i, x, y) {
     this.array.set([x, y], this.data.stride * i + this.offset);
     return this;
+  }
+  setXYZW(i, x, y, z, w) {
+    this.array.set([x, y, z, w], this.data.stride * i + this.offset);
+    return this;
+  }
+  applyMatrix4(m) {
+    const v = new Vector3();
+    for (let i = 0; i < this.count; i++) {
+      v.fromBufferAttribute(this, i).applyMatrix4(m);
+      this.setXYZ(i, v.x, v.y, v.z);
+    }
+    return this;
+  }
+  applyNormalMatrix(m) {
+    const v = new Vector3();
+    for (let i = 0; i < this.count; i++) {
+      v.fromBufferAttribute(this, i).applyNormalMatrix(m);
+      this.setXYZ(i, v.x, v.y, v.z);
+    }
+    return this;
+  }
+  transformDirection(m) {
+    const v = new Vector3();
+    for (let i = 0; i < this.count; i++) {
+      v.fromBufferAttribute(this, i).transformDirection(m);
+      this.setXYZ(i, v.x, v.y, v.z);
+    }
+    return this;
+  }
+  // Matches three exactly: with no `data` argument it de-interleaves into a
+  // plain BufferAttribute-shaped object (and warns, like three does); with
+  // one, it saves as a true interleaved reference into data.interleavedBuffers.
+  toJSON(data) {
+    if (data === undefined) {
+      console.warn(
+        "THREE.InterleavedBufferAttribute.toJSON(): Serializing an interleaved buffer attribute will de-interleave buffer data.",
+      );
+      const array = [];
+      for (let i = 0; i < this.count; i++) {
+        const index = i * this.data.stride + this.offset;
+        for (let j = 0; j < this.itemSize; j++) array.push(this.data.array[index + j]);
+      }
+      return {
+        itemSize: this.itemSize,
+        type: this.array.constructor.name,
+        array,
+        normalized: this.normalized,
+      };
+    }
+    data.interleavedBuffers ??= {};
+    // this.data is an InterleavedBuffer, which inherits BufferAttribute's
+    // toJSON() here rather than three's own stride/arrayBuffer-deduping
+    // version (step 4's ObjectLoader/BufferGeometryLoader work goes deeper
+    // into round-trip JSON; this stays self-consistent for now).
+    data.interleavedBuffers[this.data.uuid] ??= this.data.toJSON(data);
+    return {
+      isInterleavedBufferAttribute: true,
+      itemSize: this.itemSize,
+      data: this.data.uuid,
+      offset: this.offset,
+      normalized: this.normalized,
+    };
   }
   clone() {
     const a = new this.array.constructor(this.count * this.itemSize);
@@ -740,6 +1024,7 @@ export class InstancedBufferGeometry extends BufferGeometry {
 export class ShapeGeometry extends BufferGeometry {
   constructor(shapes, segments = 12) {
     super();
+    this.parameters = { shapes, curveSegments: segments };
     const numbers = [];
     for (const shape of [shapes].flat()) {
       numbers.push(1 + shape.holes.length);
@@ -753,11 +1038,18 @@ export class ShapeGeometry extends BufferGeometry {
     // Without an index an outline of no area would draw its corners.
     if (!this.index) this.setIndex([]);
   }
+  // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
+  // builds one (step 4): left for that step, not added here as a stub.
 }
 export class CircleGeometry extends BufferGeometry {
   constructor(r = 1, segments = 32, start = 0, span = tau) {
     super();
-    this._shape(9, [r, Math.max(3, Math.floor(segments)), start, span]);
+    segments = Math.max(3, Math.floor(segments));
+    this.parameters = { radius: r, segments, thetaStart: start, thetaLength: span };
+    this._shape(9, [r, segments, start, span]);
+  }
+  static fromJSON(data) {
+    return new CircleGeometry(data.radius, data.segments, data.thetaStart, data.thetaLength);
   }
 }
 export class RingGeometry extends BufferGeometry {
@@ -770,7 +1062,18 @@ export class RingGeometry extends BufferGeometry {
     span = tau,
   ) {
     super();
+    this.parameters = {
+      innerRadius: inner,
+      outerRadius: outer,
+      thetaSegments: segments,
+      phiSegments: rows,
+      thetaStart: start,
+      thetaLength: span,
+    };
     this._shape(10, [inner, outer, segments, rows, start, span]);
+  }
+  static fromJSON(data) {
+    return new RingGeometry(data.innerRadius, data.outerRadius, data.thetaSegments, data.phiSegments, data.thetaStart, data.thetaLength);
   }
 }
 export class EdgesGeometry extends BufferGeometry {
@@ -801,31 +1104,48 @@ export class EdgesGeometry extends BufferGeometry {
 export class OctahedronGeometry extends BufferGeometry {
   constructor(r = 1, detail = 0) {
     super();
+    this.parameters = { radius: r, detail };
     this._shape(11, [8, r, detail]);
+  }
+  static fromJSON(data) {
+    return new OctahedronGeometry(data.radius, data.detail);
   }
 }
 export class IcosahedronGeometry extends BufferGeometry {
   constructor(r = 1, detail = 0) {
     super();
+    this.parameters = { radius: r, detail };
     this._shape(11, [20, r, detail]);
+  }
+  static fromJSON(data) {
+    return new IcosahedronGeometry(data.radius, data.detail);
   }
 }
 export class DodecahedronGeometry extends BufferGeometry {
   constructor(r = 1, detail = 0) {
     super();
+    this.parameters = { radius: r, detail };
     this._shape(11, [12, r, detail]);
+  }
+  static fromJSON(data) {
+    return new DodecahedronGeometry(data.radius, data.detail);
   }
 }
 export class TetrahedronGeometry extends BufferGeometry {
   constructor(r = 1, detail = 0) {
     super();
+    this.parameters = { radius: r, detail };
     this._shape(11, [4, r, detail]);
+  }
+  static fromJSON(data) {
+    return new TetrahedronGeometry(data.radius, data.detail);
   }
 }
 
 export class TubeGeometry extends BufferGeometry {
   constructor(path, segments = 64, radius = 1, sides = 8, closed = false) {
     super();
+    this.parameters = { path, tubularSegments: segments, radius, radialSegments: sides, closed };
     const rings = [];
     for (let i = 0; i <= segments; i++) {
       const t = closed && i === segments ? 0 : i / segments;
@@ -836,4 +1156,6 @@ export class TubeGeometry extends BufferGeometry {
     }
     this._shape(13, [radius, sides, closed, ...rings]);
   }
+  // fromJSON needs a Curves-by-type registry to rebuild `path`, the way
+  // three's own TubeGeometry.fromJSON does: left for step 4/5's curve work.
 }
