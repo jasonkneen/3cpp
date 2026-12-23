@@ -97,6 +97,19 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
     done
     [ "$MISSING" = 1 ] && \
       echo "ANGLE_DIR set but not all its DLLs were found there; see this script's header to fetch them" >&2
+    # Licences beside the DLLs they cover, in the packaged folder itself --
+    # not the repo root, since the repo contains none of these binaries.
+    # ANGLE's own (BSD-3-Clause) ships in its package; SwiftShader's
+    # (Apache-2.0, github.com/google/swiftshader/LICENSE.txt) does not, and
+    # only matters if libvk_swiftshader.dll ever ships here -- it doesn't
+    # today (ANGLE's default backend is D3D11, confirmed starting under
+    # Wine with no Vulkan DLL present at all), but desktop asked for both
+    # unconditionally, so both are staged whenever ANGLE_LICENSE/
+    # SWIFTSHADER_LICENSE point at a fetched copy.
+    [ -n "$ANGLE_LICENSE" ] && [ -f "$ANGLE_LICENSE" ] && \
+      cp "$ANGLE_LICENSE" "$ROOT/dist-windows-$ARCH/ANGLE-LICENSE.txt"
+    [ -n "$SWIFTSHADER_LICENSE" ] && [ -f "$SWIFTSHADER_LICENSE" ] && \
+      cp "$SWIFTSHADER_LICENSE" "$ROOT/dist-windows-$ARCH/SwiftShader-LICENSE.txt"
   elif [ "$ARCH" = "x86_64" ]; then
     echo "note: set ANGLE_DIR to a fetched+verified ANGLE unpack to also stage GLES3 DLLs" >&2
   else
