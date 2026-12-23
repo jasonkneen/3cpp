@@ -1,9 +1,9 @@
 // Copies the license notices every third-party binary in the npm package
 // needs, and checks nothing shipped is missing one. tools/build.mjs already
-// copies THREE-LICENSE, gl-matrix.LICENSE and earcut.LICENSE (not this
-// file's job to duplicate); this covers the two it doesn't: draco3dgltf
-// (Apache-2.0, Google) and naga (dual Apache-2.0/MIT, gfx-rs), both fetched
-// verbatim from their own repos into tools/licenses/.
+// copies THREE-LICENSE, gl-matrix.LICENSE, earcut.LICENSE and draco.LICENSE
+// (not this file's job to duplicate); this covers the one it doesn't: naga
+// (dual Apache-2.0/MIT, gfx-rs), fetched verbatim from its own repo into
+// tools/licenses/.
 import { copyFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,8 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const thirdPartyFiles = {
   "dist/webgpu.wasm": null, // 3cpp's own code; the third-party pieces linked
   // into it (earcut, gl-matrix) are covered below.
-  "dist/draco_decoder_gltf.wasm": "dist/draco3dgltf.LICENSE",
   "dist/naga.wasm": "dist/naga.LICENSE",
+  "dist/draco_decoder_gltf.wasm": "dist/draco.LICENSE",
   "dist/earcut.LICENSE": null,
   "dist/gl-matrix.LICENSE": null,
   "dist/THREE-LICENSE": null,

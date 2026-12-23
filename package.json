@@ -57,12 +57,12 @@
     "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-turbopack.mjs tests/port-libs.mjs"
   },
   "dependencies": {
-    "draco3dgltf": "^1.5.9",
     "gl-matrix": "^3.4.4",
     "typescript": "^5.7.0"
   },
   "devDependencies": {
     "@tweenjs/tween.js": "^25.0.0",
+    "draco3dgltf": "^1.5.9",
     "earcut": "^3.2.5",
     "esbuild": "0.28.2",
     "lil-gui": "^0.21.0",
@@ -83,7 +83,8 @@
     "dist/THREE-LICENSE",
     "dist/gl-matrix.LICENSE",
     "dist/earcut.LICENSE",
-    "dist/draco3dgltf.LICENSE",
+    "dist/draco.LICENSE",
+    "dist/draco.AUTHORS",
     "dist/naga.LICENSE",
     "dist/stats.js.LICENSE",
     "dist/lil-gui.LICENSE",
