@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
-#include "api.hpp"
+#include "backend.hpp"
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
@@ -417,7 +417,7 @@ static void sample(GLenum target, unsigned how, GLenum smooth) {
   if (target == GL_TEXTURE_3D)
     wrap(GL_TEXTURE_WRAP_R, RepeatR);
 }
-API void texture(unsigned id, int w, int h, const void *bytes, int srgb,
+API void texture(unsigned id, int w, int h, const void *bytes, bool srgb,
                  unsigned how) {
   textureAt(id, GL_TEXTURE_2D);
   glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
@@ -427,7 +427,7 @@ API void texture(unsigned id, int w, int h, const void *bytes, int srgb,
 }
 // Replaces one generated level with one the author supplied.
 API void textureLevel(unsigned id, int level, int w, int h, const void *bytes,
-                      int srgb) {
+                      bool srgb) {
   textureAt(id, GL_TEXTURE_2D);
   glTexImage2D(GL_TEXTURE_2D, level, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
                GL_RGBA, GL_UNSIGNED_BYTE, bytes);
@@ -491,7 +491,7 @@ API void cubeMipmaps(unsigned id) {
                   GL_LINEAR_MIPMAP_LINEAR);
 }
 // Draws go to this target, or to the canvas if there is no such target.
-API void bindTarget(unsigned id, int face) {
+API void bindTarget(unsigned id, unsigned face) {
   const auto it = current->targets.find(id);
   const Offscreen t = it == current->targets.end() ? Offscreen{} : it->second;
   glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
@@ -829,7 +829,7 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
                out);
   return glGetError() == GL_NO_ERROR;
 }
-API void release(unsigned id, int texture) {
+API void release(unsigned id, bool texture) {
   if (texture) {
     auto it = current->textures.find(id);
     if (it == current->textures.end())
