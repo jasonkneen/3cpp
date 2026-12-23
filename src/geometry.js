@@ -1,6 +1,8 @@
 import { Box3, Sphere } from "./spatial.js";
 import { bounds, engine, indices, values } from "./engine.js";
 import { Vector2, Vector3, Matrix4 } from "./math.js";
+import { Shape } from "./curves.js";
+export * from "./curves.js";
 const tau = 2 * Math.PI;
 export class Events {
   #listeners = new Map();
@@ -97,6 +99,10 @@ export class BufferAttribute {
     this.array.set([x, y, z], i * this.itemSize);
     return this;
   }
+  setXYZW(i, x, y, z, w) {
+    this.array.set([x, y, z, w], i * this.itemSize);
+    return this;
+  }
   clone() {
     return new this.constructor(
       this.array.slice(),
@@ -110,8 +116,67 @@ export class Float32BufferAttribute extends BufferAttribute {
     super(new Float32Array(a), n, b);
   }
 }
+// One thin subclass per typed array, each just fixing the array type the
+// base BufferAttribute is built with.
+function typedAttribute(Type) {
+  return class extends BufferAttribute {
+    constructor(a, n, b) {
+      super(new Type(a), n, b);
+    }
+  };
+}
+export const Int8BufferAttribute = typedAttribute(Int8Array);
+export const Uint8BufferAttribute = typedAttribute(Uint8Array);
+export const Uint8ClampedBufferAttribute = typedAttribute(Uint8ClampedArray);
+export const Int16BufferAttribute = typedAttribute(Int16Array);
+export const Uint16BufferAttribute = typedAttribute(Uint16Array);
+export const Int32BufferAttribute = typedAttribute(Int32Array);
+export const Uint32BufferAttribute = typedAttribute(Uint32Array);
+// Half-float values, stored as the raw bits three.js keeps them as.
+export class Float16BufferAttribute extends BufferAttribute {
+  isFloat16BufferAttribute = true;
+  constructor(a, n, b) {
+    super(new Uint16Array(a), n, b);
+  }
+}
 export class InstancedBufferAttribute extends BufferAttribute {
   isInstancedBufferAttribute = true;
+}
+// A vertex attribute whose buffer the GPU is told to read directly, for
+// custom pipelines that hand the renderer their own GL/WebGPU buffer object.
+export class GLBufferAttribute {
+  isGLBufferAttribute = true;
+  constructor(buffer, type, itemSize, elementSize, count, normalized = false) {
+    Object.assign(this, {
+      buffer,
+      type,
+      itemSize,
+      elementSize,
+      count,
+      normalized,
+      version: 0,
+    });
+  }
+  setBuffer(buffer) {
+    this.buffer = buffer;
+    return this;
+  }
+  setType(type, elementSize) {
+    this.type = type;
+    this.elementSize = elementSize;
+    return this;
+  }
+  setItemSize(itemSize) {
+    this.itemSize = itemSize;
+    return this;
+  }
+  setCount(count) {
+    this.count = count;
+    return this;
+  }
+  set needsUpdate(v) {
+    if (v) this.version++;
+  }
 }
 export class BufferGeometry extends Events {
   morphAttributes = {};
@@ -291,6 +356,172 @@ export class BufferGeometry extends Events {
     if (idx) this.setIndex(idx);
     return this;
   }
+  // Rotates the geometry so +Z would face `vector`, as if an Object3D at the
+  // origin had called lookAt, without needing that class here.
+  lookAt(vector) {
+    return this.applyMatrix4(
+      new Matrix4().lookAt(vector, new Vector3(), new Vector3(0, 1, 0)),
+    );
+  }
+  // Per-vertex tangents from the position/normal/uv triangles, averaged at
+  // shared vertices and orthogonalized against the normal (Lengyel's method).
+  computeTangents() {
+    const index = this.index,
+      { position, normal, uv } = this.attributes;
+    if (!index || !position || !normal || !uv)
+      throw new Error(
+        "computeTangents() failed. Missing required attributes (index, position, normal or uv)",
+      );
+    const n = position.count,
+      tan1 = new Float64Array(3 * n),
+      tan2 = new Float64Array(3 * n);
+    const vA = new Vector3(),
+      vB = new Vector3(),
+      vC = new Vector3(),
+      uvA = new Vector2(),
+      uvB = new Vector2(),
+      uvC = new Vector2(),
+      sdir = new Vector3(),
+      tdir = new Vector3();
+    const handleTriangle = (a, b, c) => {
+      vA.fromBufferAttribute(position, a);
+      vB.fromBufferAttribute(position, b);
+      vC.fromBufferAttribute(position, c);
+      uvA.fromBufferAttribute(uv, a);
+      uvB.fromBufferAttribute(uv, b);
+      uvC.fromBufferAttribute(uv, c);
+      vB.sub(vA);
+      vC.sub(vA);
+      const u1 = uvB.x - uvA.x,
+        v1 = uvB.y - uvA.y,
+        u2 = uvC.x - uvA.x,
+        v2 = uvC.y - uvA.y,
+        r = 1 / (u1 * v2 - u2 * v1);
+      if (!isFinite(r)) return;
+      sdir
+        .copy(vB)
+        .multiplyScalar(v2)
+        .addScaledVector(vC, -v1)
+        .multiplyScalar(r);
+      tdir
+        .copy(vC)
+        .multiplyScalar(u1)
+        .addScaledVector(vB, -u2)
+        .multiplyScalar(r);
+      for (const i of [a, b, c]) {
+        tan1[3 * i] += sdir.x;
+        tan1[3 * i + 1] += sdir.y;
+        tan1[3 * i + 2] += sdir.z;
+        tan2[3 * i] += tdir.x;
+        tan2[3 * i + 1] += tdir.y;
+        tan2[3 * i + 2] += tdir.z;
+      }
+    };
+    let groups = this.groups;
+    if (!groups.length) groups = [{ start: 0, count: index.count }];
+    for (const group of groups)
+      for (let i = group.start, il = group.start + group.count; i < il; i += 3)
+        handleTriangle(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+    const tmp = new Vector3(),
+      tmp2 = new Vector3(),
+      n2 = new Vector3(),
+      n3 = new Vector3();
+    const handleVertex = (v) => {
+      n2.fromBufferAttribute(normal, v);
+      n3.copy(n2);
+      tmp.set(tan1[3 * v], tan1[3 * v + 1], tan1[3 * v + 2]);
+      tmp2.copy(tmp);
+      n3.multiplyScalar(n2.dot(tmp));
+      tmp.sub(n3).normalize();
+      tmp2.crossVectors(n2, tmp);
+      const test = tmp2.dot(
+          new Vector3(tan2[3 * v], tan2[3 * v + 1], tan2[3 * v + 2]),
+        ),
+        w = test < 0 ? -1 : 1;
+      this.attributes.tangent.setXYZW(v, tmp.x, tmp.y, tmp.z, w);
+    };
+    if (!this.attributes.tangent)
+      this.setAttribute(
+        "tangent",
+        new BufferAttribute(new Float32Array(4 * n), 4),
+      );
+    for (const group of groups)
+      for (let i = group.start, il = group.start + group.count; i < il; i += 3)
+        for (const v of [index.getX(i), index.getX(i + 1), index.getX(i + 2)])
+          handleVertex(v);
+  }
+  toJSON() {
+    const data = {
+      metadata: {
+        version: 4.6,
+        type: "BufferGeometry",
+        generator: "BufferGeometry.toJSON",
+      },
+    };
+    data.type = this.type ?? "BufferGeometry";
+    if (this.name) data.name = this.name;
+    if (Object.keys(this.userData).length) data.userData = this.userData;
+    // A geometry built by one of this file's named constructors reduces to
+    // its constructor arguments, exactly as three.js does for its own
+    // parametric geometries.
+    if (this.parameters) return Object.assign(data, this.parameters);
+    const d = (data.data = { attributes: {} });
+    if (this.index)
+      d.index = {
+        type: this.index.array.constructor.name,
+        array: Array.from(this.index.array),
+      };
+    for (const [name, a] of Object.entries(this.attributes))
+      d.attributes[name] = {
+        itemSize: a.itemSize,
+        type: a.array.constructor.name,
+        array: Array.from(a.array),
+        normalized: a.normalized,
+      };
+    if (this.groups.length) d.groups = JSON.parse(JSON.stringify(this.groups));
+    if (this.boundingSphere) {
+      const s = this.boundingSphere;
+      d.boundingSphere = { center: s.center.toArray(), radius: s.radius };
+    }
+    return data;
+  }
+}
+// Every edge of every triangle, undeduplicated by angle: the plain line
+// drawing of a mesh's wireframe, as opposed to EdgesGeometry's silhouette.
+export class WireframeGeometry extends BufferGeometry {
+  constructor(geometry) {
+    super();
+    const edges = new Set(),
+      position = [];
+    const index = geometry.index ? geometry.index.array : null,
+      p = geometry.attributes.position,
+      count = index ? index.length : p.count;
+    const at = (i) => (index ? index[i] : i);
+    const key = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+    for (let i = 0; i < count; i += 3) {
+      const a = at(i),
+        b = at(i + 1),
+        c = at(i + 2);
+      for (const [x, y] of [
+        [a, b],
+        [b, c],
+        [c, a],
+      ]) {
+        const k = key(x, y);
+        if (edges.has(k)) continue;
+        edges.add(k);
+        position.push(
+          p.getX(x),
+          p.getY(x),
+          p.getZ(x),
+          p.getX(y),
+          p.getY(y),
+          p.getZ(y),
+        );
+      }
+    }
+    this.setAttribute("position", new Float32BufferAttribute(position, 3));
+  }
 }
 export function mergeGeometries(gs, useGroups = false) {
   const g = new BufferGeometry();
@@ -418,75 +649,24 @@ export class TorusKnotGeometry extends BufferGeometry {
     this._shape(8, [r, t, cols, rows, p, q]);
   }
 }
-export class Path {
-  constructor(points = []) {
-    this.points = points.map((p) => [p.x, p.y]);
-  }
-  getPoints() {
-    return this.points.map(([x, y]) => new Vector2(x, y));
-  }
-  absarc(x, y, r, start, end, clockwise = false) {
-    for (const v of new EllipseCurve(
-      x,
-      y,
-      r,
-      r,
-      start,
-      end,
-      clockwise,
-    ).getPoints(24))
-      this.lineTo(v.x, v.y);
-    return this;
-  }
-  quadraticCurveTo(a, b, x, y) {
-    const [u, v] = this.points.at(-1);
-    for (let i = 1; i <= 12; i++) {
-      const t = i / 12,
-        s = 1 - t;
-      this.lineTo(
-        s * s * u + 2 * s * t * a + t * t * x,
-        s * s * v + 2 * s * t * b + t * t * y,
-      );
-    }
-    return this;
-  }
-  bezierCurveTo(a, b, c, d, x, y) {
-    const [u, v] = this.points.at(-1);
-    for (let i = 1; i <= 12; i++) {
-      const t = i / 12,
-        s = 1 - t;
-      this.lineTo(
-        s ** 3 * u + 3 * t * s * s * a + 3 * t * t * s * c + t ** 3 * x,
-        s ** 3 * v + 3 * t * s * s * b + 3 * t * t * s * d + t ** 3 * y,
-      );
-    }
-    return this;
-  }
-  points = [];
-  moveTo(x, y) {
-    this.points = [[x, y]];
-    return this;
-  }
-  lineTo(x, y) {
-    this.points.push([x, y]);
-    return this;
-  }
-  closePath() {
-    const p = this.points;
-    if (p.at(-1).every((v, i) => v === p[0][i])) p.pop();
-  }
-}
-export class Shape extends Path {
-  holes = [];
-}
 export class ExtrudeGeometry extends BufferGeometry {
   constructor(
     shape,
-    { depth = 1, bevelEnabled = false, bevelSize = 0, bevelThickness = 0 } = {},
+    {
+      depth = 1,
+      bevelEnabled = false,
+      bevelSize = 0,
+      bevelThickness = 0,
+      curveSegments = 12,
+    } = {},
   ) {
     super();
     const bevel = [bevelEnabled, bevelSize, bevelThickness];
-    this._shape(12, [depth, ...bevel, ...shape.points.flat()]);
+    this._shape(12, [
+      depth,
+      ...bevel,
+      ...shape.getPoints(curveSegments).flatMap((p) => [p.x, p.y]),
+    ]);
   }
 }
 export class InterleavedBuffer extends BufferAttribute {
@@ -548,35 +728,6 @@ export class InstancedBufferGeometry extends BufferGeometry {
     Object.assign(this, source.clone());
     this.instanceCount = source.instanceCount ?? Infinity;
     return this;
-  }
-}
-export class EllipseCurve {
-  constructor(
-    x = 0,
-    y = 0,
-    rx = 1,
-    ry = 1,
-    start = 0,
-    end = tau,
-    clockwise = false,
-    rotation = 0,
-  ) {
-    let sweep = end - start;
-    if (Math.abs(sweep) >= tau) sweep = tau;
-    else if (sweep < 0) sweep += tau;
-    if (clockwise && sweep) sweep = sweep === tau ? -tau : sweep - tau;
-    Object.assign(this, { x, y, rx, ry, start, sweep, rotation });
-  }
-  getPoint(t, out = new Vector2()) {
-    const a = this.start + t * this.sweep,
-      c = Math.cos(this.rotation),
-      s = Math.sin(this.rotation),
-      u = this.rx * Math.cos(a),
-      v = this.ry * Math.sin(a);
-    return out.set(this.x + c * u - s * v, this.y + s * u + c * v);
-  }
-  getPoints(n = 5) {
-    return Array.from({ length: n + 1 }, (_, i) => this.getPoint(i / n));
   }
 }
 export class ShapeGeometry extends BufferGeometry {
@@ -665,98 +816,6 @@ export class TetrahedronGeometry extends BufferGeometry {
   }
 }
 
-export class CatmullRomCurve3 {
-  constructor(
-    points = [],
-    closed = false,
-    curveType = "centripetal",
-    tension = 0.5,
-  ) {
-    Object.assign(this, { points, closed, curveType, tension });
-  }
-  getPoint(t, out = new Vector3()) {
-    const ps = this.points,
-      n = ps.length;
-    if (n < 2) throw Error("A curve requires two points");
-    const u = Math.max(0, Math.min(1, t)) * (this.closed ? n : n - 1),
-      i = Math.min(Math.floor(u), this.closed ? n - 1 : n - 2),
-      s = u - i;
-    const at = (k) => (this.closed ? ps[(k + n) % n] : ps[k]);
-    const b = at(i),
-      c = at(i + 1),
-      a = at(i - 1) ?? b.clone().multiplyScalar(2).sub(c),
-      d = at(i + 2) ?? c.clone().multiplyScalar(2).sub(b);
-    const gap = (x, y) =>
-      Math.max(
-        1e-5,
-        x.distanceTo(y) ** (this.curveType === "chordal" ? 1 : 0.5),
-      );
-    const h = gap(a, b),
-      j = gap(b, c),
-      k = gap(c, d);
-    for (const axis of ["x", "y", "z"]) {
-      const A = a[axis],
-        B = b[axis],
-        C = c[axis],
-        D = d[axis],
-        uniform = this.curveType === "catmullrom";
-      const m = uniform
-        ? this.tension * (C - A)
-        : j * ((B - A) / h + (C - B) / j - (C - A) / (h + j));
-      const q = uniform
-        ? this.tension * (D - B)
-        : j * ((C - B) / j + (D - C) / k - (D - B) / (k + j));
-      out[axis] =
-        B + s * (m + s * (3 * (C - B) - 2 * m - q + s * (2 * (B - C) + m + q)));
-    }
-    return out;
-  }
-  getPoints(n = 5) {
-    return Array.from({ length: n + 1 }, (_, i) => this.getPoint(i / n));
-  }
-  getTangent(t, out = new Vector3()) {
-    return out
-      .subVectors(this.getPoint(t + 0.0001), this.getPoint(t - 0.0001))
-      .normalize();
-  }
-  getLengths(n = this.arcLengthDivisions ?? 200) {
-    if (!this.needsUpdate && this._lengths?.length === n + 1)
-      return this._lengths;
-    const points = this.getPoints(n),
-      lengths = [0];
-    for (let i = 1; i <= n; i++)
-      lengths.push(lengths[i - 1] + points[i].distanceTo(points[i - 1]));
-    this.needsUpdate = false;
-    return (this._lengths = lengths);
-  }
-  updateArcLengths() {
-    this.needsUpdate = true;
-    this.getLengths();
-  }
-  getLength() {
-    return this.getLengths().at(-1);
-  }
-  getUtoTmapping(u, distance) {
-    const a = this.getLengths(),
-      d = distance ?? u * a.at(-1);
-    if (d <= 0) return 0;
-    if (d >= a.at(-1)) return 1;
-    let lo = 0,
-      hi = a.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (a[mid] <= d) lo = mid;
-      else hi = mid;
-    }
-    return (lo + (d - a[lo]) / (a[hi] - a[lo])) / (a.length - 1);
-  }
-  getPointAt(u, out) {
-    return this.getPoint(this.getUtoTmapping(u), out);
-  }
-  getTangentAt(u, out) {
-    return this.getTangent(this.getUtoTmapping(u), out);
-  }
-}
 export class TubeGeometry extends BufferGeometry {
   constructor(path, segments = 64, radius = 1, sides = 8, closed = false) {
     super();
