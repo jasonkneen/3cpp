@@ -219,17 +219,16 @@ export class EffectComposer {
       }
       const ids1 = r.targetIds(this.renderTarget1),
         ids2 = r.targetIds(this.renderTarget2),
-        records = packRecords(
-          this.passes.map((pass, i) =>
-            recordFor(
-              pass,
-              this.renderToScreen && this.isLastEnabledPass(i),
-              r,
-              this.width * this.ratio,
-              this.height * this.ratio,
-            ),
+        recs = this.passes.map((pass, i) =>
+          recordFor(
+            pass,
+            this.renderToScreen && this.isLastEnabledPass(i),
+            r,
+            this.width * this.ratio,
+            this.height * this.ratio,
           ),
         ),
+        records = packRecords(recs),
         write = this.writeBuffer === this.renderTarget1 ? ids1 : ids2,
         read = this.writeBuffer === this.renderTarget1 ? ids2 : ids1;
       let i = 0,
@@ -238,6 +237,27 @@ export class EffectComposer {
         rf = read.frame,
         rt = read.texture;
       while (i < this.passes.length) {
+        const pass = this.passes[i];
+        if (!pass.enabled) {
+          i++;
+          continue;
+        }
+        // Kinds 0 (Custom) and 1 (Render) are never handled by
+        // composePasses (it returns at them immediately), so skip straight
+        // to running them as JS instead of spending an engine call that
+        // would do nothing: an all-custom chain then costs zero, and a
+        // RenderPass+Output chain one, not two.
+        if (recs[i].kind === 0 || recs[i].kind === 1) {
+          pass.renderToScreen = this.renderToScreen && this.isLastEnabledPass(i);
+          pass.render(r, this.writeBuffer, this.readBuffer, delta, false);
+          if (pass.needsSwap) {
+            this.swapBuffers();
+            [wf, rf] = [rf, wf];
+            [wt, rt] = [rt, wt];
+          }
+          i++;
+          continue;
+        }
         ({
           index: i,
           writeFrame: wf,
@@ -256,24 +276,9 @@ export class EffectComposer {
           rt,
         ));
         // Whichever of the two physical buffers now holds wf matches the
-        // engine's write side; find it back to resume as JS for a pass the
-        // engine stopped at (its own Pass or RenderPass).
+        // engine's write side; find it back to resume JS-side in sync.
         this.writeBuffer = wf === ids1.frame ? this.renderTarget1 : this.renderTarget2;
         this.readBuffer = this.writeBuffer === this.renderTarget1 ? this.renderTarget2 : this.renderTarget1;
-        if (i >= this.passes.length) break;
-        const pass = this.passes[i];
-        if (!pass.enabled) {
-          i++;
-          continue;
-        }
-        pass.renderToScreen = this.renderToScreen && this.isLastEnabledPass(i);
-        pass.render(r, this.writeBuffer, this.readBuffer, delta, false);
-        if (pass.needsSwap) {
-          this.swapBuffers();
-          [wf, rf] = [rf, wf];
-          [wt, rt] = [rt, wt];
-        }
-        i++;
       }
     } finally {
       r.setRenderTarget(old);
@@ -316,7 +321,14 @@ function recordFor(pass, renderToScreen, renderer, width, height) {
       floats: [pass.strength, pass.radius, pass.threshold, 0],
     };
   }
-  if (pass.isFXAAPass) return { ...base, kind: 4 /* FXAA */ };
+  if (pass.isFXAAPass) {
+    // The engine's own resolution isn't necessarily 1/width,1/height: setSize
+    // keeps this uniform current, but nothing forces a caller to call it, so
+    // scenes that resize without it (or set it directly) must still see
+    // whatever value is actually in pass.uniforms.resolution.value.
+    const res = pass.uniforms.resolution.value;
+    return { ...base, kind: 4 /* FXAA */, floats: [res.x, res.y, 0, 0] };
+  }
   return { ...base, kind: 0 /* Custom */ };
 }
 

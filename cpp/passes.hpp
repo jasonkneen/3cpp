@@ -605,7 +605,9 @@ enum PassKind : unsigned { Custom, Render, Output, Bloom, FXAA };
 struct PassRecord {
   unsigned kind, enabled, renderToScreen, needsSwap, clear, handle;
   float floats[4]; // Output: exposure, mode, srgb. Bloom: strength, radius,
-                   // threshold. FXAA: unused (resolution comes from width/height).
+                   // threshold. FXAA: resolution.x, resolution.y (whatever
+                   // the pass's own uniform currently holds, not necessarily
+                   // 1/width,1/height).
 };
 static_assert(sizeof(PassRecord) % 4 == 0);
 
@@ -655,7 +657,7 @@ API unsigned composePasses(unsigned context, const PassRecord *records,
       const float black[4] = {0, 0, 0, 0};
       drawQuad(context, program, target, width, height, pass.clear, black,
               {{"tDiffuse", rt}},
-              {{"resolution", {1.f / width, 1.f / height, 0, 0}, 2}});
+              {{"resolution", {pass.floats[0], pass.floats[1], 0, 0}, 2}});
       break;
     }
     default:

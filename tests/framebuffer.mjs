@@ -14,12 +14,12 @@ try {
     channel: process.env.CHROME_CHANNEL || "chrome",
   });
   const run = async (backend) => {
-    const [targets, edges, oneCall, fxaa] = await Promise.all(
-      ["targets", "edges", "oneCall", "fxaa"].map((name) =>
+    const [targets, edges, oneCall, fxaa, renderOutputCall, zeroCall] = await Promise.all(
+      ["targets", "edges", "oneCall", "fxaa", "renderOutputCall", "zeroCall"].map((name) =>
         inPage(browser, server, failures, "framebuffer-scenes", name, backend),
       ),
     );
-    return { targets, edges, oneCall, fxaa };
+    return { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall };
   };
   const [webgl, webgpu, mac] = await Promise.all([
     run("WebGLRenderer"),
@@ -27,10 +27,10 @@ try {
     onMac(
       "framebuffer",
       `import * as T from "three";
-import { targets, edges, oneCall, fxaa } from "./tests/framebuffer-scenes.js";
+import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tests/framebuffer-scenes.js";
 (async () => {
   const out = {};
-  for (const [name, run] of Object.entries({ targets, edges, oneCall, fxaa }))
+  for (const [name, run] of Object.entries({ targets, edges, oneCall, fxaa, renderOutputCall, zeroCall }))
     out[name] = await run(T, "WebGLRenderer").catch((e) => String(e) + "\\n" + e.stack);
   report(out);
 })();`,
@@ -61,6 +61,12 @@ import { targets, edges, oneCall, fxaa } from "./tests/framebuffer-scenes.js";
     assert.equal(solid, 255, label);
     assert.ok(Math.abs(clear - 128) <= 1, label + clear);
     assert.equal(got.oneCall, 1, label + " composePasses calls: " + got.oneCall);
+    assert.equal(
+      got.renderOutputCall,
+      1,
+      label + " RenderPass+Output composePasses calls: " + got.renderOutputCall,
+    );
+    assert.equal(got.zeroCall, 0, label + " all-custom composePasses calls: " + got.zeroCall);
     assert.deepEqual(
       got.fxaa.slice(0, 3),
       [128, 64, 32],

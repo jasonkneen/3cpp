@@ -345,6 +345,45 @@ export async function oneCall(T, backend) {
   r.dispose();
   return calls;
 }
+// Counts backend.composePasses calls the same way oneCall does, but for a
+// RenderPass+OutputPass chain: RenderPass is JS-only (no frame.hpp scene-
+// render entry to call into yet) and Output is engine-driven, so this must
+// cost exactly one engine call, not two (one that runs Output, not an extra
+// one that only finds RenderPass and immediately returns).
+export async function renderOutputCall(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
+  r.setSize(8, 8);
+  const composer = new T.EffectComposer(r);
+  composer.addPass(new T.RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  composer.addPass(new T.OutputPass());
+  let calls = 0;
+  const real = r.backend.composePasses.bind(r.backend);
+  r.backend.composePasses = (...args) => {
+    calls++;
+    return real(...args);
+  };
+  composer.render();
+  r.dispose();
+  return calls;
+}
+// A chain with no built-in pass at all must cost zero engine calls.
+export async function zeroCall(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
+  r.setSize(8, 8);
+  const composer = new T.EffectComposer(r);
+  composer.addPass(new T.RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  let calls = 0;
+  const real = r.backend.composePasses.bind(r.backend);
+  r.backend.composePasses = (...args) => {
+    calls++;
+    return real(...args);
+  };
+  composer.render();
+  r.dispose();
+  return calls;
+}
 // FXAA on a flat field finds no edge to smooth, so it must be a no-op: a
 // cheap, solid-color sanity check for the engine's own FXAA kind that
 // doesn't need pixel-level knowledge of the algorithm itself to verify.
