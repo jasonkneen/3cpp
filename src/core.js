@@ -16,6 +16,7 @@ import {
   Events,
 } from "./geometry.js";
 import { native } from "./native.js";
+import { RedFormat, FloatType } from "./constants.js";
 export * from "./math.js";
 export * from "./geometry.js";
 
@@ -1511,6 +1512,34 @@ export class InstancedMesh extends Mesh {
   }
   getColorAt(i, c) {
     c.fromArray(this.instanceColor.array, i * 3);
+  }
+  // Unlike a plain Mesh, each instance can have its own morph weights, so
+  // there's no single shared morphTargetInfluences to fill in here - the
+  // weights live per-instance in morphTexture instead (set via setMorphAt).
+  updateMorphTargets() {}
+  setMorphAt(i, object) {
+    const influences = object.morphTargetInfluences,
+      stride = influences.length + 1; // the base influence, then every weight
+    this.morphTexture ??= new DataTexture(
+      new Float32Array(stride * this.count),
+      stride,
+      this.count,
+      RedFormat,
+      FloatType,
+    );
+    const sum = influences.reduce((a, b) => a + b, 0),
+      base = this.geometry.morphTargetsRelative ? 1 : 1 - sum,
+      at = stride * i;
+    this.morphTexture.image.data[at] = base;
+    this.morphTexture.image.data.set(influences, at + 1);
+    return this;
+  }
+  getMorphAt(i, object) {
+    const influences = object.morphTargetInfluences,
+      stride = influences.length + 1,
+      at = stride * i + 1; // skip the base influence this method doesn't report
+    for (let j = 0; j < influences.length; j++)
+      influences[j] = this.morphTexture.image.data[at + j];
   }
   computeBoundingBox() {
     const g = this.geometry;
