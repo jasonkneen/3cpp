@@ -77,8 +77,9 @@ export async function onMac(name, contents, { first = "", files = {} } = {}) {
     writeFileSync(dir + "/" + file, data);
   const { stderr } = await promisify(execFile)(appPath, ["--headless"], {
     maxBuffer: 1 << 28,
-    // The first launch after a shader changes waits for Apple's compiler.
-    timeout: 120000,
+    // The first launch after a shader changes waits for Apple's compiler, and
+    // on a busy Mac that alone has taken over two minutes.
+    timeout: 300000,
   });
   const line = stderr.split("\n").find((x) => x.startsWith("report "));
   if (!line) throw Error("The native app reported nothing\n" + stderr);
