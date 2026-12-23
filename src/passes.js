@@ -60,14 +60,19 @@ export class FullScreenQuad {
 }
 
 class Pass {
+  isPass = true;
   enabled = true;
   needsSwap = true;
   clear = false;
   renderToScreen = false;
   setSize() {}
+  render() {
+    throw Error("Pass.render() must be implemented in a derived pass");
+  }
   dispose() {}
 }
 export class RenderPass extends Pass {
+  isRenderPass = true;
   constructor(
     scene,
     camera,
@@ -195,15 +200,80 @@ export class EffectComposer {
   render(delta) {
     const now = performance.now(),
       r = this.renderer,
-      old = r.getRenderTarget();
+      old = r.getRenderTarget(),
+      backend = r.backend;
     delta ??= (now - (this.previous ?? now)) / 1000;
     this.previous = now;
     try {
-      for (const [i, pass] of this.passes.entries()) {
-        if (!pass.enabled) continue;
+      if (!backend.composePasses) {
+        // A backend without the engine chain (not yet wired, e.g. a native
+        // build before it lands) runs every pass as JS, exactly as before.
+        for (const [i, pass] of this.passes.entries()) {
+          if (!pass.enabled) continue;
+          pass.renderToScreen =
+            this.renderToScreen && this.isLastEnabledPass(i);
+          pass.render(r, this.writeBuffer, this.readBuffer, delta, false);
+          if (pass.needsSwap) this.swapBuffers();
+        }
+        return;
+      }
+      const ids1 = r.targetIds(this.renderTarget1),
+        ids2 = r.targetIds(this.renderTarget2),
+        records = packRecords(
+          this.passes.map((pass, i) =>
+            recordFor(
+              pass,
+              this.renderToScreen && this.isLastEnabledPass(i),
+              r,
+              this.width * this.ratio,
+              this.height * this.ratio,
+            ),
+          ),
+        ),
+        write = this.writeBuffer === this.renderTarget1 ? ids1 : ids2,
+        read = this.writeBuffer === this.renderTarget1 ? ids2 : ids1;
+      let i = 0,
+        wf = write.frame,
+        wt = write.texture,
+        rf = read.frame,
+        rt = read.texture;
+      while (i < this.passes.length) {
+        ({
+          index: i,
+          writeFrame: wf,
+          writeTexture: wt,
+          readFrame: rf,
+          readTexture: rt,
+        } = backend.composePasses(
+          records,
+          this.passes.length,
+          i,
+          this.width * this.ratio,
+          this.height * this.ratio,
+          wf,
+          wt,
+          rf,
+          rt,
+        ));
+        // Whichever of the two physical buffers now holds wf matches the
+        // engine's write side; find it back to resume as JS for a pass the
+        // engine stopped at (its own Pass or RenderPass).
+        this.writeBuffer = wf === ids1.frame ? this.renderTarget1 : this.renderTarget2;
+        this.readBuffer = this.writeBuffer === this.renderTarget1 ? this.renderTarget2 : this.renderTarget1;
+        if (i >= this.passes.length) break;
+        const pass = this.passes[i];
+        if (!pass.enabled) {
+          i++;
+          continue;
+        }
         pass.renderToScreen = this.renderToScreen && this.isLastEnabledPass(i);
         pass.render(r, this.writeBuffer, this.readBuffer, delta, false);
-        if (pass.needsSwap) this.swapBuffers();
+        if (pass.needsSwap) {
+          this.swapBuffers();
+          [wf, rf] = [rf, wf];
+          [wt, rt] = [rt, wt];
+        }
+        i++;
       }
     } finally {
       r.setRenderTarget(old);
@@ -211,14 +281,79 @@ export class EffectComposer {
   }
 }
 
-// Space uses a linear HDR composer and applies display conversion once, last.
+// THREE.*ToneMapping's own numbering: None, Linear, Reinhard, Cineon,
+// ACESFilmic, AgX, Neutral match cpp/passes.hpp's output shader's `mode`
+// 1:1, so the renderer's own toneMapping constant is passed straight
+// through with no translation table on either side.
+function recordFor(pass, renderToScreen, renderer, width, height) {
+  const base = {
+    enabled: +pass.enabled,
+    renderToScreen: +renderToScreen,
+    needsSwap: +pass.needsSwap,
+    clear: +pass.clear,
+    handle: 0,
+    floats: [0, 0, 0, 0],
+  };
+  if (pass.isOutputPass) {
+    const mapping = renderer.toneMapping ?? 0;
+    if (mapping > 6) throw Error("Unsupported output tone mapping " + mapping);
+    return {
+      ...base,
+      kind: 2 /* Output */,
+      floats: [
+        renderer.toneMappingExposure ?? 1,
+        mapping,
+        +((renderer.outputColorSpace ?? "srgb") === "srgb"),
+        0,
+      ],
+    };
+  }
+  if (pass instanceof UnrealBloomPass && pass._whiteTint()) {
+    return {
+      ...base,
+      kind: 3 /* Bloom */,
+      handle: pass._handle(renderer, width, height),
+      floats: [pass.strength, pass.radius, pass.threshold, 0],
+    };
+  }
+  return { ...base, kind: 0 /* Custom */ };
+}
+
+// A PassRecord's layout in cpp/passes.hpp: 6 u32 (kind, enabled,
+// renderToScreen, needsSwap, clear, handle), then 4 f32 (floats), packed
+// back to back with no padding between records since every field is
+// already 4-byte aligned.
+function packRecords(records) {
+  const bytes = new Uint8Array(records.length * 40),
+    view = new DataView(bytes.buffer);
+  records.forEach((record, i) => {
+    const at = i * 40;
+    view.setUint32(at, record.kind, true);
+    view.setUint32(at + 4, record.enabled, true);
+    view.setUint32(at + 8, record.renderToScreen, true);
+    view.setUint32(at + 12, record.needsSwap, true);
+    view.setUint32(at + 16, record.clear, true);
+    view.setUint32(at + 20, record.handle, true);
+    for (let j = 0; j < 4; j++)
+      view.setFloat32(at + 24 + j * 4, record.floats[j], true);
+  });
+  return bytes;
+}
+
+// Space uses a linear HDR composer and applies display conversion once,
+// last. mode is a THREE.*ToneMapping constant (0 None .. 6 Neutral; 7
+// Custom falls through unmodified, as THREE.CustomToneMapping does with no
+// #define of its own); every function is three/addons' OutputShader's
+// tonemapping_pars_fragment chunk, picked with `if` since this one program
+// has no per-mode variant to recompile into.
 export class OutputPass extends ShaderPass {
+  isOutputPass = true;
   constructor() {
     super({
       uniforms: {
         tDiffuse: { value: null },
         exposure: { value: 1 },
-        filmic: { value: 0 },
+        mode: { value: 0 },
         srgb: { value: 1 },
       },
       depthTest: false,
@@ -228,19 +363,80 @@ export class OutputPass extends ShaderPass {
       fragmentShader: `
  uniform sampler2D tDiffuse;
  uniform float exposure;
- uniform float filmic;
+ uniform float mode;
  uniform float srgb;
  varying vec2 vUv;
+ vec3 linearToneMapping(vec3 c){return clamp(exposure*c,0.,1.);}
+ vec3 reinhardToneMapping(vec3 c){c*=exposure;return clamp(c/(vec3(1.)+c),0.,1.);}
+ vec3 cineonToneMapping(vec3 c){
+ c*=exposure;
+ c=max(vec3(0.),c-.004);
+ return pow((c*(6.2*c+.5))/(c*(6.2*c+1.7)+.06),vec3(2.2));
+ }
+ vec3 RRTAndODTFit(vec3 v){
+ vec3 a=v*(v+.0245786)-.000090537;
+ vec3 b=v*(.983729*v+.432951)+.238081;
+ return a/b;
+ }
+ vec3 acesFilmicToneMapping(vec3 c){
+ mat3 inputMatrix=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
+ mat3 outputMatrix=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
+ c*=exposure/.6;
+ c=inputMatrix*c;
+ c=RRTAndODTFit(c);
+ c=outputMatrix*c;
+ return clamp(c,0.,1.);
+ }
+ const mat3 LINEAR_REC2020_TO_LINEAR_SRGB=mat3(1.6605,-.1246,-.0182,-.5876,1.1329,-.1006,-.0728,-.0083,1.1187);
+ const mat3 LINEAR_SRGB_TO_LINEAR_REC2020=mat3(.6274,.0691,.0164,.3293,.9195,.0880,.0433,.0113,.8956);
+ vec3 agxDefaultContrastApprox(vec3 x){
+ vec3 x2=x*x;
+ vec3 x4=x2*x2;
+ return 15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+.4298*x2+.1191*x-.00232;
+ }
+ vec3 agxToneMapping(vec3 c){
+ mat3 AgXInsetMatrix=mat3(.856627153315983,.137318972929847,.11189821299995,.0951212405381588,.761241990602591,.0767994186031903,.0482516061458583,.101439036467562,.811302368396859);
+ mat3 AgXOutsetMatrix=mat3(1.1271005818144368,-.1413297634984383,-.14132976349843826,-.11060664309660323,1.157823702216272,-.11060664309660294,-.016493938717834573,-.016493938717834257,1.2519364065950405);
+ float AgxMinEv=-12.47393;
+ float AgxMaxEv=4.026069;
+ c*=exposure;
+ c=LINEAR_SRGB_TO_LINEAR_REC2020*c;
+ c=AgXInsetMatrix*c;
+ c=max(c,1e-10);
+ c=log2(c);
+ c=(c-AgxMinEv)/(AgxMaxEv-AgxMinEv);
+ c=clamp(c,0.,1.);
+ c=agxDefaultContrastApprox(c);
+ c=AgXOutsetMatrix*c;
+ c=pow(max(vec3(0.),c),vec3(2.2));
+ c=LINEAR_REC2020_TO_LINEAR_SRGB*c;
+ return clamp(c,0.,1.);
+ }
+ vec3 neutralToneMapping(vec3 c){
+ float StartCompression=.8-.04;
+ float Desaturation=.15;
+ c*=exposure;
+ float x=min(c.r,min(c.g,c.b));
+ float offset=x<.08?x-6.25*x*x:.04;
+ c-=offset;
+ float peak=max(c.r,max(c.g,c.b));
+ if(peak<StartCompression)return c;
+ float d=1.-StartCompression;
+ float newPeak=1.-d*d/(peak+d-StartCompression);
+ c*=newPeak/peak;
+ float g=1.-1./(Desaturation*(peak-newPeak)+1.);
+ return mix(c,vec3(newPeak),g);
+ }
  void main(){
  vec4 pixel=texture2D(tDiffuse,vUv);
  vec3 c=pixel.rgb;
- if(filmic>0.5){
- // ACES fitted curve in RRT input and output spaces.
- mat3 inputMatrix=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
- mat3 outputMatrix=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
- vec3 v=inputMatrix*(c*(exposure/.6));
- c=clamp(outputMatrix*((v*(v+.0245786)-.000090537)/(v*(.983729*v+.432951)+.238081)),0.,1.);
- }
+ if(mode<.5){}
+ else if(mode<1.5)c=linearToneMapping(c);
+ else if(mode<2.5)c=reinhardToneMapping(c);
+ else if(mode<3.5)c=cineonToneMapping(c);
+ else if(mode<4.5)c=acesFilmicToneMapping(c);
+ else if(mode<5.5)c=agxToneMapping(c);
+ else if(mode<6.5)c=neutralToneMapping(c);
  if(srgb>.5)c=mix(1.055*pow(max(vec3(0.),c),vec3(.41666))-.055,12.92*c,lessThanEqual(c,vec3(.0031308)));
  gl_FragColor=vec4(c,pixel.a);
  }`,
@@ -248,10 +444,10 @@ export class OutputPass extends ShaderPass {
   }
   render(renderer, write, read) {
     const mapping = renderer.toneMapping ?? 0;
-    if (mapping !== 0 && mapping !== 4)
+    if (mapping > 6)
       throw Error("Unsupported output tone mapping " + mapping);
     this.uniforms.exposure.value = renderer.toneMappingExposure ?? 1;
-    this.uniforms.filmic.value = +(mapping === 4);
+    this.uniforms.mode.value = mapping;
     this.uniforms.srgb.value = +(
       (renderer.outputColorSpace ?? "srgb") === "srgb"
     );
@@ -405,6 +601,8 @@ export class UnrealBloomPass extends Pass {
     }
   }
   dispose() {
+    this._engineBackend?.dropBloom(this._engineHandle);
+    this._engineHandle = this._engineBackend = undefined;
     for (const o of [
       this.quad,
       this.materialHighPassFilter,
@@ -415,5 +613,31 @@ export class UnrealBloomPass extends Pass {
       ...this.renderTargetsVertical,
     ])
       o.dispose();
+  }
+  // True when every blur level's tint is still the untouched default: the
+  // one case cpp/passes.hpp's runBloom replicates (a flat strength/radius
+  // curve, no per-level colour). Anything else keeps running as JS.
+  _whiteTint() {
+    return this.bloomTintColors.every(
+      (c) => c.x === 1 && c.y === 1 && c.z === 1,
+    );
+  }
+  // Lazily creates, and resizes to match, the engine-side bloom instance
+  // (11 persistent targets: 1 bright pass + 5 horizontal + 5 vertical),
+  // reusing it across frames and across setSize calls of the same size.
+  _handle(renderer) {
+    const { backend } = renderer,
+      w = Math.round(this.resolution.x),
+      h = Math.round(this.resolution.y);
+    if (this._engineBackend !== backend) {
+      this._engineBackend?.dropBloom(this._engineHandle);
+      this._engineHandle = backend.createBloom(w, h);
+      this._engineBackend = backend;
+      this._engineSize = [w, h];
+    } else if (this._engineSize[0] !== w || this._engineSize[1] !== h) {
+      backend.resizeBloom(this._engineHandle, w, h);
+      this._engineSize = [w, h];
+    }
+    return this._engineHandle;
   }
 }

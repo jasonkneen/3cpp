@@ -121,6 +121,47 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       wasm._lights(pass.put(data), data.byteLength);
     },
     uploadPlanes: (...args) => run("uploadPlanes", args),
+    // run()'s own in/outs split is output-only (allocate uninitialized,
+    // copy out): the write/read (frame, texture) pair is read AND written
+    // by composePasses, so it gets its own call that seeds them first.
+    composePasses(records, count, start, width, height, wf, wt, rf, rt) {
+      const recPtr = copy(records),
+        p = wasm._malloc(16);
+      if (!p) throw new RangeError("3cpp is out of memory");
+      try {
+        const at = p >>> 2,
+          seed = heap().u32;
+        seed[at] = wf;
+        seed[at + 1] = wt;
+        seed[at + 2] = rf;
+        seed[at + 3] = rt;
+        const index = wasm._composePasses(
+          recPtr,
+          count,
+          start,
+          width,
+          height,
+          p,
+          p + 4,
+          p + 8,
+          p + 12,
+        );
+        const out = heap().u32; // re-read: a malloc above may have grown memory
+        return {
+          index,
+          writeFrame: out[at],
+          writeTexture: out[at + 1],
+          readFrame: out[at + 2],
+          readTexture: out[at + 3],
+        };
+      } finally {
+        wasm._free(recPtr);
+        wasm._free(p);
+      }
+    },
+    createBloom: (w, h) => wasm._createBloom(w, h),
+    resizeBloom: (id, w, h) => wasm._resizeBloom(id, w, h),
+    dropBloom: (id) => wasm._dropBloom(id),
     name: wasm.name ?? "WebAssembly / WebGL 2",
     activate() {
       use();

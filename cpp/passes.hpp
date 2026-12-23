@@ -39,7 +39,10 @@ inline void ensureQuad() {
   v[2].xyz[1] = 3;
   v[2].uv[0] = 0;
   v[2].uv[1] = 2;
-  upload(quadMesh, v, 3, nullptr, 0);
+  // upload() counts a mesh's drawable range by its indices, not its
+  // vertices, so an unindexed triangle still needs them spelled out.
+  const unsigned ix[3] = {0, 1, 2};
+  upload(quadMesh, v, 3, ix, 3);
 }
 
 // A compiled full-screen program and where its named values go, parsed once
@@ -105,11 +108,17 @@ inline void drawQuad(Program &program, unsigned target, unsigned width,
   Call *call = reinterpret_cast<Call *>(buffer.data());
   call->program = program.id;
   call->mesh = quadMesh;
-  call->flags = NoDepth | NoWrite | extraFlags;
+  // item stays -1 (no scene item), which reads frameAt(depth)'s last
+  // instanced copy for its mirrored-winding flag; Double avoids any face
+  // culling from whatever that leftover flag says.
+  call->flags = NoDepth | NoWrite | Double | extraFlags;
   call->mode = Triangles;
   call->first = 0;
   call->size = 3;
   call->item = -1;
+  // Zero-initialized copies reads as "0 instances" to draw() (it takes the
+  // instanced path whenever copies != 1), which draws nothing at all.
+  call->copies = 1;
   for (auto &t : call->textures)
     t = nothing;
   for (auto &[name, id] : textures)
@@ -129,26 +138,103 @@ inline void drawQuad(Program &program, unsigned target, unsigned width,
 }
 
 // Space uses a linear HDR composer and applies display conversion once,
-// last: matches src/passes.js's OutputPass exactly, so pixels do not move.
-inline const char *const outputVertex =
-    "varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position,1.);}";
-inline const char *const outputFragment = R"(
+// last. mode picks a THREE.*ToneMapping constant at runtime (0 None, 1
+// Linear, 2 Reinhard, 3 Cineon, 4 ACESFilmic, 5 AgX, 6 Neutral, 7 Custom
+// passthrough); every function below is three/addons' OutputShader's
+// tonemapping_pars_fragment chunk, unchanged down to its constants, just
+// chosen with `if` instead of `#ifdef` since this program has no per-mode
+// variant to recompile into.
+// #version 300 es, with position/uv at the same layout locations webgl.js's
+// mesh upload puts them (see ensureQuad), and precision/in/out/texture()
+// throughout: the same dialect compileProgram's own internal shaders use
+// (see cpp/web.cpp's probeVertex/probeFragment), since this goes straight
+// to compileProgram and skips materials.js's rewrite from three's dialect.
+inline const char *const outputVertex = R"(#version 300 es
+layout(location=0) in vec3 position;
+layout(location=3) in vec2 uv;
+out vec2 vUv;
+void main(){vUv=uv;gl_Position=vec4(position,1.);})";
+inline const char *const outputFragment = R"(#version 300 es
+precision highp float;
 uniform sampler2D tDiffuse;
 uniform float exposure;
-uniform float filmic;
+uniform float mode;
 uniform float srgb;
-varying vec2 vUv;
-void main(){
-vec4 pixel=texture2D(tDiffuse,vUv);
-vec3 c=pixel.rgb;
-if(filmic>0.5){
+in vec2 vUv;
+out vec4 resultColor;
+vec3 linearToneMapping(vec3 c){return clamp(exposure*c,0.,1.);}
+vec3 reinhardToneMapping(vec3 c){c*=exposure;return clamp(c/(vec3(1.)+c),0.,1.);}
+vec3 cineonToneMapping(vec3 c){
+c*=exposure;
+c=max(vec3(0.),c-.004);
+return pow((c*(6.2*c+.5))/(c*(6.2*c+1.7)+.06),vec3(2.2));
+}
+vec3 RRTAndODTFit(vec3 v){
+vec3 a=v*(v+.0245786)-.000090537;
+vec3 b=v*(.983729*v+.432951)+.238081;
+return a/b;
+}
+vec3 acesFilmicToneMapping(vec3 c){
 mat3 inputMatrix=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
 mat3 outputMatrix=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
-vec3 v=inputMatrix*(c*(exposure/.6));
-c=clamp(outputMatrix*((v*(v+.0245786)-.000090537)/(v*(.983729*v+.432951)+.238081)),0.,1.);
+c*=exposure/.6;
+c=inputMatrix*c;
+c=RRTAndODTFit(c);
+c=outputMatrix*c;
+return clamp(c,0.,1.);
 }
+const mat3 LINEAR_REC2020_TO_LINEAR_SRGB=mat3(1.6605,-.1246,-.0182,-.5876,1.1329,-.1006,-.0728,-.0083,1.1187);
+const mat3 LINEAR_SRGB_TO_LINEAR_REC2020=mat3(.6274,.0691,.0164,.3293,.9195,.0880,.0433,.0113,.8956);
+vec3 agxDefaultContrastApprox(vec3 x){
+vec3 x2=x*x;
+vec3 x4=x2*x2;
+return 15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+.4298*x2+.1191*x-.00232;
+}
+vec3 agxToneMapping(vec3 c){
+mat3 AgXInsetMatrix=mat3(.856627153315983,.137318972929847,.11189821299995,.0951212405381588,.761241990602591,.0767994186031903,.0482516061458583,.101439036467562,.811302368396859);
+mat3 AgXOutsetMatrix=mat3(1.1271005818144368,-.1413297634984383,-.14132976349843826,-.11060664309660323,1.157823702216272,-.11060664309660294,-.016493938717834573,-.016493938717834257,1.2519364065950405);
+float AgxMinEv=-12.47393;
+float AgxMaxEv=4.026069;
+c*=exposure;
+c=LINEAR_SRGB_TO_LINEAR_REC2020*c;
+c=AgXInsetMatrix*c;
+c=max(c,1e-10);
+c=log2(c);
+c=(c-AgxMinEv)/(AgxMaxEv-AgxMinEv);
+c=clamp(c,0.,1.);
+c=agxDefaultContrastApprox(c);
+c=AgXOutsetMatrix*c;
+c=pow(max(vec3(0.),c),vec3(2.2));
+c=LINEAR_REC2020_TO_LINEAR_SRGB*c;
+return clamp(c,0.,1.);
+}
+vec3 neutralToneMapping(vec3 c){
+float StartCompression=.8-.04;
+float Desaturation=.15;
+c*=exposure;
+float x=min(c.r,min(c.g,c.b));
+float offset=x<.08?x-6.25*x*x:.04;
+c-=offset;
+float peak=max(c.r,max(c.g,c.b));
+if(peak<StartCompression)return c;
+float d=1.-StartCompression;
+float newPeak=1.-d*d/(peak+d-StartCompression);
+c*=newPeak/peak;
+float g=1.-1./(Desaturation*(peak-newPeak)+1.);
+return mix(c,vec3(newPeak),g);
+}
+void main(){
+vec4 pixel=texture(tDiffuse,vUv);
+vec3 c=pixel.rgb;
+if(mode<.5){}
+else if(mode<1.5)c=linearToneMapping(c);
+else if(mode<2.5)c=reinhardToneMapping(c);
+else if(mode<3.5)c=cineonToneMapping(c);
+else if(mode<4.5)c=acesFilmicToneMapping(c);
+else if(mode<5.5)c=agxToneMapping(c);
+else if(mode<6.5)c=neutralToneMapping(c);
 if(srgb>.5)c=mix(1.055*pow(max(vec3(0.),c),vec3(.41666))-.055,12.92*c,lessThanEqual(c,vec3(.0031308)));
-gl_FragColor=vec4(c,pixel.a);
+resultColor=vec4(c,pixel.a);
 })";
 
 inline Program &outputProgram() {
@@ -159,25 +245,29 @@ inline Program &outputProgram() {
 // halving resolutions, and an additive combine. Matches
 // src/effects.js's UnrealBloomPass exactly, including its soft-knee
 // threshold and its per-level weight curve.
-inline const char *const highPassFragment = R"(
+inline const char *const highPassFragment = R"(#version 300 es
+precision highp float;
 uniform sampler2D tDiffuse;
 uniform float cutoff;
-varying vec2 vUv;
+in vec2 vUv;
+out vec4 resultColor;
 void main(){
-vec4 texel = texture2D( tDiffuse, vUv );
+vec4 texel = texture( tDiffuse, vUv );
 vec3 color=clamp(texel.rgb,0.,65504.);
 float luma=dot(color,vec3(.2126,.7152,.0722));
 float knee=max(.001,.25*cutoff);
 float soft=clamp(luma-cutoff+knee,0.,2.*knee);
 float excess=max(luma-cutoff,soft*soft/(4.*knee));
 float glow=excess/(1.+excess);
-gl_FragColor=vec4(color*(glow/max(luma,.00001)),1.);
+resultColor=vec4(color*(glow/max(luma,.00001)),1.);
 })";
-inline const char *const combineFragment = R"(
+inline const char *const combineFragment = R"(#version 300 es
+precision highp float;
 uniform sampler2D tDiffuse;
 uniform vec3 factor;
-varying vec2 vUv;
-void main(){gl_FragColor=vec4(texture2D(tDiffuse,vUv).rgb*factor,1.);})";
+in vec2 vUv;
+out vec4 resultColor;
+void main(){resultColor=vec4(texture(tDiffuse,vUv).rgb*factor,1.);})";
 
 inline Program &highPassProgram() {
   return compileQuad("bloomHighPass", outputVertex, highPassFragment);
@@ -209,13 +299,14 @@ inline Program &blurProgram(unsigned radius) {
   std::string taps;
   for (unsigned i = 1; i < radius; i++)
     taps += "sum+=" + num(coeff[i]) +
-            "*(texture2D(tDiffuse,vUv+stepUV*" + std::to_string(i) +
-            ".).rgb+texture2D(tDiffuse,vUv-stepUV*" + std::to_string(i) +
+            "*(texture(tDiffuse,vUv+stepUV*" + std::to_string(i) +
+            ".).rgb+texture(tDiffuse,vUv-stepUV*" + std::to_string(i) +
             ".).rgb);\n";
   const std::string fragment =
-      "\nuniform sampler2D tDiffuse;\nuniform vec2 stepUV;\nvarying vec2 "
-      "vUv;\nvoid main(){\nvec3 sum=texture2D(tDiffuse,vUv).rgb*" +
-      num(coeff[0]) + ";\n" + taps + "gl_FragColor=vec4(sum/" + num(total) +
+      "#version 300 es\nprecision highp float;\nuniform sampler2D "
+      "tDiffuse;\nuniform vec2 stepUV;\nin vec2 vUv;\nout vec4 "
+      "resultColor;\nvoid main(){\nvec3 sum=texture(tDiffuse,vUv).rgb*" +
+      num(coeff[0]) + ";\n" + taps + "resultColor=vec4(sum/" + num(total) +
       ",1.);\n}";
   return compileQuad(key, outputVertex, fragment.c_str());
 }
@@ -379,10 +470,11 @@ API unsigned composePasses(const PassRecord *records, unsigned count,
     case Output: {
       const unsigned target = pass.renderToScreen ? 0 : wf;
       auto &program = outputProgram();
-      drawQuad(program, target, width, height, pass.clear, pass.floats,
+      const float black[4] = {0, 0, 0, 0};
+      drawQuad(program, target, width, height, pass.clear, black,
               {{"tDiffuse", rt}},
               {{"exposure", {pass.floats[0], 0, 0, 0}, 1},
-               {"filmic", {pass.floats[1], 0, 0, 0}, 1},
+               {"mode", {pass.floats[1], 0, 0, 0}, 1},
                {"srgb", {pass.floats[2], 0, 0, 0}, 1}});
       break;
     }
