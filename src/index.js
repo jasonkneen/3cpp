@@ -56,3 +56,4 @@ export * from "./transform.js";
 export * from "./helpers.js";
 export * from "./cameras.js";
 export * from "./audio.js";
+export { BezierInterpolant } from "./bezier-interpolant.js";
