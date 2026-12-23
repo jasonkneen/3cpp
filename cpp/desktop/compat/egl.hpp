@@ -40,6 +40,21 @@ constexpr unsigned EGL_PLATFORM_DEVICE_EXT = 0x313F, EGL_OPENGL_ES_API = 0x30A0,
                    EGL_CONTEXT_CLIENT_VERSION = 0x3098, EGL_WIDTH = 0x3057,
                    EGL_HEIGHT = 0x3056, EGL_SAMPLE_BUFFERS = 0x3032,
                    EGL_SAMPLES = 0x3031;
+#ifdef _WIN32
+// ANGLE's own platform extension (EGL/eglext_angle.h, not upstream Khronos):
+// ANGLE has no EGL_EXT_device_base/EGL_EXT_platform_device (confirmed by
+// libEGL.dll exporting eglQueryDeviceAttribEXT/eglQueryDeviceStringEXT but
+// not eglQueryDevicesEXT), so there is no device to enumerate on Windows.
+// eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE, ...) asks ANGLE for a
+// display directly instead, defaulting to its D3D11 backend, which needs no
+// native window for a pbuffer-only, otherwise-headless context like this
+// one. Compiled for Windows but not run there yet: proving it draws needs a
+// real GPU (Wine's own d3d11.dll has no WARP software adapter to fall back
+// to, confirmed separately), so it can only be compile-checked here.
+constexpr unsigned EGL_PLATFORM_ANGLE_ANGLE = 0x3202,
+                   EGL_PLATFORM_ANGLE_TYPE_ANGLE = 0x3203,
+                   EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE = 0x3206;
+#endif
 inline void *display = nullptr, *firstContext = nullptr;
 // One config per combination of web.cpp's two context flags that actually
 // change the pbuffer's own format: antialias (sample buffers) and alpha (an
@@ -88,22 +103,20 @@ inline bool makeHeadlessContext() {
 #undef LOAD
   if (!eglGetProcAddress || !eglInitialize)
     return false;
-  const auto queryDevices =
-      (unsigned (*)(int, void **, int *))eglGetProcAddress(
-          "eglQueryDevicesEXT");
   const auto platformDisplay =
       (void *(*)(unsigned, void *, const int *))eglGetProcAddress(
           "eglGetPlatformDisplayEXT");
-  if (!queryDevices || !platformDisplay)
+  if (!platformDisplay)
     return false;
-  void *devices[8];
-  int deviceCount = 0;
-  queryDevices(8, devices, &deviceCount);
-  for (int i = 0; i < deviceCount; ++i) {
-    void *d = platformDisplay(EGL_PLATFORM_DEVICE_EXT, devices[i], nullptr);
+  // tryDisplay() shares the config-selection loop (platform-agnostic once
+  // there is a display) between the two very different ways Linux and
+  // Windows get one: Linux enumerates real devices over EGL_EXT_device_base;
+  // ANGLE has no such thing on Windows, so it is asked for a display
+  // directly instead (see EGL_PLATFORM_ANGLE_ANGLE above).
+  const auto tryDisplay = [&](void *d) {
     int major = 0, minor = 0;
     if (!d || !eglInitialize(d, &major, &minor))
-      continue;
+      return false;
     eglBindAPI(EGL_OPENGL_ES_API);
     bool haveBase = false;
     for (int aa = 0; aa < 2; ++aa)
@@ -135,10 +148,26 @@ inline bool makeHeadlessContext() {
           haveBase = true; // the one combination every scene needs
       }
     if (!haveBase)
-      continue;
+      return false;
     display = d;
-    break;
-  }
+    return true;
+  };
+#ifdef _WIN32
+  const int angleAttrs[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+                            EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE, EGL_NONE};
+  tryDisplay(platformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, angleAttrs));
+#else
+  const auto queryDevices =
+      (unsigned (*)(int, void **, int *))eglGetProcAddress(
+          "eglQueryDevicesEXT");
+  if (!queryDevices)
+    return false;
+  void *devices[8];
+  int deviceCount = 0;
+  queryDevices(8, devices, &deviceCount);
+  for (int i = 0; i < deviceCount && !display; ++i)
+    tryDisplay(platformDisplay(EGL_PLATFORM_DEVICE_EXT, devices[i], nullptr));
+#endif
   if (!display)
     return false;
   const auto first = createContext(true);
