@@ -116,32 +116,36 @@ rather than forcing webpack:
 ```ts
 // next.config.ts
 import type { NextConfig } from "next";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-
-const require = createRequire(import.meta.url);
-const distDir = dirname(require.resolve("3cpp"));
+import { turbopackResolveAlias } from "3cpp/tools/port-turbopack.mjs";
 
 const nextConfig: NextConfig = {
   turbopack: {
-    resolveAlias: {
-      three: require.resolve("3cpp"),
-      "three/webgpu": require.resolve("3cpp"),
-      "three/tsl": require.resolve("3cpp/tsl"),
-      "three/addons/*": join(distDir, "addons", "*"),
-      "three/examples/jsm/*": join(distDir, "addons", "*"),
-    },
+    resolveAlias: turbopackResolveAlias(),
   },
 };
 
 export default nextConfig;
 ```
 
-This is plain string aliasing (unlike webpack's `resolve.alias`, Turbopack's
-`resolveAlias` takes no function or `$`-suffixed exact-match syntax), builds and
-renders correctly under Next's default bundler with no extra flags, and - unlike
-importing `tools/port-webpack.mjs` into `next.config.ts` - needs no `@ts-expect-error`,
-since this config only uses plain Node builtins.
+Use `tools/port-turbopack.mjs`, not a hand-rolled `resolveAlias` object - Turbopack's
+production builds (confirmed on Next.js 16.5.3) reject two shapes that look reasonable
+but silently never work:
+
+- Aliasing to an absolute filesystem path (e.g. `require.resolve("3cpp")`) fails the
+  build with "Module not found", even though the path is real and `require.resolve`
+  finds it fine outside Turbopack. Only a bare package-specifier string (`"3cpp"`,
+  `"3cpp/tsl"`) works as a `resolveAlias` target.
+- A wildcard entry (`"three/addons/*": "3cpp/addons/*"`) re-resolves the substituted
+  value through 3cpp's own `exports` map. Every real three.js addon import already
+  ends in `.js`, and 3cpp's `"./addons/*": "./dist/addons/*.js"` pattern appends
+  another `.js` on top - so the wildcard form doubles the extension and the file is
+  never found.
+
+`turbopackResolveAlias()` lists one exact (non-wildcard) alias per known addon, with
+the target's `.js` dropped so 3cpp's own export pattern supplies it exactly once - and
+uses bare package-specifier targets throughout, not resolved paths. Verified end to end
+on real builds: a Draco-compressed glTF model (`GLTFLoader` + `DRACOLoader`) and
+`WebGPURenderer` both load and render correctly, including under a non-root `basePath`.
 
 If the project pins webpack explicitly (`next build --webpack` / `next dev --webpack`),
 use the webpack recipe above instead, inside Next's own `webpack(config)` config
