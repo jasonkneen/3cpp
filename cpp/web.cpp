@@ -10,6 +10,7 @@
 #include <vector>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 #include "backend.hpp"
+#include "passes.hpp"
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;

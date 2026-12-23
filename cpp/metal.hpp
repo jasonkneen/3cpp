@@ -6,6 +6,7 @@
 #include "compile.hpp"
 #include "bind.hpp"
 #include "backend.hpp"
+#include "passes.hpp"
 #import <Metal/Metal.h>
 #include <array>
 #include <map>
