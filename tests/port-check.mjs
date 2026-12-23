@@ -16,7 +16,7 @@ test("classifies supported, missing and partial three.js usage", async () => {
       [
         'import * as THREE from "three";',
         'import { OrbitControls } from "three/addons/controls/OrbitControls.js";',
-        'import { SkeletonUtils } from "three/addons/utils/SkeletonUtils.js";',
+        'import { FBXLoader } from "three/addons/loaders/FBXLoader.js";',
         "const mat = new THREE.ShaderMaterial({ uniforms: { tint: { value: 1 } } });",
         "mat.onBeforeCompile = () => {};",
         "const light = new THREE.AmbientLight('white', 0.4);",
@@ -27,7 +27,7 @@ test("classifies supported, missing and partial three.js usage", async () => {
     const byKind = (kind) => result.findings.filter((f) => f.kind === kind);
     assert.ok(byKind("import").some((f) => f.spec === "three" && f.status === "supported"));
     assert.ok(byKind("import").some((f) => f.spec === "three/addons/controls/OrbitControls" && f.status === "supported"));
-    assert.ok(byKind("import").some((f) => f.spec === "three/addons/utils/SkeletonUtils" && f.status === "missing"));
+    assert.ok(byKind("import").some((f) => f.spec === "three/addons/loaders/FBXLoader" && f.status === "missing"));
     assert.ok(byKind("shader-uniform").some((f) => f.status === "partial"));
     assert.ok(byKind("onBeforeCompile").some((f) => f.status === "partial"));
     // CSS named color strings are fixed now (confirmed directly: new

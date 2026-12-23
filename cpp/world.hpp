@@ -39,18 +39,31 @@ enum NodeFlag : uint32_t {
   HookAfter = 128,
   // It has its own updateWorldMatrix, so its script runs instead of C++.
   HookMatrix = 256,
-  LodUpdates = 512
+  LodUpdates = 512,
+  // It has its own updateMatrix, so place() leaves `matrix` for the script
+  // to have already written, even though OwnMatrix (matrixAutoUpdate) is
+  // still set -- the two track different things now.
+  HookCompose = 1024,
+  // rotation.x/y/z was written since quaternion last reflected it: resolve
+  // euler into quaternion (nodes3d.hpp) before anything reads or writes
+  // quaternion, then clear this. The other direction (quaternion written,
+  // euler now stale) is read-rarely enough to stay a plain JS flag.
+  QuatStale = 2048
 };
 // Doubles, so large worlds keep their precision until the camera is taken away.
 struct Node {
   double position[3], quaternion[4], scale[3], matrix[16], world[16];
   double renderOrder;
   double sprite[3]; // Its turn and its centre.
+  double euler[3];  // Radians; only meaningful while QuatStale is set.
   Kind3D kind;
-  uint32_t flags, layers;
-  Id parent, first, last, before, after; // Children keep the order they came in.
+  uint32_t flags, layers, order; // order: an EulerOrder below.
+  Id parent, first, last, before,
+      after;                      // Children keep the order they came in.
   Id geometry, materials, detail; // Detail is a Light, Camera, Skin or Copies.
 };
+// Matches the six orderings Euler.set accepts, one way: X=0,Y=1,Z=2 letters.
+enum EulerOrder : uint32_t { XYZ, XZY, YXZ, YZX, ZXY, ZYX };
 struct Light {
   double color[3], intensity, ground[3], distance, decay, angle, penumbra;
   Id target;
@@ -61,7 +74,8 @@ struct Light {
 };
 struct Camera {
   double projection[16], inverseWorld[16];
-  double near, far, fov, aspect;
+  // Named nearest/farthest: see maths.hpp's Aim for why near/far won't do.
+  double nearest, farthest, fov, aspect;
   uint32_t orthographic;
 };
 enum class Shading : uint32_t {

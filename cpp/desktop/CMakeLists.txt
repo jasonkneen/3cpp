@@ -97,5 +97,10 @@ if(UNIX AND NOT APPLE)
 endif()
 if(WIN32)
   target_link_libraries(3cpp PRIVATE opengl32)
+  # windows.h defines near/far/min/max and more as macros by default; EGL's
+  # own eglplatform.h pulls windows.h in, so every cpp/*.hpp struct field
+  # that could collide (maths.hpp's Aim, world.hpp's Camera) was renamed
+  # instead, but there is no reason to leave the macros defined too.
+  target_compile_definitions(3cpp PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 set_target_properties(3cpp PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/../../dist)

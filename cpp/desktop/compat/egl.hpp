@@ -40,6 +40,21 @@ constexpr unsigned EGL_PLATFORM_DEVICE_EXT = 0x313F, EGL_OPENGL_ES_API = 0x30A0,
                    EGL_CONTEXT_CLIENT_VERSION = 0x3098, EGL_WIDTH = 0x3057,
                    EGL_HEIGHT = 0x3056, EGL_SAMPLE_BUFFERS = 0x3032,
                    EGL_SAMPLES = 0x3031;
+#ifdef _WIN32
+// ANGLE's own platform extension (EGL/eglext_angle.h, not upstream Khronos):
+// ANGLE has no EGL_EXT_device_base/EGL_EXT_platform_device (confirmed by
+// libEGL.dll exporting eglQueryDeviceAttribEXT/eglQueryDeviceStringEXT but
+// not eglQueryDevicesEXT), so there is no device to enumerate on Windows.
+// eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE, ...) asks ANGLE for a
+// display directly instead, defaulting to its D3D11 backend, which needs no
+// native window for a pbuffer-only, otherwise-headless context like this
+// one. Compiled for Windows but not run there yet: proving it draws needs a
+// real GPU (Wine's own d3d11.dll has no WARP software adapter to fall back
+// to, confirmed separately), so it can only be compile-checked here.
+constexpr unsigned EGL_PLATFORM_ANGLE_ANGLE = 0x3202,
+                   EGL_PLATFORM_ANGLE_TYPE_ANGLE = 0x3203,
+                   EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE = 0x3206;
+#endif
 inline void *display = nullptr, *firstContext = nullptr;
 // One config per combination of web.cpp's two context flags that actually
 // change the pbuffer's own format: antialias (sample buffers) and alpha (an
@@ -55,16 +70,32 @@ inline void *(*eglCreateContext)(void *, void *, void *,
                                  const int *) = nullptr;
 inline void *(*eglCreatePbufferSurface)(void *, void *,
                                         const int *) = nullptr;
+inline unsigned (*eglDestroySurface)(void *, void *) = nullptr;
 inline unsigned (*eglMakeCurrent)(void *, void *, void *, void *) = nullptr;
 // A real context plus the one pbuffer surface it draws into: both are
 // needed again every time make_context_current switches back to it.
 struct Surface {
-  void *ctx = nullptr, *surface = nullptr;
+  void *ctx = nullptr, *surface = nullptr, *config = nullptr;
+  int width = 0, height = 0;
 };
 inline Surface createContext(bool antialias, bool alpha = true);
 inline bool makeCurrent(const Surface &s) {
   return s.ctx && s.surface &&
          eglMakeCurrent(display, s.surface, s.surface, s.ctx);
+}
+// Draws outside a pbuffer are lost, so it is always the size of its canvas.
+// Its contents are undefined until they are cleared.
+inline bool resize(Surface &s, int width, int height) {
+  const int attrs[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
+  void *made = eglCreatePbufferSurface(display, s.config, attrs);
+  if (!made || !eglMakeCurrent(display, made, made, s.ctx))
+    return false;
+  if (s.surface)
+    eglDestroySurface(display, s.surface);
+  s.surface = made;
+  s.width = width;
+  s.height = height;
+  return true;
 }
 // True once a surfaceless-created display is ready and its first real
 // context (multisampled, the common case) is current: there is no window
@@ -84,26 +115,25 @@ inline bool makeHeadlessContext() {
   LOAD(unsigned (*)(void *, const int *, void **, int, int *), eglChooseConfig);
   LOAD(void *(*)(void *, void *, void *, const int *), eglCreateContext);
   LOAD(void *(*)(void *, void *, const int *), eglCreatePbufferSurface);
+  LOAD(unsigned (*)(void *, void *), eglDestroySurface);
   LOAD(unsigned (*)(void *, void *, void *, void *), eglMakeCurrent);
 #undef LOAD
   if (!eglGetProcAddress || !eglInitialize)
     return false;
-  const auto queryDevices =
-      (unsigned (*)(int, void **, int *))eglGetProcAddress(
-          "eglQueryDevicesEXT");
   const auto platformDisplay =
       (void *(*)(unsigned, void *, const int *))eglGetProcAddress(
           "eglGetPlatformDisplayEXT");
-  if (!queryDevices || !platformDisplay)
+  if (!platformDisplay)
     return false;
-  void *devices[8];
-  int deviceCount = 0;
-  queryDevices(8, devices, &deviceCount);
-  for (int i = 0; i < deviceCount; ++i) {
-    void *d = platformDisplay(EGL_PLATFORM_DEVICE_EXT, devices[i], nullptr);
+  // tryDisplay() shares the config-selection loop (platform-agnostic once
+  // there is a display) between the two very different ways Linux and
+  // Windows get one: Linux enumerates real devices over EGL_EXT_device_base;
+  // ANGLE has no such thing on Windows, so it is asked for a display
+  // directly instead (see EGL_PLATFORM_ANGLE_ANGLE above).
+  const auto tryDisplay = [&](void *d) {
     int major = 0, minor = 0;
     if (!d || !eglInitialize(d, &major, &minor))
-      continue;
+      return false;
     eglBindAPI(EGL_OPENGL_ES_API);
     bool haveBase = false;
     for (int aa = 0; aa < 2; ++aa)
@@ -135,10 +165,26 @@ inline bool makeHeadlessContext() {
           haveBase = true; // the one combination every scene needs
       }
     if (!haveBase)
-      continue;
+      return false;
     display = d;
-    break;
-  }
+    return true;
+  };
+#ifdef _WIN32
+  const int angleAttrs[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+                            EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE, EGL_NONE};
+  tryDisplay(platformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, angleAttrs));
+#else
+  const auto queryDevices =
+      (unsigned (*)(int, void **, int *))eglGetProcAddress(
+          "eglQueryDevicesEXT");
+  if (!queryDevices)
+    return false;
+  void *devices[8];
+  int deviceCount = 0;
+  queryDevices(8, devices, &deviceCount);
+  for (int i = 0; i < deviceCount && !display; ++i)
+    tryDisplay(platformDisplay(EGL_PLATFORM_DEVICE_EXT, devices[i], nullptr));
+#endif
   if (!display)
     return false;
   const auto first = createContext(true);
@@ -154,15 +200,9 @@ inline Surface createContext(bool antialias, bool alpha) {
                                       : config[0][1];
   const int contextAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
   void *ctx = eglCreateContext(display, c, firstContext, contextAttrs);
-  // __resized() only ever changes JS-side bookkeeping (innerWidth,
-  // domElement.width): there is no window to resize for real, so this
-  // pbuffer has to be big enough up front for the largest canvas any test
-  // or demo asks for (1280x800 today) and draws just use a smaller viewport
-  // within it, the way GL already allows.
-  const int surfaceAttrs[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
-  void *surface = eglCreatePbufferSurface(display, c, surfaceAttrs);
-  const Surface s{ctx, surface};
-  return makeCurrent(s) ? s : Surface{};
+  Surface s{ctx, nullptr, c};
+  // The size of a canvas nobody has sized yet.
+  return resize(s, 300, 150) ? s : Surface{};
 }
 // The one function pointer both the headless path above and a windowed
 // EGL/ANGLE context need to resolve every GLES3 entry point afterwards.

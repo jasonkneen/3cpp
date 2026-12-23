@@ -5,7 +5,6 @@
 #include "../web.cpp"
 #include "compat/egl.hpp"
 #include "host.hpp"
-#include "web_engine.hpp"
 #include <cstdio>
 #include <cstring>
 #include <quickjs.h>
@@ -17,6 +16,60 @@ static void check(bool ok, const char *message) {
     exit(1);
   }
 }
+// Set in main(), before any script runs, and read by ensureGL().
+static bool desktopHeadless = false;
+static SDL_Window *desktopWindow = nullptr;
+static SDL_GLContext desktopGL = nullptr;
+static JSContext *desktopJS = nullptr;
+// Makes the one real GL context. A headless run only gets here through
+// desktopCreate(), so a script that never draws needs no graphics at all.
+static void ensureGL() {
+  static bool ready = false;
+  if (ready)
+    return;
+  ready = true;
+  // A machine with no window system at all (no X11, no Wayland: this
+  // project's Spark) can still run --headless and --test, over a
+  // surfaceless EGL context gotten the way compat/egl.hpp explains.
+  const bool noWindowSystem = desktopHeadless && egl::makeHeadlessContext();
+  bool loaded;
+  if (noWindowSystem) {
+    loaded = loadGLFunctions(egl::procAddress());
+  } else {
+    check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
+    // windows: a real WGL driver that claims WGL_EXT_create_context_es2_profile
+    // would otherwise win over ANGLE here, though ANGLE is wanted
+    // (native ES3 on Windows, Intel especially, is the one SDL
+    // can't be trusted to pick correctly). This hint forces the EGL/ANGLE
+    // path regardless of what the native driver claims to support.
+    SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    // Unlike the headless EGL path, there is still only ever the one real
+    // context SDL makes here before any JS runs, so every canvas on this
+    // windowed path shares its multisampling regardless of its own
+    // antialias flag - a known, narrower version of the gap egl.hpp's
+    // createContext no longer has. Not yet exercised on a real display.
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+    desktopWindow = SDL_CreateWindow(
+        "3cpp  /  GLES3", 960, 640,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+            SDL_WINDOW_HIGH_PIXEL_DENSITY |
+            (desktopHeadless ? SDL_WINDOW_HIDDEN : 0));
+    check(desktopWindow, SDL_GetError());
+    desktopGL = SDL_GL_CreateContext(desktopWindow);
+    check(desktopGL, SDL_GetError());
+    loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
+    const auto g = JS_GetGlobalObject(desktopJS);
+    JS_SetPropertyStr(desktopJS, g, "devicePixelRatio",
+                      JS_NewFloat64(desktopJS, SDL_GetWindowPixelDensity(desktopWindow)));
+    JS_FreeValue(desktopJS, g);
+  }
+  check(loaded, "GLES3 functions did not all resolve, see stderr above");
+}
+#include "web_engine.hpp"
 static std::string folderOf(const char *argv0) {
   std::string path = SDL_GetBasePath() ? SDL_GetBasePath() : "./";
   if (!path.empty() && path.back() == '/')
@@ -30,8 +83,9 @@ static std::string readFile(const std::string &path) {
   const auto size = ftell(f);
   fseek(f, 0, SEEK_SET);
   std::string out(size, 0);
-  fread(out.data(), 1, size, f);
+  const auto got = fread(out.data(), 1, size, f);
   fclose(f);
+  check(got == (size_t)size, ("Short read of " + path).c_str());
   return out;
 }
 static void eval(JSContext *js, const std::string &code, const char *name) {
@@ -65,42 +119,13 @@ static void save(const char *file, int w, int h) {
 int main(int argc, char **argv) {
   const bool test = argc > 1 && !strcmp(argv[1], "--test"),
              headless = test || (argc > 1 && !strcmp(argv[1], "--headless"));
+  desktopHeadless = headless;
   check(shared::memory() != nullptr, "Not enough memory");
-  SDL_Window *window = nullptr;
-  SDL_GLContext gl = nullptr;
-  // A machine with no window system at all (no X11, no Wayland: this
-  // project's Spark) can still run --headless and --test, over a surfaceless
-  // EGL context gotten the way cpp/desktop/compat/egl.hpp explains.
-  const bool noWindowSystem = headless && egl::makeHeadlessContext();
-  bool loaded;
-  if (noWindowSystem) {
-    loaded = loadGLFunctions(egl::procAddress());
-  } else {
-    check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-    // Unlike the headless EGL path, there is still only ever the one real
-    // context SDL makes here before any JS runs, so every canvas on this
-    // windowed path shares its multisampling regardless of its own
-    // antialias flag - a known, narrower version of the gap egl.hpp's
-    // createContext no longer has. Not yet exercised on a real display.
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
-    window = SDL_CreateWindow(
-        "3cpp  /  GLES3", 960, 640,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
-            (headless ? SDL_WINDOW_HIDDEN : 0));
-    check(window, SDL_GetError());
-    gl = SDL_GL_CreateContext(window);
-    check(gl, SDL_GetError());
-    loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
-  }
-  check(loaded, "GLES3 functions did not all resolve, see stderr above");
   const auto folder = folderOf(argv[0]);
   JSRuntime *rt = JS_NewRuntime();
   host::trackRejections(rt);
   JSContext *js = JS_NewContext(rt);
+  desktopJS = js;
   const auto g = JS_GetGlobalObject(js);
   JS_SetPropertyStr(js, g, "__metal", webEngine(js));
   JS_SetPropertyStr(
@@ -128,13 +153,13 @@ int main(int argc, char **argv) {
             return JS_UNDEFINED;
           },
           "close", 0));
+  // A game may ask for the window's size or pixel ratio before it draws.
+  if (!headless)
+    ensureGL();
   host::open(js, folder);
   eval(js, readFile(folder + "/host.js"), "host.js");
-  if (window)
-    JS_SetPropertyStr(js, g, "devicePixelRatio",
-                      JS_NewFloat64(js, SDL_GetWindowPixelDensity(window)));
   eval(js, readFile(folder + "/scene.js"), "scene.js");
-  // A test's one frame waits for whatever the scene is loading.
+  // A test's one frame waits for whatever the scene is loading, then stops.
   do
     host::turn(rt, headless);
   while (test && host::waiting);
@@ -146,7 +171,7 @@ int main(int argc, char **argv) {
           (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE))
         running = false;
       else
-        host::input(js, event, window);
+        host::input(js, event, desktopWindow);
     host::turn(rt, headless);
     JSValueConst tick[] = {JS_NewFloat64(js, test ? 0 : SDL_GetTicks() - start)};
     host::call(js, "__tick", 1, tick);
@@ -155,7 +180,7 @@ int main(int argc, char **argv) {
     // GLES3 draws straight into the window's own framebuffer, unlike
     // Metal's separate texture: swapping is the whole of presenting it.
     if (!headless)
-      SDL_GL_SwapWindow(window);
+      SDL_GL_SwapWindow(desktopWindow);
     else
       SDL_Delay(1);
   }
@@ -168,14 +193,14 @@ int main(int argc, char **argv) {
       JS_Call(js, rear, demo, 2, args);
     }
     int w = 960, h = 640;
-    if (window)
-      SDL_GetWindowSizeInPixels(window, &w, &h);
+    if (desktopWindow)
+      SDL_GetWindowSizeInPixels(desktopWindow, &w, &h);
     save(argc > 2 ? argv[2] : "dist/frame.ppm", w, h);
     return 0;
   }
   if (!headless) {
-    SDL_GL_DestroyContext(gl);
-    SDL_DestroyWindow(window);
+    SDL_GL_DestroyContext(desktopGL);
+    SDL_DestroyWindow(desktopWindow);
   }
   SDL_Quit();
   return 0;
