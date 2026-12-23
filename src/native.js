@@ -112,7 +112,7 @@ export function reach(wasm) {
       keys.set(heap().f64.subarray(p >> 3, (p >> 3) + count * 4));
     },
   };
-  return { wasm, heap, copy, run, scratch, scene };
+  return { wasm, heap, allocate, copy, run, scratch, scene };
 }
 export const native = reach(wasm);
 const calls = {

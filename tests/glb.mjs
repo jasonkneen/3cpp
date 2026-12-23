@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import draco from "draco3dgltf";
 const float = { componentType: 5126 };
-export function glb(json, views) {
+export function glb(json, views, editText) {
   let length = 0;
   const bufferViews = views.map(({ data, byteStride }) => {
     const view = { buffer: 0, byteOffset: length, byteLength: data.byteLength };
@@ -10,14 +10,16 @@ export function glb(json, views) {
     length += Math.ceil(data.byteLength / 4) * 4;
     return view;
   });
-  const text = Buffer.from(
-    JSON.stringify({
-      asset: { version: "2.0" },
-      buffers: [{ byteLength: length }],
-      bufferViews,
-      ...json,
-    }),
-  );
+  // editText lets a test put something JSON.stringify cannot itself produce
+  // (a number wider than any JS double, say) straight into the JSON text.
+  let jsonText = JSON.stringify({
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: length }],
+    bufferViews,
+    ...json,
+  });
+  if (editText) jsonText = editText(jsonText);
+  const text = Buffer.from(jsonText);
   const size = Math.ceil(text.length / 4) * 4;
   const out = new Uint8Array(28 + size + length);
   const words = new DataView(out.buffer);

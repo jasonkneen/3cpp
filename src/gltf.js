@@ -38,81 +38,48 @@ const names = {
   TEXCOORD_1: "uv1",
   COLOR_0: "color",
 };
-// Decodes the tagged bytes cpp/gltf.hpp wrote for one JSON document, in one
-// pass, back into a plain object tree that reads exactly like JSON.parse's.
-function decodeJson(ptr, length) {
-  const view = new DataView(wasm.HEAPU8.buffer, ptr, length),
-    text = wasm.HEAPU8.subarray(ptr, ptr + length),
-    utf8 = new TextDecoder();
-  let i = 0;
-  const str = () => {
-    const len = view.getUint32(i, true);
-    i += 4;
-    const s = utf8.decode(text.subarray(i, i + len));
-    i += len;
-    return s;
-  };
-  const value = () => {
-    switch (text[i++]) {
-      case 0:
-        return null;
-      case 1:
-        return false;
-      case 2:
-        return true;
-      case 3: {
-        const n = view.getFloat64(i, true);
-        i += 8;
-        return n;
-      }
-      case 4:
-        return str();
-      case 5: {
-        const count = view.getUint32(i, true);
-        i += 4;
-        return Array.from({ length: count }, value);
-      }
-      case 6: {
-        const count = view.getUint32(i, true);
-        i += 4;
-        const obj = {};
-        for (let k = 0; k < count; k++) obj[str()] = value();
-        return obj;
-      }
-      default:
-        throw Error("Invalid GLB JSON");
-    }
-  };
-  return value();
+// The GLB container's framing: a 12-byte header then a JSON chunk and an
+// optional BIN chunk. DataView throws (caught below) on anything running
+// past the buffer, so this needs no extra bounds arithmetic of its own; a
+// plain glTF file with no GLB header at all is the whole input as JSON.
+function openGlb(data) {
+  const length = data.byteLength,
+    bare = { jsonOffset: 0, jsonLen: length, binOffset: 0, binLen: 0 };
+  if (length < 4) return bare;
+  const view = new DataView(data);
+  if (view.getUint32(0, true) !== 0x46546c67) return bare;
+  if (length < 20 || view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== length)
+    throw Error("Expected GLB 2");
+  const chunkLen = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a) throw Error("Expected GLB 2");
+  const jsonEnd = 20 + chunkLen;
+  if (jsonEnd > length) throw Error("Expected GLB 2");
+  let binOffset = 0,
+    binLen = 0;
+  if (jsonEnd < length) {
+    if (jsonEnd + 8 > length) throw Error("Expected one embedded binary buffer");
+    binLen = view.getUint32(jsonEnd, true);
+    if (view.getUint32(jsonEnd + 4, true) !== 0x004e4942)
+      throw Error("Expected one embedded binary buffer");
+    binOffset = jsonEnd + 8;
+    if (binOffset + binLen > length)
+      throw Error("Expected one embedded binary buffer");
+  }
+  return { jsonOffset: 20, jsonLen: chunkLen, binOffset, binLen };
 }
-// GLB and glTF containers, and the JSON they carry, are parsed by cpp/gltf.hpp.
-// Accessor and buffer-view bounds are checked there too; this only walks the
-// already-trusted result to build the objects a scene expects.
+// The container is framed above; accessor and buffer-view bounds are
+// checked in C++. The document itself goes through the engine's own
+// JSON.parse, which is native code already and faster than reimplementing
+// it, and accepts every valid JSON value this needs to as well.
 function unpack(data) {
-  const bytes8 = new Uint8Array(data),
-    outs = wasm._malloc(12),
-    inPtr = native.copy(bytes8);
-  let json,
-    binOffset,
-    binLen,
-    jsonPtr = 0;
+  const { jsonOffset, jsonLen, binOffset, binLen } = openGlb(data);
+  let json;
   try {
-    const code = wasm._gltfOpen(inPtr, bytes8.length, outs, outs + 4, outs + 8),
-      { u32 } = native.heap(),
-      base = outs >> 2,
-      jsonLen = u32[base];
-    binOffset = u32[base + 1];
-    binLen = u32[base + 2];
-    if (code === 1) throw Error("Expected GLB 2");
-    if (code === 2) throw Error("Expected one embedded binary buffer");
-    if (code) throw Error("Malformed glTF JSON");
-    jsonPtr = wasm._malloc(jsonLen || 1);
-    wasm._gltfCopy(jsonPtr, jsonLen);
-    json = decodeJson(jsonPtr, jsonLen);
-  } finally {
-    wasm._free(inPtr);
-    wasm._free(outs);
-    if (jsonPtr) wasm._free(jsonPtr);
+    json = JSON.parse(
+      new TextDecoder().decode(new Uint8Array(data, jsonOffset, jsonLen)),
+    );
+  } catch {
+    throw Error("Malformed glTF JSON");
   }
   if (json.buffers?.length !== 1 || json.buffers[0].uri || !binLen)
     throw Error("Expected one embedded binary buffer");
@@ -172,6 +139,11 @@ function unpack(data) {
     if (!C || !size) throw Error("Unsupported GLB accessor");
     const sparse = a.sparse;
     if (sparse && !(sparse.count > 0)) throw Error("Unsupported GLB accessor");
+    // A dense accessor's count is bounded by its view fitting in the file;
+    // a base-less (purely sparse) one has no such view, so nothing else
+    // limits it before it drives an allocation.
+    if (a.bufferView == null && a.count > 1 << 24)
+      throw RangeError("Invalid GLB accessor");
     const width = C.BYTES_PER_ELEMENT,
       byteOffset = a.byteOffset ?? 0,
       view = a.bufferView != null ? json.bufferViews[a.bufferView] : null,
@@ -187,7 +159,7 @@ function unpack(data) {
         size,
       );
     const out = new Float32Array(size * a.count),
-      outPtr = wasm._malloc(out.byteLength);
+      outPtr = native.allocate(out.byteLength);
     try {
       let idxOffset = 0,
         valOffset = 0,

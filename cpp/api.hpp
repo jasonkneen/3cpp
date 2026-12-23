@@ -305,16 +305,8 @@ API float fromHalf(unsigned value) {
   return bits.f;
 }
 
-// glTF: the container and JSON move to C++ whole; JavaScript only decodes the
-// tagged bytes back into a plain object. 0 ok; 1 bad header, 2 bad BIN chunk,
-// 3 malformed JSON. *jsonLen sizes the buffer gltfCopy then fills.
-API int gltfOpen(const uint8_t *data, uint32_t length, uint32_t *jsonLen,
-                 uint32_t *binOffset, uint32_t *binLen) {
-  return gltf::openGltf(data, length, jsonLen, binOffset, binLen);
-}
-API void gltfCopy(uint8_t *out, uint32_t capacity) {
-  gltf::copyJson(out, capacity);
-}
+// glTF: JavaScript frames the GLB container and parses its JSON itself;
+// accessor bounds-checking and decoding move to C++ whole.
 // Bounds-only check for a tight accessor or a plain buffer view (numComponents
 // 1, width 1, strideBytes 0 degenerates to offset + length <= regionLength).
 API int gltfBounds(uint32_t width, uint32_t numComponents, uint32_t count,
