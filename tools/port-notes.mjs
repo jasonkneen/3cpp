@@ -101,6 +101,10 @@ export const caveats = {
   morphTargets:
     "morph targets are not implemented; geometries with morph attributes render without them",
   XR: "WebXR sessions are not implemented",
+  MaterialLoader:
+    "its type dictionary doesn't yet have RawShaderMaterial, ShadowMaterial, MeshNormalMaterial, MeshDepthMaterial, MeshDistanceMaterial or MeshMatcapMaterial (not landed yet); loading a material of one of those types falls back to the same warning and plain Material three gives a genuinely unregistered type",
+  "Material.fromJSON":
+    "not implemented on any material class, so MaterialLoader.parse() throws instead of silently doing nothing",
   // Only OrbitControls (tests/controls.mjs) and DragControls
   // (tests/controls2.mjs, exact: an orthographic camera makes the dragged
   // position unambiguous) are checked against the precise numbers three's
