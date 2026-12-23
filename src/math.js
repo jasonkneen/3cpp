@@ -1,4 +1,5 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
+import { NAMES } from "./color-names.js";
 export const MathUtils = {
   euclideanModulo: (n, m) => ((n % m) + m) % m,
   smootherstep(x, a, b) {
@@ -682,14 +683,96 @@ export class Color {
   }
 
   isColor = true;
+  r = 1;
+  g = 1;
+  b = 1;
   constructor(...args) {
     this.set(...args);
   }
   set(r = 0xffffff, g, b) {
     if (g !== undefined) return this.setRGB(r, g, b);
     if (r?.isColor) return this.copy(r);
-    if (typeof r === "string") r = parseInt(r.replace("#", ""), 16);
+    if (typeof r === "string") return this.setStyle(r);
     return this.setRGB(...[16, 8, 0].map((s) => lin(((r >> s) & 255) / 255)));
+  }
+  // CSS-style strings: #rgb, #rrggbb, rgb()/rgba(), hsl()/hsla() (ints,
+  // percentages and extra spaces all accepted), and NAMES keywords. Matches
+  // three's Color.setStyle: on an unknown string it warns and leaves the
+  // color unchanged.
+  setStyle(style) {
+    let m;
+    if ((m = /^((?:rgb|hsl)a?)\(\s*([^)]*)\)/.exec(style))) {
+      const components = m[2];
+      let c;
+      switch (m[1]) {
+        case "rgb":
+        case "rgba":
+          if (
+            (c = /^\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?$/.exec(
+              components,
+            ))
+          ) {
+            return this.setRGB(
+              ...[c[1], c[2], c[3]].map((v) =>
+                lin(Math.min(255, parseInt(v, 10)) / 255),
+              ),
+            );
+          }
+          if (
+            (c =
+              /^\s*([\d.]+)%\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*(?:,\s*([\d.]+)\s*)?$/.exec(
+                components,
+              ))
+          ) {
+            return this.setRGB(
+              ...[c[1], c[2], c[3]].map((v) =>
+                lin(Math.min(100, parseFloat(v)) / 100),
+              ),
+            );
+          }
+          break;
+        case "hsl":
+        case "hsla":
+          if (
+            (c =
+              /^\s*([+-]?[\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*(?:,\s*([\d.]+)\s*)?$/.exec(
+                components,
+              ))
+          ) {
+            return this.setHSL(
+              parseFloat(c[1]) / 360,
+              parseFloat(c[2]) / 100,
+              parseFloat(c[3]) / 100,
+            ).convertSRGBToLinear();
+          }
+          break;
+      }
+    } else if ((m = /^#([A-Fa-f\d]+)$/.exec(style))) {
+      const hex = m[1];
+      if (hex.length === 3) {
+        return this.setRGB(
+          ...[0, 1, 2].map((i) => lin(parseInt(hex.charAt(i), 16) / 15)),
+        );
+      }
+      if (hex.length === 6) {
+        const v = parseInt(hex, 16);
+        return this.setRGB(...[16, 8, 0].map((s) => lin(((v >> s) & 255) / 255)));
+      }
+      console.warn("THREE.Color: Invalid hex color " + style + ".");
+      return this;
+    } else if (style && style.length > 0) {
+      return this.setColorName(style);
+    }
+    if (style) console.warn("THREE.Color: Unknown color " + style);
+    return this;
+  }
+  setColorName(style) {
+    const hex = NAMES[style.toLowerCase()];
+    if (hex !== undefined) {
+      return this.setRGB(...[16, 8, 0].map((s) => lin(((hex >> s) & 255) / 255)));
+    }
+    console.warn("THREE.Color: Unknown color " + style);
+    return this;
   }
   setRGB(r, g, b) {
     Object.assign(this, { r, g, b });
