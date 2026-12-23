@@ -53,6 +53,32 @@ static void ensureGL() {
     // createContext no longer has. Not yet exercised on a real display.
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+#ifdef _WIN32
+    // SDL's own EGL loader picks the ANGLE backend here, not egl.hpp (that
+    // file only runs for --headless/--test). Same reasoning as egl.hpp's
+    // Windows block: ask explicitly for D3D11 hardware, then D3D11 WARP, and
+    // log which one actually ran, rather than trust an unspecified default.
+    // SDL_EGL_SetAttributeCallbacks' result is only read while the EGL
+    // library is (re)loaded, so switching attempts forces an unload/reload
+    // rather than just overwriting the array SDL already read.
+    static const SDL_EGLAttrib angleHardware[] = {
+        egl::EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+        egl::EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
+        egl::EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
+        egl::EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE, egl::EGL_NONE};
+    static const SDL_EGLAttrib angleWarp[] = {
+        egl::EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+        egl::EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
+        egl::EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
+        egl::EGL_PLATFORM_ANGLE_DEVICE_TYPE_D3D_WARP_ANGLE, egl::EGL_NONE};
+    static const SDL_EGLAttrib *angleAttempt = angleHardware;
+    static const char *angleAttemptName = "D3D11 hardware";
+    SDL_EGL_SetAttributeCallbacks(
+        []() -> SDL_EGLAttrib * {
+          return const_cast<SDL_EGLAttrib *>(angleAttempt);
+        },
+        nullptr, nullptr, nullptr);
+#endif
     desktopWindow = SDL_CreateWindow(
         "3cpp  /  GLES3", 960, 640,
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
@@ -60,6 +86,22 @@ static void ensureGL() {
             (desktopHeadless ? SDL_WINDOW_HIDDEN : 0));
     check(desktopWindow, SDL_GetError());
     desktopGL = SDL_GL_CreateContext(desktopWindow);
+#ifdef _WIN32
+    if (!desktopGL) {
+      fprintf(stderr, "ANGLE backend attempt: %s failed: %s\n",
+              angleAttemptName, SDL_GetError());
+      angleAttempt = angleWarp;
+      angleAttemptName = "D3D11 WARP";
+      SDL_GL_UnloadLibrary();
+      check(SDL_GL_LoadLibrary(nullptr), SDL_GetError());
+      desktopGL = SDL_GL_CreateContext(desktopWindow);
+    }
+    if (desktopGL)
+      fprintf(stderr, "ANGLE backend in use: %s\n", angleAttemptName);
+    else
+      fprintf(stderr, "ANGLE backend attempt: %s failed: %s\n",
+              angleAttemptName, SDL_GetError());
+#endif
     check(desktopGL, SDL_GetError());
     loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
     const auto g = JS_GetGlobalObject(desktopJS);

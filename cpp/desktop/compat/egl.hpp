@@ -46,14 +46,21 @@ constexpr unsigned EGL_PLATFORM_DEVICE_EXT = 0x313F, EGL_OPENGL_ES_API = 0x30A0,
 // libEGL.dll exporting eglQueryDeviceAttribEXT/eglQueryDeviceStringEXT but
 // not eglQueryDevicesEXT), so there is no device to enumerate on Windows.
 // eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE, ...) asks ANGLE for a
-// display directly instead, defaulting to its D3D11 backend, which needs no
-// native window for a pbuffer-only, otherwise-headless context like this
-// one. Compiled for Windows but not run there yet: proving it draws needs a
-// real GPU (Wine's own d3d11.dll has no WARP software adapter to fall back
-// to, confirmed separately), so it can only be compile-checked here.
+// display directly instead. Rather than leave the hardware/WARP choice to
+// whatever ANGLE's own unspecified-device-type default does (undocumented
+// and not something this project can verify from here), the attempts below
+// ask for each explicitly, in order, and log which one actually worked -
+// the only way the first real-PC run gets to tell "no card" from "a bug"
+// in its own log. Values are from eglext_angle.h as shipped in the ANGLE
+// package this project vendors, not from memory.
 constexpr unsigned EGL_PLATFORM_ANGLE_ANGLE = 0x3202,
                    EGL_PLATFORM_ANGLE_TYPE_ANGLE = 0x3203,
-                   EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE = 0x3206;
+                   EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE = 0x3206,
+                   EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE = 0x3208,
+                   EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE = 0x3209,
+                   EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE = 0x320A,
+                   EGL_PLATFORM_ANGLE_DEVICE_TYPE_D3D_WARP_ANGLE = 0x320B;
+inline unsigned (*eglGetError)() = nullptr;
 #endif
 inline void *display = nullptr, *firstContext = nullptr;
 // One config per combination of web.cpp's two context flags that actually
@@ -119,6 +126,9 @@ inline bool makeHeadlessContext() {
   LOAD(unsigned (*)(void *, void *), eglDestroySurface);
   LOAD(unsigned (*)(void *, void *), eglDestroyContext);
   LOAD(unsigned (*)(void *, void *, void *, void *), eglMakeCurrent);
+#ifdef _WIN32
+  LOAD(unsigned (*)(), eglGetError);
+#endif
 #undef LOAD
   if (!eglGetProcAddress || !eglInitialize)
     return false;
@@ -134,8 +144,13 @@ inline bool makeHeadlessContext() {
   // directly instead (see EGL_PLATFORM_ANGLE_ANGLE above).
   const auto tryDisplay = [&](void *d) {
     int major = 0, minor = 0;
-    if (!d || !eglInitialize(d, &major, &minor))
+    if (!d || !eglInitialize(d, &major, &minor)) {
+#ifdef _WIN32
+      fprintf(stderr, "  eglInitialize failed, EGL error 0x%04X\n",
+              eglGetError ? eglGetError() : 0);
+#endif
       return false;
+    }
     eglBindAPI(EGL_OPENGL_ES_API);
     bool haveBase = false;
     for (int aa = 0; aa < 2; ++aa)
@@ -172,9 +187,34 @@ inline bool makeHeadlessContext() {
     return true;
   };
 #ifdef _WIN32
-  const int angleAttrs[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE,
-                            EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE, EGL_NONE};
-  tryDisplay(platformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, angleAttrs));
+  // Explicit, named, logged attempts rather than one unspecified-device-type
+  // call: a real PC's first (maybe only) run needs to say which backend it
+  // got, not just whether it got one. D3D11 hardware first (the fast path
+  // on any real GPU), then D3D11 WARP (a real adapter but no card, e.g. a
+  // VM or remote desktop with no GPU passthrough), then whatever ANGLE's
+  // own unspecified default picks, as a last resort.
+  const int hardwareAttrs[] = {
+      EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
+      EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
+      EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE, EGL_NONE};
+  const int warpAttrs[] = {
+      EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
+      EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
+      EGL_PLATFORM_ANGLE_DEVICE_TYPE_D3D_WARP_ANGLE, EGL_NONE};
+  const int defaultAttrs[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+                              EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE, EGL_NONE};
+  struct { const char *name; const int *attrs; } attempts[] = {
+      {"D3D11 hardware", hardwareAttrs},
+      {"D3D11 WARP", warpAttrs},
+      {"ANGLE default", defaultAttrs},
+  };
+  for (const auto &a : attempts) {
+    fprintf(stderr, "ANGLE backend attempt: %s\n", a.name);
+    if (tryDisplay(platformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, a.attrs))) {
+      fprintf(stderr, "ANGLE backend in use: %s\n", a.name);
+      break;
+    }
+  }
 #else
   const auto queryDevices =
       (unsigned (*)(int, void **, int *))eglGetProcAddress(
