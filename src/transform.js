@@ -4,71 +4,166 @@ import {
   Mesh,
   MeshBasicMaterial,
   BoxGeometry,
+  PlaneGeometry,
   TorusGeometry,
   ConeGeometry,
   Vector3,
   Quaternion,
   Matrix4,
+  Color,
   DoubleSide,
 } from "./core.js";
 import { Raycaster, Plane } from "./spatial.js";
 
 const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
-const colors = [0xff3653, 0x8adb00, 0x2c8fff];
+const letters = "XYZ";
+const identity = new Quaternion();
 
-// The Space viewer edits local nodes through a world-space translation or
-// rotation handle. Preserve the node's parent transform throughout a drag.
+// The Space viewer edits local nodes through a world-space or local-space
+// translate, rotate or scale handle. Preserve the node's parent transform
+// throughout a drag. One screen-aligned "E" ring free-rotates about the
+// camera's view axis; the three XY/YZ/ZX quads translate across a plane
+// instead of a single axis. Scale is always applied in the object's own
+// local axes, same as three (a world-space stretch isn't a thing a single
+// object can represent).
 export class TransformControls extends Events {
   enabled = true;
   dragging = false;
   size = 1;
   mode = "translate";
+  space = "world";
+  axis = null;
+  showX = true;
+  showY = true;
+  showZ = true;
+  showE = true;
+  translationSnap = null;
+  rotationSnap = null;
+  scaleSnap = null;
+  minX = -Infinity;
+  maxX = Infinity;
+  minY = -Infinity;
+  maxY = Infinity;
+  minZ = -Infinity;
+  maxZ = Infinity;
   helper = new Group();
   raycaster = new Raycaster();
-  constructor(camera, dom) {
+  constructor(camera, dom = null) {
     super();
     this.camera = camera;
-    this.dom = dom;
+    this.dom = null;
     this.helper.visible = false;
     this.handles = [];
-    const add = (geometry, i, mode) => {
-      const m = new Mesh(
-        geometry,
-        new MeshBasicMaterial({
-          color: colors[i],
-          depthTest: false,
-          depthWrite: false,
-          side: DoubleSide,
-          transparent: true,
-        }),
-      );
-      m.name = "XYZ"[i];
+    const baseColors = [0xff3653, 0x8adb00, 0x2c8fff];
+    this._colors = baseColors.slice();
+    this._activeColor = 0xffff00;
+    const add = (geometry, name, mode, axis, color, opacity = 1) => {
+      const material = new MeshBasicMaterial({
+        color,
+        depthTest: false,
+        depthWrite: false,
+        side: DoubleSide,
+        transparent: true,
+        opacity,
+      });
+      const m = new Mesh(geometry, material);
+      m.name = name;
       m.userData.mode = mode;
-      m.userData.axis = i;
+      m.userData.axis = axis;
+      m.userData.baseColor = color;
+      m.userData.baseOpacity = opacity;
       m.renderOrder = Infinity;
       this.handles.push(m);
       this.helper.add(m);
       return m;
     };
     for (let i = 0; i < 3; i++) {
-      const axis = axes[i];
-      const stem = add(new BoxGeometry(0.025, 0.95, 0.025), i, "translate");
+      const axis = axes[i],
+        name = letters[i],
+        color = baseColors[i];
+      const stem = add(
+        new BoxGeometry(0.025, 0.95, 0.025),
+        name,
+        "translate",
+        i,
+        color,
+      );
       stem.position.copy(axis).multiplyScalar(0.475);
       stem.quaternion.setFromUnitVectors(axes[1], axis);
-      const head = add(new ConeGeometry(0.055, 0.15, 12), i, "translate");
+      const head = add(
+        new ConeGeometry(0.055, 0.15, 12),
+        name,
+        "translate",
+        i,
+        color,
+      );
       head.position.copy(axis);
       head.quaternion.copy(stem.quaternion);
-      const ring = add(new TorusGeometry(0.75, 0.017, 8, 64), i, "rotate");
+      const ring = add(
+        new TorusGeometry(0.75, 0.017, 8, 64),
+        name,
+        "rotate",
+        i,
+        color,
+      );
       ring.quaternion.setFromUnitVectors(axes[2], axis);
+      const sStem = add(
+        new BoxGeometry(0.025, 0.7, 0.025),
+        name,
+        "scale",
+        i,
+        color,
+      );
+      sStem.position.copy(axis).multiplyScalar(0.35);
+      sStem.quaternion.setFromUnitVectors(axes[1], axis);
+      const sHead = add(
+        new BoxGeometry(0.1, 0.1, 0.1),
+        name,
+        "scale",
+        i,
+        color,
+      );
+      sHead.position.copy(axis).multiplyScalar(0.72);
     }
+    // Two-axis plane quads for translate: "XY" drags free in the XY plane.
+    for (const [a, b, name] of [
+      [0, 1, "XY"],
+      [1, 2, "YZ"],
+      [2, 0, "ZX"],
+    ]) {
+      const quad = add(
+        new PlaneGeometry(0.25, 0.25),
+        name,
+        "translate",
+        [a, b],
+        0xffff00,
+        0.25,
+      );
+      quad.position
+        .copy(axes[a])
+        .multiplyScalar(0.25)
+        .addScaledVector(axes[b], 0.25);
+      quad.quaternion.setFromUnitVectors(
+        new Vector3(0, 0, 1),
+        axes[a].clone().cross(axes[b]),
+      );
+    }
+    // Screen-aligned free rotate: axis is computed from the eye each drag.
+    add(
+      new TorusGeometry(0.9, 0.013, 8, 64),
+      "E",
+      "rotate",
+      null,
+      0x787878,
+      0.7,
+    );
     this.setMode(this.mode);
     const update = this.helper.updateWorldMatrix.bind(this.helper);
     this.helper.updateWorldMatrix = (up, down) => {
       if (this.object) {
         const center = this.object.getWorldPosition(new Vector3());
-        const distance = center.distanceTo(
-          camera.getWorldPosition(new Vector3()),
-        );
+        const eyePos = camera.getWorldPosition(new Vector3());
+        const distance = center.distanceTo(eyePos);
         const height = camera.isPerspectiveCamera
           ? 2 * distance * Math.tan((camera.fov * Math.PI) / 360)
           : camera.top - camera.bottom;
@@ -76,6 +171,17 @@ export class TransformControls extends Events {
         this.helper.scale.setScalar(
           (height * this.size) / (7 * (camera.zoom || 1)),
         );
+        // Scale is always local - a world-axis stretch can't be expressed by
+        // one object's transform. Translate/rotate follow this.space.
+        const space = this.mode === "scale" ? "local" : this.space;
+        if (space === "local") {
+          const q = new Quaternion();
+          this.object.matrixWorld.decompose(new Vector3(), q, new Vector3());
+          this.helper.quaternion.copy(q);
+        } else {
+          this.helper.quaternion.copy(identity);
+        }
+        this._updateVisibility();
       }
       update(up, down);
     };
@@ -86,11 +192,23 @@ export class TransformControls extends Events {
       pointercancel: (e) => this.end(e),
       lostpointercapture: (e) => this.end(e),
     };
+    if (dom) this.connect(dom);
+  }
+  connect(element) {
+    this.dom = element;
     for (const [type, fn] of Object.entries(this.listeners))
-      dom.addEventListener(type, fn);
+      element.addEventListener(type, fn);
+  }
+  disconnect() {
+    if (!this.dom) return;
+    for (const [type, fn] of Object.entries(this.listeners))
+      this.dom.removeEventListener(type, fn);
   }
   getHelper() {
     return this.helper;
+  }
+  getRaycaster() {
+    return this.raycaster;
   }
   get visible() {
     return this.helper.visible;
@@ -102,14 +220,33 @@ export class TransformControls extends Events {
     this.size = value;
     this.change();
   }
+  setSpace(space) {
+    this.space = space;
+    this.change();
+  }
+  setTranslationSnap(step) {
+    this.translationSnap = step;
+  }
   setRotationSnap(step) {
-    this.snap = step;
+    this.rotationSnap = step;
+  }
+  setScaleSnap(step) {
+    this.scaleSnap = step;
+  }
+  // xAxis/yAxis/zAxis/active accept anything Color's constructor does.
+  setColors(xAxis, yAxis, zAxis, active) {
+    this._colors = [xAxis, yAxis, zAxis].map((c) => new Color(c).getHex());
+    if (active !== undefined) this._activeColor = new Color(active).getHex();
+    for (const h of this.handles) {
+      if (h.name === "E" || h.name.length === 2) continue; // E and plane quads keep their own tint
+      h.material.color.set(this._colors[letters.indexOf(h.name)]);
+    }
   }
   setMode(mode) {
-    if (!["translate", "rotate"].includes(mode))
+    if (!["translate", "rotate", "scale"].includes(mode))
       throw Error("Unsupported transform mode " + mode);
     this.mode = mode;
-    for (const h of this.handles) h.visible = h.userData.mode === mode;
+    this._updateVisibility();
     this.change();
   }
   getMode() {
@@ -124,12 +261,35 @@ export class TransformControls extends Events {
   detach() {
     this.end();
     this.object = null;
+    this.axis = null;
     this.visible = false;
     this.change();
     return this;
   }
+  reset() {
+    if (!this.enabled || !this.dragging) return;
+    this.object.position.copy(this.drag.positionStart);
+    this.object.quaternion.copy(this.drag.quaternionStart);
+    this.object.scale.copy(this.drag.scaleStart);
+    this.object.updateMatrixWorld();
+    this.change();
+    this.dispatchEvent({ type: "objectChange" });
+    this.drag.start.copy(this.drag.lastNext ?? this.drag.start);
+  }
   change() {
     this.dispatchEvent({ type: "change" });
+  }
+  _updateVisibility() {
+    for (const h of this.handles) {
+      let visible = h.userData.mode === this.mode;
+      if (visible && h.name === "E") visible = this.showE;
+      else if (visible) {
+        if (h.name.includes("X")) visible &&= this.showX;
+        if (h.name.includes("Y")) visible &&= this.showY;
+        if (h.name.includes("Z")) visible &&= this.showZ;
+      }
+      h.visible = visible;
+    }
   }
   ray(e) {
     const rect = this.dom.getBoundingClientRect();
@@ -141,6 +301,12 @@ export class TransformControls extends Events {
       this.camera,
     );
     return this.raycaster.ray;
+  }
+  // World-space direction of a gizmo-local axis, following this.helper's
+  // current orientation (identity for world space, the object's own
+  // rotation for local space and for every scale handle).
+  _axisDir(axis) {
+    return axis.clone().applyQuaternion(this.helper.quaternion);
   }
   begin(e) {
     if (
@@ -158,32 +324,52 @@ export class TransformControls extends Events {
       false,
     )[0];
     if (!hit) return;
-    const axis = axes[hit.object.userData.axis],
+    const handle = hit.object,
       center = this.helper.position.clone();
     const eye = this.camera
       .getWorldPosition(new Vector3())
       .sub(center)
       .normalize();
-    const normal =
-      this.mode === "rotate"
-        ? axis
-        : eye.addScaledVector(axis, -eye.dot(axis)).normalize();
-    const plane = new Plane().setFromNormalAndCoplanarPoint(normal, center);
+    let axis, plane;
+    if (handle.name === "E") {
+      axis = eye.clone();
+      plane = new Plane().setFromNormalAndCoplanarPoint(axis, center);
+    } else if (Array.isArray(handle.userData.axis)) {
+      const [a, b] = handle.userData.axis.map((i) => this._axisDir(axes[i]));
+      axis = a.clone().cross(b).normalize();
+      plane = new Plane().setFromNormalAndCoplanarPoint(axis, center);
+    } else {
+      axis = this._axisDir(axes[handle.userData.axis]);
+      const normal =
+        this.mode === "rotate"
+          ? axis
+          : eye.clone().addScaledVector(axis, -eye.dot(axis)).normalize();
+      plane = new Plane().setFromNormalAndCoplanarPoint(normal, center);
+    }
     const start = ray.intersectPlane(plane, new Vector3());
     if (!start) return;
     const parent = this.object.parent?.matrixWorld ?? new Matrix4();
-    const rotation = new Quaternion();
-    parent.decompose(new Vector3(), rotation, new Vector3());
+    const parentRotation = new Quaternion();
+    parent.decompose(new Vector3(), parentRotation, new Vector3());
     this.drag = {
       id: e.pointerId,
+      handle,
       axis,
+      twoAxis: Array.isArray(handle.userData.axis)
+        ? handle.userData.axis
+        : null,
       center,
       plane,
       start,
-      rotation,
+      parentRotation,
       inverse: parent.clone().invert(),
-      initial: this.object.quaternion.clone(),
+      positionStart: this.object.position.clone(),
+      quaternionStart: this.object.quaternion.clone(),
+      scaleStart: this.object.scale.clone(),
+      armLength: Math.max(1e-6, axis.dot(start.clone().sub(center))),
     };
+    this.axis = handle.name;
+    handle.material.color.set(this._activeColor);
     this.dom.setPointerCapture(e.pointerId);
     this.dragging = true;
     this.dispatchEvent({ type: "dragging-changed", value: true });
@@ -191,29 +377,57 @@ export class TransformControls extends Events {
   }
   move(e) {
     if (!this.dragging || !this.enabled || e.pointerId !== this.drag.id) return;
-    const { axis, center, plane, start, rotation, inverse, initial } =
-      this.drag;
-    const next = this.ray(e).intersectPlane(plane, new Vector3());
+    const d = this.drag;
+    const next = this.ray(e).intersectPlane(d.plane, new Vector3());
     if (!next) return;
+    d.lastNext = next.clone();
     if (this.mode === "translate") {
-      this.object.position
-        .copy(center)
-        .addScaledVector(axis, next.sub(start).dot(axis))
-        .applyMatrix4(inverse);
-    } else {
-      const a = start.clone().sub(center),
-        b = next.sub(center);
+      const offset = d.twoAxis
+        ? next.clone().sub(d.start)
+        : d.axis.clone().multiplyScalar(next.clone().sub(d.start).dot(d.axis));
+      this.object.position.copy(d.center).add(offset).applyMatrix4(d.inverse);
+      if (this.translationSnap) {
+        const s = this.translationSnap;
+        this.object.position.set(
+          Math.round(this.object.position.x / s) * s,
+          Math.round(this.object.position.y / s) * s,
+          Math.round(this.object.position.z / s) * s,
+        );
+      }
+      this.object.position.set(
+        Math.min(this.maxX, Math.max(this.minX, this.object.position.x)),
+        Math.min(this.maxY, Math.max(this.minY, this.object.position.y)),
+        Math.min(this.maxZ, Math.max(this.minZ, this.object.position.z)),
+      );
+    } else if (this.mode === "rotate") {
+      const a = d.start.clone().sub(d.center),
+        b = next.clone().sub(d.center);
       let angle = Math.atan2(
-        axis.dot(new Vector3().crossVectors(a, b)),
+        d.axis.dot(new Vector3().crossVectors(a, b)),
         a.dot(b),
       );
-      if (this.snap) angle = Math.round(angle / this.snap) * this.snap;
+      if (this.rotationSnap)
+        angle = Math.round(angle / this.rotationSnap) * this.rotationSnap;
+      const delta = new Quaternion().setFromAxisAngle(d.axis, angle);
       this.object.quaternion
-        .copy(rotation)
+        .copy(d.parentRotation)
         .invert()
-        .multiply(new Quaternion().setFromAxisAngle(axis, angle))
-        .multiply(rotation)
-        .multiply(initial);
+        .multiply(delta)
+        .multiply(d.parentRotation)
+        .multiply(d.quaternionStart);
+    } else {
+      // scale: move the grabbed handle's distance from the center and
+      // scale that axis by the same ratio, same as three.
+      const offset = next.clone().sub(d.start).dot(d.axis);
+      let factor = 1 + offset / d.armLength;
+      if (this.scaleSnap)
+        factor =
+          Math.round(factor / this.scaleSnap) * this.scaleSnap ||
+          this.scaleSnap;
+      const axisIndex = d.handle.userData.axis;
+      const next_ = d.scaleStart.toArray();
+      next_[axisIndex] *= factor;
+      this.object.scale.fromArray(next_);
     }
     this.object.updateMatrixWorld();
     this.change();
@@ -222,15 +436,22 @@ export class TransformControls extends Events {
   end(e) {
     if (!this.dragging || (e && e.pointerId !== this.drag.id)) return;
     this.dragging = false;
-    if (this.dom.hasPointerCapture(this.drag.id))
+    if (this.dom?.hasPointerCapture(this.drag.id))
       this.dom.releasePointerCapture(this.drag.id);
+    const letter = this.drag.handle.name;
+    if (letter !== "E" && letter.length === 1)
+      this.drag.handle.material.color.set(
+        this._colors[letters.indexOf(letter)],
+      );
+    else
+      this.drag.handle.material.color.set(this.drag.handle.userData.baseColor);
+    this.axis = null;
     this.dispatchEvent({ type: "mouseUp", mode: this.mode });
     this.dispatchEvent({ type: "dragging-changed", value: false });
   }
   dispose() {
     this.detach();
-    for (const [type, fn] of Object.entries(this.listeners))
-      this.dom.removeEventListener(type, fn);
+    this.disconnect();
     for (const m of this.handles) {
       m.geometry.dispose();
       m.material.dispose();

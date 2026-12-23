@@ -115,8 +115,6 @@ export const caveats = {
 export const partialClasses = {
   ArrayCamera:
     "the class exists, but the renderer does not yet draw its multiple viewports",
-  TransformControls:
-    "translate and rotate handles with setMode/setSize/setRotationSnap; still missing scale mode, setSpace, translationSnap/scaleSnap, showX/showY/showZ, the plane and E handles, axis/min/max limits, reset, connect/disconnect, getRaycaster, setColors and the change/mouseDown/mouseUp/objectChange/dragging-changed events",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
