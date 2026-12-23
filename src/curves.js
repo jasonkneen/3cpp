@@ -764,6 +764,7 @@ export class ShapePath {
   subPaths = [];
   currentPath = null;
   color = { r: 1, g: 1, b: 1 };
+  userData = {};
   moveTo(x, y) {
     this.currentPath = new Path();
     this.subPaths.push(this.currentPath);
@@ -786,56 +787,135 @@ export class ShapePath {
     this.currentPath.splineThru(points);
     return this;
   }
-  toShapes(isCCW) {
-    const isPointInsideBox = (point, box) =>
-      point.x >= box[0].x &&
-      point.x <= box[1].x &&
-      point.y >= box[0].y &&
-      point.y <= box[1].y;
-    const getBoundingBox = (path) => {
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      for (const p of path.getPoints()) {
-        minX = Math.min(minX, p.x);
-        minY = Math.min(minY, p.y);
-        maxX = Math.max(maxX, p.x);
-        maxY = Math.max(maxY, p.y);
+  // Groups subpaths into shapes-with-holes by nonzero/evenodd fill rule
+  // (SVGLoader can request evenodd via userData.style.fillRule; FontLoader
+  // never does, so nonzero -- three's default -- is what every glyph with a
+  // hole, such as "e", "o" or "R", relies on). Port of three's own
+  // ShapePath.toShapes(), itself a port of paper.js' reorientPaths(): no
+  // isCCW argument (the old, now-removed signature assumed just one nesting
+  // level and broke on anything else), just winding numbers computed by
+  // containment, largest subpath first so each entry's container is already
+  // known by the time it's examined.
+  toShapes() {
+    const pointInPolygon = (p, polygon) => {
+      let inside = false;
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const a = polygon[i],
+          b = polygon[j];
+        if (
+          a.y > p.y !== b.y > p.y &&
+          p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
+        )
+          inside = !inside;
       }
-      return [new Vector2(minX, minY), new Vector2(maxX, maxY)];
+      return inside;
     };
-    const solid = this.subPaths.filter(
-      (p) => ShapeUtils.isClockWise(p.getPoints()) !== isCCW,
-    );
-    const toShape = (outer, holes) => {
-      const shape = new Shape();
-      shape.curves = outer.curves;
-      shape.holes = holes.map((h) => {
-        const p = new Path();
-        p.curves = h.curves;
-        return p;
+    // Port of paper.js' Path#getInteriorPoint(): the bounding box's center
+    // if that's inside the polygon, else the midpoint of the first two
+    // intercepts of a horizontal ray through it. Bounding boxes here are
+    // plain {minX,minY,maxX,maxY} objects, not Box2 -- curves.js otherwise
+    // has no reason to import math-extra.js, and that module's own import
+    // of core.js (for Euler) crosses back into a cycle with geometry.js
+    // (Object3D extends Events) that this file's load order doesn't survive.
+    const getInteriorPoint = (polygon, box) => {
+      const point = new Vector2((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2);
+      if (pointInPolygon(point, polygon)) return point;
+      const y = point.y,
+        intercepts = [];
+      for (let i = 0; i < polygon.length; i++) {
+        const a = polygon[i],
+          b = polygon[(i + 1) % polygon.length];
+        if (a.y > y !== b.y > y)
+          intercepts.push(a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y));
+      }
+      if (intercepts.length > 1) {
+        intercepts.sort((a, b) => a - b);
+        point.x = (intercepts[0] + intercepts[1]) / 2;
+      }
+      return point;
+    };
+    let fillRule = (this.userData.style && this.userData.style.fillRule) || "nonzero";
+    if (fillRule !== "nonzero" && fillRule !== "evenodd") fillRule = "nonzero";
+    const isInside = fillRule === "nonzero" ? (w) => w !== 0 : (w) => (w & 1) !== 0;
+    const entries = [];
+    for (const subPath of this.subPaths) {
+      const points = subPath.getPoints();
+      if (points.length < 3) continue;
+      const area = ShapeUtils.area(points);
+      if (area === 0) continue;
+      const boundingBox = {
+        minX: Infinity,
+        minY: Infinity,
+        maxX: -Infinity,
+        maxY: -Infinity,
+      };
+      for (const p of points) {
+        boundingBox.minX = Math.min(boundingBox.minX, p.x);
+        boundingBox.minY = Math.min(boundingBox.minY, p.y);
+        boundingBox.maxX = Math.max(boundingBox.maxX, p.x);
+        boundingBox.maxY = Math.max(boundingBox.maxY, p.y);
+      }
+      entries.push({
+        subPath,
+        points,
+        boundingBox,
+        interiorPoint: getInteriorPoint(points, boundingBox),
+        absArea: Math.abs(area),
+        winding: area < 0 ? -1 : 1,
+        container: null,
+        exclude: false,
+        role: null,
       });
-      return shape;
-    };
-    if (solid.length === 1)
-      return [
-        toShape(
-          solid[0],
-          this.subPaths.filter((p) => p !== solid[0]),
-        ),
-      ];
-    const newShapes = [];
-    for (const outer of solid) {
-      const box = getBoundingBox(outer);
-      const holes = this.subPaths.filter(
-        (p) => p !== outer && ShapeUtils.isClockWise(p.getPoints()) === isCCW,
-      );
-      const owned = holes.filter((h) =>
-        h.getPoints().every((pt) => isPointInsideBox(pt, box)),
-      );
-      newShapes.push(toShape(outer, owned));
     }
-    return newShapes;
+    // Any subpath that could contain entries[i] sorts to a smaller index, so
+    // it's already been processed by the time entries[i] looks for its
+    // container.
+    entries.sort((a, b) => b.absArea - a.absArea);
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      let containerWinding = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        const candidate = entries[j],
+          b = candidate.boundingBox,
+          e = entry.boundingBox;
+        if (!(b.minX <= e.minX && e.maxX <= b.maxX && b.minY <= e.minY && e.maxY <= b.maxY))
+          continue;
+        if (!pointInPolygon(entry.interiorPoint, candidate.points)) continue;
+        entry.container = candidate.exclude ? candidate.container : candidate;
+        containerWinding = candidate.winding;
+        entry.winding += containerWinding;
+        break;
+      }
+      if (isInside(entry.winding) === isInside(containerWinding))
+        entry.exclude = true;
+    }
+    // Outermost-first order means each entry's container's role is already
+    // settled: a solid nested inside a hole starts a new top-level shape
+    // rather than being a hole-in-a-hole.
+    for (const entry of entries) {
+      if (entry.exclude) continue;
+      entry.role =
+        entry.container === null || entry.container.role === "hole"
+          ? "outer"
+          : "hole";
+    }
+    const shapes = [],
+      shapeByEntry = new Map();
+    for (const entry of entries) {
+      if (entry.exclude || entry.role !== "outer") continue;
+      const shape = new Shape();
+      shape.curves = entry.subPath.curves;
+      shapes.push(shape);
+      shapeByEntry.set(entry, shape);
+    }
+    for (const entry of entries) {
+      if (entry.exclude || entry.role !== "hole") continue;
+      const shape = shapeByEntry.get(entry.container);
+      if (!shape) continue;
+      const hole = new Path();
+      hole.curves = entry.subPath.curves;
+      shape.holes.push(hole);
+    }
+    return shapes;
   }
 }
