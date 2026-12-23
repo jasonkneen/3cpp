@@ -232,17 +232,12 @@ function checkHtml(file, text, findings) {
     findings.push({ file, line: 1, kind: "script-tag", status: "missing", detail: `${m[1]} loads three.js directly; remove it and switch to 3cpp` });
 }
 
-// webpack 4 and earlier can't parse 3cpp's normal bundle: Emscripten's own
-// glue code emits `import.meta.url` and optional chaining
-// (`globalThis.process?.versions?.node`), confirmed by parsing dist/3cpp.js
-// directly with webpack 4's bundled acorn (7.1.1, predates optional-chaining
-// support, added in 7.4.0). This is NOT a block, though: tools/port-webpack.mjs
-// detects the installed webpack version itself and aliases to a downleveled
-// copy (dist/3cpp-webpack4.js) automatically - confirmed by a real webpack
-// 4.47.0 build + render in Chrome. See "webpack 4" in
-// skills/port-threejs/references/ported-projects.md for the full writeup.
-// Detected from the project's own installed webpack, so this is a real
-// finding, not a guess from a version range in package.json.
+// webpack 4 and earlier can't parse 3cpp's normal bundle (Emscripten's glue
+// code uses `import.meta.url` and optional chaining, both unsupported by
+// webpack 4's bundled acorn). Not a block: dist/3cpp-webpack4.js is a
+// downleveled copy webpack 4 can read - see "webpack" in
+// skills/port-threejs/references/switch.md for the alias recipe. Detected
+// from the project's own installed webpack, not guessed from a range.
 function webpackMajor(projectDir) {
   const pkgPath = join(projectDir, "node_modules/webpack/package.json");
   if (!existsSync(pkgPath)) return null;
@@ -250,11 +245,9 @@ function webpackMajor(projectDir) {
   return Number(version.split(".")[0]);
 }
 
-// three.js versions as 0.MAJOR.0: MAJOR is its "revision" (r-number). These
-// are two separate steps, not one (confirmed by installing every published
-// patch from 0.150.0 through 0.155.0 and diffing three's own source, not
-// from memory - see "three version defaults" in
-// skills/port-threejs/references/ported-projects.md):
+// three.js versions as 0.MAJOR.0: MAJOR is its "revision" (r-number). Two
+// separate default-changing steps, not one - see "three version defaults"
+// in skills/port-threejs/references/ported-projects.md:
 //   r152: ColorManagement.enabled and the output colour space default flip
 //         (useLegacyLights is still true/legacy at this point).
 //   r155: useLegacyLights flips to false (physically-correct becomes the
@@ -283,7 +276,7 @@ export async function check(projectDir) {
   const major = webpackMajor(projectDir);
   const bundlerNote =
     major !== null && major < 5
-      ? `installed webpack is version ${major}: tools/port-webpack.mjs's threeResolve() detects this and aliases to dist/3cpp-webpack4.js automatically (a downleveled copy - webpack ${major}'s own parser doesn't support import.meta or optional chaining, both used by Emscripten's generated glue code). No action needed beyond using threeResolve() as documented. On Node 17+, also set NODE_OPTIONS=--openssl-legacy-provider for webpack ${major}'s own MD4-based hashing (unrelated to 3cpp).`
+      ? `installed webpack is version ${major}: its own parser doesn't support import.meta or optional chaining, both used by Emscripten's generated glue code, so alias to dist/3cpp-webpack4.js instead (a downleveled copy) with the plain CommonJS recipe under "webpack" in skills/port-threejs/references/switch.md - threeResolve() is ESM and can't be called from a webpack ${major} config at all. On Node 17+, also set NODE_OPTIONS=--openssl-legacy-provider for webpack ${major}'s own MD4-based hashing (unrelated to 3cpp).`
       : null;
   const rev = threeRevision(projectDir);
   const needsColorStep = rev !== null && rev < THREE_COLOR_MANAGEMENT_BREAK;

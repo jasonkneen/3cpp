@@ -1,26 +1,15 @@
 // Generates dist/3cpp-webpack4.js and dist/3cpp-tsl-webpack4.js: downleveled
-// copies of 3cpp's two entry bundles that webpack 4's own parser (acorn, well
-// below the version that added optional-chaining support, and with no
-// understanding of `import.meta` at all) can actually parse.
+// copies of 3cpp's two entry bundles that webpack 4's own parser (acorn,
+// below the version that added optional-chaining support, with no
+// `import.meta` support at all) can actually parse.
 //
-// webpack 4 does not need a different engine build or a non-ESM Emscripten
-// output - dist/3cpp.js already runs correctly once two syntax forms that
-// Emscripten's own generated glue code emits are gone:
-//   - optional chaining (`a?.b`): fixed by an es2019 esbuild target, which
-//     downlevels it to an equivalent conditional.
-//   - `import.meta.url` (used to locate webgpu.wasm/naga.wasm/
-//     draco_decoder_gltf.wasm next to the running bundle): fixed by defining
-//     it away at build time and replacing it with a banner that computes the
-//     same thing from `document.currentScript.src` (the bundle's own URL
-//     while its classic <script> tag is still executing) or
-//     `document.baseURI` as a fallback. The replacement must ship as a plain
-//     <script src>, not a module script - that's the only time
-//     `document.currentScript` is non-null, and it's also how webpack 4's
-//     own output (which isn't valid ESM) has to be loaded anyway.
-//
-// Verified against a real webpack 4.47.0 build, parsed with webpack 4's own
-// bundled acorn 7.1.1 (es2019, sourceType "module"), and run in real Chrome:
-// renders correctly. See "webpack 4" in
+// Emscripten's generated glue code emits optional chaining (`a?.b`, fixed by
+// an es2019 esbuild target) and `import.meta.url` (used to locate
+// webgpu.wasm/naga.wasm/draco_decoder_gltf.wasm next to the running bundle,
+// fixed by defining it away and replacing it with a banner computing the
+// same thing from `document.currentScript.src`, non-null only while a
+// classic, non-module `<script>` tag is executing - which is also how
+// webpack 4's own output has to load anyway). See "webpack 4" in
 // skills/port-threejs/references/ported-projects.md for the full writeup.
 //
 // Run after `npm run build` (it post-processes the already-built bundles).

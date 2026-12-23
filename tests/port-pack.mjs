@@ -5,9 +5,9 @@
 // runs the checker and one esbuild build from there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 
 const root = join(import.meta.dirname, "..");
@@ -73,19 +73,17 @@ test("the packed tarball works from a clean install: check and one build", { tim
 
     // dist/3cpp-webpack4.js and dist/3cpp-tsl-webpack4.js must actually be in
     // `files` and resolve to real files from a clean install, not just exist
-    // in the dev checkout - a fake webpack 4 install is enough to prove it,
-    // threeResolve() detects the version itself and picks the right path.
-    mkdirSync(join(installDir, "node_modules/webpack"), { recursive: true });
-    writeFileSync(join(installDir, "node_modules/webpack/package.json"), JSON.stringify({ name: "webpack", version: "4.41.6" }));
-    const aliasOut = execFileSync(
+    // in the dev checkout. threeResolve() doesn't pick these (it's webpack 5+
+    // only - see tools/port-webpack.mjs), so resolve them the same way
+    // switch.md's webpack 4 recipe does: dirname(require.resolve("3cpp")).
+    const distDirOut = execFileSync(
       "node",
-      ["-e", "import('3cpp/tools/port-webpack.mjs').then(m => console.log(JSON.stringify(m.threeResolve())))"],
+      ["-e", "console.log(require.resolve('3cpp'))"],
       { cwd: installDir },
-    ).toString();
-    const alias = JSON.parse(aliasOut).alias;
-    assert.match(alias["three$"], /3cpp-webpack4\.js$/);
-    assert.ok(existsSync(alias["three$"]), "the webpack4 alias target actually shipped in the tarball");
-    assert.ok(existsSync(alias["three/tsl$"]), "the webpack4 tsl alias target actually shipped in the tarball");
+    ).toString().trim();
+    const installedDistDir = dirname(distDirOut);
+    assert.ok(existsSync(join(installedDistDir, "3cpp-webpack4.js")), "the webpack4 bundle actually shipped in the tarball");
+    assert.ok(existsSync(join(installedDistDir, "3cpp-tsl-webpack4.js")), "the webpack4 tsl bundle actually shipped in the tarball");
   } finally {
     rmSync(packDir, { recursive: true, force: true });
     rmSync(installDir, { recursive: true, force: true });
