@@ -46,7 +46,7 @@ pointing the bundler's `three` resolution at 3cpp, not rewriting the project's o
   build if that happens; don't work around that failure, fix the import.
 - Don't guess what's supported from memory or three.js docs. Use the checker and the
   generated support table — they read 3cpp's real exports.
-- 3cpp's wasm files (`engine.wasm`, `webgpu.wasm`, `naga.wasm`,
-  `draco_decoder_gltf.wasm`) must ship as siblings of the JS that loads them, with their
-  exact filenames, in both dev and production. `references/run.md` explains why and how
-  each bundler handles it.
+- 3cpp's wasm files (`webgpu.wasm`, `naga.wasm`, `draco_decoder_gltf.wasm` — the WebGL2
+  engine itself starts synchronously with no separate `.wasm` file) must ship as siblings
+  of the JS that loads them, with their exact filenames, in both dev and production.
+  `references/run.md` explains why and how each bundler handles it.

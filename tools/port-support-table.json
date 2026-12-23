@@ -1908,6 +1908,41 @@
       "exportName": "OrbitControls"
     },
     {
+      "path": "controls/MapControls",
+      "status": "supported",
+      "exportName": "MapControls"
+    },
+    {
+      "path": "controls/TrackballControls",
+      "status": "supported",
+      "exportName": "TrackballControls"
+    },
+    {
+      "path": "controls/FlyControls",
+      "status": "supported",
+      "exportName": "FlyControls"
+    },
+    {
+      "path": "controls/FirstPersonControls",
+      "status": "supported",
+      "exportName": "FirstPersonControls"
+    },
+    {
+      "path": "controls/PointerLockControls",
+      "status": "supported",
+      "exportName": "PointerLockControls"
+    },
+    {
+      "path": "controls/DragControls",
+      "status": "supported",
+      "exportName": "DragControls"
+    },
+    {
+      "path": "controls/TransformControls",
+      "status": "supported",
+      "exportName": "TransformControls"
+    },
+    {
       "path": "loaders/GLTFLoader",
       "status": "supported",
       "exportName": "GLTFLoader"
@@ -1969,27 +2004,7 @@
       "status": "missing"
     },
     {
-      "path": "controls/TransformControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/DragControls",
-      "status": "missing"
-    },
-    {
       "path": "controls/ArcballControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/FlyControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/FirstPersonControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/PointerLockControls",
       "status": "missing"
     },
     {

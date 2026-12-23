@@ -162,6 +162,8 @@ static void blank(id<MTLTexture> t) {
       d.colorAttachments[0].texture = t;
       d.colorAttachments[0].slice = i;
       d.colorAttachments[0].loadAction = MTLLoadActionClear;
+      // Metal would make it opaque; a browser starts with nothing.
+      d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
       d.colorAttachments[0].storeAction = MTLStoreActionStore;
     }
     [[working() renderCommandEncoderWithDescriptor:d] endEncoding];
