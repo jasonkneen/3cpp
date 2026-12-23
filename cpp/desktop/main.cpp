@@ -30,8 +30,9 @@ static std::string readFile(const std::string &path) {
   const auto size = ftell(f);
   fseek(f, 0, SEEK_SET);
   std::string out(size, 0);
-  fread(out.data(), 1, size, f);
+  const auto got = fread(out.data(), 1, size, f);
   fclose(f);
+  check(got == (size_t)size, ("Short read of " + path).c_str());
   return out;
 }
 static void eval(JSContext *js, const std::string &code, const char *name) {
@@ -64,39 +65,56 @@ static void save(const char *file, int w, int h) {
 }
 int main(int argc, char **argv) {
   const bool test = argc > 1 && !strcmp(argv[1], "--test"),
-             headless = test || (argc > 1 && !strcmp(argv[1], "--headless"));
+             headless = test || (argc > 1 && !strcmp(argv[1], "--headless")),
+             // Proves the runtime, script engine and file loading on a
+             // machine with no GPU and no display at all (windows's Wine
+             // run): no SDL, no EGL, no GL calls of any kind, just quickjs
+             // running host.js and scene.js to the point where nothing is
+             // left waiting. Asked for by windows; see cpp/desktop/main.cpp
+             // history for why: ANGLE's libEGL.dll does not implement the
+             // eglQueryDevicesEXT path egl::makeHeadlessContext() needs, and
+             // there is no display for the SDL fallback either.
+             noGPU = argc > 1 && !strcmp(argv[1], "--no-gpu");
   check(shared::memory() != nullptr, "Not enough memory");
   SDL_Window *window = nullptr;
   SDL_GLContext gl = nullptr;
-  // A machine with no window system at all (no X11, no Wayland: this
-  // project's Spark) can still run --headless and --test, over a surfaceless
-  // EGL context gotten the way cpp/desktop/compat/egl.hpp explains.
-  const bool noWindowSystem = headless && egl::makeHeadlessContext();
-  bool loaded;
-  if (noWindowSystem) {
-    loaded = loadGLFunctions(egl::procAddress());
+  if (noGPU) {
+    // scene.js calls straight into web.cpp's create()/activate() as soon as
+    // it builds a renderer, so every gl* pointer needs to be something
+    // callable even with no real context: see gl_loader.hpp's loadGLStubs.
+    loadGLStubs();
   } else {
-    check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-    // Unlike the headless EGL path, there is still only ever the one real
-    // context SDL makes here before any JS runs, so every canvas on this
-    // windowed path shares its multisampling regardless of its own
-    // antialias flag - a known, narrower version of the gap egl.hpp's
-    // createContext no longer has. Not yet exercised on a real display.
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
-    window = SDL_CreateWindow(
-        "3cpp  /  GLES3", 960, 640,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
-            (headless ? SDL_WINDOW_HIDDEN : 0));
-    check(window, SDL_GetError());
-    gl = SDL_GL_CreateContext(window);
-    check(gl, SDL_GetError());
-    loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
+    // A machine with no window system at all (no X11, no Wayland: this
+    // project's Spark) can still run --headless and --test, over a
+    // surfaceless EGL context gotten the way compat/egl.hpp explains.
+    const bool noWindowSystem = headless && egl::makeHeadlessContext();
+    bool loaded;
+    if (noWindowSystem) {
+      loaded = loadGLFunctions(egl::procAddress());
+    } else {
+      check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+      // Unlike the headless EGL path, there is still only ever the one real
+      // context SDL makes here before any JS runs, so every canvas on this
+      // windowed path shares its multisampling regardless of its own
+      // antialias flag - a known, narrower version of the gap egl.hpp's
+      // createContext no longer has. Not yet exercised on a real display.
+      SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+      SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+      window = SDL_CreateWindow(
+          "3cpp  /  GLES3", 960, 640,
+          SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+              SDL_WINDOW_HIGH_PIXEL_DENSITY |
+              (headless ? SDL_WINDOW_HIDDEN : 0));
+      check(window, SDL_GetError());
+      gl = SDL_GL_CreateContext(window);
+      check(gl, SDL_GetError());
+      loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
+    }
+    check(loaded, "GLES3 functions did not all resolve, see stderr above");
   }
-  check(loaded, "GLES3 functions did not all resolve, see stderr above");
   const auto folder = folderOf(argv[0]);
   JSRuntime *rt = JS_NewRuntime();
   host::trackRejections(rt);
@@ -134,10 +152,14 @@ int main(int argc, char **argv) {
     JS_SetPropertyStr(js, g, "devicePixelRatio",
                       JS_NewFloat64(js, SDL_GetWindowPixelDensity(window)));
   eval(js, readFile(folder + "/scene.js"), "scene.js");
-  // A test's one frame waits for whatever the scene is loading.
+  // A test's one frame, and --no-gpu's whole run, wait for whatever the
+  // scene is loading, then stop: --no-gpu never called SDL_Init, so it must
+  // return before anything below touches SDL.
   do
     host::turn(rt);
-  while (test && host::waiting);
+  while ((test || noGPU) && host::waiting);
+  if (noGPU)
+    return 0;
   const auto start = SDL_GetTicks();
   while (running) {
     SDL_Event event;
