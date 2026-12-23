@@ -1,7 +1,7 @@
 // Curves and paths: the pure-math building blocks procedural geometry (Tube,
 // Extrude, Lathe, Shape, Text outlines) samples points from. A scene can
 // subclass Curve with its own getPoint and still use every method here.
-import { MathUtils, Vector2, Vector3 } from "./math.js";
+import { Color, MathUtils, Vector2, Vector3 } from "./math.js";
 import { engine } from "./engine.js";
 
 export class Curve {
@@ -763,7 +763,7 @@ export class ShapePath {
   type = "ShapePath";
   subPaths = [];
   currentPath = null;
-  color = { r: 1, g: 1, b: 1 };
+  color = new Color(1, 1, 1);
   userData = {};
   moveTo(x, y) {
     this.currentPath = new Path();
