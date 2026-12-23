@@ -237,23 +237,19 @@
     },
     {
       "name": "CullFaceBack",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceFront",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceFrontBack",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceNone",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Curve",
@@ -362,18 +358,15 @@
     },
     {
       "name": "DynamicCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DynamicDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DynamicReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "EdgesGeometry",
@@ -404,8 +397,7 @@
     },
     {
       "name": "EquirectangularReflectionMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "EquirectangularRefractionMapping",
@@ -618,8 +610,7 @@
     },
     {
       "name": "InterpolateLinear",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "InterpolateSmooth",
@@ -720,6 +711,10 @@
     },
     {
       "name": "LineSegmentsGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "LinearEncoding",
       "status": "supported"
     },
     {
@@ -1515,18 +1510,15 @@
     },
     {
       "name": "StaticCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StaticDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StaticReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StereoCamera",
@@ -1534,18 +1526,15 @@
     },
     {
       "name": "StreamCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StreamDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StreamReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "SubtractEquation",
@@ -1628,8 +1617,7 @@
     },
     {
       "name": "UVMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Uint16BufferAttribute",
@@ -1788,6 +1776,14 @@
     },
     {
       "name": "radiancePars",
+      "status": "supported"
+    },
+    {
+      "name": "sRGBEncoding",
+      "status": "supported"
+    },
+    {
+      "name": "setCompat",
       "status": "supported"
     }
   ],
