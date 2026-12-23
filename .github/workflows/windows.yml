@@ -1,0 +1,54 @@
+# Builds and smoke-tests 3cpp's native engine on a real Windows machine (MSVC,
+# which cannot run on the Spark or the Mac). Prepared alongside cross-compiled
+# clang/llvm-mingw builds that already pass on this session's own hosts; this
+# is the piece that needs windows-latest. Not pushed by the agent that wrote
+# it -- it is staged here for the owner to enable.
+name: windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  msvc:
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: configure MSVC (${{ matrix.arch }})
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: shared headers under MSVC, and the fill-outline hash probe
+        shell: pwsh
+        run: |
+          # /W4 catches what -Wall/-Wextra miss under MSVC's own rules.
+          cl /nologo /std:c++20 /O2 /W4 /EHsc /I cpp tools\windows-ci\probe.cpp /Fe:probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-Content tools\windows-ci\outlines.txt | & .\probe.exe) | Select-Object -Last 1
+          Write-Output $hash
+          # Expected: 1 cases, hash 75d2128f968d93b4 (verified under clang
+          # x86_64/aarch64-w64-mingw32 and under Wine+box64 on aarch64 Linux).
+          if ($hash -notlike "*75d2128f968d93b4*") { throw "outline hash mismatch: $hash" }
+
+      - name: vcpkg deps (SDL3, ANGLE for GLES over D3D11)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git
+          .\vcpkg\bootstrap-vcpkg.bat
+          .\vcpkg\vcpkg.exe install sdl3 angle --triplet ${{ matrix.arch }}-windows
+
+      - name: build the desktop app
+        shell: pwsh
+        run: |
+          # Once cpp/desktop/ and its CMakeLists land (owned by the `desktop`
+          # agent), configure and build it here with -DCMAKE_TOOLCHAIN_FILE
+          # pointing at vcpkg's toolchain file, then run tests\mac.mjs's
+          # Windows counterpart if one exists. Left as a placeholder: this
+          # workflow is staged, not yet exercised against that build.
+          Write-Output "desktop app build goes here once cpp/desktop lands"
