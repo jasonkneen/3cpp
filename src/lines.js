@@ -40,6 +40,7 @@ export class LineSegmentsGeometry extends BufferGeometry {
   }
 }
 export class LineMaterial extends ShaderMaterial {
+  type = "LineMaterial";
   isLineMaterial = true;
   constructor(params = {}) {
     const { linewidth, resolution, ...options } = params;

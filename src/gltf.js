@@ -5,15 +5,33 @@ import {
   BufferGeometry,
   Mesh,
   LineSegments,
+  LineLoop,
+  Line,
+  Points,
   LineBasicMaterial,
+  PointsMaterial,
   MeshStandardMaterial,
   MeshBasicMaterial,
   Group,
   Texture,
+  DirectionalLight,
+  PointLight,
+  SpotLight,
   DoubleSide,
   SRGBColorSpace,
+  NoColorSpace,
   Color,
+  Vector2,
   Matrix4,
+  RepeatWrapping,
+  ClampToEdgeWrapping,
+  MirroredRepeatWrapping,
+  NearestFilter,
+  NearestMipmapNearestFilter,
+  NearestMipmapLinearFilter,
+  LinearFilter,
+  LinearMipmapNearestFilter,
+  LinearMipmapLinearFilter,
 } from "./core.js";
 import { Bone, SkinnedMesh, Skeleton } from "./skeleton.js";
 import { AnimationClip } from "./animation.js";
@@ -67,11 +85,79 @@ function openGlb(data) {
   }
   return { jsonOffset: 20, jsonLen: chunkLen, binOffset, binLen };
 }
+// Self-contained base64, so a data: URI decodes the same way on every
+// backend (atob exists in a browser and in Node, but not in the native
+// apps' JS engines). "=" padding is dropped, then each 4-character group
+// yields up to 3 bytes; a short final group yields fewer.
+const base64Chars =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const base64Lookup = new Uint8Array(256);
+for (let i = 0; i < base64Chars.length; i++)
+  base64Lookup[base64Chars.charCodeAt(i)] = i;
+function decodeBase64(text) {
+  const clean = text.replace(/=+$/, ""),
+    len = clean.length,
+    out = new Uint8Array((len * 3) >> 2);
+  let p = 0;
+  for (let i = 0; i < len; i += 4) {
+    const a = base64Lookup[clean.charCodeAt(i)],
+      b = base64Lookup[clean.charCodeAt(i + 1)],
+      c = base64Lookup[clean.charCodeAt(i + 2) || 65],
+      d = base64Lookup[clean.charCodeAt(i + 3) || 65];
+    out[p++] = (a << 2) | (b >> 4);
+    if (i + 2 < len) out[p++] = ((b & 15) << 4) | (c >> 2);
+    if (i + 3 < len) out[p++] = ((c & 3) << 6) | d;
+  }
+  return out;
+}
+// A buffer or image's uri: a data: URI decodes inline, anything else is
+// fetched relative to the glTF file's own path (matching LoaderUtils).
+async function resolveURI(uri, fileLoader) {
+  if (/^data:/i.test(uri)) {
+    const comma = uri.indexOf(",");
+    if (comma < 0) throw Error("Malformed data URI");
+    return decodeBase64(uri.slice(comma + 1)).buffer;
+  }
+  return fileLoader.loadAsync(uri);
+}
+// An image with a uri (as opposed to a bufferView) can omit mimeType -- the
+// file extension already says what it is -- so fall back to guessing it.
+const imageMimeTypes = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  ktx2: "image/ktx2",
+};
+function guessMime(uri) {
+  const ext = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(uri)?.[1]?.toLowerCase();
+  return imageMimeTypes[ext] ?? "";
+}
+// glTF samplers carry raw GL enums; this engine's Texture, like real
+// three's, has its own numbering instead, so translate rather than pass
+// the GL values straight through. glTF's own defaults (no sampler, or a
+// sampler missing one of these) are repeat wrapping and trilinear/linear
+// filtering, matching Texture's own class defaults.
+const wrapFromGL = {
+  33071: ClampToEdgeWrapping,
+  33648: MirroredRepeatWrapping,
+  10497: RepeatWrapping,
+};
+const filterFromGL = {
+  9728: NearestFilter,
+  9729: LinearFilter,
+  9984: NearestMipmapNearestFilter,
+  9985: LinearMipmapNearestFilter,
+  9986: NearestMipmapLinearFilter,
+  9987: LinearMipmapLinearFilter,
+};
 // The container is framed above; accessor and buffer-view bounds are
 // checked in C++. The document itself goes through the engine's own
 // JSON.parse, which is native code already and faster than reimplementing
-// it, and accepts every valid JSON value this needs to as well.
-function unpack(data) {
+// it, and accepts every valid JSON value this needs to as well. A buffer
+// with no uri is the GLB's own BIN chunk; one with a uri is either a
+// data: URI or a separate .bin file next to a plain (non-GLB) .gltf.
+async function unpack(data, fileLoader) {
   const { jsonOffset, jsonLen, binOffset, binLen } = openGlb(data);
   let json;
   try {
@@ -81,8 +167,22 @@ function unpack(data) {
   } catch {
     throw Error("Malformed glTF JSON");
   }
-  if (json.buffers?.length !== 1 || json.buffers[0].uri || !binLen)
-    throw Error("Expected one embedded binary buffer");
+  if ((json.buffers?.length ?? 0) > 1)
+    throw Error("Expected at most one glTF buffer");
+  const bufferDef = json.buffers?.[0];
+  let bufData = data,
+    bufOffset = binOffset,
+    bufLen = binLen;
+  if (bufferDef?.uri == null) {
+    if (bufferDef && !binLen)
+      throw Error("Expected an embedded binary buffer");
+  } else {
+    bufData = await resolveURI(bufferDef.uri, fileLoader);
+    bufOffset = 0;
+    bufLen = bufData.byteLength;
+  }
+  if (bufferDef && bufLen < bufferDef.byteLength)
+    throw RangeError("glTF buffer shorter than its declared byteLength");
   for (const ext of json.extensionsRequired ?? [])
     if (
       ![
@@ -101,7 +201,7 @@ function unpack(data) {
   function checkView(view) {
     if (!view || view.buffer !== 0) throw RangeError("Invalid GLB buffer view");
     const start = view.byteOffset ?? 0;
-    if (start + view.byteLength > binLen)
+    if (start + view.byteLength > bufLen)
       throw RangeError("Invalid GLB buffer view");
     return start;
   }
@@ -123,13 +223,13 @@ function unpack(data) {
   function bytes(i) {
     const b = json.bufferViews[i],
       start = checkView(b);
-    return new Uint8Array(data, binOffset + start, b.byteLength);
+    return new Uint8Array(bufData, bufOffset + start, b.byteLength);
   }
   // The whole binary chunk, copied into the engine once and kept for every
-  // accessor on this file that cannot be served as a direct view of `data`.
+  // accessor on this file that cannot be served as a direct view of `bufData`.
   let binPtr = 0;
   function wasmBin() {
-    if (!binPtr) binPtr = native.copy(new Uint8Array(data, binOffset, binLen));
+    if (!binPtr) binPtr = native.copy(new Uint8Array(bufData, bufOffset, bufLen));
     return binPtr;
   }
   function attribute(i) {
@@ -155,7 +255,7 @@ function unpack(data) {
     const tight = !strideBytes || strideBytes === size * width;
     if (!a.normalized && !sparse && tight && view)
       return new BufferAttribute(
-        new C(data, binOffset + start, size * a.count),
+        new C(bufData, bufOffset + start, size * a.count),
         size,
       );
     const out = new Float32Array(size * a.count),
@@ -187,7 +287,7 @@ function unpack(data) {
       }
       const ok = wasm._gltfAccessor(
         wasmBin(),
-        binLen,
+        bufLen,
         a.componentType,
         size,
         a.count,
@@ -287,33 +387,64 @@ export class GLTFLoader extends Loader {
     this.parseAsync(data, path).then(done, fail);
   }
   async parseAsync(data, path = "") {
-    const parser = unpack(data),
+    const fileLoader = new FileLoader(this.manager)
+      .setPath(path)
+      .setResponseType("arraybuffer");
+    const parser = await unpack(data, fileLoader),
       { json, bytes, attribute, associations } = parser;
     try {
       parser.options = { path, manager: this.manager };
-      parser.fileLoader = new FileLoader(this.manager).setPath(path);
+      parser.fileLoader = fileLoader;
       const plugins = Array.from(this.plugins, (fn) => fn(parser));
       const maps = new Map();
-      async function texture(index) {
+      // metallicRoughness, normal and occlusion carry numeric data, not
+      // colour, so unlike baseColor/diffuse/emissive they must stay linear:
+      // sRGB-decoding them would apply an unwanted gamma curve to raw values.
+      // A bufferView image comes straight out of the GLB binary chunk; one
+      // with a uri is either a data: URI or a file alongside this one.
+      async function imageSource(image) {
+        if (image.bufferView != null)
+          return { data: bytes(image.bufferView), mimeType: image.mimeType };
+        if (image.uri == null) throw Error("Image has neither bufferView nor uri");
+        const buf = await resolveURI(image.uri, parser.fileLoader);
+        return {
+          data: new Uint8Array(buf),
+          mimeType: image.mimeType ?? guessMime(image.uri),
+        };
+      }
+      async function texture(index, colorSpace = SRGBColorSpace) {
         const src = json.textures[index],
           image =
             json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
-        if (image.bufferView == null) throw Error("External GLB image");
+        const { data: imageBytes, mimeType } = await imageSource(image);
         const bitmap = await createImageBitmap(
-          new Blob([bytes(image.bufferView)], { type: image.mimeType }),
+          new Blob([imageBytes], { type: mimeType ?? "" }),
         );
         const t = new Texture(bitmap);
         t.flipY = false;
-        t.colorSpace = SRGBColorSpace;
+        t.colorSpace = colorSpace;
+        const sampler = json.samplers?.[src.sampler];
+        if (sampler) {
+          if (sampler.wrapS != null) t.wrapS = wrapFromGL[sampler.wrapS] ?? RepeatWrapping;
+          if (sampler.wrapT != null) t.wrapT = wrapFromGL[sampler.wrapT] ?? RepeatWrapping;
+          if (sampler.magFilter != null)
+            t.magFilter = filterFromGL[sampler.magFilter] ?? LinearFilter;
+          if (sampler.minFilter != null)
+            t.minFilter = filterFromGL[sampler.minFilter] ?? LinearMipmapLinearFilter;
+        }
         t.needsUpdate = true;
         return t;
+      }
+      function mapOf(index, colorSpace) {
+        if (index == null) return undefined;
+        const key = index + ":" + colorSpace;
+        if (!maps.has(key)) maps.set(key, texture(index, colorSpace));
+        return maps.get(key);
       }
       const materials = await Promise.all(
         (json.materials ?? []).map(async (m, i) => {
           const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
           const specIndex = sg?.specularGlossinessTexture?.index;
-          if (specIndex != null && !maps.has(specIndex))
-            maps.set(specIndex, texture(specIndex));
           const p = sg
               ? {
                   baseColorFactor: sg.diffuseFactor,
@@ -323,9 +454,11 @@ export class GLTFLoader extends Loader {
                 }
               : (m.pbrMetallicRoughness ?? {}),
             rgba = p.baseColorFactor ?? [1, 1, 1, 1],
-            index = p.baseColorTexture?.index;
-          if (index != null && !maps.has(index))
-            maps.set(index, texture(index));
+            index = p.baseColorTexture?.index,
+            metallicRoughnessIndex = p.metallicRoughnessTexture?.index,
+            normalDef = m.normalTexture,
+            occlusionDef = m.occlusionTexture,
+            emissiveIndex = m.emissiveTexture?.index;
           const M = m.extensions?.KHR_materials_unlit
             ? MeshBasicMaterial
             : MeshStandardMaterial;
@@ -333,10 +466,10 @@ export class GLTFLoader extends Loader {
             name: m.name ?? "",
             color: new Color(...rgba),
             emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
-            map: await maps.get(index),
+            map: await mapOf(index, SRGBColorSpace),
             ...(sg
               ? {
-                  specularGlossinessMap: await maps.get(specIndex),
+                  specularGlossinessMap: await mapOf(specIndex, SRGBColorSpace),
                   specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
                   isSpecularGlossiness: true,
                 }
@@ -348,6 +481,20 @@ export class GLTFLoader extends Loader {
             transparent: m.alphaMode === "BLEND",
             alphaTest: m.alphaMode === "MASK" ? (m.alphaCutoff ?? 0.5) : 0,
             side: m.doubleSided ? DoubleSide : 0,
+            ...(M === MeshStandardMaterial
+              ? {
+                  roughnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
+                  metalnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
+                  normalMap: await mapOf(normalDef?.index, NoColorSpace),
+                  normalScale: new Vector2(
+                    normalDef?.scale ?? 1,
+                    normalDef?.scale ?? 1,
+                  ),
+                  aoMap: await mapOf(occlusionDef?.index, NoColorSpace),
+                  aoMapIntensity: occlusionDef?.strength ?? 1,
+                  emissiveMap: await mapOf(emissiveIndex, SRGBColorSpace),
+                }
+              : {}),
           });
           associations.set(mat, { materials: i });
           return mat;
@@ -372,8 +519,17 @@ export class GLTFLoader extends Loader {
         }
       const meshes = (json.meshes ?? []).map((m) =>
         m.primitives.map((p) => {
+          const mode = p.mode ?? 4;
+          // kind: this engine's own draw-mode selector (see node() below),
+          // not glTF's mode number. 5 (TRIANGLE_STRIP) and 6 (TRIANGLE_FAN)
+          // have no three-style class of their own - three converts both to
+          // a plain triangle list (toTrianglesDrawMode), which this engine's
+          // draw path already handles as any other indexed mesh.
+          const kind = { 0: "points", 1: "lines", 2: "lineloop", 3: "linestrip" }[
+            mode
+          ] ?? "triangles";
           if (
-            ![1, 4].includes(p.mode ?? 4) ||
+            ![0, 1, 2, 3, 4, 5, 6].includes(mode) ||
             p.targets ||
             p.attributes.POSITION == null
           )
@@ -387,23 +543,42 @@ export class GLTFLoader extends Loader {
               );
           if (compressed.has(p)) g.setIndex(compressed.get(p).index);
           else if (p.indices != null) g.setIndex(attribute(p.indices));
-          if (p.mode !== 1 && !g.attributes.normal) g.computeVertexNormals();
+          if (mode === 5 || mode === 6) {
+            const count = g.index ? g.index.count : g.attributes.position.count,
+              src = (i) => (g.index ? g.index.array[i] : i),
+              out = [];
+            for (let i = 0; i + 2 < count; i++)
+              if (mode === 5)
+                out.push(
+                  ...(i % 2 ? [src(i + 1), src(i), src(i + 2)] : [src(i), src(i + 1), src(i + 2)]),
+                );
+              else out.push(src(0), src(i + 1), src(i + 2));
+            g.setIndex(out);
+          }
+          if (kind === "triangles" && !g.attributes.normal)
+            g.computeVertexNormals();
           const mat = materials[p.material] ?? new MeshStandardMaterial();
-          if (p.mode === 1)
+          if (kind === "points")
+            return [
+              g,
+              new PointsMaterial({ ...mat, vertexColors: !!g.attributes.color }),
+              kind,
+            ];
+          if (kind !== "triangles")
             return [
               g,
               new LineBasicMaterial({
                 ...mat,
                 vertexColors: !!g.attributes.color,
               }),
-              1,
+              kind,
             ];
           if (g.attributes.color) {
             const copy = mat.clone();
             copy.vertexColors = true;
-            return [g, copy];
+            return [g, copy, kind];
           }
-          return [g, mat];
+          return [g, mat, kind];
         }),
       );
       const seen = new Set(),
@@ -415,20 +590,55 @@ export class GLTFLoader extends Loader {
       );
       const nodeName = (i) =>
         json.nodes[i].name || (targets.has(i) ? "node_" + i : "");
+      // KHR_lights_punctual: colour is linear (not sRGB, unlike every map
+      // above), and a light's own position/rotation come from its node, so
+      // the Light itself stays at the origin and is just added as a child.
+      const lightDefs = json.extensions?.KHR_lights_punctual?.lights ?? [];
+      function light(index) {
+        const def = lightDefs[index],
+          color = new Color(1, 1, 1);
+        if (def.color) color.setRGB(...def.color);
+        const intensity = def.intensity ?? 1,
+          distance = def.range ?? 0;
+        let l;
+        if (def.type === "directional") {
+          l = new DirectionalLight(color, intensity);
+          l.target.position.set(0, 0, -1);
+          l.add(l.target);
+        } else if (def.type === "point") {
+          l = new PointLight(color, intensity, distance);
+        } else if (def.type === "spot") {
+          const inner = def.spot?.innerConeAngle ?? 0,
+            outer = def.spot?.outerConeAngle ?? Math.PI / 4;
+          l = new SpotLight(color, intensity, distance, outer, 1 - inner / outer);
+          l.target.position.set(0, 0, -1);
+          l.add(l.target);
+        } else throw Error("Unknown KHR_lights_punctual type: " + def.type);
+        l.position.set(0, 0, 0);
+        l.name = def.name ?? "";
+        return l;
+      }
 
       function node(i) {
         if (seen.has(i)) throw Error("Repeated GLB child");
         seen.add(i);
         const n = json.nodes[i],
           parts =
-            meshes[n.mesh]?.map(([geometry, material, mode], j) => {
+            meshes[n.mesh]?.map(([geometry, material, kind], j) => {
               const part =
-                mode === 1
-                  ? new LineSegments(geometry, material)
-                  : n.skin == null
-                    ? new Mesh(geometry, material)
-                    : new SkinnedMesh(geometry, material);
-              if (n.skin != null) bindings.push([part, json.skins[n.skin]]);
+                kind === "points"
+                  ? new Points(geometry, material)
+                  : kind === "lines"
+                    ? new LineSegments(geometry, material)
+                    : kind === "lineloop"
+                      ? new LineLoop(geometry, material)
+                      : kind === "linestrip"
+                        ? new Line(geometry, material)
+                        : n.skin == null
+                          ? new Mesh(geometry, material)
+                          : new SkinnedMesh(geometry, material);
+              if (kind === "triangles" && n.skin != null)
+                bindings.push([part, json.skins[n.skin]]);
               associations.set(part, { meshes: n.mesh, primitives: j });
               return part;
             }) ?? [];
@@ -450,6 +660,8 @@ export class GLTFLoader extends Loader {
           if (n.scale) obj.scale.fromArray(n.scale);
         }
         for (const id of n.children ?? []) obj.add(node(id));
+        const lightIndex = n.extensions?.KHR_lights_punctual?.light;
+        if (lightIndex != null) obj.add(light(lightIndex));
         return obj;
       }
       const scenes = json.scenes.map((s) => {

@@ -23,6 +23,8 @@ git clone --depth 1 https://github.com/emscripten-core/emsdk.git .local/emsdk
 
 On macOS install Xcode command line tools and run `brew install pkg-config sdl3 shaderc spirv-cross`. The Metal host targets Apple silicon. Set `WEB_ONLY=1` for both build and test to skip native work on macOS.
 
+On Linux and Windows, `cmake -S cpp/desktop -B build && cmake --build build` builds `dist/3cpp(.exe)` over GLES3 (Mesa/NVIDIA on Linux, ANGLE on Windows), fetching SDL3 and quickjs-ng itself - nothing third-party is committed. A build host with no window-system headers at all (containers, CI, this project's own Spark) still configures and builds a windowless binary: `--headless` and `--test` work, cpp/desktop/CMakeLists.txt prints a warning instead of failing, and SDL3 falls back to its own dummy/offscreen driver. To actually open a window on Linux, install development headers for whichever windowing system you use before configuring - X11 needs `libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev` (Debian/Ubuntu package names; Wayland needs its own `wayland-client`/`wayland-egl`/`wayland-cursor`/`xkbcommon` development packages instead). Windows needs no extra packages: ANGLE ships with the fetched SDL3.
+
 ```sh
 npm ci
 npm run build

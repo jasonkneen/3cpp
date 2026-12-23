@@ -139,7 +139,6 @@ run().catch((e) => report({ error: e + "\\n" + e.stack }));`,
   {
     files: {
       "picture.png": picture,
-      "draco_decoder_gltf.wasm": readFileSync("dist/draco_decoder_gltf.wasm"),
       "quad.glb": Buffer.from(quad),
       "corner.glb": Buffer.from(
         await dracoModel(

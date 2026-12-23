@@ -270,7 +270,7 @@ try {
     events.length = 0;
     const scaleHandle = handle(
       "scale",
-      (h) => h.geometry.parameters.width === 0.1,
+      (h) => h.geometry.parameters.width === 0.08,
     );
     p = screenOf(scaleHandle.getWorldPosition(new T.Vector3()));
     fire("pointerdown", p.x, p.y);
