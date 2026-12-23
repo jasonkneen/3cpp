@@ -54,6 +54,13 @@
 # which needs no Vulkan component at all: confirmed, libGLESv2.dll's own
 # import table names only d3d9.dll/dxgi.dll, no vulkan-1.dll).
 #
+# Point ANGLE_LICENSE/SWIFTSHADER_LICENSE/LIBGCC_LICENSE/LIBSTDCXX_LICENSE/
+# LIBWINPTHREAD_LICENSE/ZLIB_LICENSE at fetched copies of each (libgcc's and
+# libstdc++'s packages each ship two files, COPYING3 + COPYING.RUNTIME --
+# the Runtime Library Exception that makes them safe beside non-GPL code --
+# concatenate those two into one file first) to stage all six licence texts
+# beside the DLLs they cover, in dist-windows-<arch>/ itself.
+#
 # Usage: tools/windows.sh <x86_64|aarch64> [cmake args...]
 set -e
 ARCH="${1:-x86_64}"
@@ -90,6 +97,7 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
   mkdir -p "$ROOT/dist-windows-$ARCH"
   cp "$ROOT/dist/3cpp.exe" "$ROOT/dist-windows-$ARCH/3cpp.exe"
   cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || true
+  [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$ROOT/dist-windows-$ARCH/"
   if [ "$ARCH" = "x86_64" ] && [ -n "$ANGLE_DIR" ]; then
     MISSING=0
     for dll in libEGL.dll libGLESv2.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll zlib1.dll; do
@@ -110,6 +118,19 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
       cp "$ANGLE_LICENSE" "$ROOT/dist-windows-$ARCH/ANGLE-LICENSE.txt"
     [ -n "$SWIFTSHADER_LICENSE" ] && [ -f "$SWIFTSHADER_LICENSE" ] && \
       cp "$SWIFTSHADER_LICENSE" "$ROOT/dist-windows-$ARCH/SwiftShader-LICENSE.txt"
+    # The four GCC-runtime DLLs staged above each carry their own licence
+    # (GPL-3.0-or-later WITH GCC-exception-3.1 for libgcc/libstdc++ -- the
+    # Runtime Library Exception, why non-GPL code can ship beside them; MIT
+    # AND BSD-3-Clause-Clear for libwinpthread; Zlib for zlib1.dll), fetched
+    # from the same MSYS2 packages as the DLLs; see this script's header.
+    [ -n "$LIBGCC_LICENSE" ] && [ -f "$LIBGCC_LICENSE" ] && \
+      cp "$LIBGCC_LICENSE" "$ROOT/dist-windows-$ARCH/libgcc-LICENSE.txt"
+    [ -n "$LIBSTDCXX_LICENSE" ] && [ -f "$LIBSTDCXX_LICENSE" ] && \
+      cp "$LIBSTDCXX_LICENSE" "$ROOT/dist-windows-$ARCH/libstdc++-LICENSE.txt"
+    [ -n "$LIBWINPTHREAD_LICENSE" ] && [ -f "$LIBWINPTHREAD_LICENSE" ] && \
+      cp "$LIBWINPTHREAD_LICENSE" "$ROOT/dist-windows-$ARCH/libwinpthread-LICENSE.txt"
+    [ -n "$ZLIB_LICENSE" ] && [ -f "$ZLIB_LICENSE" ] && \
+      cp "$ZLIB_LICENSE" "$ROOT/dist-windows-$ARCH/zlib-LICENSE.txt"
   elif [ "$ARCH" = "x86_64" ]; then
     echo "note: set ANGLE_DIR to a fetched+verified ANGLE unpack to also stage GLES3 DLLs" >&2
   else
