@@ -84,7 +84,21 @@ file(DOWNLOAD
   ${CMAKE_BINARY_DIR}/_deps/stb-src/stb_image.h
   EXPECTED_HASH SHA256=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 
-add_executable(3cpp main.cpp)
+# cpp/draco/ is Google's decoder source, vendored whole (see
+# cpp/draco.LICENSE), already linked into api.hpp's own build on native
+# (draco.hpp, included from there) - tools/wasm.sh and tools/metal.sh glob
+# the same three directory depths for their own targets.
+file(GLOB DRACO_SOURCES
+  ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*/*.cc
+  ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*/*/*.cc
+  ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*/*/*/*.cc)
+# Dequantizing math must not get fused-multiply-add, or results drift from
+# the web and Mac builds, which both turn this off for Draco too; unlike
+# earcut.hpp (above), this isn't GCC-only, so it is not gated on compiler ID.
+set_source_files_properties(${DRACO_SOURCES} PROPERTIES
+  COMPILE_OPTIONS "-ffp-contract=off")
+
+add_executable(3cpp main.cpp ${DRACO_SOURCES})
 target_include_directories(3cpp PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/compat
   ${KHRONOS_DIR}
