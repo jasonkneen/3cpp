@@ -941,6 +941,9 @@ export class Plane {
     this.constant = c;
     return this;
   }
+  copy(source) {
+    return this.set(source.normal, source.constant);
+  }
   setFromNormalAndCoplanarPoint(n, p) {
     return this.set(n, -n.dot(p));
   }

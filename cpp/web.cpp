@@ -421,7 +421,10 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
 }
 static void sample(GLenum target, unsigned how, GLenum smooth) {
   const auto wrap = [&](GLenum axis, unsigned bit) {
-    glTexParameteri(target, axis, how & bit ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(target, axis,
+                    how & bit        ? GL_REPEAT
+                    : how & bit << 3 ? GL_MIRRORED_REPEAT
+                                     : GL_CLAMP_TO_EDGE);
   };
   glTexParameteri(target, GL_TEXTURE_MIN_FILTER,
                   how & NearMin ? GL_NEAREST : smooth);

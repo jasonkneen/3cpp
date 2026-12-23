@@ -660,7 +660,7 @@ Object.assign(Plane.prototype, {
     return this;
   },
   distanceToSphere(sphere) { return this.distanceToPoint(sphere.center) - sphere.radius; },
-  intersectLine(line, target) {
+  intersectLine(line, target, clampToLine = true) {
     const direction = new Vector3().subVectors(line.end, line.start);
     const denominator = this.normal.dot(direction);
     if (denominator === 0) {
@@ -668,7 +668,7 @@ Object.assign(Plane.prototype, {
       return null;
     }
     const t = -(line.start.dot(this.normal) + this.constant) / denominator;
-    if (t < 0 || t > 1) return null;
+    if (clampToLine && (t < 0 || t > 1)) return null;
     return target.copy(direction).multiplyScalar(t).add(line.start);
   },
   intersectsLine(line) {

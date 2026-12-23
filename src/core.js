@@ -1738,9 +1738,38 @@ export class Texture extends Events {
   format = RGBAFormat;
   type = UnsignedByteType;
   flipY = true;
-  constructor(image) {
+  constructor(
+    image,
+    mapping,
+    wrapS,
+    wrapT,
+    magFilter,
+    minFilter,
+    format,
+    type,
+    anisotropy,
+    colorSpace,
+  ) {
     super();
     this.image = image;
+    this._take({
+      mapping,
+      wrapS,
+      wrapT,
+      magFilter,
+      minFilter,
+      format,
+      type,
+      anisotropy,
+      colorSpace,
+    });
+  }
+  // Sets the options a constructor was given and leaves the rest at their
+  // defaults. A subclass with its own default filters has to call this again,
+  // because its fields are set after this class's constructor has run.
+  _take(options) {
+    for (const name in options)
+      if (options[name] !== undefined) this[name] = options[name];
   }
   set needsUpdate(v) {
     if (!v) return;
@@ -1760,14 +1789,37 @@ export class DataTexture extends Texture {
     data,
     width,
     height,
-    format = RGBAFormat,
-    type = UnsignedByteType,
+    format,
+    type,
+    mapping,
+    wrapS,
+    wrapT,
+    magFilter,
+    minFilter,
+    anisotropy,
+    colorSpace,
   ) {
     super({ data, width, height });
-    Object.assign(this, { format, type });
+    this._take({
+      format,
+      type,
+      mapping,
+      wrapS,
+      wrapT,
+      magFilter,
+      minFilter,
+      anisotropy,
+      colorSpace,
+    });
   }
 }
-export class CanvasTexture extends Texture {}
+export class CanvasTexture extends Texture {
+  isCanvasTexture = true;
+  constructor(canvas, ...options) {
+    super(canvas, ...options);
+    this.needsUpdate = true;
+  }
+}
 export class Fog {
   isFog = true;
   constructor(color, near = 1, far = 1000) {

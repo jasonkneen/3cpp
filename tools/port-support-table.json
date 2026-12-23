@@ -938,8 +938,7 @@
     },
     {
       "name": "MirroredRepeatWrapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "MixOperation",

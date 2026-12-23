@@ -1,7 +1,11 @@
 // Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
 import { open } from "#engine";
-import { NearestFilter, RepeatWrapping } from "./core.js";
+import {
+  MirroredRepeatWrapping,
+  NearestFilter,
+  RepeatWrapping,
+} from "./core.js";
 import { drawFloats, mapSlots } from "./materials.js";
 import { native } from "./native.js";
 // Where each part of a draw sits, in words. It matches Call in cpp/web.cpp.
@@ -29,7 +33,10 @@ const sampling = (t) =>
   (t?.magFilter === NearestFilter ? 2 : 0) |
   (t?.wrapS === RepeatWrapping ? 4 : 0) |
   (t?.wrapT === RepeatWrapping ? 8 : 0) |
-  (t?.wrapR === RepeatWrapping ? 16 : 0);
+  (t?.wrapR === RepeatWrapping ? 16 : 0) |
+  (t?.wrapS === MirroredRepeatWrapping ? 32 : 0) |
+  (t?.wrapT === MirroredRepeatWrapping ? 64 : 0) |
+  (t?.wrapR === MirroredRepeatWrapping ? 128 : 0);
 // Reverses a data texture's rows so row 0 of the GPU upload is the image's
 // bottom row, the convention flipY: true asks for (see dataTexture() below).
 function flipRows(data, w, h, channels) {

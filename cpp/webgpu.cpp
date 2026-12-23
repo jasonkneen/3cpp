@@ -487,11 +487,13 @@ static wgpu::BindGroupEntry bind(unsigned at, const wgpu::Sampler &sampler) {
   return e;
 }
 static wgpu::Sampler sampler(unsigned how, bool mips, bool compare = false) {
-  auto &made = current->samplers[how | mips << 5 | compare << 6];
+  auto &made = current->samplers[how | mips << 8 | compare << 9];
   if (made)
     return made;
   const auto wrap = [&](unsigned bit) {
-    return how & bit ? wgpu::AddressMode::Repeat : wgpu::AddressMode::ClampToEdge;
+    return how & bit        ? wgpu::AddressMode::Repeat
+           : how & bit << 3 ? wgpu::AddressMode::MirrorRepeat
+                            : wgpu::AddressMode::ClampToEdge;
   };
   const auto filter = [&](unsigned bit) {
     return how & bit ? wgpu::FilterMode::Nearest : wgpu::FilterMode::Linear;

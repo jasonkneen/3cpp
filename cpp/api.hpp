@@ -39,7 +39,11 @@ enum Sampling : unsigned {
   NearMag = 2,
   RepeatS = 4,
   RepeatT = 8,
-  RepeatR = 16
+  RepeatR = 16,
+  // The mirrored kind of each axis, three bits above its repeat.
+  MirrorS = 32,
+  MirrorT = 64,
+  MirrorR = 128
 };
 // Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
 // order. The engine's own samplers carry a precision, which keeps them out.

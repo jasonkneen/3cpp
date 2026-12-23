@@ -433,9 +433,17 @@ export class SpotLightHelper extends Object3D {
     super();
     this.light = light;
     this.color = color;
-    this.matrix = light.matrixWorld;
     this.matrixAutoUpdate = false;
-    const positions = [0, 0, 0, 0, 0, 1];
+    // The axis, then a line to each side of the cone's far circle.
+    const positions = [];
+    for (const [x, y] of [
+      [0, 0],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ])
+      positions.push(0, 0, 0, x, y, 1);
     for (let i = 0, j = 1, l = 32; i < l; i++, j++) {
       const p1 = (i / l) * Math.PI * 2,
         p2 = (j / l) * Math.PI * 2;
@@ -463,17 +471,23 @@ export class SpotLightHelper extends Object3D {
     this.cone.material.dispose();
   }
   update() {
-    const vector = new Vector3(),
-      vector2 = new Vector3();
-    this.light.updateWorldMatrix(true, false);
-    this.light.target.updateWorldMatrix(true, false);
-    vector.setFromMatrixPosition(this.light.matrixWorld);
-    vector2.setFromMatrixPosition(this.light.target.matrixWorld);
-    const r = vector.distanceTo(vector2),
-      coneLength = r,
-      coneWidth = r * Math.tan(this.light.angle);
-    this.cone.scale.set(coneWidth, coneWidth, coneLength);
-    this.cone.lookAt(vector2);
+    const { light, parent } = this;
+    light.updateWorldMatrix(true, false);
+    light.target.updateWorldMatrix(true, false);
+    // Sits where the light is, whatever this helper was added to.
+    this.matrix.copy(light.matrixWorld);
+    if (parent) {
+      parent.updateWorldMatrix(true, false);
+      this.matrix.premultiply(parent.matrixWorld.clone().invert());
+    }
+    this.matrixWorldNeedsUpdate = true;
+    // A light that never fades out gets a very long cone.
+    const length = light.distance || 1000,
+      width = length * Math.tan(light.angle);
+    this.cone.scale.set(width, width, length);
+    this.cone.lookAt(
+      new Vector3().setFromMatrixPosition(light.target.matrixWorld),
+    );
     if (this.color !== undefined) this.cone.material.color.set(this.color);
     else this.cone.material.color.copy(this.light.color);
   }
