@@ -10,6 +10,7 @@
 #include <vector>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 #include "api.hpp"
+#include "nodes3d.hpp" // storage: exports node alloc/attach/world-update for src/core.js
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;

@@ -13,8 +13,137 @@ import {
   InstancedBufferAttribute,
   Events,
 } from "./geometry.js";
+import { native } from "./native.js";
 export * from "./math.js";
 export * from "./geometry.js";
+
+// Object3D's own transform and placement live in a cpp3::Node record (see
+// cpp/nodes3d.hpp), not in plain fields: C++ walks parent/child links it
+// already has and writes every matrixWorld in one call, so no JavaScript
+// loop ever copies objects to the renderer. Standalone Vector3/Quaternion/
+// Matrix4 (temporaries used for maths, "new Vector3()" and the like) are
+// untouched -- only the ones an Object3D owns are backed.
+const heap = native.heap;
+const NodeFlag = {
+  Shown: 1,
+  Culled: 2,
+  CastsShadow: 4,
+  TakesShadow: 8,
+  OwnMatrix: 16,
+  WorldUpdates: 32,
+  HookMatrix: 256,
+};
+// world.hpp's field order, read once so this file never hardcodes it.
+const NODE = (() => {
+  const words = 14,
+    p = native.wasm._malloc(words * 4);
+  native.wasm._nodeLayout(p);
+  const raw = Array.from(heap().u32.subarray(p / 4, p / 4 + words));
+  native.wasm._free(p);
+  return {
+    position: raw[1] / 8,
+    quaternion: raw[2] / 8,
+    scale: raw[3] / 8,
+    matrix: raw[4] / 8,
+    world: raw[5] / 8,
+    renderOrder: raw[6] / 8,
+    flags: raw[8] / 4,
+  };
+})();
+// A scalar field of the record this object owns, read and written live.
+function backScalar(p3) {
+  return {
+    get: () => heap().f64[p3],
+    set: (v) => void (heap().f64[p3] = v),
+  };
+}
+// x/y/z(/w) over three or four doubles, in place of a Vector3/Quaternion's
+// own plain fields: assigning x/y/z still goes through set(), since neither
+// class declares them as its own fields.
+function backVector(v, p3) {
+  const names = v.isQuaternion ? ["x", "y", "z", "w"] : ["x", "y", "z"];
+  const props = {};
+  names.forEach((name, i) => {
+    const { get, set } = backScalar(p3 + i);
+    props[name] = { configurable: true, get, set };
+  });
+  return Object.defineProperties(v, props);
+}
+// `elements`, cached until the heap grows out from under it: callers that
+// write it index by index (compose, copy, fromArray...) then see the same
+// live array every time instead of a fresh subarray per write.
+function backMatrix(m, p3) {
+  let cached, buffer;
+  return Object.defineProperty(m, "elements", {
+    configurable: true,
+    get() {
+      const h = heap();
+      if (buffer !== h.buffer) {
+        cached = h.f64.subarray(p3, p3 + 16);
+        buffer = h.buffer;
+      }
+      return cached;
+    },
+    set(a) {
+      heap().f64.set(a, p3);
+      buffer = undefined;
+    },
+  });
+}
+function backFlag(bit) {
+  return {
+    get() {
+      return !!(heap().u32[this._pu32 + NODE.flags] & bit);
+    },
+    set(v) {
+      const u = heap().u32,
+        i = this._pu32 + NODE.flags;
+      u[i] = v ? u[i] | bit : u[i] & ~bit;
+    },
+  };
+}
+// Freed when the handle is collected: scenes drop objects without disposing
+// them, and C++ would otherwise leak the record forever.
+const nodes = new FinalizationRegistry((id) => native.wasm._nodeFree(id));
+// Objects with their own updateWorldMatrix (a subclass method, or one
+// assigned on the instance, as src/transform.js does): C++ stops its native
+// walk at one of these and leaves its subtree for JavaScript to drive, the
+// way an override already works today. Kept by WeakRef so marking one hooked
+// never keeps it alive.
+const hookedObjects = new Set();
+function markHooked(obj) {
+  const u = heap().u32,
+    i = obj._pu32 + NODE.flags;
+  u[i] |= NodeFlag.HookMatrix;
+  hookedObjects.add(new WeakRef(obj));
+}
+function hooksUnder(root) {
+  const found = [];
+  for (const ref of hookedObjects) {
+    const obj = ref.deref();
+    if (!obj) {
+      hookedObjects.delete(ref);
+      continue;
+    }
+    if (obj === root) continue;
+    for (let p = obj.parent; p; p = p.parent)
+      if (p === root) {
+        found.push(obj);
+        break;
+      }
+  }
+  return found;
+}
+// The default placement step, reachable through the accessor below so a
+// hook can still call its original behaviour after overriding it.
+function baseUpdateWorldMatrix(up, down) {
+  if (up) this.parent?.updateWorldMatrix(true, false);
+  if (down) {
+    native.wasm._worldUpdate(this._id);
+    for (const hook of hooksUnder(this)) hook.updateWorldMatrix(false, true);
+  } else native.wasm._nodePlace(this._id);
+  if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
+}
 export const DoubleSide = 2,
   BackSide = 1,
   FrontSide = 0,
@@ -164,6 +293,11 @@ export class Object3D extends Events {
   rotateZ(angle) {
     return this.rotateOnAxis(new Vector3(0, 0, 1), angle);
   }
+  // Allocated first: everything below addresses into this record.
+  _id = native.wasm._nodeAlloc();
+  _addr = native.wasm._nodeAddress(this._id);
+  _p3 = this._addr / 8;
+  _pu32 = this._addr / 4;
   isObject3D = true;
   type = this.constructor.name;
   name = "";
@@ -171,22 +305,21 @@ export class Object3D extends Events {
   parent = null;
   userData = {};
   layers = new Layers();
-  visible = true;
-  renderOrder = 0;
-  frustumCulled = true;
-  castShadow = false;
-  receiveShadow = false;
   up = new Vector3(0, 1, 0);
-  position = new Vector3();
-  scale = new Vector3(1, 1, 1);
-  quaternion = new Quaternion();
+  position = backVector(new Vector3(), this._p3 + NODE.position);
+  scale = backVector(new Vector3(1, 1, 1), this._p3 + NODE.scale);
+  quaternion = backVector(new Quaternion(), this._p3 + NODE.quaternion);
   rotation = new Euler(0, 0, 0, "XYZ", this.quaternion);
-  matrix = new Matrix4();
-  matrixWorld = new Matrix4();
+  matrix = backMatrix(new Matrix4(), this._p3 + NODE.matrix);
+  matrixWorld = backMatrix(new Matrix4(), this._p3 + NODE.world);
   normalMatrix = new Matrix3();
   modelViewMatrix = new Matrix4();
-  matrixAutoUpdate = true;
-  matrixWorldAutoUpdate = true;
+  // Freed when this handle is collected, however the scene dropped it.
+  _registered = nodes.register(this, this._id, this);
+  // Marks this one hooked (see hookedObjects above) if its own prototype, or
+  // an instance assignment below, already gave it an updateWorldMatrix.
+  _hooked =
+    this.updateWorldMatrix !== baseUpdateWorldMatrix && markHooked(this);
   clone(recursive = true) {
     const copy = this.isInstancedMesh
       ? new this.constructor(this.geometry, this.material, this.count)
@@ -219,6 +352,7 @@ export class Object3D extends Events {
       node.removeFromParent();
       node.parent = this;
       this.children.push(node);
+      native.wasm._nodeAttach(this._id, node._id);
     }
     return this;
   }
@@ -227,6 +361,7 @@ export class Object3D extends Events {
     if (i >= 0) {
       this.children.splice(i, 1);
       node.parent = null;
+      native.wasm._nodeDetach(node._id);
     }
     return this;
   }
@@ -267,15 +402,6 @@ export class Object3D extends Events {
   updateMatrixWorld() {
     this.updateWorldMatrix(false, true);
   }
-  updateWorldMatrix(up, down) {
-    if (up) this.parent?.updateWorldMatrix(true, false);
-    if (this.matrixAutoUpdate) this.updateMatrix();
-    if (this.parent)
-      this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
-    else this.matrixWorld.copy(this.matrix);
-    if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
-    if (down) for (const c of this.children) c.updateWorldMatrix(false, true);
-  }
   getWorldPosition(out) {
     this.updateWorldMatrix(true, false);
     return out.setFromMatrixPosition(this.matrixWorld);
@@ -294,7 +420,38 @@ export class Object3D extends Events {
   }
   onBeforeRender() {}
   onAfterRender() {}
+  // frustumCulled, up and the two derived matrices above stay plain: nothing
+  // in world.hpp's Node backs them yet.
+  frustumCulled = true;
 }
+Object.defineProperties(Object3D.prototype, {
+  visible: backFlag(NodeFlag.Shown),
+  castShadow: backFlag(NodeFlag.CastsShadow),
+  receiveShadow: backFlag(NodeFlag.TakesShadow),
+  matrixAutoUpdate: backFlag(NodeFlag.OwnMatrix),
+  matrixWorldAutoUpdate: backFlag(NodeFlag.WorldUpdates),
+  renderOrder: {
+    configurable: true,
+    get() {
+      return heap().f64[this._p3 + NODE.renderOrder];
+    },
+    set(v) {
+      heap().f64[this._p3 + NODE.renderOrder] = v;
+    },
+  },
+  // Reachable through the getter so an instance override (as
+  // src/transform.js assigns on a helper) can still call the original.
+  updateWorldMatrix: {
+    configurable: true,
+    get() {
+      return this._uwm ?? baseUpdateWorldMatrix;
+    },
+    set(fn) {
+      this._uwm = fn;
+      markHooked(this);
+    },
+  },
+});
 export class Scene extends Object3D {
   isScene = true;
   backgroundRotation = new Euler();
