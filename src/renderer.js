@@ -853,7 +853,9 @@ export function makeRenderer(connect) {
       if (scene.background && !sky && !scene.background.isColor)
         throw Error("Unsupported background");
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
-      camera.updateWorldMatrix(true, false);
+      // A camera outside the scene takes along whatever it carries.
+      if (camera.parent) camera.updateWorldMatrix(true, false);
+      else if (camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
       const lighting = this._lighting(scene);
       if (this.shadowMap.enabled && this.backend.shadow)
         scene.traverseVisible((o) => {

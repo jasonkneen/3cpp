@@ -83,10 +83,10 @@ export class Box3Helper extends LineSegments {
     );
     this.box = box;
   }
-  updateWorldMatrix(up, down) {
+  updateWorldMatrix(up, down, whole) {
     this.box.getCenter(this.position);
     this.box.getSize(this.scale);
-    super.updateWorldMatrix(up, down);
+    super.updateWorldMatrix(up, down, whole);
   }
 }
 export class SkeletonHelper extends LineSegments {
@@ -107,8 +107,8 @@ export class SkeletonHelper extends LineSegments {
     this.bones = bones;
     this.frustumCulled = false;
   }
-  updateWorldMatrix(up, down) {
-    super.updateWorldMatrix(up, down);
+  updateWorldMatrix(up, down, whole) {
+    super.updateWorldMatrix(up, down, whole);
     const p = this.geometry.attributes.position,
       m = this.matrixWorld.clone().invert();
     let i = 0;

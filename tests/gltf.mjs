@@ -364,7 +364,7 @@ const float = { componentType: 5126 };
       [
         { data: new Float32Array([0, 2, 0, 0, 0, 0, 0, 2, 0]) },
         { data: new Uint8Array([1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]) },
-        { data: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 0.5, 0.5, 0, 0]) },
+        { data: new Float32Array([0.5, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0]) },
         {
           data: new Float32Array([
             ...new Matrix4().elements,
@@ -404,6 +404,12 @@ const float = { componentType: 5126 };
       );
     return out.toArray();
   }
+  // The file's weights add up to 0.5, 0 and 2.
+  near(
+    skin(scene).geometry.attributes.skinWeight.array,
+    [1, 0, 0, 0, 1, 0, 0, 0, 0.5, 0.5, 0, 0],
+    "weights add up to one",
+  );
   const mixer = new AnimationMixer(copy);
   mixer.clipAction(animations[0]).play();
   near(vertex(copy, 0), [0, 2, 0], "bind pose");

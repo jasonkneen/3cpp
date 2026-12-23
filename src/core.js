@@ -254,20 +254,22 @@ const nodes = new FinalizationRegistry((id) => native.wasm._nodeFree(id));
 // reused node id. A uuid is made only when first read -- building thousands
 // of objects a frame shouldn't pay for a string nobody asked for.
 let nextObjectId = 0;
-// Objects with their own updateWorldMatrix (a subclass method, or one
-// assigned on the instance, as src/transform.js does): C++ stops its native
-// walk at one of these and leaves its subtree for JavaScript to drive, the
-// way an override already works today. Kept by WeakRef so marking one hooked
-// never keeps it alive.
+// Objects with their own updateWorldMatrix or updateMatrixWorld (a subclass
+// method, or one assigned on the instance, as src/transform.js does): C++
+// stops its native walk at one of these and leaves its subtree for JavaScript
+// to drive. Kept by WeakRef so marking one hooked never keeps it alive.
 const hookedObjects = new Set();
 function markHooked(obj) {
   const u = heap().u32,
     i = obj._pu32 + NODE.flags;
+  if (u[i] & NodeFlag.HookMatrix) return;
   u[i] |= NodeFlag.HookMatrix;
   hookedObjects.add(new WeakRef(obj));
 }
+// Only the outermost: each drives its own subtree, and the hooks in it.
 function hooksUnder(root) {
-  const found = [];
+  const found = [],
+    u = heap().u32;
   for (const ref of hookedObjects) {
     const obj = ref.deref();
     if (!obj) {
@@ -275,11 +277,13 @@ function hooksUnder(root) {
       continue;
     }
     if (obj === root) continue;
-    for (let p = obj.parent; p; p = p.parent)
+    for (let p = obj.parent; p; p = p.parent) {
       if (p === root) {
         found.push(obj);
         break;
       }
+      if (u[p._pu32 + NODE.flags] & NodeFlag.HookMatrix) break;
+    }
   }
   return found;
 }
@@ -370,13 +374,18 @@ function reconcileSubtree(obj) {
   reconcileChildren(obj);
   for (const child of obj.children) reconcileSubtree(child);
 }
-function baseUpdateWorldMatrix(up, down) {
+// `whole` is ours: set when updateMatrixWorld started the walk, the only one
+// that reaches other objects' own updateMatrixWorld, as in three.
+function baseUpdateWorldMatrix(up, down, whole = false) {
   if (up) this.parent?.updateWorldMatrix(true, false);
   if (down) {
     reconcileSubtree(this);
     for (const hook of hooksMatrixUnder(this)) hook.updateMatrix();
     native.wasm._worldUpdate(this._id);
-    for (const hook of hooksUnder(this)) hook.updateWorldMatrix(false, true);
+    for (const hook of hooksUnder(this))
+      if (whole && hook.updateMatrixWorld !== baseUpdateMatrixWorld)
+        hook.updateMatrixWorld(true);
+      else hook.updateWorldMatrix(false, true, whole);
     refreshCameraInverses(this);
   } else {
     if (heap().u32[this._pu32 + NODE.flags] & NodeFlag.HookCompose)
@@ -384,6 +393,9 @@ function baseUpdateWorldMatrix(up, down) {
     native.wasm._nodePlace(this._id);
   }
   if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
+}
+function baseUpdateMatrixWorld() {
+  this.updateWorldMatrix(false, true, true);
 }
 export const DoubleSide = 2,
   BackSide = 1,
@@ -725,9 +737,11 @@ export class Object3D extends Events {
   // Freed when this handle is collected, however the scene dropped it.
   _registered = nodes.register(this, this._id, this);
   // Marks this one hooked (see hookedObjects above) if its own prototype, or
-  // an instance assignment below, already gave it an updateWorldMatrix.
+  // an instance assignment below, already gave it its own matrix walk.
   _hooked =
-    this.updateWorldMatrix !== baseUpdateWorldMatrix && markHooked(this);
+    (this.updateWorldMatrix !== baseUpdateWorldMatrix ||
+      this.updateMatrixWorld !== baseUpdateMatrixWorld) &&
+    markHooked(this);
   _matrixHooked =
     this.updateMatrix !== baseUpdateMatrix && markMatrixHooked(this);
   clone(recursive = true) {
@@ -833,9 +847,6 @@ export class Object3D extends Events {
   updateMatrix() {
     this.matrix.compose(this.position, this.quaternion, this.scale);
     this.matrixWorldNeedsUpdate = true;
-  }
-  updateMatrixWorld() {
-    this.updateWorldMatrix(false, true);
   }
   getWorldPosition(out) {
     this.updateWorldMatrix(true, false);
@@ -1078,6 +1089,16 @@ Object.defineProperties(Object3D.prototype, {
     },
     set(fn) {
       this._uwm = fn;
+      markHooked(this);
+    },
+  },
+  updateMatrixWorld: {
+    configurable: true,
+    get() {
+      return this._umw ?? baseUpdateMatrixWorld;
+    },
+    set(fn) {
+      this._umw = fn;
       markHooked(this);
     },
   },

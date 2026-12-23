@@ -690,8 +690,11 @@ export class GLTFLoader extends Loader {
                         : n.skin == null
                           ? new Mesh(geometry, material)
                           : new SkinnedMesh(geometry, material);
-              if (kind === "triangles" && n.skin != null)
+              if (kind === "triangles" && n.skin != null) {
+                // Exporters leave weights that don't add up to one.
+                part.normalizeSkinWeights();
                 bindings.push([part, json.skins[n.skin]]);
+              }
               associations.set(part, { meshes: n.mesh, primitives: j });
               // Node-level weights override the mesh's own defaults (glTF
               // 2.0, "weights" §5.26.2); updateMorphTargets builds
