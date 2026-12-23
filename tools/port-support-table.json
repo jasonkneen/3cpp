@@ -1,0 +1,1080 @@
+{
+  "generatedFrom": "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs",
+  "core": [
+    {
+      "name": "ACESFilmicToneMapping",
+      "status": "supported"
+    },
+    {
+      "name": "AddEquation",
+      "status": "supported"
+    },
+    {
+      "name": "AdditiveBlending",
+      "status": "supported"
+    },
+    {
+      "name": "AlwaysDepth",
+      "status": "supported"
+    },
+    {
+      "name": "AmbientLight",
+      "status": "supported"
+    },
+    {
+      "name": "AnimationClip",
+      "status": "supported"
+    },
+    {
+      "name": "AnimationMixer",
+      "status": "supported"
+    },
+    {
+      "name": "ArrowHelper",
+      "status": "supported"
+    },
+    {
+      "name": "BackSide",
+      "status": "supported"
+    },
+    {
+      "name": "BatchedMesh",
+      "status": "supported"
+    },
+    {
+      "name": "BokehPass",
+      "status": "supported"
+    },
+    {
+      "name": "Bone",
+      "status": "supported"
+    },
+    {
+      "name": "Box3",
+      "status": "supported"
+    },
+    {
+      "name": "Box3Helper",
+      "status": "supported"
+    },
+    {
+      "name": "BoxGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "BufferGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Camera",
+      "status": "supported"
+    },
+    {
+      "name": "CanvasTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CapsuleGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "CatmullRomCurve3",
+      "status": "supported"
+    },
+    {
+      "name": "CircleGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "ClampToEdgeWrapping",
+      "status": "supported"
+    },
+    {
+      "name": "Clock",
+      "status": "supported"
+    },
+    {
+      "name": "Color",
+      "status": "supported"
+    },
+    {
+      "name": "ColorManagement",
+      "status": "supported"
+    },
+    {
+      "name": "ConeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "CubeCamera",
+      "status": "supported"
+    },
+    {
+      "name": "CustomBlending",
+      "status": "supported"
+    },
+    {
+      "name": "CylinderGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "DRACOLoader",
+      "status": "supported"
+    },
+    {
+      "name": "Data3DTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DataTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DataUtils",
+      "status": "supported"
+    },
+    {
+      "name": "DefaultLoadingManager",
+      "status": "supported"
+    },
+    {
+      "name": "DepthFormat",
+      "status": "supported"
+    },
+    {
+      "name": "DepthTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DirectionalLight",
+      "status": "supported"
+    },
+    {
+      "name": "DodecahedronGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "DoubleSide",
+      "status": "supported"
+    },
+    {
+      "name": "DynamicDrawUsage",
+      "status": "supported"
+    },
+    {
+      "name": "EdgesGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "EffectComposer",
+      "status": "supported"
+    },
+    {
+      "name": "EllipseCurve",
+      "status": "supported"
+    },
+    {
+      "name": "EquirectangularReflectionMapping",
+      "status": "supported"
+    },
+    {
+      "name": "Euler",
+      "status": "supported"
+    },
+    {
+      "name": "Events",
+      "status": "supported"
+    },
+    {
+      "name": "ExternalTexture",
+      "status": "supported"
+    },
+    {
+      "name": "ExtrudeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "FXAAShader",
+      "status": "supported"
+    },
+    {
+      "name": "Float32BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "FloatType",
+      "status": "supported"
+    },
+    {
+      "name": "Fog",
+      "status": "supported"
+    },
+    {
+      "name": "FogExp2",
+      "status": "supported"
+    },
+    {
+      "name": "FrontSide",
+      "status": "supported"
+    },
+    {
+      "name": "Frustum",
+      "status": "supported"
+    },
+    {
+      "name": "FullScreenQuad",
+      "status": "supported"
+    },
+    {
+      "name": "GLTFLoader",
+      "status": "supported"
+    },
+    {
+      "name": "GridHelper",
+      "status": "supported"
+    },
+    {
+      "name": "Group",
+      "status": "supported"
+    },
+    {
+      "name": "HalfFloatType",
+      "status": "supported"
+    },
+    {
+      "name": "HemisphereLight",
+      "status": "supported"
+    },
+    {
+      "name": "IcosahedronGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "ImageLoader",
+      "status": "supported"
+    },
+    {
+      "name": "InstancedBufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "InstancedBufferGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "InstancedMesh",
+      "status": "supported",
+      "caveat": "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor"
+    },
+    {
+      "name": "InterleavedBuffer",
+      "status": "supported"
+    },
+    {
+      "name": "InterleavedBufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "LOD",
+      "status": "supported"
+    },
+    {
+      "name": "LatheGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Layers",
+      "status": "supported"
+    },
+    {
+      "name": "LessDepth",
+      "status": "supported"
+    },
+    {
+      "name": "LessEqualDepth",
+      "status": "supported"
+    },
+    {
+      "name": "Line",
+      "status": "supported"
+    },
+    {
+      "name": "LineBasicMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "LineDashedMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "LineLoop",
+      "status": "supported"
+    },
+    {
+      "name": "LineMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "LineSegments",
+      "status": "supported"
+    },
+    {
+      "name": "LineSegments2",
+      "status": "supported"
+    },
+    {
+      "name": "LineSegmentsGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "LinearFilter",
+      "status": "supported"
+    },
+    {
+      "name": "LinearMipmapLinearFilter",
+      "status": "supported"
+    },
+    {
+      "name": "LinearMipmapNearestFilter",
+      "status": "supported"
+    },
+    {
+      "name": "LinearSRGBColorSpace",
+      "status": "supported"
+    },
+    {
+      "name": "LoopOnce",
+      "status": "supported"
+    },
+    {
+      "name": "LoopRepeat",
+      "status": "supported"
+    },
+    {
+      "name": "MOUSE",
+      "status": "supported"
+    },
+    {
+      "name": "Material",
+      "status": "supported"
+    },
+    {
+      "name": "MathUtils",
+      "status": "supported"
+    },
+    {
+      "name": "Matrix3",
+      "status": "supported"
+    },
+    {
+      "name": "Matrix4",
+      "status": "supported"
+    },
+    {
+      "name": "Mesh",
+      "status": "supported"
+    },
+    {
+      "name": "MeshBasicMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshBasicNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshLambertMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshPhongMaterial",
+      "status": "supported",
+      "caveat": "lighting response is approximate, not the real Blinn-Phong model"
+    },
+    {
+      "name": "MeshPhysicalMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshPhysicalNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshStandardMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshStandardNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshToonMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshToonNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MirroredRepeatWrapping",
+      "status": "supported"
+    },
+    {
+      "name": "NearestFilter",
+      "status": "supported"
+    },
+    {
+      "name": "NearestMipmapLinearFilter",
+      "status": "supported"
+    },
+    {
+      "name": "NearestMipmapNearestFilter",
+      "status": "supported"
+    },
+    {
+      "name": "NoColorSpace",
+      "status": "supported"
+    },
+    {
+      "name": "NoToneMapping",
+      "status": "supported"
+    },
+    {
+      "name": "NormalBlending",
+      "status": "supported"
+    },
+    {
+      "name": "Object3D",
+      "status": "supported"
+    },
+    {
+      "name": "OctahedronGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "OneFactor",
+      "status": "supported"
+    },
+    {
+      "name": "OrbitControls",
+      "status": "supported"
+    },
+    {
+      "name": "OrthographicCamera",
+      "status": "supported"
+    },
+    {
+      "name": "OutputPass",
+      "status": "supported"
+    },
+    {
+      "name": "PCFShadowMap",
+      "status": "supported"
+    },
+    {
+      "name": "PCFSoftShadowMap",
+      "status": "supported"
+    },
+    {
+      "name": "PMREMGenerator",
+      "status": "supported"
+    },
+    {
+      "name": "Path",
+      "status": "supported"
+    },
+    {
+      "name": "PerspectiveCamera",
+      "status": "supported"
+    },
+    {
+      "name": "Plane",
+      "status": "supported"
+    },
+    {
+      "name": "PlaneGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "PointLight",
+      "status": "supported"
+    },
+    {
+      "name": "Points",
+      "status": "supported"
+    },
+    {
+      "name": "PointsMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "PropertyBinding",
+      "status": "supported"
+    },
+    {
+      "name": "Quaternion",
+      "status": "supported"
+    },
+    {
+      "name": "REVISION",
+      "status": "supported"
+    },
+    {
+      "name": "RGBAFormat",
+      "status": "supported"
+    },
+    {
+      "name": "RGBFormat",
+      "status": "supported"
+    },
+    {
+      "name": "RGFormat",
+      "status": "supported"
+    },
+    {
+      "name": "Ray",
+      "status": "supported"
+    },
+    {
+      "name": "Raycaster",
+      "status": "supported"
+    },
+    {
+      "name": "RedFormat",
+      "status": "supported"
+    },
+    {
+      "name": "RenderPass",
+      "status": "supported"
+    },
+    {
+      "name": "RenderTarget",
+      "status": "supported"
+    },
+    {
+      "name": "RepeatWrapping",
+      "status": "supported"
+    },
+    {
+      "name": "RingGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "RoomEnvironment",
+      "status": "supported"
+    },
+    {
+      "name": "RoundedBoxGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "SMAAPass",
+      "status": "supported"
+    },
+    {
+      "name": "SRGBColorSpace",
+      "status": "supported"
+    },
+    {
+      "name": "SRGBTransfer",
+      "status": "supported"
+    },
+    {
+      "name": "Scene",
+      "status": "supported"
+    },
+    {
+      "name": "ShaderChunk",
+      "status": "supported"
+    },
+    {
+      "name": "ShaderLib",
+      "status": "supported"
+    },
+    {
+      "name": "ShaderMaterial",
+      "status": "supported",
+      "caveat": "cannot declare uniform or varying names the built-in shader block already uses (tint, sun, fog, lights); onBeforeCompile hooks are limited to a fixed set of chunks"
+    },
+    {
+      "name": "ShaderPass",
+      "status": "supported"
+    },
+    {
+      "name": "Shape",
+      "status": "supported"
+    },
+    {
+      "name": "ShapeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Skeleton",
+      "status": "supported"
+    },
+    {
+      "name": "SkeletonHelper",
+      "status": "supported"
+    },
+    {
+      "name": "SkinnedMesh",
+      "status": "supported"
+    },
+    {
+      "name": "Sphere",
+      "status": "supported"
+    },
+    {
+      "name": "SphereGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Spherical",
+      "status": "supported"
+    },
+    {
+      "name": "SpotLight",
+      "status": "supported"
+    },
+    {
+      "name": "Sprite",
+      "status": "supported"
+    },
+    {
+      "name": "SpriteMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "StaticDrawUsage",
+      "status": "supported"
+    },
+    {
+      "name": "TSL",
+      "status": "supported"
+    },
+    {
+      "name": "TetrahedronGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Texture",
+      "status": "supported"
+    },
+    {
+      "name": "TextureLoader",
+      "status": "supported"
+    },
+    {
+      "name": "Timer",
+      "status": "supported"
+    },
+    {
+      "name": "TorusGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "TorusKnotGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "TransformControls",
+      "status": "supported"
+    },
+    {
+      "name": "Triangle",
+      "status": "supported"
+    },
+    {
+      "name": "TubeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "UVMapping",
+      "status": "supported"
+    },
+    {
+      "name": "UniformsUtils",
+      "status": "supported"
+    },
+    {
+      "name": "UnrealBloomPass",
+      "status": "supported"
+    },
+    {
+      "name": "UnsignedByteType",
+      "status": "supported"
+    },
+    {
+      "name": "UnsignedInt101111Type",
+      "status": "supported"
+    },
+    {
+      "name": "UnsignedIntType",
+      "status": "supported"
+    },
+    {
+      "name": "Vector2",
+      "status": "supported"
+    },
+    {
+      "name": "Vector3",
+      "status": "supported"
+    },
+    {
+      "name": "Vector4",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLCoordinateSystem",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLCubeRenderTarget",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLRenderTarget",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLRenderer",
+      "status": "supported"
+    },
+    {
+      "name": "WebGPURenderer",
+      "status": "supported",
+      "caveat": "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session"
+    },
+    {
+      "name": "clone",
+      "status": "supported"
+    },
+    {
+      "name": "mergeGeometries",
+      "status": "supported"
+    },
+    {
+      "name": "mergeVertices",
+      "status": "supported"
+    },
+    {
+      "name": "radiance",
+      "status": "supported"
+    },
+    {
+      "name": "radiancePars",
+      "status": "supported"
+    }
+  ],
+  "tsl": [
+    "Node",
+    "TBNViewMatrix",
+    "abs",
+    "acos",
+    "add",
+    "and",
+    "asin",
+    "atan",
+    "atan2",
+    "attribute",
+    "bitAnd",
+    "bitOr",
+    "bitXor",
+    "bool",
+    "buffer",
+    "bumpMap",
+    "cameraPosition",
+    "cameraViewMatrix",
+    "ceil",
+    "clamp",
+    "color",
+    "compileNodes",
+    "cos",
+    "cosh",
+    "cross",
+    "dFdx",
+    "dFdy",
+    "degrees",
+    "directionToFaceDirection",
+    "distance",
+    "div",
+    "dot",
+    "equal",
+    "exp",
+    "exp2",
+    "faceForward",
+    "faceforward",
+    "float",
+    "floatBitsToUint",
+    "floor",
+    "fract",
+    "fwidth",
+    "greaterThan",
+    "greaterThanEqual",
+    "int",
+    "inverseSqrt",
+    "inversesqrt",
+    "length",
+    "lessThan",
+    "lessThanEqual",
+    "log",
+    "log2",
+    "max",
+    "min",
+    "mix",
+    "mod",
+    "modelWorldMatrix",
+    "modelWorldMatrixInverse",
+    "mul",
+    "mx_cell_noise_float",
+    "mx_fractal_noise_float",
+    "mx_noise_float",
+    "mx_noise_vec3",
+    "mx_worley_noise_vec2",
+    "negate",
+    "negateOnBackSide",
+    "nodeObject",
+    "normalLocal",
+    "normalView",
+    "normalViewGeometry",
+    "normalWorld",
+    "normalize",
+    "not",
+    "notEqual",
+    "oneMinus",
+    "or",
+    "positionLocal",
+    "positionView",
+    "positionViewDirection",
+    "positionWorld",
+    "pow",
+    "pow2",
+    "pow3",
+    "pow4",
+    "radians",
+    "reciprocal",
+    "reflect",
+    "refract",
+    "remap",
+    "remapClamp",
+    "round",
+    "sRGBTransferEOTF",
+    "saturate",
+    "select",
+    "shiftLeft",
+    "shiftRight",
+    "sign",
+    "sin",
+    "sinh",
+    "smoothstep",
+    "sqrt",
+    "step",
+    "sub",
+    "tan",
+    "tangentView",
+    "tangentWorld",
+    "tanh",
+    "texture",
+    "time",
+    "transformNormalToView",
+    "trunc",
+    "uint",
+    "uniform",
+    "uv",
+    "vec2",
+    "vec3",
+    "vec4"
+  ],
+  "addons": [
+    {
+      "path": "controls/OrbitControls",
+      "status": "supported",
+      "exportName": "OrbitControls"
+    },
+    {
+      "path": "loaders/GLTFLoader",
+      "status": "supported",
+      "exportName": "GLTFLoader"
+    },
+    {
+      "path": "loaders/DRACOLoader",
+      "status": "supported",
+      "exportName": "DRACOLoader"
+    },
+    {
+      "path": "postprocessing/EffectComposer",
+      "status": "supported",
+      "exportName": "EffectComposer"
+    },
+    {
+      "path": "postprocessing/RenderPass",
+      "status": "supported",
+      "exportName": "RenderPass"
+    },
+    {
+      "path": "postprocessing/ShaderPass",
+      "status": "supported",
+      "exportName": "ShaderPass"
+    },
+    {
+      "path": "postprocessing/OutputPass",
+      "status": "supported",
+      "exportName": "OutputPass"
+    },
+    {
+      "path": "postprocessing/UnrealBloomPass",
+      "status": "supported",
+      "exportName": "UnrealBloomPass"
+    },
+    {
+      "path": "postprocessing/SMAAPass",
+      "status": "supported",
+      "exportName": "SMAAPass"
+    },
+    {
+      "path": "postprocessing/BokehPass",
+      "status": "supported",
+      "exportName": "BokehPass"
+    },
+    {
+      "path": "shaders/FXAAShader",
+      "status": "supported",
+      "exportName": "FXAAShader"
+    },
+    {
+      "path": "environments/RoomEnvironment",
+      "status": "supported",
+      "exportName": "RoomEnvironment"
+    }
+  ],
+  "missingAddons": [
+    {
+      "path": "controls/TransformControls",
+      "status": "missing"
+    },
+    {
+      "path": "controls/DragControls",
+      "status": "missing"
+    },
+    {
+      "path": "controls/ArcballControls",
+      "status": "missing"
+    },
+    {
+      "path": "controls/FlyControls",
+      "status": "missing"
+    },
+    {
+      "path": "controls/FirstPersonControls",
+      "status": "missing"
+    },
+    {
+      "path": "controls/PointerLockControls",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/FBXLoader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/OBJLoader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/MTLLoader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/RGBELoader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/KTX2Loader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/SVGLoader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/TTFLoader",
+      "status": "missing"
+    },
+    {
+      "path": "loaders/FontLoader",
+      "status": "missing"
+    },
+    {
+      "path": "exporters/GLTFExporter",
+      "status": "missing"
+    },
+    {
+      "path": "renderers/CSS2DRenderer",
+      "status": "missing"
+    },
+    {
+      "path": "renderers/CSS3DRenderer",
+      "status": "missing"
+    },
+    {
+      "path": "postprocessing/SSAOPass",
+      "status": "missing"
+    },
+    {
+      "path": "postprocessing/SAOPass",
+      "status": "missing"
+    },
+    {
+      "path": "postprocessing/OutlinePass",
+      "status": "missing"
+    },
+    {
+      "path": "postprocessing/AfterimagePass",
+      "status": "missing"
+    },
+    {
+      "path": "lines/Line2",
+      "status": "missing"
+    },
+    {
+      "path": "lines/LineGeometry",
+      "status": "missing"
+    },
+    {
+      "path": "lines/LineMaterial",
+      "status": "missing"
+    },
+    {
+      "path": "geometries/TextGeometry",
+      "status": "missing"
+    },
+    {
+      "path": "helpers/VertexNormalsHelper",
+      "status": "missing"
+    },
+    {
+      "path": "math/MeshSurfaceSampler",
+      "status": "missing"
+    },
+    {
+      "path": "misc/GPUComputationRenderer",
+      "status": "missing"
+    },
+    {
+      "path": "webxr/VRButton",
+      "status": "missing"
+    },
+    {
+      "path": "webxr/ARButton",
+      "status": "missing"
+    },
+    {
+      "path": "webxr/XRControllerModelFactory",
+      "status": "missing"
+    }
+  ]
+}
