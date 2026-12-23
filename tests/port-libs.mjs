@@ -1,9 +1,9 @@
-// dist/addons/libs/stats.module.js and lil-gui.module.min.js must actually
-// work (not just exist) - many real projects import them alongside three.js,
-// and they're not 3cpp's to reimplement (see "vendorLibs" in
-// tools/port-notes.mjs), so the only thing to verify is that the real
-// vendored packages came through intact: Stats needs a live DOM (`document`),
-// so this drives a real headless Chrome page rather than a plain Node import.
+// dist/addons/libs/*.js must actually work (not just exist) - many real
+// projects import them alongside three.js, and they're not 3cpp's to
+// reimplement (see "vendorLibs" in tools/port-notes.mjs), so the only thing
+// to verify is that the real vendored packages came through intact. Stats
+// needs a live DOM (`document`), so this drives a real headless Chrome page
+// rather than a plain Node import.
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -16,7 +16,12 @@ import { fileURLToPath } from "node:url";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const libsDir = join(root, "dist/addons/libs");
 
-for (const name of ["stats.module.js", "lil-gui.module.min.js"]) {
+for (const name of [
+  "stats.module.js",
+  "lil-gui.module.min.js",
+  "tween.module.js",
+  "meshopt_decoder.module.js",
+]) {
   if (!existsSync(join(libsDir, name))) {
     console.error(`Build the libs first: npm run build:port (missing dist/addons/libs/${name})`);
     process.exit(1);
@@ -34,15 +39,24 @@ const server = createServer(async (req, res) => {
     return res.end(`
       import Stats from "/stats.module.js";
       import { GUI } from "/lil-gui.module.min.js";
+      import { Tween } from "/tween.module.js";
+      import { MeshoptDecoder } from "/meshopt_decoder.module.js";
       const stats = new Stats();
       document.body.append(stats.dom);
       const gui = new GUI();
       gui.add({ x: 1 }, "x");
+      const tweenTarget = { x: 0 };
+      const tween = new Tween(tweenTarget).to({ x: 100 }, 100).start();
+      tween.update(50);
+      await MeshoptDecoder.ready;
       window.__result = {
         statsDomIsElement: stats.dom instanceof HTMLElement,
         statsUpdateIsFunction: typeof stats.update === "function",
         guiDomIsElement: gui.domElement instanceof HTMLElement,
         controllerCount: gui.controllers.length,
+        tweenAdvanced: tweenTarget.x > 0 && tweenTarget.x < 100,
+        meshoptSupported: MeshoptDecoder.supported === true,
+        meshoptHasDecodeGltfBuffer: typeof MeshoptDecoder.decodeGltfBuffer === "function",
       };
     `);
   }
@@ -71,7 +85,10 @@ try {
   assert.equal(result.statsUpdateIsFunction, true, "Stats#update should be a function");
   assert.equal(result.guiDomIsElement, true, "GUI#domElement should be a real DOM element");
   assert.equal(result.controllerCount, 1, "GUI#add should register a controller");
-  console.log("stats.js/lil-gui vendored libs work in a real browser");
+  assert.equal(result.tweenAdvanced, true, "Tween#update should advance the tweened value");
+  assert.equal(result.meshoptSupported, true, "MeshoptDecoder.supported should be true");
+  assert.equal(result.meshoptHasDecodeGltfBuffer, true, "MeshoptDecoder.decodeGltfBuffer should be a function");
+  console.log("stats.js/lil-gui/tween.js/meshoptimizer vendored libs work in a real browser");
 } finally {
   await browser?.close();
   server.close();

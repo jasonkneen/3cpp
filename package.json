@@ -15,9 +15,18 @@
     "./examples/jsm/*": "./dist/addons/*.js",
     "./core": "./src/renderer.js",
     "./treegen": "./src/treegen.js",
-    "./tools/port-vite.mjs": "./tools/port-vite.mjs",
-    "./tools/port-esbuild.mjs": "./tools/port-esbuild.mjs",
-    "./tools/port-webpack.mjs": "./tools/port-webpack.mjs",
+    "./tools/port-vite.mjs": {
+      "types": "./tools/port-vite.d.mts",
+      "default": "./tools/port-vite.mjs"
+    },
+    "./tools/port-esbuild.mjs": {
+      "types": "./tools/port-esbuild.d.mts",
+      "default": "./tools/port-esbuild.mjs"
+    },
+    "./tools/port-webpack.mjs": {
+      "types": "./tools/port-webpack.d.mts",
+      "default": "./tools/port-webpack.mjs"
+    },
     "./tools/port-importmap.mjs": "./tools/port-importmap.mjs",
     "./tools/port-check.mjs": "./tools/port-check.mjs",
     "./tools/port-notes.mjs": "./tools/port-notes.mjs",
@@ -49,9 +58,11 @@
     "typescript": "^5.7.0"
   },
   "devDependencies": {
+    "@tweenjs/tween.js": "^25.0.0",
     "earcut": "^3.2.5",
     "esbuild": "0.28.2",
     "lil-gui": "^0.21.0",
+    "meshoptimizer": "^1.3.0",
     "playwright-core": "1.66.0",
     "stats.js": "^0.17.0"
   },
@@ -72,12 +83,17 @@
     "dist/naga.LICENSE",
     "dist/stats.js.LICENSE",
     "dist/lil-gui.LICENSE",
+    "dist/tween.js.LICENSE",
+    "dist/meshoptimizer.LICENSE",
     "src",
     "tools/port-cli.mjs",
     "tools/port-check.mjs",
     "tools/port-vite.mjs",
+    "tools/port-vite.d.mts",
     "tools/port-esbuild.mjs",
+    "tools/port-esbuild.d.mts",
     "tools/port-webpack.mjs",
+    "tools/port-webpack.d.mts",
     "tools/port-importmap.mjs",
     "tools/port-notes.mjs",
     "tools/port-support-table.json",
