@@ -248,6 +248,14 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "CubeTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CubeTextureLoader",
+      "status": "supported"
+    },
+    {
       "name": "CubicBezierCurve",
       "status": "supported"
     },
@@ -311,6 +319,10 @@
     },
     {
       "name": "DataTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DataTextureLoader",
       "status": "supported"
     },
     {
@@ -395,6 +407,11 @@
     {
       "name": "DynamicReadUsage",
       "status": "supported"
+    },
+    {
+      "name": "EXRLoader",
+      "status": "supported",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
     },
     {
       "name": "EdgesGeometry",
@@ -487,6 +504,10 @@
       "status": "supported"
     },
     {
+      "name": "FramebufferTexture",
+      "status": "supported"
+    },
+    {
       "name": "FrontSide",
       "status": "supported"
     },
@@ -552,6 +573,10 @@
     },
     {
       "name": "Group",
+      "status": "supported"
+    },
+    {
+      "name": "HDRLoader",
       "status": "supported"
     },
     {
@@ -795,10 +820,6 @@
     },
     {
       "name": "Loader",
-      "status": "supported"
-    },
-    {
-      "name": "LoaderUtils",
       "status": "supported"
     },
     {
@@ -1315,6 +1336,10 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "RGBELoader",
+      "status": "supported"
+    },
+    {
       "name": "RGBFormat",
       "status": "supported"
     },
@@ -1763,6 +1788,10 @@
       "status": "supported"
     },
     {
+      "name": "VideoTexture",
+      "status": "supported"
+    },
+    {
       "name": "WebGLCoordinateSystem",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1848,6 +1877,10 @@
     },
     {
       "name": "setCompat",
+      "status": "supported"
+    },
+    {
+      "name": "toCreasedNormals",
       "status": "supported"
     }
   ],
@@ -2032,6 +2065,22 @@
       "exportName": "DRACOLoader"
     },
     {
+      "path": "loaders/HDRLoader",
+      "status": "supported",
+      "exportName": "HDRLoader"
+    },
+    {
+      "path": "loaders/RGBELoader",
+      "status": "supported",
+      "exportName": "RGBELoader"
+    },
+    {
+      "path": "loaders/EXRLoader",
+      "status": "supported",
+      "exportName": "EXRLoader",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
+    },
+    {
       "path": "postprocessing/EffectComposer",
       "status": "supported",
       "exportName": "EffectComposer"
@@ -2112,10 +2161,6 @@
     },
     {
       "path": "loaders/MTLLoader",
-      "status": "missing"
-    },
-    {
-      "path": "loaders/RGBELoader",
       "status": "missing"
     },
     {
