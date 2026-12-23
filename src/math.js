@@ -13,8 +13,26 @@ export const MathUtils = {
   clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
   degToRad: (x) => (x * Math.PI) / 180,
   radToDeg: (x) => (x * 180) / Math.PI,
+  // The native apps have no crypto object, so this makes do without one.
+  generateUUID: () =>
+    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const n = Math.floor(Math.random() * 16);
+      return (c === "x" ? n : (n & 3) | 8).toString(16);
+    }),
 };
 export class Vector2 {
+  isVector2 = true;
+  distanceToSquared(v) {
+    const dx = this.x - v.x,
+      dy = this.y - v.y;
+    return dx * dx + dy * dy;
+  }
+  distanceTo(v) {
+    return Math.sqrt(this.distanceToSquared(v));
+  }
+  subVectors(a, b) {
+    return this.set(a.x - b.x, a.y - b.y);
+  }
   clampLength(min, max) {
     const length = this.length();
     return this.multiplyScalar(
