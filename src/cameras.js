@@ -1,49 +1,6 @@
-// Camera kinds beyond the two basic projections: a camera that renders a
-// cube map of its surroundings, a stereo pair, and an array of sub-cameras
-// each drawn into its own viewport.
-import { Object3D, PerspectiveCamera, Matrix4 } from "./core.js";
-import { WebGLCubeRenderTarget } from "./resources.js";
-
-// Six 90-degree cameras facing the cube's axes, rendered into one cube
-// render target by `update(renderer, scene)` — plain orchestration over the
-// renderer's own setRenderTarget/render, no engine hook needed.
-export class CubeCamera extends Object3D {
-  type = "CubeCamera";
-  constructor(
-    near = 0.1,
-    far = 10,
-    renderTarget = new WebGLCubeRenderTarget(256),
-  ) {
-    super();
-    this.renderTarget = renderTarget;
-    const makeFace = (up, lookAt) => {
-      const camera = new PerspectiveCamera(90, 1, near, far);
-      camera.up.set(...up);
-      camera.lookAt(...lookAt);
-      this.add(camera);
-      return camera;
-    };
-    this.cameras = [
-      makeFace([0, -1, 0], [1, 0, 0]),
-      makeFace([0, -1, 0], [-1, 0, 0]),
-      makeFace([0, 0, 1], [0, 1, 0]),
-      makeFace([0, 0, -1], [0, -1, 0]),
-      makeFace([0, -1, 0], [0, 0, 1]),
-      makeFace([0, -1, 0], [0, 0, -1]),
-    ];
-  }
-  update(renderer, scene) {
-    if (!this.parent) this.updateMatrixWorld();
-    const { renderTarget, cameras } = this,
-      previous = renderer.getRenderTarget(),
-      previousFace = renderer.getActiveCubeFace();
-    for (let face = 0; face < 6; face++) {
-      renderer.setRenderTarget(renderTarget, face);
-      renderer.render(scene, cameras[face]);
-    }
-    renderer.setRenderTarget(previous, previousFace);
-  }
-}
+// Camera kinds beyond the two basic projections: a stereo pair, and an array
+// of sub-cameras each drawn into its own viewport.
+import { PerspectiveCamera, Matrix4 } from "./core.js";
 
 // A left/right PerspectiveCamera pair, updated from one shared camera: the
 // field VR/anaglyph rendering reads to draw each eye.

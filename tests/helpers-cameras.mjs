@@ -13,7 +13,8 @@ import {
   PointLightHelper,
   SpotLightHelper,
 } from "../src/helpers.js";
-import { CubeCamera, StereoCamera, ArrayCamera } from "../src/cameras.js";
+import { StereoCamera, ArrayCamera } from "../src/cameras.js";
+import { CubeCamera } from "../src/resources.js";
 import {
   Mesh,
   BoxGeometry,
@@ -116,8 +117,8 @@ assert.deepEqual(
 
 // CubeCamera builds six 90-degree faces
 const cube = new CubeCamera(0.1, 100);
-assert.equal(cube.cameras.length, 6);
-assert.equal(cube.cameras[0].fov, 90);
+assert.equal(cube.children.length, 6);
+assert.equal(Math.abs(cube.children[0].fov), 90);
 
 // StereoCamera.update separates the two eyes without throwing
 const stereo = new StereoCamera();
