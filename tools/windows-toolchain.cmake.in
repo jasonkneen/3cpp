@@ -1,10 +1,13 @@
 # CMake toolchain for cross-compiling to Windows with llvm-mingw.
 # Usage: cmake -DCMAKE_TOOLCHAIN_FILE=tools/windows-toolchain.cmake.in -DWINDOWS_ARCH=x86_64|aarch64 ...
 # WINDOWS_TOOLCHAIN_BIN must point at the llvm-mingw bin/ directory (see tools/windows.sh).
-# Read from the environment too: a -D cache var set on the top-level cmake
-# command line is not forwarded into the try_compile() sub-builds CMake runs
-# to probe the compiler, so this file re-executes there without it; the
-# environment does carry across, so either way of setting it works.
+# A -D cache var set on the top-level cmake command line is not forwarded
+# into the try_compile() sub-builds CMake runs to probe the compiler by
+# default, so this file would re-execute there without it; listing both vars
+# in CMAKE_TRY_COMPILE_PLATFORM_VARIABLES is the documented way to forward
+# them. The environment is read too, as a second way of setting them that
+# needs no such forwarding (and reaches try_compile() either way).
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES WINDOWS_ARCH WINDOWS_TOOLCHAIN_BIN)
 if(DEFINED WINDOWS_ARCH)
   set(WINDOWS_ARCH_ ${WINDOWS_ARCH})
 elseif(DEFINED ENV{WINDOWS_ARCH})
