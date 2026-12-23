@@ -21,7 +21,15 @@ try {
     );
     return { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall };
   };
-  const [webgl, webgpu, mac] = await Promise.all([
+  // A/B: the engine chain against the pure-JS loop it replaces, pixel for
+  // pixel, across every real tone-mapping mode and Bloom+FXAA together.
+  // Metal has no engine chain yet (see passes.hpp's own commit history), so
+  // both sides would be identical there for the wrong reason; skip it.
+  const compareAB = async (backend) => ({
+    modes: await inPage(browser, server, failures, "framebuffer-scenes", "compareOutputModes", backend),
+    bloomFXAA: await inPage(browser, server, failures, "framebuffer-scenes", "compareBloomFXAA", backend),
+  });
+  const [webgl, webgpu, mac, abWebgl, abWebgpu] = await Promise.all([
     run("WebGLRenderer"),
     run("WebGPURenderer"),
     onMac(
@@ -35,6 +43,8 @@ import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tes
   report(out);
 })();`,
     ),
+    compareAB("WebGLRenderer"),
+    compareAB("WebGPURenderer"),
   ]);
   for (const [label, got] of [
     ["WebGL", webgl],
@@ -71,6 +81,20 @@ import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tes
       got.fxaa.slice(0, 3),
       [128, 64, 32],
       label + " FXAA on a flat field: " + got.fxaa,
+    );
+  }
+  for (const [label, ab, tolerance] of [
+    ["WebGL", abWebgl, 0],
+    ["WebGPU", abWebgpu, 1],
+  ]) {
+    for (const [key, diff] of Object.entries(ab.modes))
+      assert.ok(
+        diff <= tolerance,
+        label + " output mode/srgb " + key + " engine vs JS pixel diff: " + diff,
+      );
+    assert.ok(
+      ab.bloomFXAA <= tolerance,
+      label + " Bloom+FXAA+Output engine vs JS pixel diff: " + ab.bloomFXAA,
     );
   }
 } finally {

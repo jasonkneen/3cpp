@@ -402,3 +402,99 @@ export async function fxaa(T, backend) {
   r.dispose();
   return out;
 }
+
+// A hard diagonal split with HDR values above 1 on one side: a Custom pass
+// (no isOutputPass/isFXAAPass/UnrealBloomPass marker), so it always runs as
+// JS regardless of whether the engine chain is in use, and so seeds exactly
+// the same input for both sides of compareChain's A/B comparison below.
+function diagonalSource(T) {
+  return new T.ShaderPass({
+    uniforms: {},
+    vertexShader:
+      "varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position,1.);}",
+    fragmentShader: `
+varying vec2 vUv;
+void main(){
+  float hi = step(vUv.x, vUv.y);
+  vec3 bright = vec3(2.5, 1.8, 0.3);
+  vec3 dark = vec3(0.05, 0.02, 0.9);
+  gl_FragColor = vec4(mix(dark, bright, hi), 1.0);
+}`,
+  });
+}
+// Renders a whole batch of chains twice at 8x8 - once through the engine,
+// once with backend.composePasses removed so EffectComposer falls back to
+// its pre-existing pure-JS loop for every pass - and returns each config's
+// largest per-channel difference across every pixel. Proves the engine path
+// actually matches the JS path it replaces, not just that it runs. One
+// renderer (so one WebGL context) per side, reused across every config: a
+// browser caps how many contexts it keeps alive even once each is disposed,
+// and compareOutputModes alone has 14 configs.
+async function compareChains(T, backend, configs) {
+  async function run(useEngine) {
+    const r = new T[backend]();
+    await r.init?.();
+    r.setSize(8, 8);
+    if (!useEngine) r.backend.composePasses = undefined;
+    const { pixel } = reader(r);
+    const out = {};
+    for (const { key, addPasses } of configs) {
+      const composer = new T.EffectComposer(r);
+      composer.addPass(diagonalSource(T));
+      addPasses(T, composer);
+      composer.render();
+      const rows = [];
+      for (let y = 0; y < 8; y++)
+        for (let x = 0; x < 8; x++) rows.push(await pixel(x, y));
+      out[key] = rows;
+      composer.dispose();
+    }
+    r.dispose();
+    return out;
+  }
+  const withEngine = await run(true);
+  const withoutEngine = await run(false);
+  const diffs = {};
+  for (const { key } of configs) {
+    let maxDiff = 0;
+    for (let i = 0; i < withEngine[key].length; i++)
+      for (let c = 0; c < withEngine[key][i].length; c++)
+        maxDiff = Math.max(
+          maxDiff,
+          Math.abs(withEngine[key][i][c] - withoutEngine[key][i][c]),
+        );
+    diffs[key] = maxDiff;
+  }
+  return diffs;
+}
+// Output's own six real tone-mapping modes, srgb on and off: the engine
+// path and the JS path it replaces must land on the same pixels for every
+// one of them, not just the one mode framebuffer()'s other checks exercise.
+export async function compareOutputModes(T, backend) {
+  const configs = [];
+  for (let mode = 0; mode <= 6; mode++)
+    for (const srgb of [true, false])
+      configs.push({
+        key: `${mode}/${srgb}`,
+        addPasses: (T, composer) => {
+          composer.renderer.toneMapping = mode;
+          composer.renderer.outputColorSpace = srgb ? "srgb" : "srgb-linear";
+          composer.addPass(new T.OutputPass());
+        },
+      });
+  return compareChains(T, backend, configs);
+}
+// Bloom and FXAA together, feeding an OutputPass, same A/B comparison.
+export async function compareBloomFXAA(T, backend) {
+  const diffs = await compareChains(T, backend, [
+    {
+      key: "bloomFXAA",
+      addPasses: (T, composer) => {
+        composer.addPass(new T.UnrealBloomPass(new T.Vector2(8, 8), 1, 0.5, 0.8));
+        composer.addPass(new T.FXAAPass());
+        composer.addPass(new T.OutputPass());
+      },
+    },
+  ]);
+  return diffs.bloomFXAA;
+}
