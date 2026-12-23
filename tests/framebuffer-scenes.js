@@ -422,6 +422,27 @@ void main(){
 }`,
   });
 }
+// A Custom pass that actually reads tDiffuse and rotates its channels
+// (r,g,b -> g,b,r), so running it after an engine segment only matches
+// running it without one if what the engine wrote is actually what gets
+// read back - diagonalSource on its own writes the same fixed image
+// whatever came before it, which would make a comparison using only that
+// pass pass even if a buffer got dropped or an engine segment's output
+// went somewhere else entirely.
+function channelRotateSource(T) {
+  return new T.ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader:
+      "varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position,1.);}",
+    fragmentShader: `
+uniform sampler2D tDiffuse;
+varying vec2 vUv;
+void main(){
+  vec4 c = texture2D(tDiffuse, vUv);
+  gl_FragColor = vec4(c.g, c.b, c.r, c.a);
+}`,
+  });
+}
 // Renders a whole batch of chains twice at n x n - once through the engine,
 // once with backend.composePasses removed so EffectComposer falls back to
 // its pre-existing pure-JS loop for every pass - and returns each config's
@@ -436,6 +457,11 @@ async function compareChains(T, backend, configs, n = 8) {
     await r.init?.();
     r.setSize(n, n);
     if (!useEngine) r.backend.composePasses = undefined;
+    // Exposure is never A/B'd otherwise: the default of 1 makes None and
+    // Linear tone mapping identical once written to an SDR target (see
+    // effectsChangePixels), so compareOutputModes's mode comparisons would
+    // never actually exercise exposure's own multiply on either side.
+    r.toneMappingExposure = 2;
     const { pixel } = reader(r);
     const out = {};
     for (const { key, addPasses } of configs) {
@@ -496,9 +522,7 @@ export async function compareBloomFXAA(T, backend) {
         key: "bloomFXAA",
         addPasses: (T, composer) => {
           composer.addPass(new T.UnrealBloomPass(new T.Vector2(32, 32), 1, 0.5, 0.8));
-          const fxaa = new T.FXAAPass();
-          fxaa.setSize(32, 32);
-          composer.addPass(fxaa);
+          composer.addPass(new T.FXAAPass());
           composer.addPass(new T.OutputPass());
         },
       },
@@ -520,11 +544,9 @@ export async function compareInterleaved(T, backend) {
         key: "interleaved",
         addPasses: (T, composer) => {
           composer.addPass(new T.UnrealBloomPass(new T.Vector2(32, 32), 1, 0.5, 0.8));
-          composer.addPass(diagonalSource(T));
-          const fxaa = new T.FXAAPass();
-          fxaa.setSize(32, 32);
-          composer.addPass(fxaa);
-          composer.addPass(diagonalSource(T));
+          composer.addPass(channelRotateSource(T));
+          composer.addPass(new T.FXAAPass());
+          composer.addPass(channelRotateSource(T));
           composer.addPass(new T.OutputPass());
         },
       },
@@ -572,9 +594,7 @@ export async function effectsChangePixels(T, backend) {
   }
   const base = await render((T, composer) => composer.addPass(new T.OutputPass()));
   const withFXAA = await render((T, composer) => {
-    const fxaa = new T.FXAAPass();
-    fxaa.setSize(32, 32);
-    composer.addPass(fxaa);
+    composer.addPass(new T.FXAAPass());
     composer.addPass(new T.OutputPass());
   });
   const withBloom = await render((T, composer) => {
@@ -601,12 +621,17 @@ export async function effectsChangePixels(T, backend) {
 }
 // passes.hpp caches its quad mesh and programs keyed by context id, because
 // its own GL/WebGPU objects are only as current as the context that made
-// them: if a disposed renderer's context id is ever handed to a new one,
-// the new renderer must not be able to find the old entry still marked
-// "ready" and skip setting its own copies up. Disposes one renderer and
-// makes a fresh one of the same kind right after, in the same page, so an
-// id really can recur if the browser is willing to reuse it, and checks the
-// new one still renders a built-in chain correctly either way.
+// them. cpp/web.cpp, webgpu.cpp and metal.hpp all hand out ids from a
+// counter that only ever grows (webgpu.cpp/metal.hpp's own ++serial;
+// web.cpp's emscripten_webgl_create_context never reuses a destroyed
+// handle's number either), so an id can never actually recur - the keying
+// turned out to matter for a different reason (two renderers alive at
+// once, proven by the context=0 regression test), not this one. Still
+// disposes one renderer and makes a fresh one of the same kind right after,
+// in the same page, and checks the second renders a built-in chain exactly
+// as correctly as a first one ever would - a weaker but real sanity check
+// that nothing about dispose() leaves the engine side confused for whoever
+// gets the next (new, not reused) id.
 export async function disposeThenRecreate(T, backend) {
   async function once() {
     const r = new T[backend]();

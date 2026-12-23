@@ -23,37 +23,44 @@ try {
   };
   // A/B: the engine chain against the pure-JS loop it replaces, pixel for
   // pixel, across every real tone-mapping mode, Bloom+FXAA together, and an
-  // interleaved chain with a scene's own pass after an engine segment.
-  // Skipped on Metal: this toggles backend.composePasses away to force the
-  // JS loop, which inPage's browser automation can't do inside onMac's
-  // separate native-app script, and metal.hpp's BIND list now carries the
-  // engine chain there too (see cpp/metal.hpp), so there's no shortcut left
-  // to assume both sides would trivially match for the wrong reason either.
-  const compareAB = async (backend) => ({
-    modes: await inPage(browser, server, failures, "framebuffer-scenes", "compareOutputModes", backend),
-    bloomFXAA: await inPage(browser, server, failures, "framebuffer-scenes", "compareBloomFXAA", backend),
-    interleaved: await inPage(browser, server, failures, "framebuffer-scenes", "compareInterleaved", backend),
-    effects: await inPage(browser, server, failures, "framebuffer-scenes", "effectsChangePixels", backend),
-    disposeThenRecreate: await inPage(
-      browser,
-      server,
-      failures,
-      "framebuffer-scenes",
-      "disposeThenRecreate",
-      backend,
-    ),
-  });
+  // interleaved chain with a scene's own pass after an engine segment. Each
+  // of these is a plain (T, backend) function, same as oneCall - nothing
+  // about them needs inPage's browser automation, so they run equally well
+  // bundled into onMac's native-app script as a browser page's.
+  const abNames = {
+    compareOutputModes: "modes",
+    compareBloomFXAA: "bloomFXAA",
+    compareInterleaved: "interleaved",
+    effectsChangePixels: "effects",
+    disposeThenRecreate: "disposeThenRecreate",
+  };
+  const compareAB = async (backend) => {
+    const out = {};
+    for (const [name, key] of Object.entries(abNames))
+      out[key] = await inPage(browser, server, failures, "framebuffer-scenes", name, backend);
+    return out;
+  };
+  const names = {
+    targets: "targets",
+    edges: "edges",
+    oneCall: "oneCall",
+    fxaa: "fxaa",
+    renderOutputCall: "renderOutputCall",
+    zeroCall: "zeroCall",
+    ...abNames,
+  };
   const [webgl, webgpu, mac, abWebgl, abWebgpu] = await Promise.all([
     run("WebGLRenderer"),
     run("WebGPURenderer"),
     onMac(
       "framebuffer",
       `import * as T from "three";
-import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tests/framebuffer-scenes.js";
+import { ${Object.keys(names).join(", ")} } from "./tests/framebuffer-scenes.js";
 (async () => {
+  const fns = { ${Object.keys(names).join(", ")} };
   const out = {};
-  for (const [name, run] of Object.entries({ targets, edges, oneCall, fxaa, renderOutputCall, zeroCall }))
-    out[name] = await run(T, "WebGLRenderer").catch((e) => String(e) + "\\n" + e.stack);
+  for (const [name, key] of Object.entries(${JSON.stringify(names)}))
+    out[key] = await fns[name](T, "WebGLRenderer").catch((e) => String(e) + "\\n" + e.stack);
   report(out);
 })();`,
     ),
@@ -100,7 +107,9 @@ import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tes
   for (const [label, ab, tolerance] of [
     ["WebGL", abWebgl, 0],
     ["WebGPU", abWebgpu, 1],
+    ["Metal", mac, 0],
   ]) {
+    if (!ab) continue;
     for (const [key, diff] of Object.entries(ab.modes))
       assert.ok(
         diff <= tolerance,
@@ -116,13 +125,12 @@ import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tes
     );
     for (const [key, changed] of Object.entries(ab.effects))
       assert.ok(changed, label + " " + key + " had no visible effect at all");
-    assert.deepEqual(
-      ab.disposeThenRecreate.first,
-      ab.disposeThenRecreate.second,
-      label +
-        " dispose-then-recreate: " +
-        JSON.stringify(ab.disposeThenRecreate),
-    );
+    for (const [which, out] of Object.entries(ab.disposeThenRecreate))
+      assert.deepEqual(
+        out.slice(0, 3),
+        [128, 64, 32],
+        label + " dispose-then-recreate (" + which + "): " + out,
+      );
   }
 } finally {
   await browser?.close();
