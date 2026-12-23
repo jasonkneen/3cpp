@@ -181,7 +181,22 @@ API int activate(int id) {
     return 0;
   current = &it->second;
   forget();
-  return emscripten_webgl_make_context_current(id) == EMSCRIPTEN_RESULT_SUCCESS;
+  if (!(emscripten_webgl_make_context_current(id) == EMSCRIPTEN_RESULT_SUCCESS))
+    return 0;
+  // GL_UNIFORM_BUFFER's indexed binding points 0 (Draw) and 1 (lights) are
+  // global state, not part of a context - a real browser's separate context
+  // per canvas, and this project's own separate EGL context per headless
+  // canvas, both isolate it anyway, but the one real context every canvas
+  // shares on the windowed desktop path does not: create() bound these once
+  // per canvas, so a second canvas's own create() silently stole both
+  // points from the first, and nothing gave them back on activate. Redoing
+  // it here is a no-op everywhere that already isolates it, and correct
+  // where it doesn't; current->ubo/lights are still 0 the first time this
+  // runs, from inside create() itself, which binds the real ones right
+  // after.
+  glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
+  glBindBufferBase(GL_UNIFORM_BUFFER, 1, current->lights);
+  return 1;
 }
 API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
   EmscriptenWebGLContextAttributes attrs;
