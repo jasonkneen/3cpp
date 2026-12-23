@@ -135,6 +135,26 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       if (!wasm._filterProbe(src, dst, size, levels))
         throw Error("Probe filtering failed");
     },
+    // cpp/environment.hpp's GPU atlas filter for an equirectangular source,
+    // drawn through this same engine instance (run() marshals the info out).
+    // atlas/scratch need both their frame id (to draw into) and their
+    // texture/color id (to sample from) - two different id spaces here.
+    radianceFilter(
+      src,
+      atlasFrame,
+      atlasColor,
+      scratchFrame,
+      scratchColor,
+      cube,
+      info,
+    ) {
+      use();
+      return run(
+        "radianceFilter",
+        [src, atlasFrame, atlasColor, scratchFrame, scratchColor, cube, info],
+        1,
+      );
+    },
     shadow(key, shadow, texture, world) {
       if (texture == null) return;
       const { p, u32 } = next();
