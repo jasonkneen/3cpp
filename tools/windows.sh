@@ -8,7 +8,12 @@
 #   curl -L -o llvm-mingw.tar.xz <macos-universal or linux-*.tar.xz from
 #     https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215>
 #   echo "<sha256 from the release's asset digest>  llvm-mingw.tar.xz" | shasum -a 256 -c -
-#   tar xJf llvm-mingw.tar.xz && mv llvm-mingw-* mac   # or linux-aarch64, etc.
+#   tar xJf llvm-mingw.tar.xz && mv llvm-mingw-* <name>  # any name under win-toolchain/
+#
+# Prefer the Spark for this (nearly idle; the Mac can be heavily loaded by
+# other agents) -- set WINDOWS_TOOLCHAIN_BIN to point straight at its bin/
+# dir there, e.g. WINDOWS_TOOLCHAIN_BIN=~/3cpp-port/windows/toolchain/bin.
+# Otherwise this looks for the first bin/ it finds under .local/win-toolchain.
 #
 # Pinned so far (all cross-built and checksum- or commit-verified, x64 and
 # arm64, in .local/deps -- not committed, rebuild with this script):
@@ -30,20 +35,23 @@ set -e
 ARCH="${1:-x86_64}"
 shift || true
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TCBIN="$ROOT/.local/win-toolchain/mac/bin"
-if [ ! -x "$TCBIN/${ARCH}-w64-mingw32-clang" ]; then
-  echo "llvm-mingw not found at $TCBIN for $ARCH; see the header of this script" >&2
+if [ -n "$WINDOWS_TOOLCHAIN_BIN" ]; then
+  TCBIN="$WINDOWS_TOOLCHAIN_BIN"
+else
+  TCBIN="$(dirname "$(find "$ROOT/.local/win-toolchain" -maxdepth 2 -type d -name bin 2>/dev/null | head -1)")/bin" 2>/dev/null
+fi
+if [ -z "$TCBIN" ] || [ ! -x "$TCBIN/${ARCH}-w64-mingw32-clang" ]; then
+  echo "llvm-mingw not found for $ARCH; see the header of this script (or set WINDOWS_TOOLCHAIN_BIN)" >&2
   exit 1
 fi
 export PATH="$TCBIN:$PATH"
 echo "compiler: $("${ARCH}-w64-mingw32-clang++" --version | head -1)"
 
-# Zero-warning probe build of the shared headers alone (-Wall -Wextra), and,
-# when the hash probe is present, run it under Wine+box64 (see windows/ in
-# scratch for how that was set up) to prove outputs are bit-identical.
-PROBE="/private/tmp/claude-501/s/058609436265/scratchpad/probe/pure.cpp"
-if [ -f "$PROBE" ]; then
-  "${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
-    -I "$ROOT/cpp" -O2 -static -o /tmp/pure-windows-"$ARCH".exe "$PROBE"
-  echo "built /tmp/pure-windows-$ARCH.exe"
-fi
+# Zero-warning probe build of the shared headers alone (-Wall -Wextra),
+# statically linked so it needs no libc++.dll/libunwind.dll from Wine. Run it
+# under Wine+box64 (see the report on engine/windows for how that was set up,
+# no root or system packages) against tools/windows-ci/outlines.txt: expect
+# "1 cases, hash 75d2128f968d93b4".
+"${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
+  -I "$ROOT/cpp" -O2 -static -o /tmp/windows-ci-probe-"$ARCH".exe "$ROOT/tools/windows-ci/probe.cpp"
+echo "built /tmp/windows-ci-probe-$ARCH.exe"
