@@ -19,7 +19,9 @@ Object.defineProperties(Vector2.prototype, {
   height: { get() { return this.y; }, set(v) { this.y = v; } },
 });
 Object.assign(Vector2.prototype, {
-  isVector2: true,
+  // isVector2, subVectors, distanceTo and distanceToSquared now live on the
+  // Vector2 class itself (added by parts in cpp-engine); don't redefine
+  // them here, or this silently shadows them again.
   setX(x) { this.x = x; return this; },
   setY(y) { this.y = y; return this; },
   setComponent(i, v) {
@@ -34,7 +36,6 @@ Object.assign(Vector2.prototype, {
   addScalar(s) { return this.set(this.x + s, this.y + s); },
   addVectors(a, b) { return this.set(a.x + b.x, a.y + b.y); },
   subScalar(s) { return this.set(this.x - s, this.y - s); },
-  subVectors(a, b) { return this.set(a.x - b.x, a.y - b.y); },
   multiply(v) { return this.set(this.x * v.x, this.y * v.y); },
   divide(v) { return this.set(this.x / v.x, this.y / v.y); },
   min(v) { return this.set(Math.min(this.x, v.x), Math.min(this.y, v.y)); },
@@ -65,11 +66,6 @@ Object.assign(Vector2.prototype, {
     const denom = Math.sqrt(this.lengthSq() * v.lengthSq());
     if (denom === 0) return Math.PI / 2;
     return Math.acos(clamp(this.dot(v) / denom, -1, 1));
-  },
-  distanceTo(v) { return Math.sqrt(this.distanceToSquared(v)); },
-  distanceToSquared(v) {
-    const dx = this.x - v.x, dy = this.y - v.y;
-    return dx * dx + dy * dy;
   },
   manhattanDistanceTo(v) {
     return Math.abs(this.x - v.x) + Math.abs(this.y - v.y);
