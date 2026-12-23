@@ -124,6 +124,10 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
     // run()'s own in/outs split is output-only (allocate uninitialized,
     // copy out): the write/read (frame, texture) pair is read AND written
     // by composePasses, so it gets its own call that seeds them first.
+    // passes.hpp has no notion of "current context" of its own, so id (this
+    // renderer's own) is passed through as the key it caches its meshes and
+    // programs by; without it, a second renderer's first composePasses call
+    // would find the first renderer's cache already "ready" and skip setup.
     composePasses(records, count, start, width, height, wf, wt, rf, rt) {
       const recPtr = copy(records),
         p = wasm._malloc(16);
@@ -136,6 +140,7 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         seed[at + 2] = rf;
         seed[at + 3] = rt;
         const index = wasm._composePasses(
+          id,
           recPtr,
           count,
           start,

@@ -19,13 +19,19 @@
 
 namespace cpp3::passes {
 
-// One full-screen triangle, uploaded once and reused by every quad pass.
+// One full-screen triangle, uploaded once and reused by every quad pass. A
+// GL/WebGPU mesh is per context, but this header has no context id of its
+// own to key on, so every call site here is handed the context id its
+// backend.hpp calls already acted under (see composePasses), and caches by
+// that instead of a single flag: web.cpp's context (and its programs,
+// meshes) is a different one for each renderer a page creates, so a flag
+// true from the first renderer would wrongly skip setup for the second.
 inline constexpr unsigned quadMesh = owned + 0x01000000;
-inline bool quadReady = false;
-inline void ensureQuad() {
-  if (quadReady)
+inline std::unordered_map<unsigned, bool> quadReady;
+inline void ensureQuad(unsigned context) {
+  if (quadReady[context])
     return;
-  quadReady = true;
+  quadReady[context] = true;
   Vertex v[3]{};
   v[0].xyz[0] = -1;
   v[0].xyz[1] = -1;
@@ -54,13 +60,18 @@ struct Program {
   unsigned length = 0; // floats following the Call in memory
 };
 
-inline std::unordered_map<std::string, Program> programCache;
+// Keyed by context first (see ensureQuad's comment), then by the program's
+// own name, since the same renderer draws the same named program's full
+// chain (Output, Bloom's five blur levels, etc.) every call.
+inline std::unordered_map<unsigned, std::unordered_map<std::string, Program>>
+    programCache;
 inline unsigned nextProgramId = owned + 0x01100000;
 
-inline Program &compileQuad(const std::string &key, const char *vertex,
-                            const char *fragment) {
-  auto found = programCache.find(key);
-  if (found != programCache.end())
+inline Program &compileQuad(unsigned context, const std::string &key,
+                            const char *vertex, const char *fragment) {
+  auto &cache = programCache[context];
+  auto found = cache.find(key);
+  if (found != cache.end())
     return found->second;
   Program program;
   program.id = ++nextProgramId;
@@ -83,7 +94,7 @@ inline Program &compileQuad(const std::string &key, const char *vertex,
     program.params[std::string(line.substr(0, sp1))] = {offset, size};
     program.length = std::max(program.length, offset + size);
   }
-  return programCache.emplace(key, std::move(program)).first->second;
+  return cache.emplace(key, std::move(program)).first->second;
 }
 
 // A full-screen draw with the program's named samplers and float values set.
@@ -94,11 +105,12 @@ struct Value {
   std::array<float, 4> v;
   unsigned size;
 };
-inline void drawQuad(Program &program, unsigned target, unsigned width,
-                     unsigned height, bool clear, const float color[4],
+inline void drawQuad(unsigned context, Program &program, unsigned target,
+                     unsigned width, unsigned height, bool clear,
+                     const float color[4],
                      const std::vector<std::pair<const char *, unsigned>> &textures,
                      const std::vector<Value> &values, unsigned extraFlags = 0) {
-  ensureQuad();
+  ensureQuad(context);
   bindTarget(target, 0);
   const int box[4] = {0, 0, int(width), int(height)};
   area(box, false);
@@ -237,8 +249,8 @@ if(srgb>.5)c=mix(1.055*pow(max(vec3(0.),c),vec3(.41666))-.055,12.92*c,lessThanEq
 resultColor=vec4(c,pixel.a);
 })";
 
-inline Program &outputProgram() {
-  return compileQuad("output", outputVertex, outputFragment);
+inline Program &outputProgram(unsigned context) {
+  return compileQuad(context, "output", outputVertex, outputFragment);
 }
 
 // UnrealBloomPass: a bright-pass filter, five separable gaussian blurs at
@@ -269,19 +281,20 @@ in vec2 vUv;
 out vec4 resultColor;
 void main(){resultColor=vec4(texture(tDiffuse,vUv).rgb*factor,1.);})";
 
-inline Program &highPassProgram() {
-  return compileQuad("bloomHighPass", outputVertex, highPassFragment);
+inline Program &highPassProgram(unsigned context) {
+  return compileQuad(context, "bloomHighPass", outputVertex, highPassFragment);
 }
-inline Program &combineProgram() {
-  return compileQuad("bloomCombine", outputVertex, combineFragment);
+inline Program &combineProgram(unsigned context) {
+  return compileQuad(context, "bloomCombine", outputVertex, combineFragment);
 }
 // Same separable 1D gaussian src/effects.js's gaussian(radius) builds, with
 // every coefficient computed the same way so the taps round to the same
 // float once the shader compiles, whatever text format prints them with.
-inline Program &blurProgram(unsigned radius) {
+inline Program &blurProgram(unsigned context, unsigned radius) {
   const std::string key = "bloomBlur" + std::to_string(radius);
-  auto found = programCache.find(key);
-  if (found != programCache.end())
+  auto &cache = programCache[context];
+  auto found = cache.find(key);
+  if (found != cache.end())
     return found->second;
   const double sigma = radius / 3.0;
   std::vector<double> coeff(radius);
@@ -308,7 +321,7 @@ inline Program &blurProgram(unsigned radius) {
       "resultColor;\nvoid main(){\nvec3 sum=texture(tDiffuse,vUv).rgb*" +
       num(coeff[0]) + ";\n" + taps + "resultColor=vec4(sum/" + num(total) +
       ",1.);\n}";
-  return compileQuad(key, outputVertex, fragment.c_str());
+  return compileQuad(context, key, outputVertex, fragment.c_str());
 }
 
 // Eleven private targets per instance: one bright pass, five horizontal and
@@ -392,28 +405,28 @@ API void dropBloom(unsigned id) {
 // scene that colours a level keeps running that pass as JS instead.
 // Draws nowhere: UnrealBloomPass never swaps, so it always ends by adding
 // onto the read buffer in place, or (renderToScreen) onto the canvas.
-inline void runBloom(unsigned id, unsigned readFrame, unsigned readTexture,
-                     bool toScreen, float strength, float radius,
-                     float threshold) {
+inline void runBloom(unsigned context, unsigned id, unsigned readFrame,
+                     unsigned readTexture, bool toScreen, float strength,
+                     float radius, float threshold) {
   auto &state = bloomInstances.at(id);
-  auto &high = highPassProgram();
-  drawQuad(high, state.bright.frame, state.levelWidth[0], state.levelHeight[0],
-          false, nullptr, {{"tDiffuse", readTexture}},
+  auto &high = highPassProgram(context);
+  drawQuad(context, high, state.bright.frame, state.levelWidth[0],
+          state.levelHeight[0], false, nullptr, {{"tDiffuse", readTexture}},
           {{"cutoff", {threshold, 0, 0, 0}, 1}});
   static constexpr unsigned radii[5] = {6, 10, 14, 18, 22};
   unsigned src = state.bright.color;
   for (unsigned i = 0; i < 5; i++) {
-    auto &blur = blurProgram(radii[i]);
+    auto &blur = blurProgram(context, radii[i]);
     auto &x = state.horizontal[i];
     auto &y = state.vertical[i];
     const unsigned w = state.levelWidth[i], h = state.levelHeight[i];
-    drawQuad(blur, x.frame, w, h, false, nullptr, {{"tDiffuse", src}},
+    drawQuad(context, blur, x.frame, w, h, false, nullptr, {{"tDiffuse", src}},
             {{"stepUV", {1.0f / w, 0, 0, 0}, 2}});
-    drawQuad(blur, y.frame, w, h, false, nullptr, {{"tDiffuse", x.color}},
-            {{"stepUV", {0, 1.0f / h, 0, 0}, 2}});
+    drawQuad(context, blur, y.frame, w, h, false, nullptr,
+            {{"tDiffuse", x.color}}, {{"stepUV", {0, 1.0f / h, 0, 0}, 2}});
     src = y.color;
   }
-  auto &combine = combineProgram();
+  auto &combine = combineProgram(context);
   const unsigned composed = state.horizontal[0].frame,
                 composedTexture = state.horizontal[0].color,
                 w0 = state.levelWidth[0], h0 = state.levelHeight[0];
@@ -424,19 +437,19 @@ inline void runBloom(unsigned id, unsigned readFrame, unsigned readTexture,
   for (unsigned i = 0; i < 5; i++) {
     const float weight = 1 - i * 0.2f,
                 scale = strength * (weight + (1.2f - 2 * weight) * radius) / 3;
-    drawQuad(combine, composed, w0, h0, false, nullptr,
+    drawQuad(context, combine, composed, w0, h0, false, nullptr,
             {{"tDiffuse", state.vertical[i].color}},
             {{"factor", {scale, scale, scale, 0}, 3}}, Additive);
   }
   const unsigned target = toScreen ? 0 : readFrame;
   if (toScreen) {
     const float clear[4] = {0, 0, 0, 0};
-    drawQuad(combine, target, state.baseWidth, state.baseHeight, true, clear,
-            {{"tDiffuse", readTexture}}, {{"factor", {1, 1, 1, 0}, 3}});
+    drawQuad(context, combine, target, state.baseWidth, state.baseHeight, true,
+            clear, {{"tDiffuse", readTexture}}, {{"factor", {1, 1, 1, 0}, 3}});
   }
-  drawQuad(combine, target, state.baseWidth, state.baseHeight, false, nullptr,
-          {{"tDiffuse", composedTexture}}, {{"factor", {1, 1, 1, 0}, 3}},
-          Additive);
+  drawQuad(context, combine, target, state.baseWidth, state.baseHeight, false,
+          nullptr, {{"tDiffuse", composedTexture}},
+          {{"factor", {1, 1, 1, 0}, 3}}, Additive);
 }
 
 // One built-in post pass as JS packs it. Kinds not yet ported (Custom and,
@@ -444,7 +457,7 @@ inline void runBloom(unsigned id, unsigned readFrame, unsigned readTexture,
 enum PassKind : unsigned { Custom, Render, Output, Bloom };
 struct PassRecord {
   unsigned kind, enabled, renderToScreen, needsSwap, clear, handle;
-  float floats[4]; // Output: exposure, filmic, srgb. Bloom: strength, radius, threshold.
+  float floats[4]; // Output: exposure, mode, srgb. Bloom: strength, radius, threshold.
 };
 static_assert(sizeof(PassRecord) % 4 == 0);
 
@@ -454,10 +467,15 @@ static_assert(sizeof(PassRecord) % 4 == 0);
 // end, a Custom or Render pass, or the last record. Returns the index JS
 // must resume from (== count when the whole chain finished in this call),
 // and leaves the write/read ids in their final, possibly swapped, roles.
-API unsigned composePasses(const PassRecord *records, unsigned count,
-                           unsigned start, unsigned width, unsigned height,
-                           unsigned *writeFrame, unsigned *writeTexture,
-                           unsigned *readFrame, unsigned *readTexture) {
+// context is whichever renderer's backend.hpp calls this already runs
+// under (its JS-side numeric id); every GL/WebGPU object this file caches
+// is this file's own, so it is the only thing identifying that renderer to
+// this header, which otherwise has no notion of "current context" at all.
+API unsigned composePasses(unsigned context, const PassRecord *records,
+                           unsigned count, unsigned start, unsigned width,
+                           unsigned height, unsigned *writeFrame,
+                           unsigned *writeTexture, unsigned *readFrame,
+                           unsigned *readTexture) {
   unsigned wf = *writeFrame, wt = *writeTexture, rf = *readFrame,
            rt = *readTexture, i = start;
   for (; i < count; i++) {
@@ -469,9 +487,9 @@ API unsigned composePasses(const PassRecord *records, unsigned count,
     switch (pass.kind) {
     case Output: {
       const unsigned target = pass.renderToScreen ? 0 : wf;
-      auto &program = outputProgram();
+      auto &program = outputProgram(context);
       const float black[4] = {0, 0, 0, 0};
-      drawQuad(program, target, width, height, pass.clear, black,
+      drawQuad(context, program, target, width, height, pass.clear, black,
               {{"tDiffuse", rt}},
               {{"exposure", {pass.floats[0], 0, 0, 0}, 1},
                {"mode", {pass.floats[1], 0, 0, 0}, 1},
@@ -480,8 +498,8 @@ API unsigned composePasses(const PassRecord *records, unsigned count,
     }
     case Bloom:
       // Never swaps: it always adds onto the read side, or the screen.
-      runBloom(pass.handle, rf, rt, bool(pass.renderToScreen), pass.floats[0],
-              pass.floats[1], pass.floats[2]);
+      runBloom(context, pass.handle, rf, rt, bool(pass.renderToScreen),
+              pass.floats[0], pass.floats[1], pass.floats[2]);
       break;
     default:
       break;
