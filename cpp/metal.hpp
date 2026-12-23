@@ -446,7 +446,15 @@ static MTLPixelFormat dataFormat(unsigned channels, unsigned kind) {
 API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                      unsigned kind, const void *data, unsigned how) {
   const unsigned width = 1u << kind, layers = std::max(1, d);
-  const bool mips = how & (Mips | GenerateMips | MipNearest | MipLinear);
+  // Only Mips or GenerateMips actually puts anything past level 0 in the
+  // texture; a minFilter that merely asks to blend between levels, with
+  // neither, would otherwise mark a single-level texture mippy and sample
+  // whatever garbage Metal leaves the rest of its fixed-at-creation chain
+  // holding. Mask the filter's own mip bits out of how too, so the stored
+  // Texture (sampler() reads it back as t.how/t.mips) can't read them in.
+  const bool mips = how & (Mips | GenerateMips);
+  if (!mips)
+    how &= ~(MipNearest | MipLinear);
   std::vector<char> padded;
   if (channels == 3)
     data = pad(data, size_t(w) * h * layers, kind, padded);
