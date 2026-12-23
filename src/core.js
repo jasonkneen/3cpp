@@ -189,17 +189,93 @@ function backMatrix(p3) {
     set: matSetElements,
   });
 }
-function backFlag(bit) {
+// Shared pattern for any field that lives in a C++ record (world.hpp),
+// for frame and shaders to back Camera/Light/Scene/Material fields the
+// same way position/rotation/renderOrder already are, with the speed
+// lessons rotation learned the hard way built in:
+//   - each of these returns a property DESCRIPTOR, meant for
+//     Object.defineProperties(SomeClass.prototype, { name: backedScalar(...) }).
+//     Defined once, on the prototype, for every instance of that class --
+//     never per instance (Object.defineProperty with a closure made fresh
+//     per call gives every instance its own V8 hidden class, which was
+//     the single costliest mistake here, and the one to never repeat).
+//   - `baseField` is the name (a string) of whatever per-instance field
+//     already holds that record's own base address, in the matching
+//     unit -- f64 index for backedScalar/backedVector, u32 index for
+//     backedFlag. Object3D's is "_p3"/"_pu32", set once when nodeAlloc()
+//     gives it an id (see Object3D's constructor below); a Camera/Light/
+//     Material/Scene record would set up its own equivalent field the
+//     same way, the moment it resolves its own id to an address -- the
+//     getter/setter below just reads whatever name you give it, so one
+//     function serves every record kind without caring which.
+//   - heap() is called fresh inside the getter/setter, every time, never
+//     cached across calls: wasm memory can grow and detach the old
+//     ArrayBuffer, so the one call it costs here is required, not an
+//     oversight -- what to avoid is calling it more than once for one
+//     logical read or write (quaternion's own set()/toArray() overrides,
+//     above, exist entirely because setFromEuler called it ~24 times for
+//     one rotation write before that was fixed).
+// A field that needs more than a straight read/write -- quaternion's
+// resolveQuaternion() call before every access, because rotation.x/y/z
+// can leave it stale -- needs its own getter built by hand, the same
+// shape as quaternion's below, not these.
+//
+// Worked example for a new record kind, once it has its own pool and a
+// CAMERA-style layout object (built the same way NODE above is, from a
+// cameraLayout() export): a Camera backed the way Object3D's position
+// is would allocate its own id, read its own address once into a field
+// (say _camP3, in f64 units, and _camPu32 in u32 units for any flags),
+// then:
+//   Object.defineProperties(Camera.prototype, {
+//     fov: backedScalar("_camP3", CAMERA.fov),
+//     orthographic: backedFlag("_camPu32", CAMERA.flags, CameraFlag.Ortho),
+//     matrixWorldInverse: backedVector("_inverse", "_camP3", CAMERA.inverseWorld),
+//   });
+// -- and _camP3/_camPu32 get set once, wherever the Camera resolves its
+// own address (its own nodeAddress()-equivalent, or Node.detail pointing
+// at it -- that part is cpp/world.hpp and nodes3d.hpp's shape to settle,
+// not this file's).
+function backedScalar(baseField, offset) {
   return {
+    configurable: true,
     get() {
-      return !!(heap().u32[this._pu32 + NODE.flags] & bit);
+      return heap().f64[this[baseField] + offset];
+    },
+    set(v) {
+      heap().f64[this[baseField] + offset] = v;
+    },
+  };
+}
+function backedFlag(baseField, offset, bit) {
+  return {
+    configurable: true,
+    get() {
+      return !!(heap().u32[this[baseField] + offset] & bit);
     },
     set(v) {
       const u = heap().u32,
-        i = this._pu32 + NODE.flags;
+        i = this[baseField] + offset;
       u[i] = v ? u[i] | bit : u[i] & ~bit;
     },
   };
+}
+// Lazily builds (and caches on `cacheField`) a NodeVector3/NodeQuaternion
+// the same way matrix/matrixWorld already do, so a record with many
+// vector fields doesn't pay to construct all of them on every allocation
+// -- only the ones a script actually reads or writes.
+function backedVector(cacheField, baseField, offset, isQuat = false) {
+  return {
+    configurable: true,
+    get() {
+      return (this[cacheField] ??= backVector(
+        isQuat,
+        this[baseField] + offset,
+      ));
+    },
+  };
+}
+function backFlag(bit) {
+  return backedFlag("_pu32", NODE.flags, bit);
 }
 // Freed when the handle is collected: scenes drop objects without disposing
 // them, and C++ would otherwise leak the record forever.
@@ -861,27 +937,9 @@ Object.defineProperties(Object3D.prototype, {
   receiveShadow: backFlag(NodeFlag.TakesShadow),
   matrixAutoUpdate: backFlag(NodeFlag.OwnMatrix),
   matrixWorldAutoUpdate: backFlag(NodeFlag.WorldUpdates),
-  renderOrder: {
-    configurable: true,
-    get() {
-      return heap().f64[this._p3 + NODE.renderOrder];
-    },
-    set(v) {
-      heap().f64[this._p3 + NODE.renderOrder] = v;
-    },
-  },
-  position: {
-    configurable: true,
-    get() {
-      return (this._position ??= backVector(false, this._p3 + NODE.position));
-    },
-  },
-  scale: {
-    configurable: true,
-    get() {
-      return (this._scale ??= backVector(false, this._p3 + NODE.scale));
-    },
-  },
+  renderOrder: backedScalar("_p3", NODE.renderOrder),
+  position: backedVector("_position", "_p3", NODE.position),
+  scale: backedVector("_scale", "_p3", NODE.scale),
   // Resolved first every time, in the one call nodeResolveQuaternion makes
   // cheap once rotation.x/y/z hasn't touched euler since: a no-op read of
   // the flag in C++ when nothing is stale, and the trig conversion
