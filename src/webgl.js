@@ -24,6 +24,11 @@ const formats = [
 ];
 const KEEP = 0xffffffff,
   NOTHING = 0xfffffffe;
+// Matches Sampling in cpp/api.hpp. Mips tells dataTexture its author is
+// about to overwrite more levels with dataTextureLevel, desktop and browser
+// only: Metal and WebGPU's own dataTexture ignore the bit and still drop
+// those levels, since neither implements dataTextureLevel yet.
+const Mips = 32;
 const sampling = (t) =>
   (t?.minFilter === NearestFilter ? 1 : 0) |
   (t?.magFilter === NearestFilter ? 2 : 0) |
@@ -298,9 +303,37 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         throw Error("Unsupported channel count " + channels);
       const kind =
         data instanceof Uint16Array ? 1 : data instanceof Float32Array ? 2 : 0;
+      // An author-filtered environment or LUT keeps its own levels, the same
+      // way texture() preserves a cutout mask's mips below: upload each one
+      // and filter with mips instead of flattening it to the base level.
+      const hasMips = t.mipmaps?.[0]?.data === data && t.mipmaps.length > 1;
       const p = copy(data);
-      wasm._dataTexture(i, w, h, layers, channels, kind, p, sampling(t));
+      wasm._dataTexture(
+        i,
+        w,
+        h,
+        layers,
+        channels,
+        kind,
+        p,
+        sampling(t) | (hasMips ? Mips : 0),
+      );
       wasm._free(p);
+      if (hasMips)
+        t.mipmaps.slice(1).forEach(({ width, height, depth = 1, data }, level) => {
+          const p = copy(data);
+          wasm._dataTextureLevel?.(
+            i,
+            level + 1,
+            width,
+            height,
+            t.isData3DTexture ? depth : 0,
+            channels,
+            kind,
+            p,
+          );
+          wasm._free(p);
+        });
     },
     texture(i, w, h, data, srgb, texture) {
       const p = copy(data);

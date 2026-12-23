@@ -37,7 +37,9 @@ enum Sampling : unsigned {
   NearMag = 2,
   RepeatS = 4,
   RepeatT = 8,
-  RepeatR = 16
+  RepeatR = 16,
+  // The author supplies more levels after this one, so filter with mips.
+  Mips = 32
 };
 // Names declared as "uniform sampler2D name;" or sampler3D, in order. The
 // engine's own samplers carry a precision, which keeps them out.
