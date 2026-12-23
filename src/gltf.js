@@ -54,6 +54,8 @@ const names = {
   TANGENT: "tangent",
   TEXCOORD_0: "uv",
   TEXCOORD_1: "uv1",
+  TEXCOORD_2: "uv2",
+  TEXCOORD_3: "uv3",
   COLOR_0: "color",
 };
 // The GLB container's framing: a 12-byte header then a JSON chunk and an
@@ -191,6 +193,8 @@ async function unpack(data, fileLoader) {
         "KHR_mesh_quantization",
         "KHR_materials_unlit",
         "KHR_materials_pbrSpecularGlossiness",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
       ].includes(ext)
     )
       throw Error("Unsupported GLB extension " + ext);
@@ -412,8 +416,13 @@ export class GLTFLoader extends Loader {
           mimeType: image.mimeType ?? guessMime(image.uri),
         };
       }
-      async function texture(index, colorSpace = SRGBColorSpace) {
-        const src = json.textures[index],
+      // def is the textureInfo object itself (baseColorTexture etc, not just
+      // its .index), since KHR_texture_transform and texCoord are declared
+      // per texture *reference*, not on the shared texture it points to -
+      // two material slots can point at the same texture index with
+      // different transforms or UV sets, so both must be in the cache key.
+      async function texture(def, colorSpace = SRGBColorSpace) {
+        const src = json.textures[def.index],
           image =
             json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
         const { data: imageBytes, mimeType } = await imageSource(image);
@@ -432,19 +441,37 @@ export class GLTFLoader extends Loader {
           if (sampler.minFilter != null)
             t.minFilter = filterFromGL[sampler.minFilter] ?? LinearMipmapLinearFilter;
         }
+        // Not yet drawn: the fragment shader always samples uv (TEXCOORD_0).
+        // Set it anyway, as three does, so shaders can wire channel
+        // selection up without this loader changing again - told to shaders.
+        if (def.texCoord) t.channel = def.texCoord;
+        const transform = def.extensions?.KHR_texture_transform;
+        if (transform) {
+          if (transform.texCoord != null) t.channel = transform.texCoord;
+          if (transform.offset) t.offset.fromArray(transform.offset);
+          if (transform.scale) t.repeat.fromArray(transform.scale);
+          if (transform.rotation) t.rotation = transform.rotation;
+          t.updateMatrix();
+        }
         t.needsUpdate = true;
         return t;
       }
-      function mapOf(index, colorSpace) {
-        if (index == null) return undefined;
-        const key = index + ":" + colorSpace;
-        if (!maps.has(key)) maps.set(key, texture(index, colorSpace));
+      function mapOf(def, colorSpace) {
+        if (def?.index == null) return undefined;
+        const transform = def.extensions?.KHR_texture_transform;
+        const key = [
+          def.index,
+          colorSpace,
+          def.texCoord ?? "",
+          transform ? JSON.stringify(transform) : "",
+        ].join(":");
+        if (!maps.has(key)) maps.set(key, texture(def, colorSpace));
         return maps.get(key);
       }
       const materials = await Promise.all(
         (json.materials ?? []).map(async (m, i) => {
           const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
-          const specIndex = sg?.specularGlossinessTexture?.index;
+          const specDef = sg?.specularGlossinessTexture;
           const p = sg
               ? {
                   baseColorFactor: sg.diffuseFactor,
@@ -454,11 +481,11 @@ export class GLTFLoader extends Loader {
                 }
               : (m.pbrMetallicRoughness ?? {}),
             rgba = p.baseColorFactor ?? [1, 1, 1, 1],
-            index = p.baseColorTexture?.index,
-            metallicRoughnessIndex = p.metallicRoughnessTexture?.index,
+            baseColorDef = p.baseColorTexture,
+            metallicRoughnessDef = p.metallicRoughnessTexture,
             normalDef = m.normalTexture,
             occlusionDef = m.occlusionTexture,
-            emissiveIndex = m.emissiveTexture?.index;
+            emissiveDef = m.emissiveTexture;
           const M = m.extensions?.KHR_materials_unlit
             ? MeshBasicMaterial
             : MeshStandardMaterial;
@@ -466,10 +493,10 @@ export class GLTFLoader extends Loader {
             name: m.name ?? "",
             color: new Color(...rgba),
             emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
-            map: await mapOf(index, SRGBColorSpace),
+            map: await mapOf(baseColorDef, SRGBColorSpace),
             ...(sg
               ? {
-                  specularGlossinessMap: await mapOf(specIndex, SRGBColorSpace),
+                  specularGlossinessMap: await mapOf(specDef, SRGBColorSpace),
                   specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
                   isSpecularGlossiness: true,
                 }
@@ -483,16 +510,16 @@ export class GLTFLoader extends Loader {
             side: m.doubleSided ? DoubleSide : 0,
             ...(M === MeshStandardMaterial
               ? {
-                  roughnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
-                  metalnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
-                  normalMap: await mapOf(normalDef?.index, NoColorSpace),
+                  roughnessMap: await mapOf(metallicRoughnessDef, NoColorSpace),
+                  metalnessMap: await mapOf(metallicRoughnessDef, NoColorSpace),
+                  normalMap: await mapOf(normalDef, NoColorSpace),
                   normalScale: new Vector2(
                     normalDef?.scale ?? 1,
                     normalDef?.scale ?? 1,
                   ),
-                  aoMap: await mapOf(occlusionDef?.index, NoColorSpace),
+                  aoMap: await mapOf(occlusionDef, NoColorSpace),
                   aoMapIntensity: occlusionDef?.strength ?? 1,
-                  emissiveMap: await mapOf(emissiveIndex, SRGBColorSpace),
+                  emissiveMap: await mapOf(emissiveDef, SRGBColorSpace),
                 }
               : {}),
           });
@@ -530,7 +557,6 @@ export class GLTFLoader extends Loader {
           ] ?? "triangles";
           if (
             ![0, 1, 2, 3, 4, 5, 6].includes(mode) ||
-            p.targets ||
             p.attributes.POSITION == null
           )
             throw Error("Expected static GLB triangles");
@@ -543,6 +569,33 @@ export class GLTFLoader extends Loader {
               );
           if (compressed.has(p)) g.setIndex(compressed.get(p).index);
           else if (p.indices != null) g.setIndex(attribute(p.indices));
+          // Morph targets are always displacements in glTF, never absolute
+          // positions - three's GLTFLoader hardcodes morphTargetsRelative
+          // for exactly this reason, so this does too.
+          if (p.targets) {
+            const targetNames = m.extras?.targetNames;
+            g.morphTargetsRelative = true;
+            for (const key of ["POSITION", "NORMAL", "COLOR_0"]) {
+              if (
+                !p.targets.some((t) => t[key] != null) ||
+                !g.attributes[names[key]]
+              )
+                continue;
+              const attrName = names[key];
+              g.morphAttributes[attrName] = p.targets.map((t, ti) => {
+                const base = g.attributes[attrName],
+                  a =
+                    t[key] != null
+                      ? attribute(t[key])
+                      : new BufferAttribute(
+                          new Float32Array(base.array.length),
+                          base.itemSize,
+                        );
+                a.name = targetNames?.[ti] ?? String(ti);
+                return a;
+              });
+            }
+          }
           if (mode === 5 || mode === 6) {
             const count = g.index ? g.index.count : g.attributes.position.count,
               src = (i) => (g.index ? g.index.array[i] : i),
@@ -640,6 +693,15 @@ export class GLTFLoader extends Loader {
               if (kind === "triangles" && n.skin != null)
                 bindings.push([part, json.skins[n.skin]]);
               associations.set(part, { meshes: n.mesh, primitives: j });
+              // Node-level weights override the mesh's own defaults (glTF
+              // 2.0, "weights" §5.26.2); updateMorphTargets builds
+              // morphTargetDictionary/Influences from morphAttributes, same
+              // as three's GLTFLoader - a no-op until that method lands.
+              const weights = n.weights ?? json.meshes[n.mesh].weights;
+              part.updateMorphTargets?.();
+              weights?.forEach((w, wi) => {
+                if (part.morphTargetInfluences) part.morphTargetInfluences[wi] = w;
+              });
               return part;
             }) ?? [];
         const obj = joints.has(i)
@@ -699,26 +761,49 @@ export class GLTFLoader extends Loader {
             new AnimationClip(
               a.name ?? "clip_" + i,
               -1,
-              a.channels.map((channel) => {
+              a.channels.flatMap((channel) => {
                 const sampler = a.samplers[channel.sampler];
+                if (
+                  !["LINEAR", "STEP"].includes(sampler.interpolation ?? "LINEAR")
+                )
+                  throw Error("Unsupported GLB animation channel");
+                const times = attribute(sampler.input).array;
+                // "weights" interleaves every morph target's weight per
+                // keyframe in one accessor - three's GLTFLoader splits that
+                // into one scalar track per target, named the same way
+                // updateMorphTargets() names morphTargetDictionary's own
+                // entries, so PropertyBinding resolves either by name or by
+                // index the same way for both the static and animated case.
+                if (channel.target.path === "weights") {
+                  const meshDef = json.meshes[json.nodes[channel.target.node].mesh],
+                    targetNames = meshDef.extras?.targetNames,
+                    count = meshDef.primitives[0].targets.length,
+                    values = attribute(sampler.output).array;
+                  return Array.from({ length: count }, (_, ti) => ({
+                    name:
+                      nodeName(channel.target.node) +
+                      ".morphTargetInfluences[" +
+                      (targetNames?.[ti] ?? ti) +
+                      "]",
+                    times,
+                    values: values.filter((_, k) => k % count === ti),
+                    interpolation: sampler.interpolation,
+                  }));
+                }
                 const property = {
                   translation: "position",
                   rotation: "quaternion",
                   scale: "scale",
                 }[channel.target.path];
-                if (
-                  !property ||
-                  !["LINEAR", "STEP"].includes(
-                    sampler.interpolation ?? "LINEAR",
-                  )
-                )
-                  throw Error("Unsupported GLB animation channel");
-                return {
-                  name: nodeName(channel.target.node) + "." + property,
-                  times: attribute(sampler.input).array,
-                  values: attribute(sampler.output).array,
-                  interpolation: sampler.interpolation,
-                };
+                if (!property) throw Error("Unsupported GLB animation channel");
+                return [
+                  {
+                    name: nodeName(channel.target.node) + "." + property,
+                    times,
+                    values: attribute(sampler.output).array,
+                    interpolation: sampler.interpolation,
+                  },
+                ];
               }),
             ),
         ),
