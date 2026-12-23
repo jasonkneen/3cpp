@@ -477,32 +477,10 @@ Object.assign(Euler.prototype, {
 // --- Color ---
 Color.NAMES = COLOR_NAMES;
 Object.assign(Color.prototype, {
-  setStyle(style) {
-    let m;
-    if ((m = /^((?:rgb|hsl)a?)\(([^)]*)\)/.exec(style))) {
-      const color = m[1], parts = m[2].trim().split(/\s*[,/]\s*|\s+/);
-      const nums = parts.map((p) =>
-        p.endsWith("%") ? parseFloat(p) / (color === "rgb" || color === "rgba" ? 100 / 255 : 100) : parseFloat(p),
-      );
-      if (color === "rgb" || color === "rgba")
-        return this.setRGB(...nums.slice(0, 3).map((n) => lin255(n)));
-      return this.setHSL(nums[0] / 360, nums[1] / 100, nums[2] / 100);
-    }
-    if ((m = /^\#([A-Fa-f\d]+)$/.exec(style))) {
-      const hex = m[1], size = hex.length;
-      if (size === 3)
-        return this.setRGB(
-          ...[0, 1, 2].map((i) => linByte(parseInt(hex[i] + hex[i], 16))),
-        );
-      if (size === 6) return this.set("#" + hex);
-    }
-    return this.setColorName(style);
-  },
-  setColorName(style) {
-    const hex = COLOR_NAMES[style.toLowerCase()];
-    if (hex === undefined) throw Error("Unknown color " + style);
-    return this.set(hex);
-  },
+  // setStyle/setColorName now live on the Color class itself in math.js,
+  // which three's own Color.setStyle/setColorName are matched against; do
+  // not redefine them here; patching them again on the prototype would
+  // silently shadow the correct implementation.
   copySRGBToLinear(color) { return this.setRGB(...color.toArray().map(linFn)); },
   copyLinearToSRGB(color) { return this.setRGB(...color.toArray().map(gammaFn)); },
   getHSL(target) {
@@ -562,8 +540,6 @@ Object.assign(Color.prototype, {
 const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const gammaFn = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
 const linFn = lin;
-const linByte = (b) => lin(b / 255);
-const lin255 = (n) => lin(n / 255);
 
 // --- Box3 ---
 Object.assign(Box3.prototype, {
