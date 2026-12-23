@@ -96,6 +96,7 @@ file(GLOB DRACO_SOURCES
 # the web and Mac builds, which both turn this off for Draco too; unlike
 # earcut.hpp (above), this isn't GCC-only, so it is not gated on compiler ID.
 # -w keeps Google's own warnings from burying 3cpp's.
+# Both flags also suit llvm-mingw, which builds for Windows; cl.exe would not take them.
 set_source_files_properties(${DRACO_SOURCES} PROPERTIES
   COMPILE_OPTIONS "-ffp-contract=off;-w")
 
