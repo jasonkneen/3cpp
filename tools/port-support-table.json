@@ -1551,6 +1551,15 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "STLExporter",
+      "status": "supported"
+    },
+    {
+      "name": "STLLoader",
+      "status": "partial",
+      "caveat": "an ASCII file with more than one 'solid ... endsolid' block loads every facet from all of them into one ungrouped geometry, instead of real three's one BufferGeometry group (and userData.groupNames entry) per solid; a single-solid file (the overwhelming majority) is unaffected. Binary STL's optional 'Magics' per-facet vertex color extension is not read"
+    },
+    {
       "name": "Scene",
       "status": "supported"
     },
@@ -2133,6 +2142,15 @@
       "exportName": "clone"
     },
     {
+      "path": "utils/BufferGeometryUtils",
+      "status": "supported",
+      "exportName": [
+        "mergeGeometries",
+        "mergeVertices",
+        "toCreasedNormals"
+      ]
+    },
+    {
       "path": "loaders/GLTFLoader",
       "status": "partial",
       "exportName": "GLTFLoader",
@@ -2158,6 +2176,17 @@
       "status": "supported",
       "exportName": "EXRLoader",
       "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
+    },
+    {
+      "path": "loaders/STLLoader",
+      "status": "partial",
+      "exportName": "STLLoader",
+      "caveat": "an ASCII file with more than one 'solid ... endsolid' block loads every facet from all of them into one ungrouped geometry, instead of real three's one BufferGeometry group (and userData.groupNames entry) per solid; a single-solid file (the overwhelming majority) is unaffected. Binary STL's optional 'Magics' per-facet vertex color extension is not read"
+    },
+    {
+      "path": "exporters/STLExporter",
+      "status": "supported",
+      "exportName": "STLExporter"
     },
     {
       "path": "postprocessing/EffectComposer",

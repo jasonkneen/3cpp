@@ -24,6 +24,8 @@ export { DRACOLoader } from "./draco.js";
 export * from "./textures.js";
 export { HDRLoader, RGBELoader } from "./hdr.js";
 export { EXRLoader } from "./exr.js";
+export { STLLoader } from "./stl.js";
+export { STLExporter } from "./stl-exporter.js";
 // Named exports take precedence over core.js's own (older, narrower)
 // ImageLoader/TextureLoader/LoadingManager/DefaultLoadingManager from its
 // `export *` above, with no edit to core.js itself.
