@@ -37,10 +37,10 @@ export function build(root) {
       caveat,
     };
   });
-  const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version }]) => ({
+  const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version, note }]) => ({
     path,
-    status: "supported",
-    caveat: `vendored from the real npm package "${pkg}" ${version} - not three.js API, no 3cpp equivalent needed`,
+    status: note ? "partial" : "supported",
+    caveat: `vendored from the real npm package "${pkg}" ${version} - not three.js API, no 3cpp equivalent needed${note ? `; ${note}` : ""}`,
   }));
   const missing = knownMissingAddons.map((path) => ({ path, status: "missing" }));
   const core2 = core.map((name) => ({

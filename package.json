@@ -15,9 +15,18 @@
     "./examples/jsm/*": "./dist/addons/*.js",
     "./core": "./src/renderer.js",
     "./treegen": "./src/treegen.js",
-    "./tools/port-vite.mjs": "./tools/port-vite.mjs",
-    "./tools/port-esbuild.mjs": "./tools/port-esbuild.mjs",
-    "./tools/port-webpack.mjs": "./tools/port-webpack.mjs",
+    "./tools/port-vite.mjs": {
+      "types": "./tools/port-vite.d.mts",
+      "default": "./tools/port-vite.mjs"
+    },
+    "./tools/port-esbuild.mjs": {
+      "types": "./tools/port-esbuild.d.mts",
+      "default": "./tools/port-esbuild.mjs"
+    },
+    "./tools/port-webpack.mjs": {
+      "types": "./tools/port-webpack.d.mts",
+      "default": "./tools/port-webpack.mjs"
+    },
     "./tools/port-importmap.mjs": "./tools/port-importmap.mjs",
     "./tools/port-check.mjs": "./tools/port-check.mjs",
     "./tools/port-notes.mjs": "./tools/port-notes.mjs",
@@ -80,8 +89,11 @@
     "tools/port-cli.mjs",
     "tools/port-check.mjs",
     "tools/port-vite.mjs",
+    "tools/port-vite.d.mts",
     "tools/port-esbuild.mjs",
+    "tools/port-esbuild.d.mts",
     "tools/port-webpack.mjs",
+    "tools/port-webpack.d.mts",
     "tools/port-importmap.mjs",
     "tools/port-notes.mjs",
     "tools/port-support-table.json",

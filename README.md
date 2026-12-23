@@ -101,9 +101,10 @@ sample writes OBJ files, e.g. `.local/treegen-native-build/grow3cpp "Silver Birc
 ## Porting an existing Three.js project
 
 Load the `port-threejs` skill (`skills/port-threejs/SKILL.md`) for the full walkthrough.
-In short: `npm install 3cpp`, run `npx 3cpp check <project-dir>` to see what's supported,
+In short: install 3cpp from the tarball or git URL you were given (not yet on the public
+npm registry), run `npx --no-install 3cpp check <project-dir>` to see what's supported,
 partial or missing before changing anything, add one plugin or alias block for your
-bundler (Vite, esbuild, webpack, or a plain import map — `tools/port-vite.mjs`,
+bundler (Vite, esbuild, webpack, Next.js, or a plain import map — `tools/port-vite.mjs`,
 `tools/port-esbuild.mjs`, `tools/port-webpack.mjs`, `tools/port-importmap.mjs`), run it,
 diff a captured frame against the original build, fix what the checker flagged as
 partial, and remove the `three` dependency once pictures match. The support table at

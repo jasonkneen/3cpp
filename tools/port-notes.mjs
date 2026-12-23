@@ -36,12 +36,18 @@ export const addonMap = {
 // 3cpp reimplementation - there's nothing three.js-specific here to
 // implement), and ships their license alongside. Used by
 // tools/port-support-table.mjs to list them as supported, with a caveat
-// naming the real package.
+// naming the real package - or, if `note` is set, as partial: the vendored
+// file itself is correct, but something that's meant to consume it isn't
+// wired up to actually use it yet.
 export const vendorLibs = {
   "libs/stats.module": { package: "stats.js", version: "0.17.0" },
   "libs/lil-gui.module.min": { package: "lil-gui", version: "0.21.0" },
   "libs/tween.module": { package: "@tweenjs/tween.js", version: "25.0.0" },
-  "libs/meshopt_decoder.module": { package: "meshoptimizer", version: "1.3.0" },
+  "libs/meshopt_decoder.module": {
+    package: "meshoptimizer",
+    version: "1.3.0",
+    note: "GLTFLoader.setMeshoptDecoder() only stores the decoder it's given - nothing calls it yet, so EXT_meshopt_compression buffers aren't actually decoded until loaders wires that up",
+  },
 };
 
 // knownMissingAddons: paths people commonly import that have no 3cpp export at
