@@ -934,7 +934,38 @@ export class AnimationObjectGroup {
     else this._bindings.clear();
   }
 }
+// Wraps an AnimationObjectGroup the same way three's real Composite does,
+// for code (three-stdlib's GLTFLoader among it) that constructs or checks
+// for PropertyBinding.Composite directly instead of going through
+// PropertyBinding.create(). AnimationObjectGroup already does its own
+// per-path binding/caching, so this just forwards into it - no separate
+// per-binding bind()/unbind() bookkeeping needed, unlike three's version.
+class Composite {
+  constructor(targetGroup, path) {
+    this._group = targetGroup;
+    this._path = path;
+  }
+  getValue(array, offset) {
+    this._group.getValue(this._path, array, offset);
+  }
+  setValue(array, offset) {
+    this._group.setValue(this._path, array, offset);
+  }
+  bind() {}
+  unbind() {}
+}
 export class PropertyBinding {
+  // Matches three exactly: space -> underscore, then drop the characters
+  // parseTrackName's regex reserves for path syntax ([].:/), so a sanitized
+  // name round-trips through parseTrackName unambiguously.
+  static sanitizeNodeName(name) {
+    return name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
+  }
+  static create(root, path, parsedPath) {
+    return root?.isAnimationObjectGroup
+      ? new PropertyBinding.Composite(root, path, parsedPath)
+      : new PropertyBinding(root, path, parsedPath);
+  }
   static parseTrackName(path) {
     const m = /^(.*)\.([\w-]+)(?:\[([^\]]+)\])?$/.exec(path);
     if (!m) throw Error("Invalid animation track " + path);
@@ -1000,7 +1031,14 @@ export class PropertyBinding {
     else if (v.toArray && v.set) v.set(...a.slice(i, i + v.toArray().length));
     else this.target[this.key] = a[i];
   }
+  // Three's real bind()/unbind() lazily resolve/release the target; this
+  // constructor already resolves it eagerly, so there's nothing to do -
+  // these exist only so code that calls them directly on a binding (not
+  // through an AnimationAction) doesn't find them missing.
+  bind() {}
+  unbind() {}
 }
+PropertyBinding.Composite = Composite;
 // Whether a track is one the engine can sample itself: a plain gltf.js
 // track (no class, just STEP/LINEAR/CUBICSPLINE strings - never seen here,
 // since CUBICSPLINE ones already set createInterpolant), or a KeyframeTrack
