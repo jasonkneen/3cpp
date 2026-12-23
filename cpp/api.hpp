@@ -2,7 +2,7 @@
 // over for drawing. The browser and Mac engines both build this file, and
 // define API to export a function in their own way.
 #pragma once
-#include "environment.hpp"
+#include "gltf.hpp"
 #include "shapes.hpp"
 #include <cstddef>
 #include <string>
@@ -39,8 +39,8 @@ enum Sampling : unsigned {
   RepeatT = 8,
   RepeatR = 16
 };
-// Names declared as "uniform sampler2D name;" or sampler3D, in order. The
-// engine's own samplers carry a precision, which keeps them out.
+// Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
+// order. The engine's own samplers carry a precision, which keeps them out.
 static void findSamplers(const std::string &source, std::string &list) {
   const char *space = " \t\r\n";
   for (size_t at = 0; (at = source.find("uniform", at)) != std::string::npos;) {
@@ -48,11 +48,15 @@ static void findSamplers(const std::string &source, std::string &list) {
     size_t type = source.find_first_not_of(space, at);
     if (type == std::string::npos || type == at)
       continue;
+    size_t typeLen = 9;
     if (source.compare(type, 9, "sampler2D") &&
-        source.compare(type, 9, "sampler3D"))
-      continue;
-    const size_t name = source.find_first_not_of(space, type + 9);
-    if (name == std::string::npos || name == type + 9)
+        source.compare(type, 9, "sampler3D")) {
+      if (source.compare(type, 11, "samplerCube"))
+        continue;
+      typeLen = 11;
+    }
+    const size_t name = source.find_first_not_of(space, type + typeLen);
+    if (name == std::string::npos || name == type + typeLen)
       continue;
     const size_t end = source.find_first_of(" \t\r\n;", name),
                  stop = source.find_first_not_of(space, end);
@@ -172,28 +176,29 @@ API void placeItemCopy(unsigned depth, unsigned item, const double *local) {
 }
 API void sortQueue(RenderKey *items, unsigned count) { sortKeys(items, count); }
 
-API int uploadPlanes(unsigned id, unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones) {
+API int uploadPlanes(unsigned id, unsigned n, const float *position,
+                     const float *normal, const float *color, const float *uv,
+                     const float *distance, const unsigned *index,
+                     unsigned count, bool wire, bool loop,
+                     const unsigned *joints, const float *weights,
+                     const float *palette, unsigned bones) {
   std::vector<Vertex> vertices(n);
   std::vector<unsigned> indices(2 * count + 1);
-  const int size =
-      pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
-           vertices.data(), indices.data());
+  const int size = pack({n, position, normal, color, uv, distance, index, count,
+                         wire, loop, joints, weights, palette, bones},
+                        vertices.data(), indices.data());
   if (size >= 0)
     upload(id, vertices.data(), n, indices.data(), size);
   return size;
 }
 API int packPlanes(unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones, Vertex *vertices, unsigned *indices) {
+                   const float *color, const float *uv, const float *distance,
+                   const unsigned *index, unsigned count, bool wire, bool loop,
+                   const unsigned *joints, const float *weights,
+                   const float *palette, unsigned bones, Vertex *vertices,
+                   unsigned *indices) {
   return pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
+               loop, joints, weights, palette, bones},
               vertices, indices);
 }
 API void measure(const double *p, unsigned n, double *out) {
@@ -304,30 +309,28 @@ API float fromHalf(unsigned value) {
   return bits.f;
 }
 
-// CPU fallback for small static probes (PMREMGenerator.fromEquirectangular):
-// plan the mip chain's offsets/sizes, then fill it. `sizes` holds 3 ints per
-// level (byte offset, width, height) and one trailing total-byte-count entry.
-API int prefilterPlan(int srcW, int srcH, int *sizes) {
-  int w = std::min(128, srcW), h = std::min(64, srcH), level = 0, offset = 0;
-  while (true) {
-    sizes[3 * level] = offset;
-    sizes[3 * level + 1] = w;
-    sizes[3 * level + 2] = h;
-    offset += w * h * 4;
-    ++level;
-    if (w == 1 && h == 1)
-      break;
-    w = std::max(1, w >> 1);
-    h = std::max(1, h >> 1);
-  }
-  sizes[3 * level] = offset;
-  return level;
+// glTF: JavaScript frames the GLB container and parses its JSON itself;
+// accessor bounds-checking and decoding move to C++ whole.
+// Bounds-only check for a tight accessor or a plain buffer view (numComponents
+// 1, width 1, strideBytes 0 degenerates to offset + length <= regionLength).
+API int gltfBounds(uint32_t width, uint32_t numComponents, uint32_t count,
+                   uint32_t byteOffset, uint32_t strideBytes,
+                   uint32_t regionLength) {
+  return gltf::accessorBounds(width, numComponents, count, byteOffset,
+                              strideBytes, regionLength);
 }
-API void prefilterEquirect(const void *data, int srcW, int srcH, bool isFloat,
-                           bool srgb, uint8_t *out) {
-  std::vector<uint8_t> buf;
-  std::vector<int> sizes;
-  prefilterEquirectangular(data, srcW, srcH, isFloat, srgb, buf, sizes);
-  std::copy(buf.begin(), buf.end(), out);
+API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
+                     uint32_t componentType, uint32_t numComponents,
+                     uint32_t count, uint32_t hasBase, uint32_t dataOffset,
+                     uint32_t strideBytes, uint32_t normalized,
+                     uint32_t sparseCount, uint32_t sparseIndexComponentType,
+                     uint32_t sparseIndexOffset, uint32_t sparseValueOffset,
+                     float *out) {
+  return gltf::decodeAccessor(bin, binLength, componentType, numComponents,
+                              count, hasBase, dataOffset, strideBytes,
+                              normalized, sparseCount, sparseIndexComponentType,
+                              sparseIndexOffset, sparseValueOffset, out);
 }
-
+// prefilterPlan/prefilterEquirect moved to environment.hpp: that header now
+// needs Call/owned/the API macro from backend.hpp, included at its tail
+// instead of from here, to avoid a circular include.

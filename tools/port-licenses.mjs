@@ -14,13 +14,15 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // exist alongside it. Add a line here whenever a new third-party binary is
 // added to dist/ (tested by tests/port-check.mjs).
 export const thirdPartyFiles = {
-  "dist/engine.wasm": null, // 3cpp's own code; third-party pieces linked into
-  "dist/webgpu.wasm": null, // it (earcut, gl-matrix) are covered below.
+  "dist/webgpu.wasm": null, // 3cpp's own code; the third-party pieces linked
+  // into it (earcut, gl-matrix) are covered below.
   "dist/draco_decoder_gltf.wasm": "dist/draco3dgltf.LICENSE",
   "dist/naga.wasm": "dist/naga.LICENSE",
   "dist/earcut.LICENSE": null,
   "dist/gl-matrix.LICENSE": null,
   "dist/THREE-LICENSE": null,
+  "dist/addons/libs/stats.module.js": "dist/stats.js.LICENSE",
+  "dist/addons/libs/lil-gui.module.min.js": "dist/lil-gui.LICENSE",
 };
 
 export function audit(root) {

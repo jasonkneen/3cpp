@@ -10,6 +10,7 @@
 #include <vector>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 #include "backend.hpp"
+#include "nodes3d.hpp" // storage: exports node alloc/attach/world-update for src/core.js
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
@@ -189,7 +190,6 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
   attrs.antialias = aa;
   attrs.alpha = alpha;
   attrs.preserveDrawingBuffer = preserve;
-  attrs.premultipliedAlpha = false;
   int id = emscripten_webgl_create_context(selector, &attrs);
   if (id <= 0)
     return 0;
@@ -199,7 +199,8 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
 }
 API int create(const char *selector, int aa, int alpha, int preserve) {
   int id = attachSurface(selector, aa, alpha, preserve);
-  if (!id) return 0;
+  if (!id)
+    return 0;
   glGenBuffers(1, &current->ubo);
   glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
   glBufferData(GL_UNIFORM_BUFFER, sizeof(Draw), nullptr, GL_DYNAMIC_DRAW);
@@ -255,23 +256,22 @@ static void reflect(Program &p, const char *vertex, const char *fragment) {
     Setting *setting;
     GLint *table = nullptr;
   };
-  const Known known[] = {
-      {"viewMatrix", true, &p.view},
-      {"cameraPosition", true, &p.eye},
-      {"isOrthographic", true, &p.orthographic},
-      {"toneMappingExposure", true, &p.exposure},
-      {"logDepthBufFC", true, &p.logDepth},
-      {"sunMatrix", found.sun, &p.sunMatrix},
-      {"sunParams", found.sun, &p.sunParams},
-      {"probeView", found.probe, &p.probeView},
-      {"probeParams", found.probe, &p.probeParams},
-      {"radianceInfo", found.radiance, &p.radiance},
-      {"localShadowOn", found.local, &p.localOn},
-      {"localShadowTile", found.local, nullptr, &p.tile},
-      {"localShadowRange", found.local, nullptr, &p.range},
-      {"localShadowFilter", found.local, nullptr, &p.filter},
-      {"localShadowMatrix", found.local, nullptr, &p.matrix},
-      {"localShadowAxes", found.local, nullptr, &p.axes}};
+  const Known known[] = {{"viewMatrix", true, &p.view},
+                         {"cameraPosition", true, &p.eye},
+                         {"isOrthographic", true, &p.orthographic},
+                         {"toneMappingExposure", true, &p.exposure},
+                         {"logDepthBufFC", true, &p.logDepth},
+                         {"sunMatrix", found.sun, &p.sunMatrix},
+                         {"sunParams", found.sun, &p.sunParams},
+                         {"probeView", found.probe, &p.probeView},
+                         {"probeParams", found.probe, &p.probeParams},
+                         {"radianceInfo", found.radiance, &p.radiance},
+                         {"localShadowOn", found.local, &p.localOn},
+                         {"localShadowTile", found.local, nullptr, &p.tile},
+                         {"localShadowRange", found.local, nullptr, &p.range},
+                         {"localShadowFilter", found.local, nullptr, &p.filter},
+                         {"localShadowMatrix", found.local, nullptr, &p.matrix},
+                         {"localShadowAxes", found.local, nullptr, &p.axes}};
   GLint total = 0;
   glGetProgramiv(p.id, GL_ACTIVE_UNIFORMS, &total);
   unsigned offset = 0;
@@ -464,12 +464,11 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                     unsigned how) {
   static constexpr struct {
     GLenum stored, format, type;
-  } formats[] = {
-      {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
-      {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT},
-      {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
-      {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
-      {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT}};
+  } formats[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
+                 {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT},
+                 {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
+                 {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
+                 {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT}};
   const auto &f = formats[format];
   const bool depth = f.format == GL_DEPTH_COMPONENT;
   if (format && !depth &&
@@ -531,10 +530,10 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     glRenderbufferStorage(GL_RENDERBUFFER,
                           stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24,
                           w, h);
-    glFramebufferRenderbuffer(
-        GL_FRAMEBUFFER,
-        stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
-        GL_RENDERBUFFER, t.buffer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,
+                              stencil ? GL_DEPTH_STENCIL_ATTACHMENT
+                                      : GL_DEPTH_ATTACHMENT,
+                              GL_RENDERBUFFER, t.buffer);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
   }
   return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -555,7 +554,8 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
     glDepthMask(GL_TRUE);
     current->state = keep;
   }
-  glClear((color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0) |
+  glClear((color ? GL_COLOR_BUFFER_BIT : 0) |
+          (depth ? GL_DEPTH_BUFFER_BIT : 0) |
           (stencil ? GL_STENCIL_BUFFER_BIT : 0));
 }
 // Leaves the context as other code would expect to find it.
@@ -776,8 +776,21 @@ API void backdrop(bool target, bool alpha) {
     glGenTextures(1, &c.backdrop);
   bindUnit(12, GL_TEXTURE_2D, c.backdrop);
   useUnit(12);
+  // glCopyTexImage2D requires its destination's component type to match the
+  // bound framebuffer's: WebGL lets a float destination copy from an
+  // unsigned-normalized target anyway, GLES3 (Mesa/NVIDIA) does not, and
+  // fails with GL_INVALID_OPERATION that the next unrelated glGetError()
+  // call - typically a user's readRenderTargetPixels - would otherwise
+  // inherit and misreport. A plain, non-float target copies into RGBA8,
+  // matching the canvas case below it.
+  GLint componentType = GL_UNSIGNED_NORMALIZED;
+  if (target)
+    glGetFramebufferAttachmentParameteriv(
+        GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &componentType);
   glCopyTexImage2D(GL_TEXTURE_2D, 0,
-                   target  ? GL_RGBA16F
+                   target
+                       ? (componentType == GL_FLOAT ? GL_RGBA16F : GL_RGBA8)
                    : alpha ? GL_RGBA8
                            : GL_RGB8,
                    view[0], view[1], view[2], view[3], 0);
@@ -987,10 +1000,10 @@ API ClusterList *clusterTriangles(const float *p, int count) {
   for (int start = 0; start < count; start += 192) {
     Cluster box{};
     for (int a = 0; a < 3; ++a) {
-      box.lo[a] = box.hi[a] = p[start*3+a];
-      for (int i=start+1;i<std::min(count,start+192);++i) {
-        box.lo[a] = std::min(box.lo[a],p[i*3+a]);
-        box.hi[a] = std::max(box.hi[a],p[i*3+a]);
+      box.lo[a] = box.hi[a] = p[start * 3 + a];
+      for (int i = start + 1; i < std::min(count, start + 192); ++i) {
+        box.lo[a] = std::min(box.lo[a], p[i * 3 + a]);
+        box.hi[a] = std::max(box.hi[a], p[i * 3 + a]);
       }
     }
     list->bounds.push_back(box);
@@ -998,36 +1011,47 @@ API ClusterList *clusterTriangles(const float *p, int count) {
   return list;
 }
 API void dropClusters(ClusterList *list) { delete list; }
-API int drawClusters(const ClusterList *list, const float *clip, int *stats, int width) {
-  auto draw = [width](int start,int count) {
-    if(width) glDrawElements(GL_TRIANGLES,count,width==4?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,
-                            reinterpret_cast<const void*>(uintptr_t(start)*width));
-    else glDrawArrays(GL_TRIANGLES,start,count);
+API int drawClusters(const ClusterList *list, const float *clip, int *stats,
+                     int width) {
+  auto draw = [width](int start, int count) {
+    if (width)
+      glDrawElements(GL_TRIANGLES, count,
+                     width == 4 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                     reinterpret_cast<const void *>(uintptr_t(start) * width));
+    else
+      glDrawArrays(GL_TRIANGLES, start, count);
   };
   float planes[6][4];
-  for(int i=0;i<6;++i)
-    for(int j=0;j<4;++j)
-      planes[i][j] = clip[4*j+3]+(i%2?1:-1)*clip[4*j+i/2];
-  int begin=-1, start=0, draws=0;
-  stats[0]=stats[1]=0;
-  for(const auto &box:list->bounds) {
-    bool visible=true;
-    for(const auto &p:planes) {
-      float d=p[3];
-      for(int a=0;a<3;++a)d+=p[a]*(p[a]>=0?box.hi[a]:box.lo[a]);
-      if(d < -0.0001f) {visible=false;break;}
+  for (int i = 0; i < 6; ++i)
+    for (int j = 0; j < 4; ++j)
+      planes[i][j] = clip[4 * j + 3] + (i % 2 ? 1 : -1) * clip[4 * j + i / 2];
+  int begin = -1, start = 0, draws = 0;
+  stats[0] = stats[1] = 0;
+  for (const auto &box : list->bounds) {
+    bool visible = true;
+    for (const auto &p : planes) {
+      float d = p[3];
+      for (int a = 0; a < 3; ++a)
+        d += p[a] * (p[a] >= 0 ? box.hi[a] : box.lo[a]);
+      if (d < -0.0001f) {
+        visible = false;
+        break;
+      }
     }
     ++stats[0];
-    if(!visible)++stats[1];
-    if(visible && begin<0)begin=start;
-    if(!visible && begin>=0) {
-      draw(begin,start-begin);
-      ++draws;begin=-1;
+    if (!visible)
+      ++stats[1];
+    if (visible && begin < 0)
+      begin = start;
+    if (!visible && begin >= 0) {
+      draw(begin, start - begin);
+      ++draws;
+      begin = -1;
     }
-    start+=192;
+    start += 192;
   }
-  if(begin>=0) {
-    draw(begin,list->vertices-begin);
+  if (begin >= 0) {
+    draw(begin, list->vertices - begin);
     ++draws;
   }
   return draws;

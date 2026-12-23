@@ -58,3 +58,71 @@ const outside = new Vector3(5, 4, 0);
 assert.equal(sphere.distanceToPoint(outside), 2);
 assert.deepEqual(sphere.clampPoint(outside, outside).toArray(), [5, 2, 0]);
 assert.equal(sphere.distanceToPoint(sphere.center), -2);
+
+// Known-answer cases for src/math-extra.js (audit package J): compared
+// fuzz-style against the real three@0.188.0 package in scratch, these are
+// the compact checks that travel with the repo.
+import { Vector2, Matrix3, Color } from "../src/math.js";
+import { Box2, Line3, Cylindrical } from "../src/math-extra.js";
+import { Box3, Ray, Triangle, Spherical, Vector4 } from "../src/spatial.js";
+
+assert.deepEqual(new Vector2(3, 4).setX(1).toArray(), [1, 4]);
+assert.equal(new Vector2(1, 0).cross(new Vector2(0, 1)), 1);
+assert.equal(new Vector2(-3, 4).manhattanLength(), 7);
+assert.deepEqual(
+  new Vector2(1, 0).rotateAround(new Vector2(0, 0), Math.PI / 2).toArray().map((n) => Math.round(n)),
+  [0, 1],
+);
+const sized = new Vector2(0, 0);
+sized.width = 5;
+assert.equal(sized.x, 5);
+
+assert.deepEqual(new Vector3(1, 0, 0).reflect(new Vector3(1, 0, 0)).toArray(), [-1, 0, 0]);
+assert.deepEqual(
+  new Vector3().setFromSphericalCoords(1, Math.PI / 2, 0).toArray().map((n) => Math.round(n * 1e6) / 1e6),
+  [0, 0, 1],
+);
+assert.equal(new Vector3(-1, -2, -3).manhattanLength(), 6);
+
+assert.equal(new Vector4(3, 4, 0, 0).length(), 5);
+assert.deepEqual(new Vector4(1, 2, 3, 4).negate().toArray(), [-1, -2, -3, -4]);
+
+const m3 = new Matrix3().makeScale(2, 3);
+assert.equal(m3.determinant(), 6);
+
+assert.deepEqual(
+  new Color().setStyle("rgb(255, 0, 0)").getHexString(),
+  "ff0000",
+);
+assert.equal(new Color("#00ff00").getHSL({}).h, 1 / 3);
+assert.equal(Color.NAMES.red, 0xff0000);
+
+const box2 = new Box2(new Vector2(0, 0), new Vector2(10, 10));
+assert.equal(box2.containsPoint(new Vector2(5, 5)), true);
+assert.equal(box2.containsPoint(new Vector2(-1, 5)), false);
+assert.deepEqual(box2.getCenter(new Vector2()).toArray(), [5, 5]);
+
+const box3 = new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1));
+assert.equal(box3.containsBox(new Box3(new Vector3(0.2, 0.2, 0.2), new Vector3(0.8, 0.8, 0.8))), true);
+assert.equal(box3.containsBox(new Box3(new Vector3(-1, 0, 0), new Vector3(1, 1, 1))), false);
+
+const line = new Line3(new Vector3(0, 0, 0), new Vector3(10, 0, 0));
+assert.deepEqual(line.at(0.5, new Vector3()).toArray(), [5, 0, 0]);
+assert.equal(line.closestPointToPointParameter(new Vector3(20, 0, 0)), 1);
+
+const ray = new Ray(new Vector3(0, 0, 0), new Vector3(1, 0, 0));
+assert.equal(ray.distanceToPoint(new Vector3(5, 3, 0)), 3);
+assert.equal(ray.intersectsBox(box3), true);
+
+const tri = new Triangle(new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0));
+assert.equal(tri.getArea(), 0.5);
+assert.equal(tri.containsPoint(new Vector3(0.1, 0.1, 0)), true);
+assert.equal(tri.containsPoint(new Vector3(2, 2, 0)), false);
+
+const cyl = new Cylindrical().setFromVector3(new Vector3(0, 5, 1));
+assert.equal(Math.round(cyl.radius), 1);
+assert.equal(cyl.y, 5);
+
+assert.deepEqual(new Spherical(1, 2, 3).clone().copy(new Spherical(4, 5, 6)) instanceof Spherical, true);
+
+console.log("math-extra known-answer checks passed");

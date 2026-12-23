@@ -60,6 +60,25 @@ export class AnimationClip {
   static findByName(root, name) {
     return (root.animations ?? root).find((c) => c.name === name) ?? null;
   }
+  // AnimationLoader's counterpart to the plain objects gltf.js builds tracks
+  // as: no per-type KeyframeTrack classes here, just typed arrays. A track's
+  // `interpolation` is the glTF-style string "STEP"/"LINEAR"/"CUBICSPLINE"
+  // (see kind() below), not Three.js's own numeric InterpolateDiscrete=2300
+  // etc.; a JSON file exported by stock Three.js tooling uses the number, so
+  // translate the one value that actually changes playback.
+  static parse(json) {
+    return new AnimationClip(
+      json.name,
+      json.duration,
+      (json.tracks ?? []).map((t) => ({
+        name: t.name,
+        times: Float32Array.from(t.times ?? []),
+        values: Float32Array.from(t.values ?? []),
+        interpolation: t.interpolation === 2300 ? "STEP" : t.interpolation,
+      })),
+      json.blendMode,
+    );
+  }
   clone() {
     return new AnimationClip(
       this.name,

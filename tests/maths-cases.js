@@ -117,16 +117,29 @@ const FILLED_OUTLINES = [
 ];
 // How many of the above outlines C++ fills with a different triangulation
 // than three itself does (or, for the few three cannot triangulate at all,
-// how many crash rather than producing some triangulation).
+// how many crash rather than producing some triangulation); plus, on every
+// outline regardless of whether three can build it, whether ShapeUtils's own
+// triangulateShape (a direct C++ call) still agrees with the index
+// ShapeGeometry builds from the very same contour and holes -- both go
+// through the same earcut, so any difference is a regression in one path
+// and not the other, not a question of which triangulation is "right".
 export function misfilled(T, count, seed) {
   let wrong = 0;
   const path = (Kind, ring) =>
     new Kind(ring.map(([x, y]) => new T.Vector2(x, y)));
   let i = -1;
-  for (const [outline, ...holes] of outlines(count, seed)) {
+  for (const rings of outlines(count, seed)) {
     i++;
+    const [outline, ...holes] = rings;
     const shape = path(T.Shape, outline);
     shape.holes = holes.map((ring) => path(T.Path, ring));
+    // ShapeGeometry below samples at its own default of 12 segments per
+    // curve; match that exactly, or a difference here would only be a
+    // difference in sampling, not in triangulation.
+    const given = T.ShapeUtils.triangulateShape(
+      shape.getPoints(12),
+      shape.holes.map((h) => h.getPoints(12)),
+    ).flat();
     let index;
     try {
       index = new T.ShapeGeometry(shape).index;
@@ -134,7 +147,10 @@ export function misfilled(T, count, seed) {
       wrong++;
       continue;
     }
-    if (hash(index.array) !== FILLED_OUTLINES[i]) wrong++;
+    wrong +=
+      hash(index.array) !== FILLED_OUTLINES[i] ||
+      given.length !== index.count ||
+      given.some((v, k) => v !== index.array[k]);
   }
   return wrong;
 }
@@ -143,7 +159,35 @@ export function misfilled(T, count, seed) {
 export function cases(T) {
   const out = {};
   const is = (name, got, want) => (out[name] = { got: got.map(Number), want });
+
+  // fromEquirectangular's unblurred top level needs no trigonometry: at
+  // 256x128 the output is exactly half the source in each direction, so
+  // output pixel (i, j) must read source texel (2i+1, 2j+1) exactly - the
+  // old atan2/asin path put every sample exactly on that boundary, and
+  // depending on the platform could floor to 2i or 2i+1 instead.
+  {
+    const w = 256,
+      h = 128,
+      data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        data.set([x & 255, 0, y & 255, 255], 4 * (y * w + x));
+    const level0 = new T.PMREMGenerator(null).fromEquirectangular({
+      image: { data, width: w, height: h },
+      colorSpace: "",
+    }).texture.mipmaps[0].data;
+    let wrong = 0;
+    for (let j = 0; j < h / 2; j++)
+      for (let i = 0; i < w / 2; i++) {
+        const at = 4 * (j * (w / 2) + i);
+        if (level0[at] !== 2 * i + 1 || level0[at + 2] !== 2 * j + 1) wrong++;
+      }
+    is("prefilter top level exact texel", [wrong], [0]);
+  }
   const v = (...args) => new T.Vector3(...args);
+  // Shapes make one as they are built, which has to work without a browser.
+  const id = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+  is("ids", [id.test(new T.Shape().uuid)], [1]);
   const triangle = (more) =>
     new T.BufferGeometry().setAttribute(
       "position",
@@ -470,16 +514,3 @@ export const wrong = (T) =>
         got.some((x, i) => !(Math.abs(x - want[i]) < 1e-6)),
     )
     .map(([name, { got, want }]) => `${name}: got ${got}, expected ${want}`);
-// A known answer for cpp/environment.hpp's prefilterEquirect: the output
-// level 0 (no blur) is a fixed, hand-checkable 8x4 source with the source
-// width equal to the output width, so the exact texel mapping
-// floor((2i+1)*W/(2w)) is the identity and the answer is the source itself.
-export function prefilterCase() {
-  const w = 8,
-    h = 4,
-    data = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++)
-      data.set([x * 30, y * 60 + 10, (x + y) * 5, 255], 4 * (y * w + x));
-  return { w, h, data, level0: data.slice() };
-}

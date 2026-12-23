@@ -1,11 +1,13 @@
 import { Vector3 } from "./math.js";
-import { Events } from "./geometry.js";
+import { Controls } from "./controls.js";
 
 // Y-up perspective orbit. Keep the offset relative to the target so a
 // following camera can translate both without changing the user's orbit.
-export class OrbitControls extends Events {
+// minPolarAngle/maxPolarAngle/dampingFactor stay just off three's 0/PI/0.05
+// defaults: this spherical formula hits a atan2 singularity exactly at the
+// pole, same as before this extended the shared Controls base.
+export class OrbitControls extends Controls {
   target = new Vector3();
-  enabled = true;
   enableDamping = false;
   dampingFactor = 0.08;
   enablePan = true;
@@ -18,21 +20,19 @@ export class OrbitControls extends Events {
   minPolarAngle = 0.001;
   maxPolarAngle = Math.PI - 0.001;
   constructor(camera, element) {
-    super();
-    this.object = camera;
-    this.domElement = element;
+    super(camera, element);
+  }
+  connect(element) {
+    super.connect(element);
     const controller = new AbortController();
+    this._abort = controller;
     const on = (name, fn) =>
       element.addEventListener(name, fn, {
         signal: controller.signal,
         passive: false,
       });
-    const touchAction = element.style.touchAction;
+    this._touchAction = element.style.touchAction;
     element.style.touchAction = "none";
-    this.dispose = () => {
-      controller.abort();
-      element.style.touchAction = touchAction;
-    };
     this.clearMotion();
     let drag;
     on("pointerdown", (e) => {
@@ -61,13 +61,13 @@ export class OrbitControls extends Events {
       if (drag.pan && this.enablePan) {
         const scale =
           2 *
-          camera.position.distanceTo(this.target) *
-          Math.tan((camera.fov * Math.PI) / 360);
+          this.object.position.distanceTo(this.target) *
+          Math.tan((this.object.fov * Math.PI) / 360);
         const pan = new Vector3(-dx * scale, dy * scale, 0).applyQuaternion(
-          camera.quaternion,
+          this.object.quaternion,
         );
         this.target.add(pan);
-        camera.position.add(pan);
+        this.object.position.add(pan);
       } else if (this.enableRotate) {
         this.yaw -= dx * 2 * Math.PI * this.rotateSpeed;
         this.pitch -= dy * 2 * Math.PI * this.rotateSpeed;
@@ -87,6 +87,10 @@ export class OrbitControls extends Events {
         ) * this.zoomSpeed;
       this.update();
     });
+  }
+  disconnect() {
+    this._abort?.abort();
+    if (this.domElement) this.domElement.style.touchAction = this._touchAction;
   }
   clearMotion() {
     this.yaw = this.pitch = this.zoom = 0;

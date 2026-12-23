@@ -135,6 +135,69 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       if (!wasm._filterProbe(src, dst, size, levels))
         throw Error("Probe filtering failed");
     },
+    // cpp/environment.hpp's GPU atlas filter for an equirectangular source,
+    // drawn through this same engine instance (run() marshals the info out
+    // - it must stay the last arg, since run() treats the last `outs` of
+    // them as results). atlas/scratch need both their frame id (to draw
+    // into) and their texture/color id (to sample from) - two id spaces.
+    radianceFilter(
+      src,
+      atlasFrame,
+      atlasColor,
+      scratchFrame,
+      scratchColor,
+      cube,
+      firstUse,
+      info,
+    ) {
+      use();
+      return run(
+        "radianceFilter",
+        [
+          src,
+          atlasFrame,
+          atlasColor,
+          scratchFrame,
+          scratchColor,
+          cube,
+          firstUse,
+          info,
+        ],
+        1,
+      );
+    },
+    // Same as radianceFilter, but src is a cube texture (fromCubemap/
+    // fromScene's probe, or a scene.environment/envMap that is a plain
+    // CubeTexture) - cpp/environment.hpp radianceFilterCube. `blur` is
+    // fromScene's background blur (sigma, in radians; 0 skips it).
+    radianceFilterCube(
+      src,
+      atlasFrame,
+      atlasColor,
+      scratchFrame,
+      scratchColor,
+      cube,
+      firstUse,
+      blur,
+      info,
+    ) {
+      use();
+      return run(
+        "radianceFilterCube",
+        [
+          src,
+          atlasFrame,
+          atlasColor,
+          scratchFrame,
+          scratchColor,
+          cube,
+          firstUse,
+          blur,
+          info,
+        ],
+        1,
+      );
+    },
     shadow(key, shadow, texture, world) {
       if (texture == null) return;
       const { p, u32 } = next();
@@ -227,7 +290,7 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         color,
         depth,
         stencil,
-        ...renderer._clearValue(renderer.clearColor).toArray(),
+        ...renderer._clearValue(renderer.clearColor, renderer.alpha).toArray(),
         renderer.alpha,
       );
       wasm._finish();

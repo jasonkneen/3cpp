@@ -17,13 +17,6 @@ const files = new Map([
   ],
 
   [worker, ["text/javascript", await forestWorker(await asset(worker))]],
-  [
-    "/assets/engine.wasm",
-    [
-      "application/wasm",
-      () => readFile(new URL("../../dist/engine.wasm", import.meta.url)),
-    ],
-  ],
 ]);
 createServer(async (req, res) => {
   const path = req.url.split("?")[0];

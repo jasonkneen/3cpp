@@ -1,10 +1,28 @@
 // Checks what the Mac app offers in place of a browser: loading pictures and
 // models, timers, and input reaching the controls.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { deflateSync, crc32 } from "node:zlib";
 import { dracoModel, glb } from "./glb.mjs";
 import { onMac } from "./mac.mjs";
+
+// Every function that the engines share and JavaScript names must be in the
+// list that the native apps bind, or it only works in a browser.
+{
+  const read = (dir) =>
+    readdirSync(dir)
+      .filter((f) => /\.(js|hpp)$/.test(f) && f !== "metal.hpp")
+      .map((f) => readFileSync(dir + "/" + f, "utf8"))
+      .join("\n");
+  const cpp = read("cpp"),
+    js = read("src"),
+    list = readFileSync("cpp/bindings.hpp", "utf8");
+  const missing = [...cpp.matchAll(/^API [^\n(]*?(\w+)\(/gm)]
+    .map(([, name]) => name)
+    .filter((name) => RegExp(`\\b_${name}\\b|"${name}"`).test(js))
+    .filter((name) => !list.includes(`BIND(${name})`));
+  assert.deepEqual(missing, [], "not bound in cpp/bindings.hpp");
+}
 
 function png(width, height, rgba) {
   const chunk = (name, data) => {

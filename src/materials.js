@@ -1051,11 +1051,18 @@ void main(){`,
      vec3 R=world*reflect(-V,normal);
      vec3 reflected=textureLod(probeMap,R,rough*probeParams.x).rgb;
      vec3 irradiance=textureLod(probeMap,world*normal,probeParams.x).rgb;
-     vec4 coeff=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
-     float v=min(coeff.x*coeff.x,exp2(-9.28*nv))*coeff.x+coeff.y;
-     vec2 ab=vec2(-1.04,1.04)*v+coeff.zw;
-     vec3 specWeight=f0*ab.x+ab.y;
-     rgb+=probeParams.y*indirectAO*(albedo*irradiance*reflectedLight.indirectDiffuse*(1.-specWeight)+reflected*specWeight*reflectedLight.indirectSpecular);
+     // Single and multiple scattering, for the dielectric and the metal -
+     // the same shape as the USE_RADIANCE path above (dfg/Ess/single/
+     // average are already in scope), so a rough metal's "missing" energy
+     // goes back into its own blurred reflection instead of into albedo,
+     // which is near zero for a metal and was quietly swallowing it.
+     float Ems=1.-Ess;
+     vec3 multi=single*average/(1.-Ems*average)*Ems;
+     vec3 metalSingle=scatterMetal*dfg.x+specularF90*dfg.y;
+     vec3 metalAverage=scatterMetal+(1.-scatterMetal)*.047619;
+     vec3 metalMulti=metalSingle*metalAverage/(1.-Ems*metalAverage)*Ems;
+     vec3 envSpec=reflected*mix(single,metalSingle,metalnessFactor)+irradiance*mix(multi,metalMulti,metalnessFactor);
+     rgb+=probeParams.y*indirectAO*(albedo*(1.-single-multi)*irradiance*reflectedLight.indirectDiffuse+envSpec*reflectedLight.indirectSpecular);
    }`,
           );
       }

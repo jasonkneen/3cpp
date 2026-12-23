@@ -10,16 +10,20 @@ npm run dev     # or whatever starts the dev server
 
 ## Most common first-run failures
 
-**404 or MIME-type error loading `engine.wasm` / `webgpu.wasm` / `naga.wasm` /
-`draco_decoder_gltf.wasm`.** 3cpp's JS loads these by filename, next to wherever the JS
-file itself was served from (`new URL("engine.wasm", import.meta.url)` or Emscripten's
-`locateFile`). They must end up as siblings of the bundled `three`-replacement chunk in
-the production output, with their exact names, served with `Content-Type:
-application/wasm`. Vite and webpack handle this automatically; esbuild needs the
-`.wasm: "copy"` loader from `port-esbuild.mjs` (already wired if you followed switch.md).
-If you see this in dev but not in a production build (or vice versa), the dev server and
-the production server are serving `dist/` differently — check both are pointed at the
-same output directory that your bundler actually wrote the wasm files into.
+**404 or MIME-type error loading `webgpu.wasm` / `naga.wasm` /
+`draco_decoder_gltf.wasm`.** (The WebGL2 engine itself starts synchronously with no
+separate `.wasm` file — these are the remaining sidecars, only needed if your project
+touches `three/webgpu` or glTF Draco decoding.) 3cpp's JS loads these by filename, next
+to wherever the JS file itself was served from (Emscripten's `locateFile`, or `new
+URL(..., import.meta.url)`). They must end up as siblings of the bundled
+`three`-replacement chunk in the production output, with their exact names, served with
+`Content-Type: application/wasm`. Vite and webpack handle this automatically; esbuild's
+`threePlugin()` copies them itself in an `onEnd` hook (already wired if you followed
+switch.md) since esbuild's own `.wasm: "copy"` loader only fires for files actually
+resolved through an `import`/`require`, not Emscripten's `new URL(...)` idiom. If you see
+this in dev but not in a production build (or vice versa), the dev server and the
+production server are serving `dist/` differently — check both are pointed at the same
+output directory that your bundler actually wrote the wasm files into.
 
 **Two renderers, or `instanceof` checks failing, or a blank screen with no error.** Some
 dependency pulled in a second copy of `three` (its own `node_modules/three`, or a

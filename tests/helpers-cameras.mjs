@@ -119,6 +119,7 @@ assert.deepEqual(
 // it still resolves to the same class the rest of the engine uses.
 const cube = new CubeCamera(0.1, 100);
 assert.equal(cube.children.length, 6);
+assert.equal(Math.abs(cube.children[0].fov), 90);
 
 // StereoCamera.update separates the two eyes without throwing
 const stereo = new StereoCamera();
