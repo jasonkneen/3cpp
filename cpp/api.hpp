@@ -39,8 +39,8 @@ enum Sampling : unsigned {
   RepeatT = 8,
   RepeatR = 16
 };
-// Names declared as "uniform sampler2D name;" or sampler3D, in order. The
-// engine's own samplers carry a precision, which keeps them out.
+// Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
+// order. The engine's own samplers carry a precision, which keeps them out.
 static void findSamplers(const std::string &source, std::string &list) {
   const char *space = " \t\r\n";
   for (size_t at = 0; (at = source.find("uniform", at)) != std::string::npos;) {
@@ -48,11 +48,15 @@ static void findSamplers(const std::string &source, std::string &list) {
     size_t type = source.find_first_not_of(space, at);
     if (type == std::string::npos || type == at)
       continue;
+    size_t typeLen = 9;
     if (source.compare(type, 9, "sampler2D") &&
-        source.compare(type, 9, "sampler3D"))
-      continue;
-    const size_t name = source.find_first_not_of(space, type + 9);
-    if (name == std::string::npos || name == type + 9)
+        source.compare(type, 9, "sampler3D")) {
+      if (source.compare(type, 11, "samplerCube"))
+        continue;
+      typeLen = 11;
+    }
+    const size_t name = source.find_first_not_of(space, type + typeLen);
+    if (name == std::string::npos || name == type + typeLen)
       continue;
     const size_t end = source.find_first_of(" \t\r\n;", name),
                  stop = source.find_first_not_of(space, end);

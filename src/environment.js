@@ -91,24 +91,35 @@ function atlasTarget(width, height) {
   });
   return made;
 }
-// The filtered atlas for an equirectangular texture, built on first use and
-// again when the texture changes. The GPU passes (project the equirect onto
-// cube faces, then GGX-filter level by level) are cpp/environment.hpp
-// radianceBuild(), over the same draw ops every backend shares; this keeps
-// only resource lifetime - allocating the atlas and scratch targets,
-// caching by texture and version, and disposing both when done, the same
-// split fromCubemap already has with the native filterProbe().
-export function radiance(renderer, texture) {
+// Builds the filtered atlas for `texture` (an equirectangular DataTexture,
+// or - when `cubeFace` is set - a captured cube texture) at face resolution
+// `cube`, built on first use and again when the texture changes. The GPU
+// passes (project onto cube faces, then GGX-filter level by level) are
+// cpp/environment.hpp radianceBuild(), over the same draw ops every backend
+// shares; this keeps only resource lifetime - allocating the atlas and
+// scratch targets, caching by texture and version, and disposing both when
+// done. One atlas layout and one filter for every environment source,
+// equirectangular or cube, live or pre-filtered, the way three has one
+// reflection path rather than filterProbe's separate cube-to-cube one.
+function buildAtlas(renderer, texture, cube, cubeFace, blur = 0) {
   let made = built.get(renderer);
   if (!made) {
     made = new WeakMap();
     built.set(renderer, made);
   }
   let entry = made.get(texture);
-  if (entry?.version === texture.version) return entry;
+  // A render target's texture (every cube source) can change without its
+  // version changing: GPU writes, not a CPU re-upload. CubeCamera.update()
+  // marks that with needsPMREMUpdate (consumed, then cleared, below) - the
+  // flag the engine this replaced already set for the same reason.
+  if (
+    entry?.version === texture.version &&
+    !texture.needsPMREMUpdate
+  )
+    return entry;
+  texture.needsPMREMUpdate = false;
   entry?.target.dispose();
-  const cube = texture.image.width / 4,
-    width = 3 * Math.max(cube, 16 * 7),
+  const width = 3 * Math.max(cube, 16 * 7),
     height = 4 * cube;
   const atlas = atlasTarget(width, height),
     scratch = atlasTarget(width, height);
@@ -131,16 +142,28 @@ export function radiance(renderer, texture) {
   const firstUse = !compiledOn.has(renderer);
   let ok;
   try {
-    ok = renderer.backend.radianceFilter(
-      srcId,
-      atlasFrame,
-      atlasColor,
-      scratchFrame,
-      scratchColor,
-      cube,
-      firstUse,
-      info,
-    );
+    ok = cubeFace
+      ? renderer.backend.radianceFilterCube(
+          srcId,
+          atlasFrame,
+          atlasColor,
+          scratchFrame,
+          scratchColor,
+          cube,
+          firstUse,
+          blur,
+          info,
+        )
+      : renderer.backend.radianceFilter(
+          srcId,
+          atlasFrame,
+          atlasColor,
+          scratchFrame,
+          scratchColor,
+          cube,
+          firstUse,
+          info,
+        );
     if (ok) compiledOn.add(renderer);
   } finally {
     renderer.setRenderTarget(previous, face);
@@ -155,10 +178,30 @@ export function radiance(renderer, texture) {
     target: atlas,
     texture: atlas.texture,
     info: Array.from(info),
+    dispose: () => atlas.dispose(),
   };
+  // So _lighting() can recognize this atlas's own texture directly if a
+  // caller sets it as scene.environment or material.envMap (PMREMGenerator's
+  // fromCubemap/fromScene return entry.texture for exactly that) - it is
+  // already built, so it should be read as-is, not treated as a fresh
+  // source to project and filter again.
+  atlas.texture.isRadianceAtlas = true;
+  atlas.texture.radianceInfo = entry.info;
   texture.addEventListener?.("dispose", () => atlas.dispose());
   made.set(texture, entry);
   return entry;
+}
+// The filtered atlas for an equirectangular scene.environment.
+export function radiance(renderer, texture) {
+  return buildAtlas(renderer, texture, texture.image.width / 4, false);
+}
+// The filtered atlas for an already-captured cube texture (PMREMGenerator's
+// fromCubemap/fromScene, and a scene.environment or envMap that is a plain
+// CubeTexture): same atlas, same filter, just a cube-shaped source. `blur`
+// is fromScene's own sigma (background blur, in radians); a live
+// scene.environment/envMap CubeTexture has none, so _lighting() leaves it 0.
+export function radianceFromCube(renderer, texture, blur = 0) {
+  return buildAtlas(renderer, texture, texture.image[0].width, true, blur);
 }
 
 // Room dimensions and light placements from the Space reference environment.
