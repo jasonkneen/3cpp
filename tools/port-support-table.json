@@ -1783,6 +1783,10 @@
       "status": "supported"
     },
     {
+      "name": "radianceFromCube",
+      "status": "supported"
+    },
+    {
       "name": "radiancePars",
       "status": "supported"
     }
