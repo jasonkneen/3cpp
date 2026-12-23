@@ -13,6 +13,9 @@ export class Events {
   removeEventListener(k, f) {
     this.#listeners.get(k)?.delete(f);
   }
+  hasEventListener(k, f) {
+    return this.#listeners.get(k)?.has(f) ?? false;
+  }
   dispatchEvent(e) {
     for (const f of [...(this.#listeners.get(e.type) ?? [])])
       f.call(this, { ...e, target: this });
@@ -21,6 +24,10 @@ export class Events {
     this.dispatchEvent({ type: "dispose" });
   }
 }
+// Three ships this under its own name; projects extend it directly
+// ("class Car extends THREE.EventDispatcher"), so it has to be the same
+// class real code attaches methods/fields onto, not a lookalike.
+export { Events as EventDispatcher };
 export class BufferAttribute {
   isBufferAttribute = true;
   version = 0;
