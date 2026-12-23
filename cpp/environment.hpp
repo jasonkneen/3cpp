@@ -8,11 +8,15 @@
 #pragma once
 #include "shapes.hpp" // for cpp3::pi - not M_PI, which MSVC lacks by default
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace cpp3 {
@@ -466,19 +470,31 @@ inline bool radianceBuild(unsigned src, unsigned atlasFrame,
   const unsigned ix[6] = {0, 1, 2, 0, 2, 3};
   upload(radianceQuad, quad, 4, ix, 6);
 
-  const int lodMax = int(std::log2(double(cube)));
+  // lodMax stays a double, as it does in the JS this replaces: cube need
+  // not be a power of two, so log2(cube) need not be a whole number, and
+  // the shader's exp2(radianceInfo.z) must reconstruct it exactly. Real
+  // sources are always an exact power of two, though - take that case by
+  // integer bit count instead of std::log2, which a different libm could
+  // round either side of the exact boundary (the same hazard the top-level
+  // prefilter boundary fix avoided for the same reason).
+  const bool pot = cube > 0 && (cube & (cube - 1)) == 0;
+  const double lodMax =
+      pot ? std::countr_zero(unsigned(cube)) : std::log2(double(cube));
   const int width = 3 * std::max(cube, 16 * 7), height = 4 * cube;
   info[0] = 1.f / width;
   info[1] = 1.f / height;
   info[2] = float(lodMax);
   info[3] = 1;
 
+  // The JS this replaced built sizes as 2**lod (a float, for a fractional
+  // lod) and only ever met an integer viewport width at the FFI boundary,
+  // where a float truncates toward zero, not rounds - match that exactly.
   std::vector<int> sizes;
-  for (int i = 0, lod = lodMax;
+  for (double lod = lodMax, i = 0;
        i < lodMax - radianceLodMin + 1 + radianceExtraLods; i++) {
-    sizes.push_back(1 << lod);
+    sizes.push_back(int(std::pow(2.0, lod)));
     if (lod > radianceLodMin)
-      lod--;
+      lod -= 1.0;
   }
   const auto projectIn =
       radianceParamOffsets(programInputs(radianceProjectKey));
@@ -487,7 +503,7 @@ inline bool radianceBuild(unsigned src, unsigned atlasFrame,
 
   const auto cellFor = [&](int lod) {
     const int size = sizes[lod],
-              x = 3 * size * std::max(0, lod - lodMax + radianceLodMin),
+              x = int(3 * size * std::max(0.0, lod - lodMax + radianceLodMin)),
               y = 4 * (cube - size);
     return std::array<int, 4>{x, y, 3 * size, 2 * size};
   };
