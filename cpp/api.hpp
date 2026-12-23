@@ -2,6 +2,7 @@
 // over for drawing. The browser and Mac engines both build this file, and
 // define API to export a function in their own way.
 #pragma once
+#include "environment.hpp"
 #include "gltf.hpp"
 #include "shapes.hpp"
 #include <cstddef>
@@ -327,3 +328,30 @@ API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
                               normalized, sparseCount, sparseIndexComponentType,
                               sparseIndexOffset, sparseValueOffset, out);
 }
+// CPU fallback for small static probes (PMREMGenerator.fromEquirectangular):
+// plan the mip chain's offsets/sizes, then fill it. `sizes` holds 3 ints per
+// level (byte offset, width, height) and one trailing total-byte-count entry.
+API int prefilterPlan(int srcW, int srcH, int *sizes) {
+  int w = std::min(128, srcW), h = std::min(64, srcH), level = 0, offset = 0;
+  while (true) {
+    sizes[3 * level] = offset;
+    sizes[3 * level + 1] = w;
+    sizes[3 * level + 2] = h;
+    offset += w * h * 4;
+    ++level;
+    if (w == 1 && h == 1)
+      break;
+    w = std::max(1, w >> 1);
+    h = std::max(1, h >> 1);
+  }
+  sizes[3 * level] = offset;
+  return level;
+}
+API void prefilterEquirect(const void *data, int srcW, int srcH, bool isFloat,
+                           bool srgb, uint8_t *out) {
+  std::vector<uint8_t> buf;
+  std::vector<int> sizes;
+  prefilterEquirectangular(data, srcW, srcH, isFloat, srgb, buf, sizes);
+  std::copy(buf.begin(), buf.end(), out);
+}
+
