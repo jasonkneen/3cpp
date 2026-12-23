@@ -422,7 +422,7 @@ void main(){
 }`,
   });
 }
-// Renders a whole batch of chains twice at 8x8 - once through the engine,
+// Renders a whole batch of chains twice at n x n - once through the engine,
 // once with backend.composePasses removed so EffectComposer falls back to
 // its pre-existing pure-JS loop for every pass - and returns each config's
 // largest per-channel difference across every pixel. Proves the engine path
@@ -430,11 +430,11 @@ void main(){
 // renderer (so one WebGL context) per side, reused across every config: a
 // browser caps how many contexts it keeps alive even once each is disposed,
 // and compareOutputModes alone has 14 configs.
-async function compareChains(T, backend, configs) {
+async function compareChains(T, backend, configs, n = 8) {
   async function run(useEngine) {
     const r = new T[backend]();
     await r.init?.();
-    r.setSize(8, 8);
+    r.setSize(n, n);
     if (!useEngine) r.backend.composePasses = undefined;
     const { pixel } = reader(r);
     const out = {};
@@ -444,8 +444,8 @@ async function compareChains(T, backend, configs) {
       addPasses(T, composer);
       composer.render();
       const rows = [];
-      for (let y = 0; y < 8; y++)
-        for (let x = 0; x < 8; x++) rows.push(await pixel(x, y));
+      for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++) rows.push(await pixel(x, y));
       out[key] = rows;
       composer.dispose();
     }
@@ -484,17 +484,118 @@ export async function compareOutputModes(T, backend) {
       });
   return compareChains(T, backend, configs);
 }
-// Bloom and FXAA together, feeding an OutputPass, same A/B comparison.
+// Bloom and FXAA together, feeding an OutputPass, same A/B comparison. 32x32,
+// not 8x8: Bloom's blur kernels and FXAA's edge search both need more than a
+// couple of texels of room to actually do anything.
 export async function compareBloomFXAA(T, backend) {
-  const diffs = await compareChains(T, backend, [
-    {
-      key: "bloomFXAA",
-      addPasses: (T, composer) => {
-        composer.addPass(new T.UnrealBloomPass(new T.Vector2(8, 8), 1, 0.5, 0.8));
-        composer.addPass(new T.FXAAPass());
-        composer.addPass(new T.OutputPass());
+  const diffs = await compareChains(
+    T,
+    backend,
+    [
+      {
+        key: "bloomFXAA",
+        addPasses: (T, composer) => {
+          composer.addPass(new T.UnrealBloomPass(new T.Vector2(32, 32), 1, 0.5, 0.8));
+          const fxaa = new T.FXAAPass();
+          fxaa.setSize(32, 32);
+          composer.addPass(fxaa);
+          composer.addPass(new T.OutputPass());
+        },
       },
-    },
-  ]);
+    ],
+    32,
+  );
   return diffs.bloomFXAA;
+}
+// An interleaved chain - Custom, Bloom, Custom, FXAA, Custom, Output - the
+// same A/B comparison again: no other test here runs a scene's own pass
+// after an engine-driven segment, which is where stale target or viewport
+// state left behind by composePasses would show up.
+export async function compareInterleaved(T, backend) {
+  const diffs = await compareChains(
+    T,
+    backend,
+    [
+      {
+        key: "interleaved",
+        addPasses: (T, composer) => {
+          composer.addPass(new T.UnrealBloomPass(new T.Vector2(32, 32), 1, 0.5, 0.8));
+          composer.addPass(diagonalSource(T));
+          const fxaa = new T.FXAAPass();
+          fxaa.setSize(32, 32);
+          composer.addPass(fxaa);
+          composer.addPass(diagonalSource(T));
+          composer.addPass(new T.OutputPass());
+        },
+      },
+    ],
+    32,
+  );
+  return diffs.interleaved;
+}
+// Proves each pass actually does something, not just that engine and JS
+// agree on whatever it computes (which could be true of two no-ops): reads
+// a handful of representative pixels at 32x32 with and without each pass
+// (or mode) in the chain and asserts at least one of them changes.
+export async function effectsChangePixels(T, backend) {
+  const samples = [
+    [0, 0],
+    [8, 8],
+    [16, 16],
+    [24, 24],
+    [31, 31],
+    [4, 28],
+  ];
+  async function render(addPasses) {
+    const r = new T[backend]();
+    await r.init?.();
+    r.setSize(32, 32);
+    // NoToneMapping and LinearToneMapping at the default exposure of 1 are
+    // mathematically identical once written to an SDR target: both just end
+    // up clamped to [0,1] (None implicitly on write, Linear explicitly in
+    // the shader, which is a no-op once already in range), the same way two
+    // real renderers would be. A non-1 exposure is what actually tells them
+    // apart, and gives every other mode more room to diverge too.
+    r.toneMappingExposure = 2;
+    const { pixel } = reader(r);
+    const composer = new T.EffectComposer(r);
+    composer.addPass(diagonalSource(T));
+    addPasses(T, composer);
+    composer.render();
+    const out = [];
+    for (const [x, y] of samples) out.push(await pixel(x, y));
+    r.dispose();
+    return out;
+  }
+  function differs(a, b) {
+    return a.some((row, i) => row.some((v, c) => v !== b[i][c]));
+  }
+  const base = await render((T, composer) => composer.addPass(new T.OutputPass()));
+  const withFXAA = await render((T, composer) => {
+    const fxaa = new T.FXAAPass();
+    fxaa.setSize(32, 32);
+    composer.addPass(fxaa);
+    composer.addPass(new T.OutputPass());
+  });
+  const withBloom = await render((T, composer) => {
+    composer.addPass(new T.UnrealBloomPass(new T.Vector2(32, 32), 1, 0.5, 0.8));
+    composer.addPass(new T.OutputPass());
+  });
+  const results = { fxaa: differs(base, withFXAA), bloom: differs(base, withBloom) };
+  for (let mode = 1; mode <= 6; mode++)
+    results[`mode${mode}`] = differs(
+      base,
+      await render((T, composer) => {
+        composer.renderer.toneMapping = mode;
+        composer.addPass(new T.OutputPass());
+      }),
+    );
+  results.srgb = differs(
+    await render((T, composer) => {
+      composer.renderer.outputColorSpace = "srgb-linear";
+      composer.addPass(new T.OutputPass());
+    }),
+    base,
+  );
+  return results;
 }

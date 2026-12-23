@@ -22,12 +22,18 @@ try {
     return { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall };
   };
   // A/B: the engine chain against the pure-JS loop it replaces, pixel for
-  // pixel, across every real tone-mapping mode and Bloom+FXAA together.
-  // Metal has no engine chain yet (see passes.hpp's own commit history), so
-  // both sides would be identical there for the wrong reason; skip it.
+  // pixel, across every real tone-mapping mode, Bloom+FXAA together, and an
+  // interleaved chain with a scene's own pass after an engine segment.
+  // Skipped on Metal: this toggles backend.composePasses away to force the
+  // JS loop, which inPage's browser automation can't do inside onMac's
+  // separate native-app script, and metal.hpp's BIND list now carries the
+  // engine chain there too (see cpp/metal.hpp), so there's no shortcut left
+  // to assume both sides would trivially match for the wrong reason either.
   const compareAB = async (backend) => ({
     modes: await inPage(browser, server, failures, "framebuffer-scenes", "compareOutputModes", backend),
     bloomFXAA: await inPage(browser, server, failures, "framebuffer-scenes", "compareBloomFXAA", backend),
+    interleaved: await inPage(browser, server, failures, "framebuffer-scenes", "compareInterleaved", backend),
+    effects: await inPage(browser, server, failures, "framebuffer-scenes", "effectsChangePixels", backend),
   });
   const [webgl, webgpu, mac, abWebgl, abWebgpu] = await Promise.all([
     run("WebGLRenderer"),
@@ -96,6 +102,12 @@ import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tes
       ab.bloomFXAA <= tolerance,
       label + " Bloom+FXAA+Output engine vs JS pixel diff: " + ab.bloomFXAA,
     );
+    assert.ok(
+      ab.interleaved <= tolerance,
+      label + " interleaved engine vs JS pixel diff: " + ab.interleaved,
+    );
+    for (const [key, changed] of Object.entries(ab.effects))
+      assert.ok(changed, label + " " + key + " had no visible effect at all");
   }
 } finally {
   await browser?.close();
