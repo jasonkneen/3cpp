@@ -8,11 +8,13 @@
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
   BIND(compileProgram) BIND(constant) BIND(cubeMipmaps) BIND(dataTexture)     \
   BIND(destroy) BIND(draw) BIND(dropCopies) BIND(dropTarget)                  \
+  BIND(exrDecode) BIND(exrHeader)                                            \
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \
   BIND(forget) BIND(fromHalf) BIND(gltfAccessor) BIND(gltfBounds)             \
-  BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints)                \
+  BIND(hdrDecode) BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints) \
   BIND(packPlanes) BIND(placeItemCopy) BIND(prefilterEquirect)                \
   BIND(prefilterPlan) BIND(programInputs) BIND(radianceFilter)                \
+  BIND(radianceFilterCube)                                                    \
   BIND(rayReach) BIND(rayStrike) BIND(rayStruck) BIND(readPixels)             \
   BIND(release) BIND(replaceItem) BIND(reset) BIND(setEye) BIND(setLocal)     \
   BIND(setSun) BIND(shapeEdges) BIND(shapeMake) BIND(shapeTake)               \

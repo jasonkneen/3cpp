@@ -54,6 +54,10 @@
       "status": "supported"
     },
     {
+      "name": "AnimationAction",
+      "status": "supported"
+    },
+    {
       "name": "AnimationClip",
       "status": "supported"
     },
@@ -63,6 +67,14 @@
     },
     {
       "name": "AnimationMixer",
+      "status": "supported"
+    },
+    {
+      "name": "AnimationObjectGroup",
+      "status": "supported"
+    },
+    {
+      "name": "AnimationUtils",
       "status": "supported"
     },
     {
@@ -111,6 +123,10 @@
     },
     {
       "name": "Bone",
+      "status": "supported"
+    },
+    {
+      "name": "BooleanKeyframeTrack",
       "status": "supported"
     },
     {
@@ -192,6 +208,10 @@
       "status": "supported"
     },
     {
+      "name": "ColorKeyframeTrack",
+      "status": "supported"
+    },
+    {
       "name": "ColorManagement",
       "status": "supported"
     },
@@ -228,6 +248,14 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "CubeTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CubeTextureLoader",
+      "status": "supported"
+    },
+    {
       "name": "CubicBezierCurve",
       "status": "supported"
     },
@@ -236,24 +264,24 @@
       "status": "supported"
     },
     {
+      "name": "CubicInterpolant",
+      "status": "supported"
+    },
+    {
       "name": "CullFaceBack",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceFront",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceFrontBack",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceNone",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Curve",
@@ -291,6 +319,10 @@
     },
     {
       "name": "DataTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DataTextureLoader",
       "status": "supported"
     },
     {
@@ -339,6 +371,10 @@
       "status": "supported"
     },
     {
+      "name": "DiscreteInterpolant",
+      "status": "supported"
+    },
+    {
       "name": "DodecahedronGeometry",
       "status": "supported"
     },
@@ -362,18 +398,20 @@
     },
     {
       "name": "DynamicCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DynamicDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DynamicReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
+    },
+    {
+      "name": "EXRLoader",
+      "status": "supported",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
     },
     {
       "name": "EdgesGeometry",
@@ -404,8 +442,7 @@
     },
     {
       "name": "EquirectangularReflectionMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "EquirectangularRefractionMapping",
@@ -464,6 +501,10 @@
     },
     {
       "name": "FogExp2",
+      "status": "supported"
+    },
+    {
+      "name": "FramebufferTexture",
       "status": "supported"
     },
     {
@@ -533,6 +574,10 @@
     },
     {
       "name": "Group",
+      "status": "supported"
+    },
+    {
+      "name": "HDRLoader",
       "status": "supported"
     },
     {
@@ -608,6 +653,10 @@
       "status": "supported"
     },
     {
+      "name": "Interpolant",
+      "status": "supported"
+    },
+    {
       "name": "InterpolateBezier",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -619,8 +668,7 @@
     },
     {
       "name": "InterpolateLinear",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "InterpolateSmooth",
@@ -636,6 +684,10 @@
       "name": "KeepStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "KeyframeTrack",
+      "status": "supported"
     },
     {
       "name": "LOD",
@@ -724,7 +776,15 @@
       "status": "supported"
     },
     {
+      "name": "LinearEncoding",
+      "status": "supported"
+    },
+    {
       "name": "LinearFilter",
+      "status": "supported"
+    },
+    {
+      "name": "LinearInterpolant",
       "status": "supported"
     },
     {
@@ -761,6 +821,10 @@
     },
     {
       "name": "Loader",
+      "status": "supported"
+    },
+    {
+      "name": "LoaderUtils",
       "status": "supported"
     },
     {
@@ -982,6 +1046,10 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "NumberKeyframeTrack",
+      "status": "supported"
+    },
+    {
       "name": "Object3D",
       "status": "supported"
     },
@@ -1114,6 +1182,14 @@
     },
     {
       "name": "Quaternion",
+      "status": "supported"
+    },
+    {
+      "name": "QuaternionKeyframeTrack",
+      "status": "supported"
+    },
+    {
+      "name": "QuaternionLinearInterpolant",
       "status": "supported"
     },
     {
@@ -1263,6 +1339,10 @@
       "name": "RGBDepthPacking",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBELoader",
+      "status": "supported"
     },
     {
       "name": "RGBFormat",
@@ -1516,18 +1596,15 @@
     },
     {
       "name": "StaticCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StaticDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StaticReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StereoCamera",
@@ -1535,18 +1612,19 @@
     },
     {
       "name": "StreamCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StreamDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StreamReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
+    },
+    {
+      "name": "StringKeyframeTrack",
+      "status": "supported"
     },
     {
       "name": "SubtractEquation",
@@ -1629,8 +1707,7 @@
     },
     {
       "name": "UVMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Uint16BufferAttribute",
@@ -1712,6 +1789,14 @@
       "status": "supported"
     },
     {
+      "name": "VectorKeyframeTrack",
+      "status": "supported"
+    },
+    {
+      "name": "VideoTexture",
+      "status": "supported"
+    },
+    {
       "name": "WebGLCoordinateSystem",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1784,7 +1869,23 @@
       "status": "supported"
     },
     {
+      "name": "radianceFromCube",
+      "status": "supported"
+    },
+    {
       "name": "radiancePars",
+      "status": "supported"
+    },
+    {
+      "name": "sRGBEncoding",
+      "status": "supported"
+    },
+    {
+      "name": "setCompat",
+      "status": "supported"
+    },
+    {
+      "name": "toCreasedNormals",
       "status": "supported"
     }
   ],
@@ -1970,6 +2071,22 @@
       "exportName": "DRACOLoader"
     },
     {
+      "path": "loaders/HDRLoader",
+      "status": "supported",
+      "exportName": "HDRLoader"
+    },
+    {
+      "path": "loaders/RGBELoader",
+      "status": "supported",
+      "exportName": "RGBELoader"
+    },
+    {
+      "path": "loaders/EXRLoader",
+      "status": "supported",
+      "exportName": "EXRLoader",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
+    },
+    {
       "path": "postprocessing/EffectComposer",
       "status": "supported",
       "exportName": "EffectComposer"
@@ -2023,6 +2140,16 @@
       "path": "libs/lil-gui.module.min",
       "status": "supported",
       "caveat": "vendored from the real npm package \"lil-gui\" 0.21.0 - not three.js API, no 3cpp equivalent needed"
+    },
+    {
+      "path": "libs/tween.module",
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"@tweenjs/tween.js\" 25.0.0 - not three.js API, no 3cpp equivalent needed"
+    },
+    {
+      "path": "libs/meshopt_decoder.module",
+      "status": "partial",
+      "caveat": "vendored from the real npm package \"meshoptimizer\" 1.3.0 - not three.js API, no 3cpp equivalent needed; GLTFLoader.setMeshoptDecoder() only stores the decoder it's given - nothing calls it yet, so EXT_meshopt_compression buffers aren't actually decoded until loaders wires that up"
     }
   ],
   "missingAddons": [
@@ -2040,10 +2167,6 @@
     },
     {
       "path": "loaders/MTLLoader",
-      "status": "missing"
-    },
-    {
-      "path": "loaders/RGBELoader",
       "status": "missing"
     },
     {

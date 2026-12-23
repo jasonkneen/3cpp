@@ -19,10 +19,33 @@ gpu=$!
 # src/draco.js instantiates the raw .wasm directly. cpp/draco/ is Google's
 # decoder source, vendored whole (see cpp/draco.LICENSE); -ffp-contract=off
 # keeps its dequantizing math off a fused multiply-add, which would
-# otherwise mismatch the native builds.
+# otherwise mismatch the native builds. Only recompiled when its own sources
+# changed, one object file at a time in parallel, and with -w: Google's code
+# prints pages of warnings that would otherwise bury 3cpp's own.
 draco=(cpp/draco/*/*.cc cpp/draco/*/*/*.cc cpp/draco/*/*/*/*.cc)
-em++ cpp/draco-web.cpp "${draco[@]}" -std=c++20 -O3 -ffp-contract=off -Icpp \
-  -sSTANDALONE_WASM --no-entry \
-  -sEXPORTED_FUNCTIONS=_malloc,_free,_dracoOpen,_dracoFaceCount,_dracoAttribute,_dracoIndices,_dracoClose \
-  -o dist/draco_decoder_gltf.wasm
+objdir=.local/draco-obj
+stale=1
+if [ -f dist/draco_decoder_gltf.wasm ] &&
+  [ -z "$(find cpp/draco-web.cpp "${draco[@]}" -newer dist/draco_decoder_gltf.wasm 2>/dev/null)" ]; then
+  stale=0
+fi
+if [ "$stale" = 1 ]; then
+  mkdir -p "$objdir"
+  objs=()
+  pids=()
+  for f in "${draco[@]}"; do
+    o="$objdir/$(echo "$f" | tr '/' '_').o"
+    objs+=("$o")
+    if [ ! -f "$o" ] || [ "$f" -nt "$o" ]; then
+      em++ -c "$f" -std=c++20 -O3 -ffp-contract=off -w -Icpp -o "$o" &
+      pids+=($!)
+    fi
+  done
+  for p in "${pids[@]}"; do wait "$p"; done
+  em++ cpp/draco-web.cpp "${objs[@]}" -std=c++20 -O3 -ffp-contract=off -Icpp \
+    -sSTANDALONE_WASM --no-entry \
+    -sEXPORTED_FUNCTIONS=_malloc,_free,_dracoOpen,_dracoFaceCount,_dracoAttribute,_dracoIndices,_dracoClose \
+    -o dist/draco_decoder_gltf.wasm
+fi
 wait $gl $gpu
+node tools/pack-engine.mjs dist/engine.mjs

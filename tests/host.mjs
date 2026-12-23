@@ -169,7 +169,11 @@ if (got) {
   [5, 0, 0].forEach((v, i) =>
     assert.ok(Math.abs(got.orbit[i] - v) < 0.01, "orbit " + got.orbit),
   );
-  assert.ok(Math.abs(got.zoom - 5 * Math.exp(0.15)) < 0.01, "zoom " + got.zoom);
-  assert.deepEqual(got.events, ["start", "end", "KeyW", 500]);
+  // Three's zoom scale is 0.95^(zoomSpeed*|delta*0.01|), not the old
+  // exp(delta*0.0015) guess.
+  assert.ok(Math.abs(got.zoom - 5 / 0.95) < 0.01, "zoom " + got.zoom);
+  // Three's wheel handler dispatches its own start/end pair around the
+  // zoom, same as a drag does.
+  assert.deepEqual(got.events, ["start", "end", "start", "end", "KeyW", 500]);
   console.log("Mac app loading and input checks passed");
 }

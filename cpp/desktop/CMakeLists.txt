@@ -84,6 +84,16 @@ file(DOWNLOAD
   ${CMAKE_BINARY_DIR}/_deps/stb-src/stb_image.h
   EXPECTED_HASH SHA256=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 
+# Google's Draco decoder (cpp/draco/, see cpp/draco.LICENSE), linked straight
+# into the native apps per cpp/api.hpp's native-only dracoOpen etc. -- the
+# single source of truth for its sources and licence file is here and in
+# tools/metal.sh, which glob the same cpp/draco/*/*.cc tree; -w keeps its own
+# warnings from burying 3cpp's.
+file(GLOB_RECURSE DRACO_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*.cc)
+add_library(draco_lib STATIC ${DRACO_SOURCES})
+target_include_directories(draco_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_options(draco_lib PRIVATE -w)
+
 add_executable(3cpp main.cpp)
 target_include_directories(3cpp PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/compat
@@ -91,7 +101,7 @@ target_include_directories(3cpp PRIVATE
   ${CMAKE_BINARY_DIR}/_deps/stb-src
   ${CMAKE_CURRENT_SOURCE_DIR}/..
   ${quickjs_SOURCE_DIR})
-target_link_libraries(3cpp PRIVATE SDL3::SDL3 ${QUICKJS_LIB} m)
+target_link_libraries(3cpp PRIVATE SDL3::SDL3 ${QUICKJS_LIB} draco_lib m)
 if(UNIX AND NOT APPLE)
   target_link_libraries(3cpp PRIVATE pthread dl)
 endif()

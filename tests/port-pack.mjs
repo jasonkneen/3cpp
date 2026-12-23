@@ -5,7 +5,7 @@
 // runs the checker and one esbuild build from there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -68,7 +68,7 @@ test("the packed tarball works from a clean install: check and one build", { tim
     execFileSync("node", ["build.mjs"], { cwd: installDir });
     assert.ok(existsSync(join(installDir, "out.js")), "esbuild wrote the bundle");
     assert.ok(existsSync(join(installDir, "webgpu.wasm")), "the WebGPU engine was copied next to the bundle");
-    const bundle = execFileSync("cat", [join(installDir, "out.js")]).toString();
+    const bundle = readFileSync(join(installDir, "out.js"), "utf8");
     assert.doesNotMatch(bundle, /no 3cpp equivalent/, "every import in entry.js should have resolved");
 
     // dist/3cpp-webpack4.js and dist/3cpp-tsl-webpack4.js must actually be in

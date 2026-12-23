@@ -23,6 +23,8 @@ export const thirdPartyFiles = {
   "dist/THREE-LICENSE": null,
   "dist/addons/libs/stats.module.js": "dist/stats.js.LICENSE",
   "dist/addons/libs/lil-gui.module.min.js": "dist/lil-gui.LICENSE",
+  "dist/addons/libs/tween.module.js": "dist/tween.js.LICENSE",
+  "dist/addons/libs/meshopt_decoder.module.js": "dist/meshoptimizer.LICENSE",
 };
 
 export function audit(root) {
