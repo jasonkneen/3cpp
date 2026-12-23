@@ -9,6 +9,13 @@
 // the ".js" suffix.
 export const addonMap = {
   "controls/OrbitControls": "OrbitControls",
+  "controls/MapControls": "MapControls",
+  "controls/TrackballControls": "TrackballControls",
+  "controls/FlyControls": "FlyControls",
+  "controls/FirstPersonControls": "FirstPersonControls",
+  "controls/PointerLockControls": "PointerLockControls",
+  "controls/DragControls": "DragControls",
+  "controls/TransformControls": "TransformControls",
   "loaders/GLTFLoader": "GLTFLoader",
   "loaders/DRACOLoader": "DRACOLoader",
   "postprocessing/EffectComposer": "EffectComposer",
@@ -28,12 +35,7 @@ export const addonMap = {
 // instead of silently falling through to node_modules/three.
 export const knownMissingAddons = [
   "utils/SkeletonUtils",
-  "controls/TransformControls",
-  "controls/DragControls",
   "controls/ArcballControls",
-  "controls/FlyControls",
-  "controls/FirstPersonControls",
-  "controls/PointerLockControls",
   "loaders/FBXLoader",
   "loaders/OBJLoader",
   "loaders/MTLLoader",
