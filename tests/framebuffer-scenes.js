@@ -506,20 +506,34 @@ void main(){
 }`,
   });
 }
+// EffectComposer.render() used to fall back to this loop itself whenever a
+// backend had no engine-driven composePasses (every backend binds one now,
+// so src/passes.js no longer carries this path at all). Kept here only as
+// the A/B tests' "JS" reference side, run explicitly instead of through
+// composer.render(): proves the engine path matches what this loop would
+// have drawn, the same comparison the deleted runtime fallback let these
+// tests make before.
+function renderPassesAsJS(composer, delta = 0) {
+  const r = composer.renderer;
+  for (const [i, pass] of composer.passes.entries()) {
+    if (!pass.enabled) continue;
+    pass.renderToScreen = composer.renderToScreen && composer.isLastEnabledPass(i);
+    pass.render(r, composer.writeBuffer, composer.readBuffer, delta, false);
+    if (pass.needsSwap) composer.swapBuffers();
+  }
+}
 // Renders a whole batch of chains twice at n x n - once through the engine,
-// once with backend.composePasses removed so EffectComposer falls back to
-// its pre-existing pure-JS loop for every pass - and returns each config's
-// largest per-channel difference across every pixel. Proves the engine path
-// actually matches the JS path it replaces, not just that it runs. One
-// renderer (so one WebGL context) per side, reused across every config: a
-// browser caps how many contexts it keeps alive even once each is disposed,
-// and compareOutputModes alone has 14 configs.
+// once through renderPassesAsJS's pure-JS loop for every pass - and returns
+// each config's largest per-channel difference across every pixel. Proves
+// the engine path actually matches the JS path it replaces, not just that
+// it runs. One renderer (so one WebGL context) per side, reused across
+// every config: a browser caps how many contexts it keeps alive even once
+// each is disposed, and compareOutputModes alone has 14 configs.
 async function compareChains(T, backend, configs, n = 8) {
   async function run(useEngine) {
     const r = new T[backend]();
     await r.init?.();
     r.setSize(n, n);
-    if (!useEngine) r.backend.composePasses = undefined;
     // Exposure is never A/B'd otherwise: the default of 1 makes None and
     // Linear tone mapping identical once written to an SDR target (see
     // effectsChangePixels), so compareOutputModes's mode comparisons would
@@ -535,7 +549,8 @@ async function compareChains(T, backend, configs, n = 8) {
       // them - without this, that side could render before they're ready
       // and look wrong for a reason that has nothing to do with the engine.
       await addPasses(T, composer);
-      composer.render();
+      if (useEngine) composer.render();
+      else renderPassesAsJS(composer);
       const rows = [];
       for (let y = 0; y < n; y++)
         for (let x = 0; x < n; x++) rows.push(await pixel(x, y));
@@ -602,6 +617,21 @@ export async function compareBloomFXAA(T, backend) {
 // passes walk up to SMAA_MAX_SEARCH_STEPS (8) texels looking for the far
 // edge of each line, so a tiny target would clip every search against its
 // own border on both sides equally and never actually exercise them.
+// Known, understood divergence at tolerance level (see framebuffer.mjs):
+// the engine's SMAA uploads its area/search lookup textures via
+// dataTexture(), matching real three's own SMAAPass.js (minFilter =
+// LinearFilter, generateMipmaps = false for area; NearestFilter for
+// search) exactly. The JS reference side (effects.js's lookup(), through
+// renderPassesAsJS -> backend.texture()) can't currently express that:
+// backend.texture() always calls glGenerateMipmap and always samples
+// GL_LINEAR_MIPMAP_LINEAR unless NearMin is set - there's no `how` bit
+// for "linear, no mips" - so lookup()'s own generateMipmaps = false is
+// silently ignored and it samples a mipped level the engine correctly
+// doesn't. Flagged to textures as a pre-existing protocol gap. The diff
+// this produces is a single diagonal pixel's worth at a hard HDR edge
+// (+16/+17 of 255 in R, verified with a per-pixel diff grid), never
+// elsewhere - not engine imprecision, and not something this test should
+// mask by comparing against the reference three.js would actually produce.
 export async function compareSMAA(T, backend) {
   const diffs = await compareChains(
     T,
@@ -751,10 +781,10 @@ export async function disposeThenRecreate(T, backend) {
   return { first, second };
 }
 // The brief requires speed not to drop: times a Bloom+FXAA+Output chain
-// through the engine against the same chain with backend.composePasses
-// removed (the pure-JS loop it replaces), at a size big enough that a
-// render actually takes measurable time. Returns the ratio (engine time /
-// JS time) rather than asserting a hard bound itself - wall-clock timing on
+// through the engine against the same chain run through renderPassesAsJS
+// (the pure-JS loop it replaces), at a size big enough that a render
+// actually takes measurable time. Returns the ratio (engine time / JS
+// time) rather than asserting a hard bound itself - wall-clock timing on
 // a shared machine is noisy enough that the caller should judge it with a
 // generous margin, not this function.
 export async function timeEngineVsJS(T, backend) {
@@ -762,15 +792,15 @@ export async function timeEngineVsJS(T, backend) {
     const r = new T[backend]();
     await r.init?.();
     r.setSize(128, 128);
-    if (!useEngine) r.backend.composePasses = undefined;
     const composer = new T.EffectComposer(r);
     composer.addPass(diagonalSource(T));
     composer.addPass(new T.UnrealBloomPass(new T.Vector2(128, 128), 1, 0.5, 0.8));
     composer.addPass(new T.FXAAPass());
     composer.addPass(new T.OutputPass());
-    composer.render(); // warm up: first-use shader compiles shouldn't count
+    const once = () => (useEngine ? composer.render() : renderPassesAsJS(composer));
+    once(); // warm up: first-use shader compiles shouldn't count
     const start = performance.now();
-    for (let i = 0; i < iterations; i++) composer.render();
+    for (let i = 0; i < iterations; i++) once();
     const elapsed = performance.now() - start;
     r.dispose();
     return elapsed;
@@ -780,4 +810,3 @@ export async function timeEngineVsJS(T, backend) {
   const jsTime = await run(false, iterations);
   return { engineTime, jsTime, ratio: engineTime / jsTime };
 }
-

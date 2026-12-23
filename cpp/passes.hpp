@@ -844,22 +844,16 @@ inline Program &smaaWeightsProgram(unsigned context) {
 inline Program &smaaBlendProgram(unsigned context) {
   return compileQuad(context, "smaaBlend", smaaBlendVertex, smaaBlendFragment);
 }
-// The area/search lookup textures src/effects.js's lookup() decodes from
-// src/shaders/area.png and search.png. Those are plain Textures with a
-// decoded Image, not DataTextures, so renderer.js's own upload dispatch
-// (_map) sends them through backend.texture() - not dataTexture() - the
-// same path an ordinary material map takes: RGBA8 (even though the source
-// has fewer channels; canvas decode always yields 4), real mip levels
-// (web.cpp's texture() always calls glGenerateMipmap), LINEAR_MIPMAP_LINEAR
-// unless NearMin/NearMag forces flat nearest (search). Area is sampled at
-// screen-space-derived texture coordinates that do vary across a pixel's
-// footprint (see SMAAArea's distance-based lookup), so a fragment's
-// implicit LOD can legitimately pick a non-base mip there - matching that,
-// not just the base level dataTexture() alone would give, is what pixel
-// parity at an antialiased edge actually requires. Shared per context (not
-// per SMAA instance: the same bytes serve every one of a renderer's SMAA
-// passes), uploaded once, expanded to RGBA here since the baked arrays
-// keep only the channels the source PNGs actually have.
+// The area/search lookup textures, matching real three's own SMAAPass.js
+// exactly: area gets minFilter = LinearFilter (plain bilinear, NOT the
+// mipmapped LinearMipmapLinearFilter a Texture defaults to) and
+// generateMipmaps = false; search gets NearestFilter both ways and no
+// mips either. dataTexture()'s own `how=0`/`NearMin|NearMag` already
+// sample as flat GL_LINEAR/GL_NEAREST with no mip chain (see web.cpp's
+// dataTexture(), which - unlike texture() - never calls glGenerateMipmap),
+// so this is the one upload that actually reproduces three's filtering,
+// not texture()'s. Shared per context (not per SMAA instance: the same
+// bytes serve every one of a renderer's SMAA passes), uploaded once.
 inline std::unordered_map<unsigned, std::pair<unsigned, unsigned>> smaaLookupTextures;
 inline unsigned nextSmaaTexture = owned + 0x01700000;
 inline std::pair<unsigned, unsigned> ensureSmaaTextures(unsigned context) {
@@ -867,21 +861,10 @@ inline std::pair<unsigned, unsigned> ensureSmaaTextures(unsigned context) {
   if (found != smaaLookupTextures.end())
     return found->second;
   const unsigned area = ++nextSmaaTexture, search = ++nextSmaaTexture;
-  std::vector<unsigned char> areaRGBA(size_t(smaa::areaWidth) * smaa::areaHeight * 4);
-  for (size_t i = 0, n = size_t(smaa::areaWidth) * smaa::areaHeight; i < n; i++) {
-    areaRGBA[i * 4 + 0] = smaa::areaPixels[i * 3 + 0];
-    areaRGBA[i * 4 + 1] = smaa::areaPixels[i * 3 + 1];
-    areaRGBA[i * 4 + 2] = smaa::areaPixels[i * 3 + 2];
-    areaRGBA[i * 4 + 3] = 255;
-  }
-  std::vector<unsigned char> searchRGBA(size_t(smaa::searchWidth) * smaa::searchHeight * 4);
-  for (size_t i = 0, n = size_t(smaa::searchWidth) * smaa::searchHeight; i < n; i++) {
-    searchRGBA[i * 4 + 0] = searchRGBA[i * 4 + 1] = searchRGBA[i * 4 + 2] = smaa::searchPixels[i];
-    searchRGBA[i * 4 + 3] = 255;
-  }
-  texture(area, int(smaa::areaWidth), int(smaa::areaHeight), areaRGBA.data(), false, 0);
-  texture(search, int(smaa::searchWidth), int(smaa::searchHeight), searchRGBA.data(), false,
-          NearMin | NearMag);
+  dataTexture(area, int(smaa::areaWidth), int(smaa::areaHeight), 0,
+              smaa::areaChannels, 0, smaa::areaPixels, 0);
+  dataTexture(search, int(smaa::searchWidth), int(smaa::searchHeight), 0,
+              smaa::searchChannels, 0, smaa::searchPixels, NearMin | NearMag);
   return smaaLookupTextures.emplace(context, std::make_pair(area, search)).first->second;
 }
 
