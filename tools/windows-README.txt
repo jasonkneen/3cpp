@@ -9,9 +9,8 @@ no other download.
 
 1. See the demo
 -----------------
-Double-click demo.bat (not 3cpp.exe directly -- see "A driver note" below).
-A window titled "3cpp / GLES3" should open and show the demo scene. Close
-the window when you're done.
+Double-click 3cpp.exe. A window titled "3cpp / GLES3" should open and show
+the demo scene. Close the window when you're done.
 
 If nothing appears, or it crashes immediately: that is exactly the useful
 information -- see "What to send back" below.
@@ -38,26 +37,21 @@ Please send back:
 That's enough to compare this machine's real GPU output against the
 reference picture on other platforms.
 
-A driver note
----------------
-3cpp uses GLES3 through ANGLE (libEGL.dll/libGLESv2.dll beside the exe),
-not the graphics driver's own GLES support, for consistent results across
-different GPUs. demo.bat and parity.bat set SDL_OPENGL_ES_DRIVER=1 before
-running 3cpp.exe to make sure ANGLE is actually used rather than skipped;
-without it, some drivers' own (less consistent) GLES3 path may be used
-instead. If you run 3cpp.exe directly without this variable set, it may
-still work -- it just isn't guaranteed to use the same GLES3 path this
-project standardizes on.
-
 Licences
 ----------
-3cpp.exe is this project's own code. It statically links three other
-projects, and dynamically loads two more (the DLLs beside it) -- those
-five are not 3cpp's own code, and their licence texts are included here:
+3cpp.exe is this project's own code. It statically links four other
+projects' code, and dynamically loads two more (the DLLs beside it) --
+those six are not 3cpp's own code, and their licence texts are all
+included here:
   SDL3-LICENSE.txt          (statically linked -- Zlib)
   quickjs-ng-LICENSE.txt    (statically linked -- MIT)
   stb_image-LICENSE.txt     (statically linked -- MIT or public domain,
                               the author's choice)
+  llvm-mingw-LICENSE.txt    (the compiler's own runtime, statically linked
+                              -- Apache-2.0 WITH LLVM-exception)
+  mingw-w64-LICENSE.txt     (the Windows C runtime startup code, statically
+                              linked -- ZPL-2.1, with parts under Public
+                              Domain/MIT/BSD/LGPL as that file explains)
   ANGLE-LICENSE.txt         (libEGL.dll, libGLESv2.dll -- BSD-3-Clause)
   libgcc-LICENSE.txt        (libgcc_s_seh-1.dll -- GPL-3.0-or-later WITH
                               GCC-exception-3.1, the GCC Runtime Library

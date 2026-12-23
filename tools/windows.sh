@@ -27,12 +27,15 @@
 # is why Chrome/Firefox/Flutter/Qt all ship ANGLE for Windows GLES rather than
 # trust the driver. vcpkg has a maintained "angle" port (pinned chromium_7258)
 # that builds it against D3D11; building ANGLE itself needs depot_tools/gn/
-# ninja and is impractical to cross-compile here -- do it on windows-latest
-# in CI (see .github/workflows/windows.yml) or ask desktop for a Windows box.
+# ninja and is impractical to cross-compile here -- fetch the prebuilt MSYS2
+# package below instead, or ask desktop for a Windows box. There is no CI
+# workflow for this: team-lead removed it on purpose, since it would run on
+# every pull request.
 #
 # Once cpp/desktop/CMakeLists.txt exists (one build description for Linux
 # and Windows), this also configures and builds the real app with it, static
-# runtime, to dist-windows-<arch>/3cpp.exe -- not just the header-only probe.
+# runtime, to .local/dist-windows-<arch>/3cpp.exe -- not just the header-only
+# probe. That folder is gitignored (under .local/), same as dist/ itself.
 # ANGLE for GLES3 (x64 only; no clangarm64 build exists in MSYS2 as of this
 # writing) and its GCC-runtime DLLs ship beside the exe at runtime, never
 # linked: see cpp/desktop/compat/egl.hpp. Fetch them once into
@@ -45,19 +48,45 @@
 #   gpg --homedir <that dir> --verify angle.pkg.tar.zst.sig angle.pkg.tar.zst  # expect "Good signature"
 #   tar --zstd -xf angle.pkg.tar.zst -C .local/deps/angle-<ver>
 # then the same for mingw-w64-x86_64-{libgcc,libstdc++,libwinpthread-git,
-# zlib-ng-compat} (same mirror, same keyring) for libgcc_s_seh-1.dll,
-# libstdc++-6.dll, libwinpthread-1.dll, zlib1.dll. ANGLE's own LICENSE
-# (BSD-3-Clause) ships in the package; copy it in too. SwiftShader is not
-# shipped here (ANGLE's default backend is D3D11, confirmed starting under
-# Wine with no Vulkan DLL present at all, and libGLESv2.dll's own import
-# table names no vulkan-1.dll), so its licence is not staged either.
+# zlib-ng-compat} (same mirror, same keyring) for the four runtime DLLs
+# ANGLE itself needs (libgcc_s_seh-1.dll, libstdc++-6.dll, libwinpthread-1.dll,
+# zlib1.dll). SwiftShader is not shipped here (ANGLE's default backend is
+# D3D11, confirmed starting under Wine with no Vulkan DLL present at all,
+# and libGLESv2.dll's own import table names no vulkan-1.dll), so its
+# licence is not staged either, and vulkan-1.dll does not need to be in
+# this folder or on the target machine: ANGLE's own strings show it only
+# probes for vulkan-1.dll and falls back to D3D11 when it's absent. Every
+# other DLL named in libGLESv2.dll/libEGL.dll's import table or probed by
+# name (checked with llvm-objdump -p and strings on both) is either one of
+# the handful staged here, or a component of Windows 10 and later itself:
+# ADVAPI32, CFGMGR32, GDI32, KERNEL32, USER32, msvcrt, d3d9, dxgi, ComBase,
+# coremessaging, opengl32, api-ms-win-core-synch-l1-2-0, and critically
+# d3dcompiler_47 (bundled with Windows 10+; ANGLE's own fallback probes for
+# the older d3dcompiler_43/46 are for pre-Windows-10 targets, not relevant
+# here).
 #
-# Point ANGLE_LICENSE/LIBGCC_LICENSE/LIBSTDCXX_LICENSE/LIBWINPTHREAD_LICENSE/
-# ZLIB_LICENSE at fetched copies of each (libgcc's and libstdc++'s packages
-# each ship two files, COPYING3 + COPYING.RUNTIME -- the Runtime Library
-# Exception that makes them safe beside non-GPL code -- concatenate those
-# two into one file first) to stage all five licence texts beside the DLLs
-# they cover, in dist-windows-<arch>/ itself.
+# This folder's own licence requirement, point LICENSE_DIR at one folder
+# holding all ten of (fetched from the pinned source for each, not from
+# memory -- see the versions pinned above and in cpp/desktop/CMakeLists.txt):
+#   SDL3-LICENSE.txt          github.com/libsdl-org/SDL, tag release-3.4.22
+#   quickjs-ng-LICENSE.txt    github.com/quickjs-ng/quickjs, tag v0.18.0
+#   stb_image-LICENSE.txt     stb_image.h's own trailing comment at the
+#                             pinned commit (no separate LICENSE file)
+#   llvm-mingw-LICENSE.txt    the toolchain's own LICENSE.TXT (covers LLVM,
+#                             libc++, libunwind and compiler-rt as one file)
+#   mingw-w64-LICENSE.txt     <toolchain>/x86_64-w64-mingw32/share/mingw32/
+#                             {COPYING,COPYING.MinGW-w64-runtime,
+#                             COPYING.MinGW-w64,COPYING.winpthreads}.txt
+#                             concatenated into one file
+#   ANGLE-LICENSE.txt         ships in the ANGLE MSYS2 package itself
+#   libgcc-LICENSE.txt        libgcc's COPYING3 + COPYING.RUNTIME (the
+#                             Runtime Library Exception) concatenated
+#   libstdc++-LICENSE.txt     libstdc++'s COPYING3 + COPYING.RUNTIME,
+#                             same reason, concatenated
+#   libwinpthread-LICENSE.txt libwinpthread's own COPYING
+#   zlib-LICENSE.txt          zlib-ng-compat's own LICENSE.md
+# A missing file, or a missing DLL under ANGLE_DIR, stops this script with
+# an error rather than shipping a folder silently missing one.
 #
 # Usage: tools/windows.sh <x86_64|aarch64> [cmake args...]
 set -e
@@ -92,61 +121,52 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
     -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
     -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
   cmake --build "$BUILD" --target 3cpp -j8
-  mkdir -p "$ROOT/dist-windows-$ARCH"
-  cp "$ROOT/dist/3cpp.exe" "$ROOT/dist-windows-$ARCH/3cpp.exe"
-  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || true
-  [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$ROOT/dist-windows-$ARCH/"
-  # 3cpp.exe statically links these three, so their licence texts belong in
-  # the folder even though there's no separate DLL for them: SDL3 (Zlib),
-  # quickjs-ng (MIT), stb_image (MIT or public domain, the author's choice --
-  # stb_image.h has no separate LICENSE file, the text lives in the header
-  # itself). Point SDL3_LICENSE/QUICKJS_LICENSE/STB_LICENSE at fetched
-  # copies, pinned to the same release-3.4.22/v0.18.0/commit this project
-  # builds against (see cpp/desktop/CMakeLists.txt).
-  [ -n "$SDL3_LICENSE" ] && [ -f "$SDL3_LICENSE" ] && \
-    cp "$SDL3_LICENSE" "$ROOT/dist-windows-$ARCH/SDL3-LICENSE.txt"
-  [ -n "$QUICKJS_LICENSE" ] && [ -f "$QUICKJS_LICENSE" ] && \
-    cp "$QUICKJS_LICENSE" "$ROOT/dist-windows-$ARCH/quickjs-ng-LICENSE.txt"
-  [ -n "$STB_LICENSE" ] && [ -f "$STB_LICENSE" ] && \
-    cp "$STB_LICENSE" "$ROOT/dist-windows-$ARCH/stb_image-LICENSE.txt"
-  if [ "$ARCH" = "x86_64" ] && [ -n "$ANGLE_DIR" ]; then
-    MISSING=0
+  DIST="$ROOT/.local/dist-windows-$ARCH"
+  rm -rf "$DIST"
+  mkdir -p "$DIST"
+  cp "$ROOT/dist/3cpp.exe" "$DIST/3cpp.exe"
+  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$DIST/" 2>/dev/null || true
+  [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$DIST/"
+  # Every licence this folder needs, named exactly as LICENSE_DIR must hold
+  # them (see this script's header for where each comes from). A name
+  # missing from LICENSE_DIR stops the build: a folder going out without
+  # one is worse than this script failing loudly first.
+  if [ -z "$LICENSE_DIR" ]; then
+    echo "LICENSE_DIR not set; see this script's header for what it must contain" >&2
+    exit 1
+  fi
+  for name in SDL3-LICENSE.txt quickjs-ng-LICENSE.txt stb_image-LICENSE.txt \
+      llvm-mingw-LICENSE.txt mingw-w64-LICENSE.txt; do
+    if [ ! -f "$LICENSE_DIR/$name" ]; then
+      echo "LICENSE_DIR is missing $name" >&2
+      exit 1
+    fi
+    cp "$LICENSE_DIR/$name" "$DIST/$name"
+  done
+  if [ "$ARCH" = "x86_64" ]; then
+    if [ -z "$ANGLE_DIR" ]; then
+      echo "ANGLE_DIR not set; see this script's header to fetch and verify it" >&2
+      exit 1
+    fi
     for dll in libEGL.dll libGLESv2.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll zlib1.dll; do
-      cp "$ANGLE_DIR/mingw64/bin/$dll" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || MISSING=1
+      if [ ! -f "$ANGLE_DIR/mingw64/bin/$dll" ]; then
+        echo "ANGLE_DIR is missing $dll" >&2
+        exit 1
+      fi
+      cp "$ANGLE_DIR/mingw64/bin/$dll" "$DIST/$dll"
     done
-    [ "$MISSING" = 1 ] && \
-      echo "ANGLE_DIR set but not all its DLLs were found there; see this script's header to fetch them" >&2
-    # Licences beside the DLLs they cover, in the packaged folder itself --
-    # not the repo root, since the repo contains none of these binaries.
-    # ANGLE's own (BSD-3-Clause) ships in its package. SwiftShader is not
-    # shipped (see this script's header), so its licence is not staged.
-    [ -n "$ANGLE_LICENSE" ] && [ -f "$ANGLE_LICENSE" ] && \
-      cp "$ANGLE_LICENSE" "$ROOT/dist-windows-$ARCH/ANGLE-LICENSE.txt"
-    # The four GCC-runtime DLLs staged above each carry their own licence
-    # (GPL-3.0-or-later WITH GCC-exception-3.1 for libgcc/libstdc++ -- the
-    # Runtime Library Exception, why non-GPL code can ship beside them; MIT
-    # AND BSD-3-Clause-Clear for libwinpthread; Zlib for zlib1.dll), fetched
-    # from the same MSYS2 packages as the DLLs; see this script's header.
-    [ -n "$LIBGCC_LICENSE" ] && [ -f "$LIBGCC_LICENSE" ] && \
-      cp "$LIBGCC_LICENSE" "$ROOT/dist-windows-$ARCH/libgcc-LICENSE.txt"
-    [ -n "$LIBSTDCXX_LICENSE" ] && [ -f "$LIBSTDCXX_LICENSE" ] && \
-      cp "$LIBSTDCXX_LICENSE" "$ROOT/dist-windows-$ARCH/libstdc++-LICENSE.txt"
-    [ -n "$LIBWINPTHREAD_LICENSE" ] && [ -f "$LIBWINPTHREAD_LICENSE" ] && \
-      cp "$LIBWINPTHREAD_LICENSE" "$ROOT/dist-windows-$ARCH/libwinpthread-LICENSE.txt"
-    [ -n "$ZLIB_LICENSE" ] && [ -f "$ZLIB_LICENSE" ] && \
-      cp "$ZLIB_LICENSE" "$ROOT/dist-windows-$ARCH/zlib-LICENSE.txt"
-    # The committed README/batch files for whoever this folder is zipped up
-    # for: demo.bat/parity.bat set SDL_OPENGL_ES_DRIVER=1 so SDL actually
-    # picks ANGLE over a driver's own (less consistent) GLES3 path -- see
-    # cpp/desktop/main.cpp's history for why that hint isn't set in main.cpp
-    # itself yet.
-    cp "$ROOT/tools/windows-README.txt" "$ROOT/dist-windows-$ARCH/README.txt"
-    cp "$ROOT/tools/windows-demo.bat" "$ROOT/dist-windows-$ARCH/demo.bat"
-    cp "$ROOT/tools/windows-parity.bat" "$ROOT/dist-windows-$ARCH/parity.bat"
-  elif [ "$ARCH" = "x86_64" ]; then
-    echo "note: set ANGLE_DIR to a fetched+verified ANGLE unpack to also stage GLES3 DLLs" >&2
+    for name in ANGLE-LICENSE.txt libgcc-LICENSE.txt libstdc++-LICENSE.txt \
+        libwinpthread-LICENSE.txt zlib-LICENSE.txt; do
+      if [ ! -f "$LICENSE_DIR/$name" ]; then
+        echo "LICENSE_DIR is missing $name" >&2
+        exit 1
+      fi
+      cp "$LICENSE_DIR/$name" "$DIST/$name"
+    done
+    cp "$ROOT/tools/windows-README.txt" "$DIST/README.txt"
+    cp "$ROOT/tools/windows-parity.bat" "$DIST/parity.bat"
   else
     echo "note: no ANGLE build exists for $ARCH in MSYS2; $ARCH stays compile-only for GLES3" >&2
   fi
-  echo "built $ROOT/dist-windows-$ARCH/3cpp.exe"
+  echo "built $DIST/3cpp.exe"
 fi
