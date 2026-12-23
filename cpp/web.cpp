@@ -497,7 +497,8 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   if (how & GenerateMips)
     glGenerateMipmap(target);
-  sample(target, how);
+  sample(target, how & (Mips | GenerateMips) ? how
+                                             : how & ~(MipNearest | MipLinear));
 }
 // Replaces one generated or uploaded level of a data texture with one the
 // author supplied, the way textureLevel does for an ordinary texture.
@@ -546,7 +547,9 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   for (int i = 0; i < (cube ? 6 : 1); ++i)
     glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
                  f.stored, w, h, 0, f.format, f.type, nullptr);
-  sample(target, depth ? NearMin | NearMag : how);
+  // Only cubeMipmaps gives a target smaller levels, and it sets its own filter.
+  // Asking to blend levels that aren't there makes WebGL read black.
+  sample(target, depth ? NearMin | NearMag : how & ~(MipNearest | MipLinear));
   return true;
 }
 API void cubeMipmaps(unsigned id) {
