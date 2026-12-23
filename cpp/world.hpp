@@ -39,7 +39,11 @@ enum NodeFlag : uint32_t {
   HookAfter = 128,
   // It has its own updateWorldMatrix, so its script runs instead of C++.
   HookMatrix = 256,
-  LodUpdates = 512
+  LodUpdates = 512,
+  // It has its own updateMatrix, so place() leaves `matrix` for the script
+  // to have already written, even though OwnMatrix (matrixAutoUpdate) is
+  // still set -- the two track different things now.
+  HookCompose = 1024
 };
 // Doubles, so large worlds keep their precision until the camera is taken away.
 struct Node {
@@ -48,7 +52,8 @@ struct Node {
   double sprite[3]; // Its turn and its centre.
   Kind3D kind;
   uint32_t flags, layers;
-  Id parent, first, last, before, after; // Children keep the order they came in.
+  Id parent, first, last, before,
+      after;                      // Children keep the order they came in.
   Id geometry, materials, detail; // Detail is a Light, Camera, Skin or Copies.
 };
 struct Light {

@@ -12,6 +12,7 @@ import {
   Mesh,
   BoxGeometry,
   MeshStandardMaterial,
+  PerspectiveCamera,
 } from "../src/core.js";
 import { native } from "../src/native.js";
 import { PropertyBinding } from "../src/animation.js";
@@ -230,4 +231,58 @@ const parentOffset = (() => {
   assert.equal(json.materials.length, 1);
   assert.equal(json.materials[0].color, 0xff0000);
   assert.equal(json.object.children[0].geometry, mesh.geometry.uuid);
+}
+
+// A camera nested under a group still gets matrixWorldInverse refreshed
+// when the group (not the camera) is the one asked to update.
+{
+  const group = new Group(),
+    camera = new PerspectiveCamera();
+  group.add(camera);
+  camera.position.set(1, 2, 3);
+  group.updateMatrixWorld();
+  const expected = camera.matrixWorld.clone().invert();
+  assert.deepEqual(
+    Array.from(camera.matrixWorldInverse.elements),
+    Array.from(expected.elements),
+  );
+}
+
+// A subclass's own updateMatrix runs instead of C++'s compose, same as a
+// subclass's own updateWorldMatrix does.
+{
+  class Skewed extends Object3D {
+    updateMatrix() {
+      // Fully custom, the way an override justifies itself: compose()
+      // would overwrite this, so it deliberately isn't called.
+      this.matrix.elements[4] = 0.5; // a shear compose() would never produce
+    }
+  }
+  const root = new Group(),
+    o = new Skewed();
+  root.add(o);
+  o.position.set(1, 1, 1);
+  root.updateMatrixWorld();
+  assert.equal(o.matrix.elements[4], 0.5);
+  assert.equal(o.matrixWorld.elements[4], 0.5, "parent is identity here");
+}
+
+// children edited directly, without add()/remove(), still gets placed and
+// keeps the array's own order as the native sibling order.
+{
+  const root = new Group(),
+    a = new Object3D(),
+    b = new Object3D();
+  a.parent = root;
+  b.parent = root;
+  root.children.push(a, b); // bypasses add()
+  a.position.set(1, 0, 0);
+  b.position.set(2, 0, 0);
+  root.updateMatrixWorld();
+  assert.deepEqual(Array.from(a.matrixWorld.elements.slice(12, 15)), [1, 0, 0]);
+  assert.deepEqual(Array.from(b.matrixWorld.elements.slice(12, 15)), [2, 0, 0]);
+  // reverse order directly, without remove()/add() -- native order follows.
+  root.children.reverse();
+  root.updateMatrixWorld();
+  assert.equal(root.children[0], b);
 }

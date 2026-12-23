@@ -138,7 +138,7 @@ inline void compose(Node &n) {
 // false) takes for each ancestor it climbs.
 inline void place(Id id) {
   Node &n = pool.at(id);
-  if (n.flags & OwnMatrix)
+  if ((n.flags & OwnMatrix) && !(n.flags & HookCompose))
     compose(n);
   if (n.parent)
     multiply(n.world, pool.at(n.parent).world, n.matrix);
@@ -166,6 +166,9 @@ API uintptr_t nodeAddress(unsigned id) {
   return reinterpret_cast<uintptr_t>(&pool.at(id));
 }
 API void nodePlace(unsigned id) { place(id); }
+// Just position/quaternion/scale -> matrix, for Object3D.updateMatrix()'s
+// own default: unlike place(), this never touches world or the parent link.
+API void nodeCompose(unsigned id) { compose(pool.at(id)); }
 API void worldUpdate(unsigned root) { updateSubtree(root); }
 // Byte offsets JS needs to address each field of its own record, so src/core.js
 // never hardcodes world.hpp's layout. out[0] is sizeof(Node).
@@ -184,5 +187,7 @@ API void nodeLayout(unsigned *out) {
   out[11] = offsetof(Node, geometry);
   out[12] = offsetof(Node, materials);
   out[13] = offsetof(Node, detail);
+  out[14] = offsetof(Node, first);
+  out[15] = offsetof(Node, after);
 }
 } // namespace nodes3d

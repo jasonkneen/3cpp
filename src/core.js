@@ -32,10 +32,11 @@ const NodeFlag = {
   OwnMatrix: 16,
   WorldUpdates: 32,
   HookMatrix: 256,
+  HookCompose: 1024,
 };
 // world.hpp's field order, read once so this file never hardcodes it.
 const NODE = (() => {
-  const words = 14,
+  const words = 16,
     p = native.wasm._malloc(words * 4);
   native.wasm._nodeLayout(p);
   const raw = Array.from(heap().u32.subarray(p / 4, p / 4 + words));
@@ -49,46 +50,85 @@ const NODE = (() => {
     renderOrder: raw[6] / 8,
     flags: raw[8] / 4,
     parent: raw[10] / 4,
+    first: raw[14] / 4,
+    after: raw[15] / 4,
   };
 })();
-// A scalar field of the record this object owns, read and written live.
-function backScalar(p3) {
-  return {
-    get: () => heap().f64[p3],
-    set: (v) => void (heap().f64[p3] = v),
-  };
-}
 // x/y/z(/w) over three or four doubles, in place of a Vector3/Quaternion's
 // own plain fields: assigning x/y/z still goes through set(), since neither
-// class declares them as its own fields.
-function backVector(v, p3) {
-  const names = v.isQuaternion ? ["x", "y", "z", "w"] : ["x", "y", "z"];
-  const props = {};
-  names.forEach((name, i) => {
-    const { get, set } = backScalar(p3 + i);
-    props[name] = { configurable: true, get, set };
-  });
-  return Object.defineProperties(v, props);
+// class declares them as its own fields. These live on the PROTOTYPE of a
+// small subclass, not installed per instance with Object.defineProperties:
+// an accessor added to one instance at a time gives every instance its own
+// hidden class (confirmed slower by measurement, see bench5-compare.mjs in
+// scratch) -- a shared prototype accessor over a per-instance `_p3` index
+// keeps every backed vector on the same shape, the way a plain field would.
+// `_p3` isn't set until after the base constructor's default `set(0,0,0)`
+// runs, so these have to tolerate reading/writing before it exists.
+function vecGetX() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3];
+}
+function vecSetX(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3] = v;
+}
+function vecGetY() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3 + 1];
+}
+function vecSetY(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3 + 1] = v;
+}
+function vecGetZ() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3 + 2];
+}
+function vecSetZ(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3 + 2] = v;
+}
+function vecGetW() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3 + 3];
+}
+function vecSetW(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3 + 3] = v;
+}
+class NodeVector3 extends Vector3 {}
+Object.defineProperties(NodeVector3.prototype, {
+  x: { configurable: true, get: vecGetX, set: vecSetX },
+  y: { configurable: true, get: vecGetY, set: vecSetY },
+  z: { configurable: true, get: vecGetZ, set: vecSetZ },
+});
+class NodeQuaternion extends Quaternion {}
+Object.defineProperties(NodeQuaternion.prototype, {
+  x: { configurable: true, get: vecGetX, set: vecSetX },
+  y: { configurable: true, get: vecGetY, set: vecSetY },
+  z: { configurable: true, get: vecGetZ, set: vecSetZ },
+  w: { configurable: true, get: vecGetW, set: vecSetW },
+});
+function backVector(isQuat, p3) {
+  const v = isQuat ? new NodeQuaternion() : new NodeVector3();
+  v._p3 = p3;
+  return v;
 }
 // `elements`, cached until the heap grows out from under it: callers that
 // write it index by index (compose, copy, fromArray...) then see the same
-// live array every time instead of a fresh subarray per write.
-function backMatrix(m, p3) {
-  let cached, buffer;
+// live array every time instead of a fresh subarray per write. Same reasons
+// as above for keeping the accessor functions shared, not per-instance.
+function matGetElements() {
+  const h = heap();
+  if (this._matBuf !== h.buffer) {
+    this._matCache = h.f64.subarray(this._matP3, this._matP3 + 16);
+    this._matBuf = h.buffer;
+  }
+  return this._matCache;
+}
+function matSetElements(a) {
+  heap().f64.set(a, this._matP3);
+  this._matBuf = undefined;
+}
+function backMatrix(p3) {
+  const m = new Matrix4();
+  m._matP3 = p3;
   return Object.defineProperty(m, "elements", {
     configurable: true,
-    get() {
-      const h = heap();
-      if (buffer !== h.buffer) {
-        cached = h.f64.subarray(p3, p3 + 16);
-        buffer = h.buffer;
-      }
-      return cached;
-    },
-    set(a) {
-      heap().f64.set(a, p3);
-      buffer = undefined;
-    },
+    get: matGetElements,
+    set: matSetElements,
   });
 }
 function backFlag(bit) {
@@ -151,14 +191,105 @@ function hooksUnder(root) {
   }
   return found;
 }
+// Overridable the same way updateWorldMatrix is (see below): a node with its
+// own updateMatrix must run that instead of C++'s compose(), while still
+// reporting matrixAutoUpdate as whatever the user actually set it to.
+function baseUpdateMatrix() {
+  native.wasm._nodeCompose(this._id);
+}
+const matrixHookedObjects = new Set();
+function markMatrixHooked(obj) {
+  const u = heap().u32,
+    i = obj._pu32 + NODE.flags;
+  u[i] |= NodeFlag.HookCompose;
+  matrixHookedObjects.add(new WeakRef(obj));
+}
+// Includes root itself, unlike hooksUnder: there's no separate dispatch
+// point that already reaches a hooked root's own updateMatrix.
+function hooksMatrixUnder(root) {
+  const found = [];
+  for (const ref of matrixHookedObjects) {
+    const obj = ref.deref();
+    if (!obj) {
+      matrixHookedObjects.delete(ref);
+      continue;
+    }
+    if (obj === root) {
+      found.push(obj);
+      continue;
+    }
+    for (let p = obj.parent; p; p = p.parent)
+      if (p === root) {
+        found.push(obj);
+        break;
+      }
+  }
+  return found;
+}
+// Every live camera, so matrixWorldInverse can be refreshed after a walk
+// composes matrixWorld for the whole tree in C++: Node has no camera-aware
+// inverse of its own yet (Camera isn't backed onto world.hpp's Camera
+// record), so this is done here, once per walk, not once per camera found.
+const cameraObjects = new Set();
+function markCamera(obj) {
+  cameraObjects.add(new WeakRef(obj));
+}
+function refreshCameraInverses(root) {
+  for (const ref of cameraObjects) {
+    const obj = ref.deref();
+    if (!obj) {
+      cameraObjects.delete(ref);
+      continue;
+    }
+    for (let p = obj; p; p = p.parent)
+      if (p === root) {
+        obj.matrixWorldInverse.copy(obj.matrixWorld).invert();
+        break;
+      }
+  }
+}
 // The default placement step, reachable through the accessor below so a
 // hook can still call its original behaviour after overriding it.
+// Direct children mutation (push, splice, sort, a swap by index...) bypasses
+// add()/remove(), so C++'s own sibling list can drift from this array; three
+// honours it anyway, so it's reconciled here, right before a walk needs the
+// native order, rather than on every mutation -- most scenes never bypass
+// add()/remove(), so that path has to stay the cheap one.
+function reconcileChildren(obj) {
+  const u = heap().u32,
+    kids = obj.children;
+  let nativeId = u[obj._pu32 + NODE.first],
+    i = 0;
+  for (; i < kids.length; i++) {
+    if (kids[i]._id !== nativeId) break;
+    nativeId = u[kids[i]._pu32 + NODE.after];
+  }
+  if (i === kids.length && nativeId === 0) return; // already matches in order
+  let c = u[obj._pu32 + NODE.first];
+  while (c) {
+    const next = u[native.wasm._nodeAddress(c) / 4 + NODE.after];
+    native.wasm._nodeDetach(c);
+    c = next;
+  }
+  for (const child of kids) native.wasm._nodeAttach(obj._id, child._id);
+}
+function reconcileSubtree(obj) {
+  reconcileChildren(obj);
+  for (const child of obj.children) reconcileSubtree(child);
+}
 function baseUpdateWorldMatrix(up, down) {
   if (up) this.parent?.updateWorldMatrix(true, false);
   if (down) {
+    reconcileSubtree(this);
+    for (const hook of hooksMatrixUnder(this)) hook.updateMatrix();
     native.wasm._worldUpdate(this._id);
     for (const hook of hooksUnder(this)) hook.updateWorldMatrix(false, true);
-  } else native.wasm._nodePlace(this._id);
+    refreshCameraInverses(this);
+  } else {
+    if (heap().u32[this._pu32 + NODE.flags] & NodeFlag.HookCompose)
+      this.updateMatrix();
+    native.wasm._nodePlace(this._id);
+  }
   if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
 }
 export const DoubleSide = 2,
@@ -330,12 +461,14 @@ export class Object3D extends Events {
   userData = {};
   layers = new Layers();
   up = new Vector3(0, 1, 0);
-  position = backVector(new Vector3(), this._p3 + NODE.position);
-  scale = backVector(new Vector3(1, 1, 1), this._p3 + NODE.scale);
-  quaternion = backVector(new Quaternion(), this._p3 + NODE.quaternion);
+  position = backVector(false, this._p3 + NODE.position);
+  scale = backVector(false, this._p3 + NODE.scale);
+  quaternion = backVector(true, this._p3 + NODE.quaternion);
   rotation = new Euler(0, 0, 0, "XYZ", this.quaternion);
-  matrix = backMatrix(new Matrix4(), this._p3 + NODE.matrix);
-  matrixWorld = backMatrix(new Matrix4(), this._p3 + NODE.world);
+  // matrix/matrixWorld are built only once actually read: most objects in a
+  // moving scene never touch them directly (C++ composes world.hpp's own
+  // copy), so paying for a Matrix4 and its accessor on every Object3D would
+  // be wasted construction time.
   normalMatrix = new Matrix3();
   modelViewMatrix = new Matrix4();
   // Freed when this handle is collected, however the scene dropped it.
@@ -344,6 +477,8 @@ export class Object3D extends Events {
   // an instance assignment below, already gave it an updateWorldMatrix.
   _hooked =
     this.updateWorldMatrix !== baseUpdateWorldMatrix && markHooked(this);
+  _matrixHooked =
+    this.updateMatrix !== baseUpdateMatrix && markMatrixHooked(this);
   clone(recursive = true) {
     const copy = this.isInstancedMesh
       ? new this.constructor(this.geometry, this.material, this.count)
@@ -515,6 +650,18 @@ Object.defineProperties(Object3D.prototype, {
       heap().f64[this._p3 + NODE.renderOrder] = v;
     },
   },
+  matrix: {
+    configurable: true,
+    get() {
+      return (this._matrix ??= backMatrix(this._p3 + NODE.matrix));
+    },
+  },
+  matrixWorld: {
+    configurable: true,
+    get() {
+      return (this._matrixWorld ??= backMatrix(this._p3 + NODE.world));
+    },
+  },
   // Reachable through the getter so an instance override (as
   // src/transform.js assigns on a helper) can still call the original.
   updateWorldMatrix: {
@@ -525,6 +672,16 @@ Object.defineProperties(Object3D.prototype, {
     set(fn) {
       this._uwm = fn;
       markHooked(this);
+    },
+  },
+  updateMatrix: {
+    configurable: true,
+    get() {
+      return this._um ?? baseUpdateMatrix;
+    },
+    set(fn) {
+      this._um = fn;
+      markMatrixHooked(this);
     },
   },
 });
@@ -564,6 +721,7 @@ export class Camera extends Object3D {
   projectionMatrix = new Matrix4();
   projectionMatrixInverse = new Matrix4();
   matrixWorldInverse = new Matrix4();
+  _camera = markCamera(this);
 }
 export class PerspectiveCamera extends Camera {
   zoom = 1;
