@@ -339,7 +339,8 @@
     },
     {
       "name": "DragControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: not yet driven with real pointer events against three's own class"
     },
     {
       "name": "DstAlphaFactor",
@@ -425,7 +426,8 @@
     },
     {
       "name": "FirstPersonControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: not yet driven with real pointer/keyboard events against three's own class"
     },
     {
       "name": "Float16BufferAttribute",
@@ -441,7 +443,8 @@
     },
     {
       "name": "FlyControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: not yet driven with real pointer/keyboard events against three's own class"
     },
     {
       "name": "Fog",
@@ -758,7 +761,8 @@
     },
     {
       "name": "MapControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: not yet driven with real pointer events against three's own class"
     },
     {
       "name": "Material",
@@ -1056,7 +1060,8 @@
     },
     {
       "name": "PointerLockControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: not yet driven with real pointer/keyboard events against three's own class"
     },
     {
       "name": "Points",
@@ -1567,7 +1572,8 @@
     },
     {
       "name": "TrackballControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: not yet driven with real pointer events against three's own class"
     },
     {
       "name": "TransformControls",

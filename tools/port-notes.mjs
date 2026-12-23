@@ -72,6 +72,17 @@ export const caveats = {
     "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session",
   morphTargets: "morph targets are not implemented; geometries with morph attributes render without them",
   XR: "WebXR sessions are not implemented",
+  // Only OrbitControls (tests/controls.mjs) is driven with real pointer
+  // events against the exact numbers three's own class would produce.
+  // These five are implemented and smoke-tested (construct, call methods,
+  // dispose) but not yet checked against three with real input: partly
+  // checked, not fully verified.
+  DragControls: "partly checked: not yet driven with real pointer events against three's own class",
+  FirstPersonControls: "partly checked: not yet driven with real pointer/keyboard events against three's own class",
+  FlyControls: "partly checked: not yet driven with real pointer/keyboard events against three's own class",
+  MapControls: "partly checked: not yet driven with real pointer events against three's own class",
+  PointerLockControls: "partly checked: not yet driven with real pointer/keyboard events against three's own class",
+  TrackballControls: "partly checked: not yet driven with real pointer events against three's own class",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
