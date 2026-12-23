@@ -11,3 +11,4 @@ gl=$!
 # The WebGPU headers are fetched and built once, and kept with the project.
 EM_CACHE="${EM_CACHE:-$PWD/.local/emcache}" em++ cpp/webgpu.cpp $flags --use-port=emdawnwebgpu -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString,stringToNewUTF8,WebGPU -o dist/webgpu.mjs
 wait $gl
+node tools/pack-engine.mjs dist/engine.mjs
