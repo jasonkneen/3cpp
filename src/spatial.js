@@ -44,6 +44,25 @@ export class Vector4 {
     for (const k of ["x", "y", "z", "w"]) a[i++] = this[k];
     return a;
   }
+  // The four small helpers below exist for SkinnedMesh.applyBoneTransform's
+  // sake (src/skeleton.js) - matching Vector3's own shape for the same ops.
+  setScalar(s) {
+    return this.set(s, s, s, s);
+  }
+  getComponent(i) {
+    return this[axes[i] ?? "w"];
+  }
+  addScaledVector(v, s) {
+    return this.set(
+      this.x + v.x * s,
+      this.y + v.y * s,
+      this.z + v.z * s,
+      this.w + v.w * s,
+    );
+  }
+  fromBufferAttribute(a, i) {
+    return this.set(...[0, 1, 2, 3].map((k) => a.getComponent(i, k)));
+  }
   applyMatrix4(m) {
     const e = m.elements;
     return this.set(

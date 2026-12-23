@@ -1384,22 +1384,70 @@ export class Mesh extends Drawable {
   // Matches three.js: a geometry- or material-less Mesh is still usable
   // (raycast, render, clone...) instead of throwing the moment something
   // reads a property of an undefined material.
-  constructor(geometry = new BufferGeometry(), material = new MeshBasicMaterial()) {
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new MeshBasicMaterial(),
+  ) {
     super(geometry, material);
+    this.updateMorphTargets();
+  }
+  // Fills morphTargetDictionary/morphTargetInfluences from the geometry's
+  // morphAttributes, so a loader's morph tracks (named ".morphTargetInfluences[x]")
+  // have something to bind to. Safe to call again if morphAttributes changes.
+  updateMorphTargets() {
+    const keys = Object.keys(this.geometry.morphAttributes);
+    if (!keys.length) return;
+    const first = this.geometry.morphAttributes[keys[0]];
+    if (!first) return;
+    this.morphTargetInfluences = [];
+    this.morphTargetDictionary = {};
+    first.forEach((attr, i) => {
+      this.morphTargetInfluences.push(0);
+      this.morphTargetDictionary[attr.name || String(i)] = i;
+    });
+  }
+  // CPU-side vertex read with the current morph (but not skin) state baked
+  // in -- used for raycasting and bounding volumes, not for rendering
+  // (which blends morphs on the GPU instead). SkinnedMesh adds skinning
+  // in its own override, same as three's.
+  getVertexAttribute(name, i, out) {
+    const g = this.geometry,
+      morph = g.morphAttributes[name],
+      influences = this.morphTargetInfluences;
+    out.fromBufferAttribute(g.attributes[name], i);
+    if (!morph || !influences) return out;
+    const sum = new out.constructor().setScalar(0),
+      next = new out.constructor();
+    morph.forEach((attr, m) => {
+      const influence = influences[m];
+      if (!influence) return;
+      next.fromBufferAttribute(attr, i);
+      sum.addScaledVector(
+        g.morphTargetsRelative ? next : next.sub(out),
+        influence,
+      );
+    });
+    return out.add(sum);
   }
   getVertexPosition(i, out) {
-    return out.fromBufferAttribute(this.geometry.attributes.position, i);
+    return this.getVertexAttribute("position", i, out);
   }
   isMesh = true;
 }
 export class Points extends Drawable {
-  constructor(geometry = new BufferGeometry(), material = new PointsMaterial()) {
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new PointsMaterial(),
+  ) {
     super(geometry, material);
   }
   isPoints = true;
 }
 export class Line extends Drawable {
-  constructor(geometry = new BufferGeometry(), material = new LineBasicMaterial()) {
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new LineBasicMaterial(),
+  ) {
     super(geometry, material);
   }
   computeLineDistances() {
