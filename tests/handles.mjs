@@ -6,8 +6,15 @@
 // it ever being disposed.
 import "./engine.mjs";
 import assert from "node:assert/strict";
-import { Object3D, Group } from "../src/core.js";
+import {
+  Object3D,
+  Group,
+  Mesh,
+  BoxGeometry,
+  MeshStandardMaterial,
+} from "../src/core.js";
 import { native } from "../src/native.js";
+import { PropertyBinding } from "../src/animation.js";
 
 // Node::parent's own offset, read independently of core.js's cached copy.
 const parentOffset = (() => {
@@ -167,4 +174,60 @@ const parentOffset = (() => {
   const reused = native.wasm._nodeAlloc();
   assert.equal(reused, parentId, "test assumes the slot comes straight back");
   assert.equal(parentLink(), 0, "still clear once the slot is a new node");
+}
+
+// id is unique and never reused, unlike the native handle; uuid is a string
+// made only when first read.
+{
+  const a = new Object3D(),
+    b = new Object3D();
+  assert.notEqual(a.id, b.id);
+  assert.equal(typeof a.id, "number");
+  assert.equal("_uuid" in a, false, "not made until read");
+  const u = a.uuid;
+  assert.equal(typeof u, "string");
+  assert.equal(a.uuid, u, "stable once read");
+  assert.notEqual(u, b.uuid);
+}
+
+// getObjectById/ByName/ByProperty/sByProperty walk the tree.
+{
+  const root = new Group(),
+    child = new Object3D(),
+    grand = new Object3D();
+  grand.name = "target";
+  root.add(child);
+  child.add(grand);
+  assert.equal(root.getObjectById(grand.id), grand);
+  assert.equal(root.getObjectByName("target"), grand);
+  assert.equal(root.getObjectByProperty("id", child.id), child);
+  grand.userData.tag = "x";
+  child.userData.tag = "x";
+  assert.deepEqual(root.getObjectsByProperty("name", "target"), [grand]);
+}
+
+// animation.js binds a track target by uuid when there's no name match --
+// this was silently broken before Object3D had a uuid at all.
+{
+  const root = new Group(),
+    bone = new Object3D();
+  root.add(bone);
+  assert.equal(PropertyBinding.findNode(root, bone.uuid), bone);
+  assert.equal(PropertyBinding.findNode(root, root.uuid), root);
+}
+
+// toJSON round-trips the shape ObjectLoader expects: one metadata root,
+// geometries/materials deduplicated by uuid, children nested by reference.
+{
+  const material = new MeshStandardMaterial({ color: 0xff0000 });
+  const mesh = new Mesh(new BoxGeometry(), material);
+  const group = new Group();
+  group.add(mesh);
+  const json = group.toJSON();
+  assert.equal(json.metadata.type, "Object");
+  assert.equal(json.object.children.length, 1);
+  assert.equal(json.object.children[0].material, material.uuid);
+  assert.equal(json.materials.length, 1);
+  assert.equal(json.materials[0].color, 0xff0000);
+  assert.equal(json.object.children[0].geometry, mesh.geometry.uuid);
 }

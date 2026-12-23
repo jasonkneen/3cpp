@@ -106,6 +106,22 @@ function backFlag(bit) {
 // Freed when the handle is collected: scenes drop objects without disposing
 // them, and C++ would otherwise leak the record forever.
 const nodes = new FinalizationRegistry((id) => native.wasm._nodeFree(id));
+// A simple counter, unique for the life of the process, unlike a freed and
+// reused node id. A uuid is made only when first read -- building thousands
+// of objects a frame shouldn't pay for a string nobody asked for.
+let nextObjectId = 0;
+const hex = Array.from({ length: 256 }, (_, i) =>
+  (i + 0x100).toString(16).slice(1),
+);
+function makeUUID() {
+  const r = Array.from({ length: 16 }, () => (Math.random() * 256) | 0);
+  r[6] = (r[6] & 0x0f) | 0x40;
+  r[8] = (r[8] & 0x3f) | 0x80;
+  return Array.from(r, (b) => hex[b])
+    .join("")
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+    .toLowerCase();
+}
 // Objects with their own updateWorldMatrix (a subclass method, or one
 // assigned on the instance, as src/transform.js does): C++ stops its native
 // walk at one of these and leaves its subtree for JavaScript to drive, the
@@ -299,6 +315,13 @@ export class Object3D extends Events {
   _addr = native.wasm._nodeAddress(this._id);
   _p3 = this._addr / 8;
   _pu32 = this._addr / 4;
+  id = nextObjectId++;
+  get uuid() {
+    return (this._uuid ??= makeUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
+  }
   isObject3D = true;
   type = this.constructor.name;
   name = "";
@@ -385,11 +408,23 @@ export class Object3D extends Events {
     }
   }
   getObjectByName(name) {
-    if (name === this.name) return this;
+    return this.getObjectByProperty("name", name);
+  }
+  getObjectById(id) {
+    return this.getObjectByProperty("id", id);
+  }
+  getObjectByProperty(name, value) {
+    if (this[name] === value) return this;
     for (const c of this.children) {
-      const n = c.getObjectByName(name);
-      if (n) return n;
+      const found = c.getObjectByProperty(name, value);
+      if (found !== undefined) return found;
     }
+    return undefined;
+  }
+  getObjectsByProperty(name, value, result = []) {
+    if (this[name] === value) result.push(this);
+    for (const c of this.children) c.getObjectsByProperty(name, value, result);
+    return result;
   }
   applyMatrix4(m) {
     if (this.matrixAutoUpdate) this.updateMatrix();
@@ -424,6 +459,46 @@ export class Object3D extends Events {
   // frustumCulled, up and the two derived matrices above stay plain: nothing
   // in world.hpp's Node backs them yet.
   frustumCulled = true;
+  // Geometries and materials are left to their own toJSON (if they have
+  // one) and referenced by uuid, the way ObjectLoader expects; this file
+  // doesn't own those classes, so it doesn't assume more than that.
+  toJSON(meta = { geometries: {}, materials: {} }) {
+    const isRoot = !meta.root;
+    meta.root = true;
+    const object = { uuid: this.uuid, type: this.type };
+    if (this.name) object.name = this.name;
+    if (Object.keys(this.userData).length) object.userData = this.userData;
+    object.layers = this.layers.mask;
+    object.matrix = Array.from(this.matrix.elements);
+    if (!this.visible) object.visible = false;
+    if (!this.frustumCulled) object.frustumCulled = false;
+    if (!this.matrixAutoUpdate) object.matrixAutoUpdate = false;
+    if (this.renderOrder) object.renderOrder = this.renderOrder;
+    if (this.castShadow) object.castShadow = true;
+    if (this.receiveShadow) object.receiveShadow = true;
+    if (this.geometry) {
+      const g = this.geometry;
+      meta.geometries[g.uuid] ??= g.toJSON?.(meta) ?? { uuid: g.uuid };
+      object.geometry = g.uuid;
+    }
+    if (this.material) {
+      for (const m of [].concat(this.material))
+        meta.materials[m.uuid] ??= m.toJSON(meta);
+      object.material = Array.isArray(this.material)
+        ? this.material.map((m) => m.uuid)
+        : this.material.uuid;
+    }
+    if (this.children.length)
+      object.children = this.children.map((c) => c.toJSON(meta).object);
+    return isRoot
+      ? {
+          metadata: { version: 4.6, type: "Object", generator: "3cpp" },
+          geometries: Object.values(meta.geometries),
+          materials: Object.values(meta.materials),
+          object,
+        }
+      : { object };
+  }
 }
 Object.defineProperties(Object3D.prototype, {
   visible: backFlag(NodeFlag.Shown),
@@ -613,6 +688,13 @@ export class DirectionalLight extends Light {
   }
 }
 export class Material extends Events {
+  id = nextObjectId++;
+  get uuid() {
+    return (this._uuid ??= makeUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
+  }
   isMaterial = true;
   visible = true;
   version = 0;
@@ -645,6 +727,28 @@ export class Material extends Events {
   }
   set needsUpdate(v) {
     if (v) this.version++;
+  }
+  // Common fields every material carries; a subclass's own (roughness,
+  // clearcoat, node slots...) ride along as own enumerable properties, since
+  // ObjectLoader only needs enough to round-trip what a scene actually set.
+  toJSON() {
+    const data = { uuid: this.uuid, type: this.type };
+    if (this.name) data.name = this.name;
+    for (const [key, value] of Object.entries(this))
+      if (
+        !(key in data) &&
+        key !== "userData" &&
+        typeof value !== "function" &&
+        !key.startsWith("_") &&
+        !key.startsWith("is")
+      )
+        data[key] = value?.isColor
+          ? value.getHex()
+          : value?.isTexture
+            ? value.uuid
+            : value;
+    if (Object.keys(this.userData).length) data.userData = this.userData;
+    return data;
   }
 }
 export class MeshBasicMaterial extends Material {
@@ -863,6 +967,13 @@ export class InstancedMesh extends Mesh {
   }
 }
 export class Texture extends Events {
+  id = nextObjectId++;
+  get uuid() {
+    return (this._uuid ??= makeUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
+  }
   source = { data: null, version: 0 };
   get image() {
     return this.source.data;
