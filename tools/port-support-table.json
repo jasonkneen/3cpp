@@ -388,6 +388,11 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "EXRLoader",
+      "status": "supported",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
+    },
+    {
       "name": "EdgesGeometry",
       "status": "supported"
     },
@@ -2008,6 +2013,12 @@
       "path": "loaders/RGBELoader",
       "status": "supported",
       "exportName": "RGBELoader"
+    },
+    {
+      "path": "loaders/EXRLoader",
+      "status": "supported",
+      "exportName": "EXRLoader",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
     },
     {
       "path": "postprocessing/EffectComposer",

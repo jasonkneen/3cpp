@@ -21,6 +21,7 @@ export const addonMap = {
   "loaders/DRACOLoader": "DRACOLoader",
   "loaders/HDRLoader": "HDRLoader",
   "loaders/RGBELoader": "RGBELoader",
+  "loaders/EXRLoader": "EXRLoader",
   "postprocessing/EffectComposer": "EffectComposer",
   "postprocessing/RenderPass": "RenderPass",
   "postprocessing/ShaderPass": "ShaderPass",
@@ -82,6 +83,8 @@ export const caveats = {
   ShaderMaterial:
     "cannot declare uniform or varying names the built-in shader block already uses (tint, sun, fog, lights); onBeforeCompile hooks are limited to a fixed set of chunks",
   MeshPhongMaterial: "lighting response is approximate, not the real Blinn-Phong model",
+  EXRLoader:
+    "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead",
   InstancedMesh:
     "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor",
   WebGPURenderer:

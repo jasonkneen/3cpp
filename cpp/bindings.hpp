@@ -8,6 +8,7 @@
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
   BIND(compileProgram) BIND(constant) BIND(cubeMipmaps) BIND(dataTexture)     \
   BIND(destroy) BIND(draw) BIND(dropCopies) BIND(dropTarget)                  \
+  BIND(exrDecode) BIND(exrHeader)                                            \
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \
   BIND(forget) BIND(fromHalf) BIND(gltfAccessor) BIND(gltfBounds)             \
   BIND(hdrDecode) BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints) \
