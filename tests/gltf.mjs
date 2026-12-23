@@ -203,6 +203,63 @@ const float = { componentType: 5126 };
   );
 }
 
+// Sparse accessors: one overlaying a dense base, one with no bufferView at
+// all (the common morph-target-delta shape), with out-of-order indices.
+{
+  const { scene } = await loader.parseAsync(
+    glb(
+      {
+        accessors: [
+          {
+            bufferView: 0,
+            type: "VEC3",
+            count: 3,
+            ...float,
+            sparse: {
+              count: 1,
+              indices: { bufferView: 1, componentType: 5121 },
+              values: { bufferView: 2 },
+            },
+          },
+          {
+            type: "VEC3",
+            count: 2,
+            ...float,
+            sparse: {
+              count: 2,
+              indices: { bufferView: 3, componentType: 5123 },
+              values: { bufferView: 4 },
+            },
+          },
+        ],
+        meshes: [
+          { primitives: [{ attributes: { POSITION: 0 } }] },
+          { primitives: [{ attributes: { POSITION: 1 } }] },
+        ],
+        nodes: [{ mesh: 0 }, { mesh: 1 }],
+        scenes: [{ nodes: [0, 1] }],
+      },
+      [
+        { data: new Float32Array([1, 1, 1, 2, 2, 2, 3, 3, 3]) },
+        { data: new Uint8Array([1]) },
+        { data: new Float32Array([9, 9, 9]) },
+        { data: new Uint16Array([1, 0]) },
+        { data: new Float32Array([5, 5, 5, 7, 7, 7]) },
+      ],
+    ),
+  );
+  near(
+    scene.children[0].geometry.attributes.position.array,
+    [1, 1, 1, 9, 9, 9, 3, 3, 3],
+    "sparse overlay on a dense base",
+  );
+  near(
+    scene.children[1].geometry.attributes.position.array,
+    [7, 7, 7, 5, 5, 5],
+    "sparse accessor with no base, indices out of order",
+  );
+}
+
 // Files the loader cannot honour must fail rather than load wrongly.
 {
   const file = (accessor, more) =>

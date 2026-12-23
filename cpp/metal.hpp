@@ -947,7 +947,7 @@ static JSObjectRef engine(JSContextRef js) {
   BIND(movePoints) BIND(findPalette) BIND(rayReach) BIND(rayStrike)
   BIND(rayStruck) BIND(clipKeep) BIND(clipSample) BIND(clipDrop)
   BIND(shapeMake) BIND(shapeEdges) BIND(shapeTake) BIND(weld) BIND(toHalf)
-  BIND(fromHalf)
+  BIND(fromHalf) BIND(gltfOpen) BIND(gltfCopy) BIND(gltfBounds) BIND(gltfAccessor)
 #undef BIND
   return object;
 }

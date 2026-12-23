@@ -2,6 +2,7 @@
 // over for drawing. The browser and Mac engines both build this file, and
 // define API to export a function in their own way.
 #pragma once
+#include "gltf.hpp"
 #include "shapes.hpp"
 #include <cstddef>
 #include <string>
@@ -171,28 +172,29 @@ API void placeItemCopy(unsigned depth, unsigned item, const double *local) {
 }
 API void sortQueue(RenderKey *items, unsigned count) { sortKeys(items, count); }
 
-API int uploadPlanes(unsigned id, unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones) {
+API int uploadPlanes(unsigned id, unsigned n, const float *position,
+                     const float *normal, const float *color, const float *uv,
+                     const float *distance, const unsigned *index,
+                     unsigned count, bool wire, bool loop,
+                     const unsigned *joints, const float *weights,
+                     const float *palette, unsigned bones) {
   std::vector<Vertex> vertices(n);
   std::vector<unsigned> indices(2 * count + 1);
-  const int size =
-      pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
-           vertices.data(), indices.data());
+  const int size = pack({n, position, normal, color, uv, distance, index, count,
+                         wire, loop, joints, weights, palette, bones},
+                        vertices.data(), indices.data());
   if (size >= 0)
     upload(id, vertices.data(), n, indices.data(), size);
   return size;
 }
 API int packPlanes(unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones, Vertex *vertices, unsigned *indices) {
+                   const float *color, const float *uv, const float *distance,
+                   const unsigned *index, unsigned count, bool wire, bool loop,
+                   const unsigned *joints, const float *weights,
+                   const float *palette, unsigned bones, Vertex *vertices,
+                   unsigned *indices) {
   return pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
+               loop, joints, weights, palette, bones},
               vertices, indices);
 }
 API void measure(const double *p, unsigned n, double *out) {
@@ -303,3 +305,33 @@ API float fromHalf(unsigned value) {
   return bits.f;
 }
 
+// glTF: the container and JSON move to C++ whole; JavaScript only decodes the
+// tagged bytes back into a plain object. 0 ok; 1 bad header, 2 bad BIN chunk,
+// 3 malformed JSON. *jsonLen sizes the buffer gltfCopy then fills.
+API int gltfOpen(const uint8_t *data, uint32_t length, uint32_t *jsonLen,
+                 uint32_t *binOffset, uint32_t *binLen) {
+  return gltf::openGltf(data, length, jsonLen, binOffset, binLen);
+}
+API void gltfCopy(uint8_t *out, uint32_t capacity) {
+  gltf::copyJson(out, capacity);
+}
+// Bounds-only check for a tight accessor or a plain buffer view (numComponents
+// 1, width 1, strideBytes 0 degenerates to offset + length <= regionLength).
+API int gltfBounds(uint32_t width, uint32_t numComponents, uint32_t count,
+                   uint32_t byteOffset, uint32_t strideBytes,
+                   uint32_t regionLength) {
+  return gltf::accessorBounds(width, numComponents, count, byteOffset,
+                              strideBytes, regionLength);
+}
+API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
+                     uint32_t componentType, uint32_t numComponents,
+                     uint32_t count, uint32_t hasBase, uint32_t dataOffset,
+                     uint32_t strideBytes, uint32_t normalized,
+                     uint32_t sparseCount, uint32_t sparseIndexComponentType,
+                     uint32_t sparseIndexOffset, uint32_t sparseValueOffset,
+                     float *out) {
+  return gltf::decodeAccessor(bin, binLength, componentType, numComponents,
+                              count, hasBase, dataOffset, strideBytes,
+                              normalized, sparseCount, sparseIndexComponentType,
+                              sparseIndexOffset, sparseValueOffset, out);
+}

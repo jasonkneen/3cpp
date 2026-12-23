@@ -18,6 +18,7 @@ import {
 } from "./core.js";
 import { Bone, SkinnedMesh, Skeleton } from "./skeleton.js";
 import { AnimationClip } from "./animation.js";
+import { native, wasm } from "./native.js";
 const types = {
   5120: Int8Array,
   5121: Uint8Array,
@@ -37,26 +38,83 @@ const names = {
   TEXCOORD_1: "uv1",
   COLOR_0: "color",
 };
+// Decodes the tagged bytes cpp/gltf.hpp wrote for one JSON document, in one
+// pass, back into a plain object tree that reads exactly like JSON.parse's.
+function decodeJson(ptr, length) {
+  const view = new DataView(wasm.HEAPU8.buffer, ptr, length),
+    text = wasm.HEAPU8.subarray(ptr, ptr + length),
+    utf8 = new TextDecoder();
+  let i = 0;
+  const str = () => {
+    const len = view.getUint32(i, true);
+    i += 4;
+    const s = utf8.decode(text.subarray(i, i + len));
+    i += len;
+    return s;
+  };
+  const value = () => {
+    switch (text[i++]) {
+      case 0:
+        return null;
+      case 1:
+        return false;
+      case 2:
+        return true;
+      case 3: {
+        const n = view.getFloat64(i, true);
+        i += 8;
+        return n;
+      }
+      case 4:
+        return str();
+      case 5: {
+        const count = view.getUint32(i, true);
+        i += 4;
+        return Array.from({ length: count }, value);
+      }
+      case 6: {
+        const count = view.getUint32(i, true);
+        i += 4;
+        const obj = {};
+        for (let k = 0; k < count; k++) obj[str()] = value();
+        return obj;
+      }
+      default:
+        throw Error("Invalid GLB JSON");
+    }
+  };
+  return value();
+}
+// GLB and glTF containers, and the JSON they carry, are parsed by cpp/gltf.hpp.
+// Accessor and buffer-view bounds are checked there too; this only walks the
+// already-trusted result to build the objects a scene expects.
 function unpack(data) {
-  const view = new DataView(data);
-  const u = (i) => view.getUint32(i, true);
-  if (
-    u(0) !== 0x46546c67 ||
-    u(4) !== 2 ||
-    u(8) !== data.byteLength ||
-    u(16) !== 0x4e4f534a
-  )
-    throw Error("Expected GLB 2");
-  const json = JSON.parse(
-    new TextDecoder().decode(new Uint8Array(data, 20, u(12))),
-  );
-  const offset = 20 + u(12);
-  if (
-    u(offset + 4) !== 0x004e4942 ||
-    u(offset) + offset + 8 > data.byteLength ||
-    json.buffers?.length !== 1 ||
-    json.buffers[0].uri
-  )
+  const bytes8 = new Uint8Array(data),
+    outs = wasm._malloc(12),
+    inPtr = native.copy(bytes8);
+  let json,
+    binOffset,
+    binLen,
+    jsonPtr = 0;
+  try {
+    const code = wasm._gltfOpen(inPtr, bytes8.length, outs, outs + 4, outs + 8),
+      { u32 } = native.heap(),
+      base = outs >> 2,
+      jsonLen = u32[base];
+    binOffset = u32[base + 1];
+    binLen = u32[base + 2];
+    if (code === 1) throw Error("Expected GLB 2");
+    if (code === 2) throw Error("Expected one embedded binary buffer");
+    if (code) throw Error("Malformed glTF JSON");
+    jsonPtr = wasm._malloc(jsonLen || 1);
+    wasm._gltfCopy(jsonPtr, jsonLen);
+    json = decodeJson(jsonPtr, jsonLen);
+  } finally {
+    wasm._free(inPtr);
+    wasm._free(outs);
+    if (jsonPtr) wasm._free(jsonPtr);
+  }
+  if (json.buffers?.length !== 1 || json.buffers[0].uri || !binLen)
     throw Error("Expected one embedded binary buffer");
   for (const ext of json.extensionsRequired ?? [])
     if (
@@ -70,48 +128,123 @@ function unpack(data) {
     )
       throw Error("Unsupported GLB extension " + ext);
 
+  // A bufferView is valid on its own account; an access into it also needs
+  // its count and stride to fit. Both are checked against the binary chunk's
+  // true size without reading any of it.
+  function checkView(view) {
+    if (!view || view.buffer !== 0) throw RangeError("Invalid GLB buffer view");
+    const start = view.byteOffset ?? 0;
+    if (start + view.byteLength > binLen)
+      throw RangeError("Invalid GLB buffer view");
+    return start;
+  }
+  function region(view, relOffset, width, size, count, strideBytes) {
+    const start = checkView(view);
+    if (
+      !wasm._gltfBounds(
+        width,
+        size,
+        count,
+        relOffset,
+        strideBytes,
+        view.byteLength,
+      )
+    )
+      throw RangeError("Invalid GLB accessor");
+    return start + relOffset;
+  }
   function bytes(i) {
     const b = json.bufferViews[i],
-      start = b.byteOffset ?? 0;
-    if (b.buffer !== 0 || start < 0 || start + b.byteLength > u(offset))
-      throw RangeError("Invalid GLB buffer view");
-    return new Uint8Array(data, offset + 8 + start, b.byteLength);
+      start = checkView(b);
+    return new Uint8Array(data, binOffset + start, b.byteLength);
+  }
+  // The whole binary chunk, copied into the engine once and kept for every
+  // accessor on this file that cannot be served as a direct view of `data`.
+  let binPtr = 0;
+  function wasmBin() {
+    if (!binPtr) binPtr = native.copy(new Uint8Array(data, binOffset, binLen));
+    return binPtr;
   }
   function attribute(i) {
     const a = json.accessors[i],
       C = types[a.componentType],
       size = sizes[a.type];
-    if (!C || !size || a.sparse) throw Error("Unsupported GLB accessor");
-    const v = bytes(a.bufferView),
-      width = C.BYTES_PER_ELEMENT;
-    const stride =
-      (json.bufferViews[a.bufferView].byteStride ?? size * width) / width;
-    const start = a.byteOffset ?? 0;
-    if (
-      !Number.isInteger(stride) ||
-      stride < size ||
-      start < 0 ||
-      start + ((a.count - 1) * stride + size) * width > v.length
-    )
+    if (!C || !size) throw Error("Unsupported GLB accessor");
+    const sparse = a.sparse;
+    if (sparse && !(sparse.count > 0)) throw Error("Unsupported GLB accessor");
+    const width = C.BYTES_PER_ELEMENT,
+      byteOffset = a.byteOffset ?? 0,
+      view = a.bufferView != null ? json.bufferViews[a.bufferView] : null,
+      strideBytes = view?.byteStride ?? 0;
+    if (strideBytes && strideBytes % width)
       throw RangeError("Invalid GLB accessor");
-    const raw = new C(
-      data,
-      v.byteOffset + start,
-      (a.count - 1) * stride + size,
-    );
-    if (!a.normalized && stride === size) return new BufferAttribute(raw, size);
-    const max = a.normalized
-      ? 2 ** (width * 8 - (C === Int8Array || C === Int16Array ? 1 : 0)) - 1
-      : 1;
-    const out = new Float32Array(size * a.count);
-    for (let r = 0; r < a.count; r++)
-      for (let k = 0; k < size; k++) {
-        const n = raw[r * stride + k];
-        out[r * size + k] = a.normalized ? Math.max(-1, n / max) : n;
+    const start =
+      view && region(view, byteOffset, width, size, a.count, strideBytes);
+    const tight = !strideBytes || strideBytes === size * width;
+    if (!a.normalized && !sparse && tight && view)
+      return new BufferAttribute(
+        new C(data, binOffset + start, size * a.count),
+        size,
+      );
+    const out = new Float32Array(size * a.count),
+      outPtr = wasm._malloc(out.byteLength);
+    try {
+      let idxOffset = 0,
+        valOffset = 0,
+        idxType = 0;
+      if (sparse) {
+        idxType = sparse.indices.componentType;
+        const idxWidth = { 5121: 1, 5123: 2, 5125: 4 }[idxType];
+        if (!idxWidth) throw Error("Unsupported GLB accessor");
+        idxOffset = region(
+          json.bufferViews[sparse.indices.bufferView],
+          sparse.indices.byteOffset ?? 0,
+          idxWidth,
+          1,
+          sparse.count,
+          0,
+        );
+        valOffset = region(
+          json.bufferViews[sparse.values.bufferView],
+          sparse.values.byteOffset ?? 0,
+          width,
+          size,
+          sparse.count,
+          0,
+        );
       }
+      const ok = wasm._gltfAccessor(
+        wasmBin(),
+        binLen,
+        a.componentType,
+        size,
+        a.count,
+        view ? 1 : 0,
+        view ? start : 0,
+        strideBytes,
+        a.normalized ? 1 : 0,
+        sparse ? sparse.count : 0,
+        idxType,
+        idxOffset,
+        valOffset,
+        outPtr,
+      );
+      if (!ok) throw RangeError("Invalid GLB accessor");
+      out.set(new Float32Array(wasm.HEAPU8.buffer, outPtr, out.length));
+    } finally {
+      wasm._free(outPtr);
+    }
     return new BufferAttribute(out, size);
   }
-  return { json, bytes, attribute, associations: new Map() };
+  return {
+    json,
+    bytes,
+    attribute,
+    associations: new Map(),
+    close() {
+      if (binPtr) wasm._free(binPtr);
+    },
+  };
 }
 export class GLTFLoader {
   constructor(manager = DefaultLoadingManager) {
@@ -144,225 +277,235 @@ export class GLTFLoader {
   async parseAsync(data, path = "") {
     const parser = unpack(data),
       { json, bytes, attribute, associations } = parser;
-    parser.options = { path, manager: this.manager };
-    parser.fileLoader = { manager: this.manager };
-    const plugins = Array.from(this.plugins, (fn) => fn(parser));
-    const maps = new Map();
-    async function texture(index) {
-      const src = json.textures[index],
-        image =
-          json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
-      if (image.bufferView == null) throw Error("External GLB image");
-      const bitmap = await createImageBitmap(
-        new Blob([bytes(image.bufferView)], { type: image.mimeType }),
+    try {
+      parser.options = { path, manager: this.manager };
+      parser.fileLoader = { manager: this.manager };
+      const plugins = Array.from(this.plugins, (fn) => fn(parser));
+      const maps = new Map();
+      async function texture(index) {
+        const src = json.textures[index],
+          image =
+            json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
+        if (image.bufferView == null) throw Error("External GLB image");
+        const bitmap = await createImageBitmap(
+          new Blob([bytes(image.bufferView)], { type: image.mimeType }),
+        );
+        const t = new Texture(bitmap);
+        t.flipY = false;
+        t.colorSpace = SRGBColorSpace;
+        t.needsUpdate = true;
+        return t;
+      }
+      const materials = await Promise.all(
+        (json.materials ?? []).map(async (m, i) => {
+          const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
+          const specIndex = sg?.specularGlossinessTexture?.index;
+          if (specIndex != null && !maps.has(specIndex))
+            maps.set(specIndex, texture(specIndex));
+          const p = sg
+              ? {
+                  baseColorFactor: sg.diffuseFactor,
+                  baseColorTexture: sg.diffuseTexture,
+                  metallicFactor: 0,
+                  roughnessFactor: 1 - (sg.glossinessFactor ?? 1),
+                }
+              : (m.pbrMetallicRoughness ?? {}),
+            rgba = p.baseColorFactor ?? [1, 1, 1, 1],
+            index = p.baseColorTexture?.index;
+          if (index != null && !maps.has(index))
+            maps.set(index, texture(index));
+          const M = m.extensions?.KHR_materials_unlit
+            ? MeshBasicMaterial
+            : MeshStandardMaterial;
+          const mat = new M({
+            name: m.name ?? "",
+            color: new Color(...rgba),
+            emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
+            map: await maps.get(index),
+            ...(sg
+              ? {
+                  specularGlossinessMap: await maps.get(specIndex),
+                  specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
+                  isSpecularGlossiness: true,
+                }
+              : {}),
+            metalness: p.metallicFactor ?? 1,
+            roughness: p.roughnessFactor ?? 1,
+            opacity:
+              m.alphaMode === "BLEND" || m.alphaMode === "MASK" ? rgba[3] : 1,
+            transparent: m.alphaMode === "BLEND",
+            alphaTest: m.alphaMode === "MASK" ? (m.alphaCutoff ?? 0.5) : 0,
+            side: m.doubleSided ? DoubleSide : 0,
+          });
+          associations.set(mat, { materials: i });
+          return mat;
+        }),
       );
-      const t = new Texture(bitmap);
-      t.flipY = false;
-      t.colorSpace = SRGBColorSpace;
-      t.needsUpdate = true;
-      return t;
-    }
-    const materials = await Promise.all(
-      (json.materials ?? []).map(async (m, i) => {
-        const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
-        const specIndex = sg?.specularGlossinessTexture?.index;
-        if (specIndex != null && !maps.has(specIndex))
-          maps.set(specIndex, texture(specIndex));
-        const p = sg
-            ? {
-                baseColorFactor: sg.diffuseFactor,
-                baseColorTexture: sg.diffuseTexture,
-                metallicFactor: 0,
-                roughnessFactor: 1 - (sg.glossinessFactor ?? 1),
-              }
-            : (m.pbrMetallicRoughness ?? {}),
-          rgba = p.baseColorFactor ?? [1, 1, 1, 1],
-          index = p.baseColorTexture?.index;
-        if (index != null && !maps.has(index)) maps.set(index, texture(index));
-        const M = m.extensions?.KHR_materials_unlit
-          ? MeshBasicMaterial
-          : MeshStandardMaterial;
-        const mat = new M({
-          name: m.name ?? "",
-          color: new Color(...rgba),
-          emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
-          map: await maps.get(index),
-          ...(sg
-            ? {
-                specularGlossinessMap: await maps.get(specIndex),
-                specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
-                isSpecularGlossiness: true,
-              }
-            : {}),
-          metalness: p.metallicFactor ?? 1,
-          roughness: p.roughnessFactor ?? 1,
-          opacity:
-            m.alphaMode === "BLEND" || m.alphaMode === "MASK" ? rgba[3] : 1,
-          transparent: m.alphaMode === "BLEND",
-          alphaTest: m.alphaMode === "MASK" ? (m.alphaCutoff ?? 0.5) : 0,
-          side: m.doubleSided ? DoubleSide : 0,
-        });
-        associations.set(mat, { materials: i });
-        return mat;
-      }),
-    );
-    const compressed = new Map();
-    for (const mesh of json.meshes ?? [])
-      for (const p of mesh.primitives) {
-        const ext = p.extensions?.KHR_draco_mesh_compression;
-        if (!ext) continue;
-        if (!this.draco)
-          throw Error("A DRACOLoader is required for compressed geometry");
-        compressed.set(
-          p,
-          await this.draco.decodePrimitive(
-            bytes(ext.bufferView),
-            ext,
+      const compressed = new Map();
+      for (const mesh of json.meshes ?? [])
+        for (const p of mesh.primitives) {
+          const ext = p.extensions?.KHR_draco_mesh_compression;
+          if (!ext) continue;
+          if (!this.draco)
+            throw Error("A DRACOLoader is required for compressed geometry");
+          compressed.set(
             p,
-            json.accessors,
-          ),
-        );
-      }
-    const meshes = (json.meshes ?? []).map((m) =>
-      m.primitives.map((p) => {
-        if (
-          ![1, 4].includes(p.mode ?? 4) ||
-          p.targets ||
-          p.attributes.POSITION == null
-        )
-          throw Error("Expected static GLB triangles");
-        const g = new BufferGeometry();
-        for (const [key, index] of Object.entries(p.attributes))
-          if (names[key])
-            g.setAttribute(
-              names[key],
-              compressed.get(p)?.[key] ?? attribute(index),
-            );
-        if (compressed.has(p)) g.setIndex(compressed.get(p).index);
-        else if (p.indices != null) g.setIndex(attribute(p.indices));
-        if (p.mode !== 1 && !g.attributes.normal) g.computeVertexNormals();
-        const mat = materials[p.material] ?? new MeshStandardMaterial();
-        if (p.mode === 1)
-          return [
-            g,
-            new LineBasicMaterial({
-              ...mat,
-              vertexColors: !!g.attributes.color,
-            }),
-            1,
-          ];
-        if (g.attributes.color) {
-          const copy = mat.clone();
-          copy.vertexColors = true;
-          return [g, copy];
+            await this.draco.decodePrimitive(
+              bytes(ext.bufferView),
+              ext,
+              p,
+              json.accessors,
+            ),
+          );
         }
-        return [g, mat];
-      }),
-    );
-    const seen = new Set(),
-      nodes = new Map(),
-      bindings = [];
-    const joints = new Set(json.skins?.flatMap((s) => s.joints));
-    const targets = new Set(
-      json.animations?.flatMap((a) => a.channels.map((c) => c.target.node)),
-    );
-    const nodeName = (i) =>
-      json.nodes[i].name || (targets.has(i) ? "node_" + i : "");
+      const meshes = (json.meshes ?? []).map((m) =>
+        m.primitives.map((p) => {
+          if (
+            ![1, 4].includes(p.mode ?? 4) ||
+            p.targets ||
+            p.attributes.POSITION == null
+          )
+            throw Error("Expected static GLB triangles");
+          const g = new BufferGeometry();
+          for (const [key, index] of Object.entries(p.attributes))
+            if (names[key])
+              g.setAttribute(
+                names[key],
+                compressed.get(p)?.[key] ?? attribute(index),
+              );
+          if (compressed.has(p)) g.setIndex(compressed.get(p).index);
+          else if (p.indices != null) g.setIndex(attribute(p.indices));
+          if (p.mode !== 1 && !g.attributes.normal) g.computeVertexNormals();
+          const mat = materials[p.material] ?? new MeshStandardMaterial();
+          if (p.mode === 1)
+            return [
+              g,
+              new LineBasicMaterial({
+                ...mat,
+                vertexColors: !!g.attributes.color,
+              }),
+              1,
+            ];
+          if (g.attributes.color) {
+            const copy = mat.clone();
+            copy.vertexColors = true;
+            return [g, copy];
+          }
+          return [g, mat];
+        }),
+      );
+      const seen = new Set(),
+        nodes = new Map(),
+        bindings = [];
+      const joints = new Set(json.skins?.flatMap((s) => s.joints));
+      const targets = new Set(
+        json.animations?.flatMap((a) => a.channels.map((c) => c.target.node)),
+      );
+      const nodeName = (i) =>
+        json.nodes[i].name || (targets.has(i) ? "node_" + i : "");
 
-    function node(i) {
-      if (seen.has(i)) throw Error("Repeated GLB child");
-      seen.add(i);
-      const n = json.nodes[i],
-        parts =
-          meshes[n.mesh]?.map(([geometry, material, mode], j) => {
-            const part =
-              mode === 1
-                ? new LineSegments(geometry, material)
-                : n.skin == null
-                  ? new Mesh(geometry, material)
-                  : new SkinnedMesh(geometry, material);
-            if (n.skin != null) bindings.push([part, json.skins[n.skin]]);
-            associations.set(part, { meshes: n.mesh, primitives: j });
-            return part;
-          }) ?? [];
-      const obj = joints.has(i)
-        ? new Bone().add(...parts)
-        : parts.length === 1
-          ? parts[0]
-          : new Group().add(...parts);
-      nodes.set(i, obj);
-      associations.set(obj, { ...associations.get(obj), nodes: i });
-      obj.name = nodeName(i) || json.meshes?.[n.mesh]?.name || "";
-      if (n.matrix)
-        new Matrix4()
-          .fromArray(n.matrix)
-          .decompose(obj.position, obj.quaternion, obj.scale);
-      else {
-        if (n.translation) obj.position.fromArray(n.translation);
-        if (n.rotation) obj.quaternion.set(...n.rotation);
-        if (n.scale) obj.scale.fromArray(n.scale);
+      function node(i) {
+        if (seen.has(i)) throw Error("Repeated GLB child");
+        seen.add(i);
+        const n = json.nodes[i],
+          parts =
+            meshes[n.mesh]?.map(([geometry, material, mode], j) => {
+              const part =
+                mode === 1
+                  ? new LineSegments(geometry, material)
+                  : n.skin == null
+                    ? new Mesh(geometry, material)
+                    : new SkinnedMesh(geometry, material);
+              if (n.skin != null) bindings.push([part, json.skins[n.skin]]);
+              associations.set(part, { meshes: n.mesh, primitives: j });
+              return part;
+            }) ?? [];
+        const obj = joints.has(i)
+          ? new Bone().add(...parts)
+          : parts.length === 1
+            ? parts[0]
+            : new Group().add(...parts);
+        nodes.set(i, obj);
+        associations.set(obj, { ...associations.get(obj), nodes: i });
+        obj.name = nodeName(i) || json.meshes?.[n.mesh]?.name || "";
+        if (n.matrix)
+          new Matrix4()
+            .fromArray(n.matrix)
+            .decompose(obj.position, obj.quaternion, obj.scale);
+        else {
+          if (n.translation) obj.position.fromArray(n.translation);
+          if (n.rotation) obj.quaternion.set(...n.rotation);
+          if (n.scale) obj.scale.fromArray(n.scale);
+        }
+        for (const id of n.children ?? []) obj.add(node(id));
+        return obj;
       }
-      for (const id of n.children ?? []) obj.add(node(id));
-      return obj;
+      const scenes = json.scenes.map((s) => {
+        seen.clear();
+        nodes.clear();
+        bindings.length = 0;
+        const group = new Group();
+        group.name = s.name ?? "";
+        group.add(...(s.nodes ?? []).map(node));
+        group.updateMatrixWorld();
+        for (const [part, skin] of bindings) {
+          const data =
+            skin.inverseBindMatrices == null
+              ? null
+              : attribute(skin.inverseBindMatrices);
+          if (
+            data &&
+            (data.count !== skin.joints.length || data.itemSize !== 16)
+          )
+            throw Error("Invalid inverse bind matrices");
+          const bones = skin.joints.map((i) => nodes.get(i));
+          if (bones.some((b) => !b)) throw Error("Missing GLB joint");
+          const inverses = bones.map((_, j) =>
+            data ? new Matrix4().fromArray(data.array, 16 * j) : new Matrix4(),
+          );
+          part.bind(new Skeleton(bones, inverses), new Matrix4());
+        }
+        return group;
+      });
+      const result = {
+        scene: scenes[json.scene ?? 0],
+        scenes,
+        animations: (json.animations ?? []).map(
+          (a, i) =>
+            new AnimationClip(
+              a.name ?? "clip_" + i,
+              -1,
+              a.channels.map((channel) => {
+                const sampler = a.samplers[channel.sampler];
+                const property = {
+                  translation: "position",
+                  rotation: "quaternion",
+                  scale: "scale",
+                }[channel.target.path];
+                if (
+                  !property ||
+                  !["LINEAR", "STEP"].includes(
+                    sampler.interpolation ?? "LINEAR",
+                  )
+                )
+                  throw Error("Unsupported GLB animation channel");
+                return {
+                  name: nodeName(channel.target.node) + "." + property,
+                  times: attribute(sampler.input).array,
+                  values: attribute(sampler.output).array,
+                  interpolation: sampler.interpolation,
+                };
+              }),
+            ),
+        ),
+        cameras: [],
+        asset: json.asset,
+        parser,
+      };
+      for (const plugin of plugins) await plugin?.afterRoot?.(result);
+      return result;
+    } finally {
+      parser.close();
     }
-    const scenes = json.scenes.map((s) => {
-      seen.clear();
-      nodes.clear();
-      bindings.length = 0;
-      const group = new Group();
-      group.name = s.name ?? "";
-      group.add(...(s.nodes ?? []).map(node));
-      group.updateMatrixWorld();
-      for (const [part, skin] of bindings) {
-        const data =
-          skin.inverseBindMatrices == null
-            ? null
-            : attribute(skin.inverseBindMatrices);
-        if (data && (data.count !== skin.joints.length || data.itemSize !== 16))
-          throw Error("Invalid inverse bind matrices");
-        const bones = skin.joints.map((i) => nodes.get(i));
-        if (bones.some((b) => !b)) throw Error("Missing GLB joint");
-        const inverses = bones.map((_, j) =>
-          data ? new Matrix4().fromArray(data.array, 16 * j) : new Matrix4(),
-        );
-        part.bind(new Skeleton(bones, inverses), new Matrix4());
-      }
-      return group;
-    });
-    const result = {
-      scene: scenes[json.scene ?? 0],
-      scenes,
-      animations: (json.animations ?? []).map(
-        (a, i) =>
-          new AnimationClip(
-            a.name ?? "clip_" + i,
-            -1,
-            a.channels.map((channel) => {
-              const sampler = a.samplers[channel.sampler];
-              const property = {
-                translation: "position",
-                rotation: "quaternion",
-                scale: "scale",
-              }[channel.target.path];
-              if (
-                !property ||
-                !["LINEAR", "STEP"].includes(sampler.interpolation ?? "LINEAR")
-              )
-                throw Error("Unsupported GLB animation channel");
-              return {
-                name: nodeName(channel.target.node) + "." + property,
-                times: attribute(sampler.input).array,
-                values: attribute(sampler.output).array,
-                interpolation: sampler.interpolation,
-              };
-            }),
-          ),
-      ),
-      cameras: [],
-      asset: json.asset,
-      parser,
-    };
-    for (const plugin of plugins) await plugin?.afterRoot?.(result);
-    return result;
   }
 }
