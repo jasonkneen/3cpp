@@ -268,6 +268,30 @@ gl_FragColor=vec4(turn*look(map,at[1])*paint/level*part,1.);}`,
       scene.add(front, plane(1, 1, basic(0x0000ff)));
       return single(scene);
     },
+    // Two by two texels over uv 0..2, so each axis reads forwards then back.
+    // Repeating instead would swap the last two columns and rows.
+    mirror() {
+      const map = new T.DataTexture(
+        new Uint8Array(
+          [red, blue, green, white].flatMap((color) => [...color, 255]),
+        ),
+        2,
+        2,
+        T.RGBAFormat,
+        T.UnsignedByteType,
+        T.UVMapping,
+        T.MirroredRepeatWrapping,
+        T.MirroredRepeatWrapping,
+      );
+      map.needsUpdate = true;
+      const quad = plane(1.6, 1.6, new T.MeshBasicMaterial({ map }));
+      const { uv } = quad.geometry.attributes;
+      for (let i = 0; i < uv.count; i++)
+        uv.setXY(i, 2 * uv.getX(i), 2 * uv.getY(i));
+      const scene = new T.Scene();
+      scene.add(quad);
+      return single(scene);
+    },
     dielectric: () =>
       furnace(new T.MeshStandardMaterial({ roughness: 0.6, metalness: 0 })),
     metal: () =>
@@ -391,6 +415,19 @@ export const expected = {
       [0.8, 0.8, black],
     ],
   },
+  mirror: {
+    only: [
+      [-0.6, -0.6, red],
+      [-0.2, -0.6, blue],
+      [0.2, -0.6, blue],
+      [0.6, -0.6, red],
+      [-0.6, -0.2, green],
+      [0.2, 0.2, white],
+      [0.6, 0.2, green],
+      [0.2, 0.6, blue],
+      [0.6, 0.6, red],
+    ],
+  },
   // A white surface inside a uniform environment is as bright as it.
   dielectric: { only: [[0, 0, grey(128 / 255), 6]] },
   metal: { only: [[0, 0, grey(128 / 255), 6]] },
@@ -428,6 +465,8 @@ export async function draw(T, backend, grab) {
     } catch (e) {
       out[name].error = String(e.message ?? e).slice(0, 300);
     }
+    // Browsers keep only sixteen contexts and wait for a collection to free one.
+    r.forceContextLoss?.();
     r.dispose();
   }
   return out;

@@ -61,7 +61,11 @@ enum Sampling : unsigned {
   MipLinear = 128,
   // Call glGenerateMipmap after upload: generateMipmaps was asked for and
   // nothing is about to supply its own levels instead (Mips, above).
-  GenerateMips = 256
+  GenerateMips = 256,
+  // The mirrored kind of each axis, seven bits above its repeat.
+  MirrorS = 512,
+  MirrorT = 1024,
+  MirrorR = 2048
 };
 // Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
 // order. The engine's own samplers carry a precision, which keeps them out.

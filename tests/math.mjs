@@ -62,7 +62,7 @@ assert.equal(sphere.distanceToPoint(sphere.center), -2);
 // Known-answer cases for src/math-extra.js (audit package J): compared
 // fuzz-style against the real three@0.188.0 package in scratch, these are
 // the compact checks that travel with the repo.
-import { Vector2, Matrix3, Color } from "../src/math.js";
+import { Vector2, Matrix3, Color, Plane } from "../src/math.js";
 import { Box2, Line3, Cylindrical } from "../src/math-extra.js";
 import { Box3, Ray, Triangle, Spherical, Vector4 } from "../src/spatial.js";
 
@@ -124,5 +124,19 @@ assert.equal(Math.round(cyl.radius), 1);
 assert.equal(cyl.y, 5);
 
 assert.deepEqual(new Spherical(1, 2, 3).clone().copy(new Spherical(4, 5, 6)) instanceof Spherical, true);
+
+const plane = new Plane(new Vector3(0, 1, 0), -2);
+const twin = plane.clone();
+assert.notEqual(twin.normal, plane.normal);
+assert(twin.equals(plane));
+assert(new Plane().copy(plane).equals(plane));
+// Moved up by three, y = 2 becomes y = 5.
+twin.applyMatrix4(new Matrix4().makeTranslation(0, 3, 0));
+assert.equal(twin.constant, -5);
+assert.equal(plane.constant, -2);
+// The line stops at y = 1; only its extension reaches the plane.
+const short = new Line3(new Vector3(0, 0, 0), new Vector3(0, 1, 0));
+assert.equal(plane.intersectLine(short, new Vector3()), null);
+assert.equal(plane.intersectLine(short, new Vector3(), false).y, 2);
 
 console.log("math-extra known-answer checks passed");

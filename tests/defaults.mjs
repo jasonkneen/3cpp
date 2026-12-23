@@ -20,6 +20,8 @@ import {
   PointsMaterial,
   Scene,
   Texture,
+  CanvasTexture,
+  DataTexture,
   PointLight,
   SpotLight,
   Euler,
@@ -172,6 +174,22 @@ const tex = new Texture();
 assert.equal(tex.anisotropy, 1);
 assert.equal(tex.generateMipmaps, true);
 assert.equal(tex.colorSpace, "");
+// Options in three's order. What is left out keeps its default, which for a
+// data texture means nearest filters.
+const optioned = new CanvasTexture(null, 300, 1000, 1002, 1003, 1004);
+assert.deepEqual(
+  ["wrapS", "wrapT", "magFilter", "minFilter", "flipY", "version"].map(
+    (name) => optioned[name],
+  ),
+  [1000, 1002, 1003, 1004, true, 1],
+);
+const data = new DataTexture(null, 1, 1, undefined, undefined, 300, 1000);
+assert.deepEqual(
+  ["wrapS", "wrapT", "magFilter", "minFilter", "format", "flipY"].map(
+    (name) => data[name],
+  ),
+  [1000, 1001, 1003, 1003, 1023, false],
+);
 
 // --- PointLight/SpotLight.power, derived from intensity ---
 const pl = new PointLight(0xffffff, 2);

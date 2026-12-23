@@ -86,7 +86,38 @@ sLight.updateMatrixWorld();
 sLight.target.updateMatrixWorld();
 const sHelper = new SpotLightHelper(sLight);
 sHelper.update();
-assert(sHelper.cone.scale.z > 0, "spotlight helper cone scaled to light range");
+assert.equal(sHelper.cone.scale.z, 10, "the cone is as long as the light");
+assert(
+  Math.abs(sHelper.cone.scale.x - 10 * Math.tan(Math.PI / 6)) < 1e-9,
+  "and as wide as its angle",
+);
+assert.equal(
+  sHelper.cone.geometry.attributes.position.count,
+  2 * (5 + 32),
+  "an axis, four sides and a circle of 32 lines",
+);
+// The cone starts at the light and points at its target, even when the helper
+// hangs from something that has moved.
+const moved = new Mesh(new BoxGeometry(1, 1, 1));
+moved.position.set(3, 4, 5);
+moved.rotation.set(0.3, 0.4, 0.5);
+sLight.position.set(1, 5, 2);
+sLight.target.position.set(1, 0, 2);
+sLight.updateMatrixWorld();
+moved.add(sHelper);
+sHelper.update();
+moved.updateMatrixWorld(true);
+for (const [local, wanted] of [
+  [new Vector3(0, 0, 0), new Vector3(1, 5, 2)],
+  [new Vector3(0, 0, 1), new Vector3(1, -5, 2)],
+])
+  assert(
+    local.applyMatrix4(sHelper.cone.matrixWorld).distanceTo(wanted) < 1e-6,
+    "spotlight helper is placed by its light, not its parent",
+  );
+sLight.distance = 0;
+sHelper.update();
+assert.equal(sHelper.cone.scale.z, 1000, "a light without end");
 
 // Camera feature completeness: focal length / film fields round-trip
 const persp = new PerspectiveCamera(50, 1.5, 0.1, 100);

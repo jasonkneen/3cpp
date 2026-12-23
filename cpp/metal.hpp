@@ -595,12 +595,13 @@ API void setLocal(const Local *local, unsigned texture) {
 }
 static id<MTLSamplerState> sampler(unsigned how, bool mips, bool compare) {
   static std::unordered_map<unsigned, id<MTLSamplerState>> made;
-  auto &state = made[how | mips << 5 | compare << 6];
+  auto &state = made[how | mips << 8 | compare << 9];
   if (!state) {
     auto d = [MTLSamplerDescriptor new];
     const auto wrap = [&](unsigned bit) {
-      return how & bit ? MTLSamplerAddressModeRepeat
-                       : MTLSamplerAddressModeClampToEdge;
+      return how & bit        ? MTLSamplerAddressModeRepeat
+             : how & bit << 7 ? MTLSamplerAddressModeMirrorRepeat
+                              : MTLSamplerAddressModeClampToEdge;
     };
     d.minFilter = how & NearMin ? MTLSamplerMinMagFilterNearest
                                 : MTLSamplerMinMagFilterLinear;

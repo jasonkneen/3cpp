@@ -428,7 +428,10 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
 // levels that were never uploaded is undefined.
 static void sample(GLenum target, unsigned how) {
   const auto wrap = [&](GLenum axis, unsigned bit) {
-    glTexParameteri(target, axis, how & bit ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(target, axis,
+                    how & bit        ? GL_REPEAT
+                    : how & bit << 7 ? GL_MIRRORED_REPEAT
+                                     : GL_CLAMP_TO_EDGE);
   };
   const bool nearest = how & NearMin;
   const GLenum minFilter = how & MipLinear

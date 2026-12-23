@@ -1281,6 +1281,16 @@ export class InstancedInterleavedBuffer extends InterleavedBuffer {
     return this;
   }
 }
+// What a whole number in a normalized attribute is divided by, so that its
+// largest value reads as 1. Floats stay as they are.
+function wholeOne(array) {
+  if (array instanceof Float32Array || array instanceof Float64Array) return 1;
+  const signed =
+    array instanceof Int8Array ||
+    array instanceof Int16Array ||
+    array instanceof Int32Array;
+  return 2 ** (8 * array.BYTES_PER_ELEMENT - Number(signed)) - 1;
+}
 export class InterleavedBufferAttribute {
   isInterleavedBufferAttribute = true;
   name = "";
@@ -1297,12 +1307,15 @@ export class InterleavedBufferAttribute {
     this.data.needsUpdate = v;
   }
   getComponent(i, j) {
-    return this.array[i * this.data.stride + this.offset + j];
+    const { array } = this,
+      value = array[i * this.data.stride + this.offset + j];
+    return this.normalized ? Math.max(-1, value / wholeOne(array)) : value;
   }
-  // Matches BufferAttribute's own setComponent/setX/Y/Z/W: not normalized on
-  // write here either, same pre-existing simplification as its siblings.
   setComponent(i, j, value) {
-    this.array[i * this.data.stride + this.offset + j] = value;
+    const { array } = this,
+      one = this.normalized ? wholeOne(array) : 1;
+    array[i * this.data.stride + this.offset + j] =
+      one === 1 ? value : Math.round(value * one);
     return this;
   }
   getX(i) {
@@ -1318,32 +1331,25 @@ export class InterleavedBufferAttribute {
     return this.getComponent(i, 3);
   }
   setX(i, x) {
-    this.array[i * this.data.stride + this.offset] = x;
-    return this;
+    return this.setComponent(i, 0, x);
   }
   setY(i, y) {
-    this.array[i * this.data.stride + this.offset + 1] = y;
-    return this;
+    return this.setComponent(i, 1, y);
   }
   setZ(i, z) {
-    this.array[i * this.data.stride + this.offset + 2] = z;
-    return this;
+    return this.setComponent(i, 2, z);
   }
   setW(i, w) {
-    this.array[i * this.data.stride + this.offset + 3] = w;
-    return this;
+    return this.setComponent(i, 3, w);
   }
   setXYZ(i, x, y, z) {
-    this.array.set([x, y, z], this.data.stride * i + this.offset);
-    return this;
+    return this.setX(i, x).setY(i, y).setZ(i, z);
   }
   setXY(i, x, y) {
-    this.array.set([x, y], this.data.stride * i + this.offset);
-    return this;
+    return this.setX(i, x).setY(i, y);
   }
   setXYZW(i, x, y, z, w) {
-    this.array.set([x, y, z, w], this.data.stride * i + this.offset);
-    return this;
+    return this.setXYZ(i, x, y, z).setW(i, w);
   }
   // transform() in cpp/maths.hpp (the same entrypoint _move() already uses
   // for BufferGeometry.applyMatrix4) expects the real 4x4 model matrix and

@@ -186,6 +186,20 @@ import {
   assert.equal(json.itemSize, 3);
   assert.equal(json.normalized, false);
 
+  // A normalized whole number reads and writes as a fraction of its largest
+  // value, wherever in the stride it sits.
+  const bytes = new InterleavedBuffer(new Uint8Array([9, 0, 51, 255]), 4);
+  const color = new InterleavedBufferAttribute(bytes, 3, 1, true);
+  assert.deepEqual([color.getX(0), color.getY(0), color.getZ(0)], [0, 0.2, 1]);
+  color.setXYZ(0, 1, 0.4, 0);
+  assert.deepEqual([...bytes.array], [9, 255, 102, 0]);
+  const shorts = new InterleavedBuffer(new Int16Array([-32768, 32767]), 2);
+  const signed = new InterleavedBufferAttribute(shorts, 2, 0, true);
+  assert.deepEqual([signed.getX(0), signed.getY(0)], [-1, 1]);
+  // Without the flag they are plain numbers.
+  const raw = new InterleavedBufferAttribute(bytes, 3, 1);
+  assert.equal(raw.getX(0), 255);
+
   const inst = new InstancedInterleavedBuffer(new Float32Array([1, 2, 3]), 3, 5);
   assert.equal(inst.meshPerAttribute, 5);
   assert.equal(inst.isInstancedInterleavedBuffer, true);

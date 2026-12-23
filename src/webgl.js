@@ -2,6 +2,7 @@
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
 import { open } from "#engine";
 import {
+  MirroredRepeatWrapping,
   NearestFilter,
   NearestMipmapNearestFilter,
   NearestMipmapLinearFilter,
@@ -57,7 +58,10 @@ const sampling = (t) =>
   (t?.magFilter === NearestFilter ? 2 : 0) |
   (t?.wrapS === RepeatWrapping ? 4 : 0) |
   (t?.wrapT === RepeatWrapping ? 8 : 0) |
-  (t?.wrapR === RepeatWrapping ? 16 : 0);
+  (t?.wrapR === RepeatWrapping ? 16 : 0) |
+  (t?.wrapS === MirroredRepeatWrapping ? 512 : 0) |
+  (t?.wrapT === MirroredRepeatWrapping ? 1024 : 0) |
+  (t?.wrapR === MirroredRepeatWrapping ? 2048 : 0);
 // Reverses a data texture's rows so row 0 of the GPU upload is the image's
 // bottom row, the convention flipY: true asks for (see dataTexture() below).
 function flipRows(data, w, h, channels) {
