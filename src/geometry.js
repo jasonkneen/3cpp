@@ -932,12 +932,17 @@ export class TubeGeometry extends BufferGeometry {
     this.normals = normals;
     this.binormals = binormals;
     const rings = [];
-    for (let i = 0; i <= segments; i++)
+    for (let i = 0; i <= segments; i++) {
+      // Three's last ring is a regular extra one for an open tube, but for
+      // a closed tube it's a duplicate of the first ring's own point/frame
+      // (with its own distinct UV) rather than the point at i===segments.
+      const k = closed && i === segments ? 0 : i;
       rings.push(
-        ...path.getPointAt(i / segments).toArray(),
-        ...normals[i].toArray(),
-        ...binormals[i].toArray(),
+        ...path.getPointAt(k / segments).toArray(),
+        ...normals[k].toArray(),
+        ...binormals[k].toArray(),
       );
+    }
     this._shape(13, [radius, sides, ...rings]);
   }
 }

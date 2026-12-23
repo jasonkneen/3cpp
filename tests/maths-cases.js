@@ -319,15 +319,13 @@ const SHAPES = {
   bevel: [108, 0, 2, 18, 90, 1, 4.36269787, 0.26702693, 4.79629624],
   // Checked against real three r185 directly before writing these; tube()
   // now takes the Frenet frame (normal/binormal) computeFrenetFrames
-  // already gives JS, instead of deriving its own frame. loop's normal/
-  // position differ from three by ~1e-5 (float32 round-off on a closed
-  // curve's accumulated rotation), inside curves.mjs's own tolerance.
+  // already gives JS, instead of deriving its own frame.
   tube: [
     70, 324, 0, 205.87654320987653, 6.44250103653595, -0.2640348581077498,
     2.9384920957365206,
   ],
   loop: [
-    54, 240, 0, 159.20416666666668, 4.096528110594523, 0.3553332197505055,
+    54, 240, 0, 159.20416666666668, 4.0965251031354715, 0.3553181801556845,
     2.9143518737896725,
   ],
   // Was 0.02653727 before EdgesGeometry matched three's own edge-matching
