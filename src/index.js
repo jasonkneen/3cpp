@@ -50,6 +50,8 @@ export * from "./skeleton.js";
 export * from "./lines.js";
 export * from "./environment.js";
 export * from "./effects.js";
+export * from "./legacy.js";
+export { toCreasedNormals } from "./buffer-geometry-utils.js";
 export * from "./transform.js";
 export * from "./helpers.js";
 export * from "./cameras.js";
