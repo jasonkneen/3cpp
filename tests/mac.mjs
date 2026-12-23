@@ -10,6 +10,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { resolve } from "node:path";
@@ -66,6 +67,8 @@ export async function onMac(name, contents, { first = "", files = {} } = {}) {
   const dir = resolve("dist/test/mac-" + name);
   const appPath = dir + "/" + binary.slice(binary.lastIndexOf("/") + 1);
   mkdirSync(dir, { recursive: true });
+  // macOS kills an app whose file was written over after it last ran.
+  rmSync(appPath, { force: true });
   copyFileSync(binary, appPath);
   chmodSync(appPath, 0o755);
   copyFileSync("dist/host.js", dir + "/host.js");
