@@ -228,6 +228,14 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "CubeTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CubeTextureLoader",
+      "status": "supported"
+    },
+    {
       "name": "CubicBezierCurve",
       "status": "supported"
     },
@@ -291,6 +299,10 @@
     },
     {
       "name": "DataTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DataTextureLoader",
       "status": "supported"
     },
     {
@@ -467,6 +479,10 @@
       "status": "supported"
     },
     {
+      "name": "FramebufferTexture",
+      "status": "supported"
+    },
+    {
       "name": "FrontSide",
       "status": "supported"
     },
@@ -532,6 +548,10 @@
     },
     {
       "name": "Group",
+      "status": "supported"
+    },
+    {
+      "name": "HDRLoader",
       "status": "supported"
     },
     {
@@ -760,6 +780,10 @@
     },
     {
       "name": "Loader",
+      "status": "supported"
+    },
+    {
+      "name": "LoaderUtils",
       "status": "supported"
     },
     {
@@ -1264,6 +1288,10 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "RGBELoader",
+      "status": "supported"
+    },
+    {
       "name": "RGBFormat",
       "status": "supported"
     },
@@ -1711,6 +1739,10 @@
       "status": "supported"
     },
     {
+      "name": "VideoTexture",
+      "status": "supported"
+    },
+    {
       "name": "WebGLCoordinateSystem",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1968,6 +2000,16 @@
       "exportName": "DRACOLoader"
     },
     {
+      "path": "loaders/HDRLoader",
+      "status": "supported",
+      "exportName": "HDRLoader"
+    },
+    {
+      "path": "loaders/RGBELoader",
+      "status": "supported",
+      "exportName": "RGBELoader"
+    },
+    {
       "path": "postprocessing/EffectComposer",
       "status": "supported",
       "exportName": "EffectComposer"
@@ -2028,10 +2070,6 @@
     },
     {
       "path": "loaders/MTLLoader",
-      "status": "missing"
-    },
-    {
-      "path": "loaders/RGBELoader",
       "status": "missing"
     },
     {

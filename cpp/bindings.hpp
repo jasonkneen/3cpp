@@ -10,7 +10,7 @@
   BIND(destroy) BIND(draw) BIND(dropCopies) BIND(dropTarget)                  \
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \
   BIND(forget) BIND(fromHalf) BIND(gltfAccessor) BIND(gltfBounds)             \
-  BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints)                \
+  BIND(hdrDecode) BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints) \
   BIND(packPlanes) BIND(placeItemCopy) BIND(prefilterEquirect)                \
   BIND(prefilterPlan) BIND(programInputs) BIND(radianceFilter)                \
   BIND(rayReach) BIND(rayStrike) BIND(rayStruck) BIND(readPixels)             \

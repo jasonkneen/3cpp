@@ -3,6 +3,7 @@
 // define API to export a function in their own way.
 #pragma once
 #include "gltf.hpp"
+#include "hdr.hpp"
 #include "shapes.hpp"
 #include <cstddef>
 #include <string>
@@ -330,3 +331,11 @@ API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
 // prefilterPlan/prefilterEquirect moved to environment.hpp: that header now
 // needs Call/owned/the API macro from backend.hpp, included at its tail
 // instead of from here, to avoid a circular include.
+
+// HDRLoader: `bytes` is everything in the file after its ASCII header
+// (parsed in JS - see hdr.hpp), `out` is w*h RGBA texels already sized for
+// `half` (Uint16Array backing) or not (Float32Array backing).
+API bool hdrDecode(const uint8_t *bytes, uint32_t length, int w, int h,
+                   bool half, void *out) {
+  return hdr::decodePixels(bytes, length, w, h, half, out);
+}
