@@ -1,0 +1,104 @@
+// The GLES3 entry points cpp/web.cpp calls, resolved at runtime instead of
+// linked at build time: Linux has no -dev symlink for libGLESv2 installed,
+// and this is the loader the brief suggests, backed by SDL_GL_GetProcAddress
+// so the same code finds Mesa/NVIDIA's EGL library on Linux and ANGLE's on
+// Windows. Define GL_FUNCTION_LOADER_LIST before #include to use elsewhere.
+#pragma once
+#define GL_FUNCTION_LOADER_LIST(F) \
+  F(glGetString, PFNGLGETSTRINGPROC)\
+  F(glActiveTexture, PFNGLACTIVETEXTUREPROC)\
+  F(glAttachShader, PFNGLATTACHSHADERPROC)\
+  F(glBeginTransformFeedback, PFNGLBEGINTRANSFORMFEEDBACKPROC)\
+  F(glBindBuffer, PFNGLBINDBUFFERPROC)\
+  F(glBindBufferBase, PFNGLBINDBUFFERBASEPROC)\
+  F(glBindFramebuffer, PFNGLBINDFRAMEBUFFERPROC)\
+  F(glBindRenderbuffer, PFNGLBINDRENDERBUFFERPROC)\
+  F(glBindTexture, PFNGLBINDTEXTUREPROC)\
+  F(glBindVertexArray, PFNGLBINDVERTEXARRAYPROC)\
+  F(glBlendFunc, PFNGLBLENDFUNCPROC)\
+  F(glBlendFuncSeparate, PFNGLBLENDFUNCSEPARATEPROC)\
+  F(glBufferData, PFNGLBUFFERDATAPROC)\
+  F(glBufferSubData, PFNGLBUFFERSUBDATAPROC)\
+  F(glCheckFramebufferStatus, PFNGLCHECKFRAMEBUFFERSTATUSPROC)\
+  F(glClear, PFNGLCLEARPROC)\
+  F(glClearColor, PFNGLCLEARCOLORPROC)\
+  F(glColorMask, PFNGLCOLORMASKPROC)\
+  F(glCompileShader, PFNGLCOMPILESHADERPROC)\
+  F(glCopyTexImage2D, PFNGLCOPYTEXIMAGE2DPROC)\
+  F(glCreateProgram, PFNGLCREATEPROGRAMPROC)\
+  F(glCreateShader, PFNGLCREATESHADERPROC)\
+  F(glCullFace, PFNGLCULLFACEPROC)\
+  F(glDeleteBuffers, PFNGLDELETEBUFFERSPROC)\
+  F(glDeleteFramebuffers, PFNGLDELETEFRAMEBUFFERSPROC)\
+  F(glDeleteProgram, PFNGLDELETEPROGRAMPROC)\
+  F(glDeleteRenderbuffers, PFNGLDELETERENDERBUFFERSPROC)\
+  F(glDeleteShader, PFNGLDELETESHADERPROC)\
+  F(glDeleteTextures, PFNGLDELETETEXTURESPROC)\
+  F(glDeleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC)\
+  F(glDepthFunc, PFNGLDEPTHFUNCPROC)\
+  F(glDepthMask, PFNGLDEPTHMASKPROC)\
+  F(glDisable, PFNGLDISABLEPROC)\
+  F(glDisableVertexAttribArray, PFNGLDISABLEVERTEXATTRIBARRAYPROC)\
+  F(glDrawArrays, PFNGLDRAWARRAYSPROC)\
+  F(glDrawArraysInstanced, PFNGLDRAWARRAYSINSTANCEDPROC)\
+  F(glDrawElements, PFNGLDRAWELEMENTSPROC)\
+  F(glDrawElementsInstanced, PFNGLDRAWELEMENTSINSTANCEDPROC)\
+  F(glEnable, PFNGLENABLEPROC)\
+  F(glEnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)\
+  F(glEndTransformFeedback, PFNGLENDTRANSFORMFEEDBACKPROC)\
+  F(glFramebufferRenderbuffer, PFNGLFRAMEBUFFERRENDERBUFFERPROC)\
+  F(glFramebufferTexture2D, PFNGLFRAMEBUFFERTEXTURE2DPROC)\
+  F(glFrontFace, PFNGLFRONTFACEPROC)\
+  F(glGenBuffers, PFNGLGENBUFFERSPROC)\
+  F(glGenerateMipmap, PFNGLGENERATEMIPMAPPROC)\
+  F(glGenFramebuffers, PFNGLGENFRAMEBUFFERSPROC)\
+  F(glGenRenderbuffers, PFNGLGENRENDERBUFFERSPROC)\
+  F(glGenTextures, PFNGLGENTEXTURESPROC)\
+  F(glGenVertexArrays, PFNGLGENVERTEXARRAYSPROC)\
+  F(glGetActiveUniform, PFNGLGETACTIVEUNIFORMPROC)\
+  F(glGetError, PFNGLGETERRORPROC)\
+  F(glGetIntegerv, PFNGLGETINTEGERVPROC)\
+  F(glGetProgramInfoLog, PFNGLGETPROGRAMINFOLOGPROC)\
+  F(glGetProgramiv, PFNGLGETPROGRAMIVPROC)\
+  F(glGetShaderInfoLog, PFNGLGETSHADERINFOLOGPROC)\
+  F(glGetShaderiv, PFNGLGETSHADERIVPROC)\
+  F(glGetUniformBlockIndex, PFNGLGETUNIFORMBLOCKINDEXPROC)\
+  F(glGetUniformLocation, PFNGLGETUNIFORMLOCATIONPROC)\
+  F(glIsEnabled, PFNGLISENABLEDPROC)\
+  F(glLinkProgram, PFNGLLINKPROGRAMPROC)\
+  F(glPixelStorei, PFNGLPIXELSTOREIPROC)\
+  F(glReadPixels, PFNGLREADPIXELSPROC)\
+  F(glRenderbufferStorage, PFNGLRENDERBUFFERSTORAGEPROC)\
+  F(glScissor, PFNGLSCISSORPROC)\
+  F(glShaderSource, PFNGLSHADERSOURCEPROC)\
+  F(glTexImage2D, PFNGLTEXIMAGE2DPROC)\
+  F(glTexImage3D, PFNGLTEXIMAGE3DPROC)\
+  F(glTexParameteri, PFNGLTEXPARAMETERIPROC)\
+  F(glTransformFeedbackVaryings, PFNGLTRANSFORMFEEDBACKVARYINGSPROC)\
+  F(glUniform1f, PFNGLUNIFORM1FPROC)\
+  F(glUniform1fv, PFNGLUNIFORM1FVPROC)\
+  F(glUniform1i, PFNGLUNIFORM1IPROC)\
+  F(glUniform1iv, PFNGLUNIFORM1IVPROC)\
+  F(glUniform2fv, PFNGLUNIFORM2FVPROC)\
+  F(glUniform3fv, PFNGLUNIFORM3FVPROC)\
+  F(glUniform4fv, PFNGLUNIFORM4FVPROC)\
+  F(glUniformBlockBinding, PFNGLUNIFORMBLOCKBINDINGPROC)\
+  F(glUniformMatrix3fv, PFNGLUNIFORMMATRIX3FVPROC)\
+  F(glUniformMatrix4fv, PFNGLUNIFORMMATRIX4FVPROC)\
+  F(glUseProgram, PFNGLUSEPROGRAMPROC)\
+  F(glVertexAttrib3f, PFNGLVERTEXATTRIB3FPROC)\
+  F(glVertexAttrib4f, PFNGLVERTEXATTRIB4FPROC)\
+  F(glVertexAttribDivisor, PFNGLVERTEXATTRIBDIVISORPROC)\
+  F(glVertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC)\
+  F(glViewport, PFNGLVIEWPORTPROC)
+
+#define GL_DECLARE(name, type) static type name = nullptr;
+GL_FUNCTION_LOADER_LIST(GL_DECLARE)
+#undef GL_DECLARE
+
+// Call once a GL context is current, before any gl* call.
+inline void loadGLFunctions(void *(*getProcAddress)(const char *)) {
+#define GL_LOAD(name, type) name = (type)getProcAddress(#name);
+  GL_FUNCTION_LOADER_LIST(GL_LOAD)
+#undef GL_LOAD
+}
