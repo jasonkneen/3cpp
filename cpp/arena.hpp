@@ -15,7 +15,10 @@
 #endif
 namespace shared {
 // Pages are only given real memory once they are written to.
-constexpr size_t capacity = size_t(2) << 30;
+// quickjs-ng rejects any ArrayBuffer over INT32_MAX (2^31 - 1) bytes, so a
+// flat 2 GiB arena is one byte too big for it to ever wrap as HEAPU8; staying
+// a page under that ceiling leaves it room without giving anything back.
+constexpr size_t capacity = (size_t(2) << 30) - 65536;
 inline char *memory() {
   static char *const at = [] {
 #ifdef _WIN32
