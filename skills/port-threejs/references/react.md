@@ -29,11 +29,13 @@ the build with "X is not exported by three". Tell the person which packages need
 names. Don't add empty stand-ins to get past it: the build then passes and the page
 breaks when it runs.
 
-## 3. Look for copies of three.js code
+## 3. drei brings copies of three.js code
 
 `three-stdlib`, which drei uses, contains its own versions of three.js's controls, loaders
-and passes. They import `three`, so they run on 3cpp, but they are still three.js code in
-the finished bundle. If the port has to be free of three.js code, say that this part isn't.
+and passes. They import `three`, so they run on 3cpp, but they are three.js code in the
+finished bundle, and `npm ls three` doesn't show them. SKILL.md says a port that still
+ships three.js code isn't finished, so a project that uses drei can't be finished today.
+Say so, and name `three-stdlib` as the reason.
 
 ## Taking comparison pictures
 
