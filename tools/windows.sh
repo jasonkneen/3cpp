@@ -129,7 +129,23 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
     -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
     -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
+  # dist/3cpp.exe is the shared, arch-independent RUNTIME_OUTPUT_DIRECTORY
+  # target for both arches' own build dirs. Removing it first forces a real
+  # relink every time: without this, building x64 then arm64 (or the other
+  # order) can leave it newer than an unchanged arch's object files, so make
+  # calls the link up to date and skips it -- silently staging the wrong
+  # arch's binary under a different arch's name. The `file` check below is
+  # a second, independent check of the same thing.
+  rm -f "$ROOT/dist/3cpp.exe"
   cmake --build "$BUILD" --target 3cpp -j8
+  case "$ARCH" in
+    x86_64) WANT="x86-64" ;;
+    aarch64) WANT="Aarch64" ;;
+  esac
+  file "$ROOT/dist/3cpp.exe" | grep -q "$WANT" || {
+    echo "dist/3cpp.exe is not $ARCH after building it ($(file -b "$ROOT/dist/3cpp.exe")); the relink was skipped or failed" >&2
+    exit 1
+  }
   DIST="$ROOT/.local/dist-windows-$ARCH"
   rm -rf "$DIST"
   mkdir -p "$DIST"
