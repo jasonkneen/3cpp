@@ -30,6 +30,30 @@
 # ninja and is impractical to cross-compile here -- do it on windows-latest
 # in CI (see .github/workflows/windows.yml) or ask desktop for a Windows box.
 #
+# Once cpp/desktop/CMakeLists.txt exists (one build description for Linux
+# and Windows), this also configures and builds the real app with it, static
+# runtime, to dist-windows-<arch>/3cpp.exe -- not just the header-only probe.
+# ANGLE for GLES3 (x64 only; no clangarm64 build exists in MSYS2 as of this
+# writing) and its GCC-runtime DLLs ship beside the exe at runtime, never
+# linked: see cpp/desktop/compat/egl.hpp. Fetch them once into
+# .local/deps/angle-<ver> with:
+#   curl -L -o angle.pkg.tar.zst \
+#     https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-angleproject-<ver>-any.pkg.tar.zst
+#   curl -L -o angle.pkg.tar.zst.sig <same URL>.sig
+#   curl -L -o msys2.gpg https://raw.githubusercontent.com/msys2/MSYS2-keyring/master/msys2.gpg
+#   gpg --homedir <fresh empty dir> --import msys2.gpg
+#   gpg --homedir <that dir> --verify angle.pkg.tar.zst.sig angle.pkg.tar.zst  # expect "Good signature"
+#   tar --zstd -xf angle.pkg.tar.zst -C .local/deps/angle-<ver>
+# then the same for mingw-w64-x86_64-{libgcc,libstdc++,libwinpthread-git,
+# zlib-ng-compat} (same mirror, same keyring) for libgcc_s_seh-1.dll,
+# libstdc++-6.dll, libwinpthread-1.dll, zlib1.dll. ANGLE's own LICENSE
+# (BSD-3-Clause) ships in the package; copy it, and SwiftShader's Apache-2.0
+# LICENSE.txt (github.com/google/swiftshader, not bundled by the ANGLE
+# package), into the dist folder too if libvk_swiftshader.dll ever ships --
+# it doesn't need to for a real GPU (ANGLE's default backend there is D3D11,
+# which needs no Vulkan component at all: confirmed, libGLESv2.dll's own
+# import table names only d3d9.dll/dxgi.dll, no vulkan-1.dll).
+#
 # Usage: tools/windows.sh <x86_64|aarch64> [cmake args...]
 set -e
 ARCH="${1:-x86_64}"
@@ -55,3 +79,28 @@ echo "compiler: $("${ARCH}-w64-mingw32-clang++" --version | head -1)"
 "${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
   -I "$ROOT/cpp" -O2 -static -o /tmp/windows-ci-probe-"$ARCH".exe "$ROOT/tools/windows-ci/probe.cpp"
 echo "built /tmp/windows-ci-probe-$ARCH.exe"
+
+if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
+  BUILD="$ROOT/.local/build-windows-$ARCH"
+  cmake -S "$ROOT/cpp/desktop" -B "$BUILD" -G "Unix Makefiles" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
+    -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
+    -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
+  cmake --build "$BUILD" --target 3cpp -j8
+  mkdir -p "$ROOT/dist-windows-$ARCH"
+  cp "$ROOT/dist/3cpp.exe" "$ROOT/dist-windows-$ARCH/3cpp.exe"
+  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || true
+  if [ "$ARCH" = "x86_64" ] && [ -n "$ANGLE_DIR" ]; then
+    MISSING=0
+    for dll in libEGL.dll libGLESv2.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll zlib1.dll; do
+      cp "$ANGLE_DIR/mingw64/bin/$dll" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || MISSING=1
+    done
+    [ "$MISSING" = 1 ] && \
+      echo "ANGLE_DIR set but not all its DLLs were found there; see this script's header to fetch them" >&2
+  elif [ "$ARCH" = "x86_64" ]; then
+    echo "note: set ANGLE_DIR to a fetched+verified ANGLE unpack to also stage GLES3 DLLs" >&2
+  else
+    echo "note: no ANGLE build exists for $ARCH in MSYS2; $ARCH stays compile-only for GLES3" >&2
+  fi
+  echo "built $ROOT/dist-windows-$ARCH/3cpp.exe"
+fi
