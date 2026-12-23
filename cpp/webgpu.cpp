@@ -506,9 +506,12 @@ static wgpu::Sampler sampler(unsigned how, bool mips, bool compare = false) {
   // above - matches three's Nearest/LinearMipmapNearest/MipmapLinearFilter
   // distinction. WebGPU has no "unmipmapped" filter mode, so a flat
   // minFilter (neither bit) is pinned to level 0 with lodMaxClamp instead,
-  // same as when the texture has no chain to read (!mips).
-  d.mipmapFilter = how & MipNearest ? wgpu::MipmapFilterMode::Nearest
-                                    : wgpu::MipmapFilterMode::Linear;
+  // same as when the texture has no chain to read (!mips) - mipmapFilter
+  // must still read Nearest then, or a sampler that is really flat becomes
+  // a filtering one, which a non-filtering binding (depth compare, or an
+  // unfilterable float format) refuses to accept at all.
+  d.mipmapFilter = how & MipLinear ? wgpu::MipmapFilterMode::Linear
+                                   : wgpu::MipmapFilterMode::Nearest;
   if (!mips || !(how & (MipNearest | MipLinear)))
     d.lodMaxClamp = .25;
   if (compare)
