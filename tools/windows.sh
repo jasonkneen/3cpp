@@ -28,9 +28,7 @@
 # trust the driver. vcpkg has a maintained "angle" port (pinned chromium_7258)
 # that builds it against D3D11; building ANGLE itself needs depot_tools/gn/
 # ninja and is impractical to cross-compile here -- fetch the prebuilt MSYS2
-# package below instead, or ask desktop for a Windows box. There is no CI
-# workflow for this: team-lead removed it on purpose, since it would run on
-# every pull request.
+# package below instead.
 #
 # Once cpp/desktop/CMakeLists.txt exists (one build description for Linux
 # and Windows), this also configures and builds the real app with it, static
@@ -136,7 +134,10 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
   rm -rf "$DIST"
   mkdir -p "$DIST"
   cp "$ROOT/dist/3cpp.exe" "$DIST/3cpp.exe"
-  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$DIST/" 2>/dev/null || true
+  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$DIST/"
+  cp "$ROOT/dist/THREE-LICENSE" "$DIST/three-LICENSE.txt"
+  cp "$ROOT/dist/gl-matrix.LICENSE" "$DIST/gl-matrix-LICENSE.txt"
+  cp "$ROOT/dist/earcut.LICENSE" "$DIST/earcut-LICENSE.txt"
   [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$DIST/"
   # Every licence this folder needs, named exactly as LICENSE_DIR must hold
   # them (see this script's header for where each comes from). A name

@@ -20,6 +20,7 @@ import {
 } from "../src/core.js";
 import { native } from "../src/native.js";
 import { PropertyBinding } from "../src/animation.js";
+import { Raycaster } from "../src/spatial.js";
 import { onMac } from "./mac.mjs";
 
 // Node::parent's own offset, read independently of core.js's cached copy.
@@ -466,4 +467,17 @@ report({
       "world[14]: " + mac.world[14],
     );
   }
+}
+
+// Matches three.js: a geometry- or material-less Mesh/Points/Line still
+// gets a usable default of the right kind, instead of leaving undefined
+// for the next thing that reads a property of it (found by compat,
+// raycasting against a materialless Mesh) to throw on.
+{
+  const mesh = new Mesh(new BoxGeometry());
+  assert.ok(mesh.material?.isMeshBasicMaterial);
+  const ray = new Raycaster();
+  ray.set(new Vector3(0, 0, 5), new Vector3(0, 0, -1));
+  const hits = ray.intersectObjects([mesh]);
+  assert.ok(hits.length > 0);
 }

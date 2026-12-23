@@ -39,10 +39,11 @@ reference picture on other platforms.
 
 Licences
 ----------
-3cpp.exe is this project's own code. It statically links four other
-projects' code, and dynamically loads two more (the DLLs beside it) --
-those six are not 3cpp's own code, and their licence texts are all
-included here:
+3cpp.exe contains code from other projects, and the DLLs beside it are
+other projects' too. Their licence texts are all included here:
+  three-LICENSE.txt         (parts adapted from Three.js -- MIT)
+  gl-matrix-LICENSE.txt     (in scene.js -- MIT)
+  earcut-LICENSE.txt        (in 3cpp.exe -- ISC)
   SDL3-LICENSE.txt          (statically linked -- Zlib)
   quickjs-ng-LICENSE.txt    (statically linked -- MIT)
   stb_image-LICENSE.txt     (statically linked -- MIT or public domain,
@@ -59,5 +60,3 @@ included here:
   libstdc++-LICENSE.txt     (libstdc++-6.dll -- same as libgcc above)
   libwinpthread-LICENSE.txt (libwinpthread-1.dll -- MIT AND BSD-3-Clause-Clear)
   zlib-LICENSE.txt          (zlib1.dll -- Zlib)
-SwiftShader is not shipped in this folder (ANGLE's own D3D11 backend needs
-no Vulkan component), so there is no licence file for it here.
