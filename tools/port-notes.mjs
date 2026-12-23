@@ -120,7 +120,7 @@ export const reservedShaderNames = ["tint", "sun", "fog", "lights"];
 // is still "missing" with no corresponding finding, or vice versa).
 export const behaviorGaps = {
   cssColorString: {
-    status: "missing", // compat is fixing this; flip once landed
+    status: "fixed", // confirmed directly: new Color("white"/"red"/"cornflowerblue"/"rebeccapurple") all give correct rgb now
     description:
       "a CSS named color string (e.g. 'white', 'red') passed to Color or a light/material color silently produces NaN/black; only #rgb/#rrggbb and 0xRRGGBB are honoured",
   },
@@ -139,3 +139,11 @@ export const colorAcceptingConstructors = [
   "GridHelper",
 ];
 export const colorAcceptingProperties = ["color", "emissive", "specular", "groundColor"];
+
+// position/scale/rotation/quaternion are backed by native memory for speed:
+// x/y/z/w live on a shared prototype, not as own properties, so object
+// spread ({...obj.position}) or Object.keys()/values()/entries() on them
+// silently sees nothing where a plain vector would show x/y/z. JSON.stringify
+// works (there's a toJSON hook for that specifically) - only these reflective
+// idioms are affected. Soft flag, not a missing export: storage's request.
+export const transformVectorProperties = ["position", "scale", "rotation", "quaternion"];
