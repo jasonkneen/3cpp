@@ -80,6 +80,13 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    // Unlike the headless EGL path, there is still only ever the one real
+    // context SDL makes here before any JS runs, so every canvas on this
+    // windowed path shares its multisampling regardless of its own
+    // antialias flag - a known, narrower version of the gap egl.hpp's
+    // createContext no longer has. Not yet exercised on a real display.
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
     window = SDL_CreateWindow(
         "3cpp  /  GLES3", 960, 640,
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
