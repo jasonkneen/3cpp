@@ -34,10 +34,11 @@ const NodeFlag = {
   WorldUpdates: 32,
   HookMatrix: 256,
   HookCompose: 1024,
+  QuatStale: 2048,
 };
 // world.hpp's field order, read once so this file never hardcodes it.
 const NODE = (() => {
-  const words = 16,
+  const words = 18,
     p = native.wasm._malloc(words * 4);
   native.wasm._nodeLayout(p);
   const raw = Array.from(heap().u32.subarray(p / 4, p / 4 + words));
@@ -53,8 +54,12 @@ const NODE = (() => {
     parent: raw[10] / 4,
     first: raw[14] / 4,
     after: raw[15] / 4,
+    euler: raw[16] / 8,
+    order: raw[17] / 4,
   };
 })();
+// Euler.set's six accepted orders, matching cpp/world.hpp's EulerOrder.
+const EULER_ORDERS = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"];
 // x/y/z(/w) over three or four doubles, in place of a Vector3/Quaternion's
 // own plain fields: assigning x/y/z still goes through set(), since neither
 // class declares them as its own fields. These live on the PROTOTYPE of a
@@ -127,6 +132,15 @@ function quatSet(x, y, z, w) {
   f[p + 1] = y;
   f[p + 2] = z;
   f[p + 3] = w;
+  // Written directly (not through rotation.x/y/z, which never reaches
+  // here): this quaternion is now the fresh one, so the record no longer
+  // needs place() to derive it from euler, and the euler side -- if
+  // anyone set up the cross-link below -- is the one left stale now,
+  // resolved lazily the next time rotation is actually read.
+  if (this._flagsIdx !== undefined) {
+    heap().u32[this._flagsIdx] &= ~NodeFlag.QuatStale;
+    if (this._ownerEuler) this._ownerEuler._stale = true;
+  }
   return this;
 }
 function quatToArray() {
@@ -351,13 +365,14 @@ reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapInt
 `,
 };
 export class Euler {
-  setFromQuaternion(q, order = this.order) {
+  setFromQuaternion(q, order = this.order, update = true) {
     return this.setFromRotationMatrix(
       new Matrix4().makeRotationFromQuaternion(q),
       order,
+      update,
     );
   }
-  setFromRotationMatrix(m, order = this.order) {
+  setFromRotationMatrix(m, order = this.order, update = true) {
     const [i, j, k] = [...order].map((axis) => "XYZ".indexOf(axis));
     if (new Set([i, j, k]).size !== 3 || ![i, j, k].every((v) => v >= 0))
       throw RangeError("Invalid Euler order");
@@ -369,7 +384,7 @@ export class Euler {
       angles[i] = Math.atan2(-sign * at(j, k), at(k, k));
       angles[k] = Math.atan2(-sign * at(i, j), at(i, i));
     } else angles[i] = Math.atan2(sign * at(k, j), at(j, j));
-    return this.set(...angles, order);
+    return this.set(...angles, order, update);
   }
   constructor(x = 0, y = 0, z = 0, order = "XYZ", q = new Quaternion()) {
     this.q = q;
@@ -399,12 +414,17 @@ export class Euler {
       e.order === this.order
     );
   }
-  set(x, y, z, order = this.order ?? "XYZ") {
+  set(x, y, z, order = this.order ?? "XYZ", update = true) {
     this._x = x;
     this._y = y;
     this._z = z;
     this._order = order;
-    this.q.setFromEuler(this);
+    if (update) this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return this;
+  }
+  onChange(fn) {
+    this._onChangeCallback = fn;
     return this;
   }
 }
@@ -416,8 +436,134 @@ for (const k of ["x", "y", "z", "order"])
     set(v) {
       this["_" + k] = v;
       this.q.setFromEuler(this);
+      this._onChangeCallback?.();
     },
   });
+// Object3D's own rotation: x/y/z/order write straight into euler/order in
+// the native record and flag the quaternion stale, with no trigonometry
+// and no call across to C++ at all -- place() (nodes3d.hpp) is the only
+// thing that ever turns that into a quaternion, and only once, the next
+// time something actually reads or writes quaternion. The other
+// direction (quaternion written directly) leaves this._stale for the
+// getters below to catch and resolve through the existing, unhurried
+// setFromQuaternion path -- rotation is read far less often than it's
+// written in a moving scene, so it can afford to be the slow side.
+class NodeEuler extends Euler {}
+function eulerStale(euler) {
+  if (!euler._stale) return;
+  euler._stale = false;
+  euler.setFromQuaternion(euler.q, eulerGetOrder.call(euler), false);
+}
+function eulerMarkFresh(euler) {
+  euler._stale = false;
+  heap().u32[euler._flagsIdx] |= NodeFlag.QuatStale;
+}
+function eulerGetX() {
+  if (this._p3 === undefined) return this._x ?? 0;
+  eulerStale(this);
+  return heap().f64[this._p3];
+}
+function eulerSetX(v) {
+  if (this._p3 === undefined) {
+    this._x = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().f64[this._p3] = v;
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+function eulerGetY() {
+  if (this._p3 === undefined) return this._y ?? 0;
+  eulerStale(this);
+  return heap().f64[this._p3 + 1];
+}
+function eulerSetY(v) {
+  if (this._p3 === undefined) {
+    this._y = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().f64[this._p3 + 1] = v;
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+function eulerGetZ() {
+  if (this._p3 === undefined) return this._z ?? 0;
+  eulerStale(this);
+  return heap().f64[this._p3 + 2];
+}
+function eulerSetZ(v) {
+  if (this._p3 === undefined) {
+    this._z = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().f64[this._p3 + 2] = v;
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+function eulerGetOrder() {
+  if (this._pu32order === undefined) return this._order ?? "XYZ";
+  return EULER_ORDERS[heap().u32[this._pu32order]];
+}
+function eulerSetOrder(v) {
+  if (this._pu32order === undefined) {
+    this._order = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().u32[this._pu32order] = EULER_ORDERS.indexOf(v);
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+Object.defineProperties(NodeEuler.prototype, {
+  x: { configurable: true, get: eulerGetX, set: eulerSetX },
+  y: { configurable: true, get: eulerGetY, set: eulerSetY },
+  z: { configurable: true, get: eulerGetZ, set: eulerSetZ },
+  order: { configurable: true, get: eulerGetOrder, set: eulerSetOrder },
+});
+NodeEuler.prototype.set = function (
+  x,
+  y,
+  z,
+  order = this.order ?? "XYZ",
+  update = true,
+) {
+  if (this._p3 === undefined)
+    return Euler.prototype.set.call(this, x, y, z, order, update);
+  const f = heap().f64,
+    p = this._p3;
+  f[p] = x;
+  f[p + 1] = y;
+  f[p + 2] = z;
+  heap().u32[this._pu32order] = EULER_ORDERS.indexOf(order);
+  eulerMarkFresh(this);
+  if (update) this._onChangeCallback?.();
+  return this;
+};
+// position.euler/order plus quaternion's reverse link, both addressed off
+// the owning Object3D's own node base (baseP3/basePu32) so writing either
+// side can reach the other's staleness flag without walking back through
+// the object.
+function backEuler(baseP3, basePu32, q) {
+  const e = new NodeEuler(0, 0, 0, "XYZ", q);
+  e._p3 = baseP3 + NODE.euler;
+  e._pu32order = basePu32 + NODE.order;
+  e._flagsIdx = basePu32 + NODE.flags;
+  q._flagsIdx = basePu32 + NODE.flags;
+  q._ownerEuler = e;
+  // Whatever quaternion already holds (identity on a fresh node, or
+  // something written directly before rotation was ever touched) is the
+  // truth until the first real read, which resolves it the normal way
+  // instead of assuming a brand new record always starts at (0,0,0).
+  e._stale = true;
+  return e;
+}
 export class Object3D extends Events {
   localToWorld(v) {
     this.updateWorldMatrix(true, false);
@@ -493,16 +639,12 @@ export class Object3D extends Events {
   userData = {};
   layers = new Layers();
   up = new Vector3(0, 1, 0);
-  position = backVector(false, this._p3 + NODE.position);
-  scale = backVector(false, this._p3 + NODE.scale);
-  quaternion = backVector(true, this._p3 + NODE.quaternion);
-  rotation = new Euler(0, 0, 0, "XYZ", this.quaternion);
-  // matrix/matrixWorld are built only once actually read: most objects in a
-  // moving scene never touch them directly (C++ composes world.hpp's own
-  // copy), so paying for a Matrix4 and its accessor on every Object3D would
-  // be wasted construction time.
-  normalMatrix = new Matrix3();
-  modelViewMatrix = new Matrix4();
+  // position/scale/quaternion/rotation, like matrix/matrixWorld below, are
+  // built only the first time something actually reads them: creating
+  // thousands of objects a frame (the _create benchmark never touches any
+  // of these) shouldn't pay for four sub-objects nobody asked for, and
+  // nothing here needs them constructed any earlier -- the native record
+  // backing them already exists the moment _addr does.
   // Freed when this handle is collected, however the scene dropped it.
   _registered = nodes.register(this, this._id, this);
   // Marks this one hooked (see hookedObjects above) if its own prototype, or
@@ -544,6 +686,8 @@ export class Object3D extends Events {
       node.parent = this;
       this.children.push(node);
       native.wasm._nodeAttach(this._id, node._id);
+      node.dispatchEvent({ type: "added" });
+      this.dispatchEvent({ type: "childadded", child: node });
     }
     return this;
   }
@@ -553,6 +697,8 @@ export class Object3D extends Events {
       this.children.splice(i, 1);
       node.parent = null;
       native.wasm._nodeDetach(node._id);
+      node.dispatchEvent({ type: "removed" });
+      this.dispatchEvent({ type: "childremoved", child: node });
     }
     return this;
   }
@@ -609,17 +755,59 @@ export class Object3D extends Events {
     this.updateWorldMatrix(true, false);
     return out.setFromMatrixPosition(this.matrixWorld);
   }
+  // Matches three.js exactly: world-space eye/target (not local position,
+  // so a parented object still looks the right way), cameras and lights
+  // facing -Z at the target the way their view/shadow matrices need, every
+  // other kind of object facing +Z at it instead, and -- since the result
+  // above is a world-space orientation but quaternion is local -- the
+  // parent's own world rotation divided back out before it's stored.
   lookAt(...args) {
     const target = args[0]?.isVector3 ? args[0] : new Vector3(...args);
+    const parent = this.parent;
+    this.updateWorldMatrix(true, false);
+    const position = new Vector3().setFromMatrixPosition(this.matrixWorld);
     const m = new Matrix4();
-    mat4.targetTo(
-      m.elements,
-      this.position.toArray(),
-      target.toArray(),
-      this.up.toArray(),
-    );
-    m.decompose(new Vector3(), this.quaternion, new Vector3());
+    if (this.isCamera || this.isLight) m.lookAt(position, target, this.up);
+    else m.lookAt(target, position, this.up);
+    this.quaternion.setFromRotationMatrix(m);
+    if (parent) {
+      const parentQuat = new Quaternion();
+      parent.matrixWorld.decompose(new Vector3(), parentQuat, new Vector3());
+      this.quaternion.premultiply(parentQuat.invert());
+    }
     return this;
+  }
+  applyQuaternion(q) {
+    this.quaternion.premultiply(q);
+    return this;
+  }
+  rotateOnWorldAxis(axis, angle) {
+    this.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis, angle));
+    return this;
+  }
+  // Reparents object while preserving its world transform, exactly as
+  // three.js's own attach does: undo this object's world matrix, redo the
+  // child's old parent's, so the net transform the child ends up with
+  // (relative to its new parent, me) looks the same from outside as before.
+  attach(object) {
+    this.updateWorldMatrix(true, false);
+    const m = this.matrixWorld.clone().invert();
+    if (object.parent !== null) {
+      object.parent.updateWorldMatrix(true, false);
+      m.multiply(object.parent.matrixWorld);
+    }
+    object.applyMatrix4(m);
+    object.removeFromParent();
+    this.add(object);
+    object.updateWorldMatrix(false, true);
+    return this;
+  }
+  traverseAncestors(f) {
+    const parent = this.parent;
+    if (parent !== null) {
+      f(parent);
+      parent.traverseAncestors(f);
+    }
   }
   onBeforeRender() {}
   onAfterRender() {}
@@ -680,6 +868,58 @@ Object.defineProperties(Object3D.prototype, {
     },
     set(v) {
       heap().f64[this._p3 + NODE.renderOrder] = v;
+    },
+  },
+  position: {
+    configurable: true,
+    get() {
+      return (this._position ??= backVector(false, this._p3 + NODE.position));
+    },
+  },
+  scale: {
+    configurable: true,
+    get() {
+      return (this._scale ??= backVector(false, this._p3 + NODE.scale));
+    },
+  },
+  // Resolved first every time, in the one call nodeResolveQuaternion makes
+  // cheap once rotation.x/y/z hasn't touched euler since: a no-op read of
+  // the flag in C++ when nothing is stale, and the trig conversion
+  // (nodes3d.hpp's resolveQuaternion, the same one place() already uses)
+  // only when it is.
+  quaternion: {
+    configurable: true,
+    get() {
+      native.wasm._nodeResolveQuaternion(this._id);
+      if (this._quaternion === undefined) {
+        this._quaternion = backVector(true, this._p3 + NODE.quaternion);
+        this._quaternion._flagsIdx = this._pu32 + NODE.flags;
+      }
+      return this._quaternion;
+    },
+  },
+  // Built from (and cross-linked to) whichever quaternion already exists,
+  // lazily getting one if this is the first of the pair anyone's touched.
+  rotation: {
+    configurable: true,
+    get() {
+      return (this._rotation ??= backEuler(
+        this._p3,
+        this._pu32,
+        this.quaternion,
+      ));
+    },
+  },
+  normalMatrix: {
+    configurable: true,
+    get() {
+      return (this._normalMatrix ??= new Matrix3());
+    },
+  },
+  modelViewMatrix: {
+    configurable: true,
+    get() {
+      return (this._modelViewMatrix ??= new Matrix4());
     },
   },
   // Some helpers (CameraHelper, the *LightHelpers) deliberately alias this

@@ -13,6 +13,8 @@ import {
   BoxGeometry,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Vector3,
+  Quaternion,
 } from "../src/core.js";
 import { native } from "../src/native.js";
 import { PropertyBinding } from "../src/animation.js";
@@ -308,4 +310,107 @@ const parentOffset = (() => {
     z: 0.3,
     w: 0.9,
   });
+}
+
+// rotation.x/y/z writes straight into the native record and defer the
+// quaternion conversion to C++ (nodes3d.hpp's resolveQuaternion); reading
+// quaternion right after a rotation write must still see it resolved.
+{
+  const o = new Object3D();
+  o.rotation.set(0.3, 0.4, 0.5);
+  const q = o.quaternion.clone();
+  assert.ok(Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < 1e-9);
+  assert.notDeepEqual([q.x, q.y, q.z, q.w], [0, 0, 0, 1]);
+}
+
+// The other direction: writing quaternion directly leaves rotation stale,
+// resolved lazily (and correctly) the next time it's actually read.
+{
+  const o = new Object3D();
+  o.quaternion.setFromEuler(new (o.rotation.constructor)(0.2, -0.1, 0.6));
+  const r = o.rotation;
+  assert.ok(Math.abs(r.x - 0.2) < 1e-9);
+  assert.ok(Math.abs(r.y - -0.1) < 1e-9);
+  assert.ok(Math.abs(r.z - 0.6) < 1e-9);
+}
+
+// lookAt: a non-camera/light object faces +Z at the target (three.js's own
+// convention, not the engine's old -Z-everywhere bug), a camera still
+// faces -Z, and a parented object's result excludes the parent's rotation.
+{
+  const o = new Object3D();
+  o.lookAt(0, 0, 10);
+  const z = new Vector3(0, 0, 1).applyQuaternion(o.quaternion);
+  assert.ok(z.z > 0.99); // +Z points at the target, not -Z.
+
+  const cam = new PerspectiveCamera();
+  cam.lookAt(0, 0, 10);
+  const camZ = new Vector3(0, 0, 1).applyQuaternion(cam.quaternion);
+  assert.ok(camZ.z < -0.99); // cameras keep -Z-at-target.
+
+  const parent = new Group();
+  parent.rotation.y = Math.PI / 2;
+  const child = new Object3D();
+  parent.add(child);
+  parent.updateMatrixWorld();
+  child.lookAt(0, 0, 10); // a world-space target, parent rotation excluded
+  assert.ok(Math.abs(Math.hypot(child.quaternion.x, child.quaternion.y, child.quaternion.z, child.quaternion.w) - 1) < 1e-9);
+  assert.notDeepEqual(
+    [child.quaternion.x, child.quaternion.y, child.quaternion.z],
+    [0, 0, 0],
+  );
+}
+
+// attach: reparenting keeps the world transform the same from outside.
+{
+  const a = new Object3D(),
+    b = new Object3D(),
+    c = new Object3D();
+  a.position.set(5, 0, 0);
+  b.position.set(0, 3, 0);
+  a.add(b);
+  b.add(c);
+  a.updateMatrixWorld();
+  const before = c.matrixWorld.clone();
+  a.attach(c); // c moves from b's child to a's, same world position
+  a.updateMatrixWorld();
+  assert.ok(c.parent === a);
+  for (let i = 0; i < 16; i++)
+    assert.ok(Math.abs(c.matrixWorld.elements[i] - before.elements[i]) < 1e-9);
+}
+
+// applyQuaternion, rotateOnWorldAxis and traverseAncestors.
+{
+  const o = new Object3D();
+  o.applyQuaternion(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 1));
+  assert.ok(Math.abs(Math.hypot(o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w) - 1) < 1e-9);
+  const before = o.quaternion.clone();
+  o.rotateOnWorldAxis(new Vector3(1, 0, 0), 0.5);
+  assert.notDeepEqual(
+    [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w],
+    [before.x, before.y, before.z, before.w],
+  );
+
+  const root = new Group(),
+    mid = new Group(),
+    leaf = new Object3D();
+  root.add(mid);
+  mid.add(leaf);
+  const seen = [];
+  leaf.traverseAncestors((a) => seen.push(a));
+  assert.deepEqual(seen, [mid, root]);
+}
+
+// added/removed/childadded/childremoved events.
+{
+  const parent = new Group(),
+    child = new Object3D();
+  const seen = [];
+  child.addEventListener("added", () => seen.push("added"));
+  parent.addEventListener("childadded", () => seen.push("childadded"));
+  child.addEventListener("removed", () => seen.push("removed"));
+  parent.addEventListener("childremoved", () => seen.push("childremoved"));
+  parent.add(child);
+  parent.remove(child);
+  assert.deepEqual(seen, ["added", "childadded", "removed", "childremoved"]);
 }

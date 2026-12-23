@@ -14,6 +14,7 @@
 #pragma once
 #include "scene.hpp"
 #include "world.hpp"
+#include <cmath>
 #include <memory>
 #include <vector>
 using namespace cpp3;
@@ -108,8 +109,44 @@ inline void free(Id id) {
   n.first = n.last = 0;
   pool.free.push_back(id);
 }
+// a*b, Hamilton product, matching gl-matrix's quat.multiply (and so
+// Quaternion.multiplyQuaternions): the convention math.js's setFromEuler
+// already relies on.
+inline void quatMultiply(double *out, const double *a, const double *b) {
+  const double ax = a[0], ay = a[1], az = a[2], aw = a[3];
+  const double bx = b[0], by = b[1], bz = b[2], bw = b[3];
+  out[0] = ax * bw + aw * bx + ay * bz - az * by;
+  out[1] = ay * bw + aw * by + az * bx - ax * bz;
+  out[2] = az * bw + aw * bz + ax * by - ay * bx;
+  out[3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+// position.euler/order -> quaternion, run once per order axis exactly as
+// Quaternion.setFromEuler's loop does (identity, then one axis-quaternion
+// multiplied in per letter of the order) -- same algorithm as math.js,
+// just where rotation.x/y/z's own writes already left euler and order, so
+// nothing needs to leave JS to get a fresh quaternion out of them.
+inline void resolveQuaternion(Node &n) {
+  if (!(n.flags & QuatStale))
+    return;
+  static const int kOrders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+                                    {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+  const int *axes = kOrders[n.order];
+  double q[4] = {0, 0, 0, 1};
+  for (int k = 0; k < 3; k++) {
+    const int axis = axes[k];
+    const double angle = n.euler[axis] / 2;
+    double step[4] = {0, 0, 0, std::cos(angle)};
+    step[axis] = std::sin(angle);
+    double next[4];
+    quatMultiply(next, q, step);
+    std::copy_n(next, 4, q);
+  }
+  std::copy_n(q, 4, n.quaternion);
+  n.flags &= ~QuatStale;
+}
 // position, quaternion, scale -> matrix, matching Matrix4.compose.
 inline void compose(Node &n) {
+  resolveQuaternion(n);
   const double *p = n.position, *q = n.quaternion, *s = n.scale;
   const double x = q[0], y = q[1], z = q[2], w = q[3];
   const double x2 = x + x, y2 = y + y, z2 = z + z;
@@ -169,6 +206,10 @@ API void nodePlace(unsigned id) { place(id); }
 // Just position/quaternion/scale -> matrix, for Object3D.updateMatrix()'s
 // own default: unlike place(), this never touches world or the parent link.
 API void nodeCompose(unsigned id) { compose(pool.at(id)); }
+// Checked before any quaternion read or write touches the record: a no-op
+// unless rotation.x/y/z wrote euler/order more recently, in which case
+// this is the one call that catches it up.
+API void nodeResolveQuaternion(unsigned id) { resolveQuaternion(pool.at(id)); }
 API void worldUpdate(unsigned root) { updateSubtree(root); }
 // Byte offsets JS needs to address each field of its own record, so src/core.js
 // never hardcodes world.hpp's layout. out[0] is sizeof(Node).
@@ -189,5 +230,7 @@ API void nodeLayout(unsigned *out) {
   out[13] = offsetof(Node, detail);
   out[14] = offsetof(Node, first);
   out[15] = offsetof(Node, after);
+  out[16] = offsetof(Node, euler);
+  out[17] = offsetof(Node, order);
 }
 } // namespace nodes3d
