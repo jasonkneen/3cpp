@@ -229,9 +229,15 @@ export class PMREMGenerator {
   // Captures the scene with a CubeCamera, then reuses fromCubemap's GPU
   // filter (the atlas path, radianceFromCube) instead of the single-
   // ray-per-texel CPU estimate this replaced - the quality RoomEnvironment
-  // needs as a real light probe. `sigma` (background blur) is applied to
-  // the captured mip 0 before the roughness filter runs, same as three's
-  // PMREMGenerator - see cpp/environment.hpp radianceBuild's `blur`.
+  // needs as a real light probe. `sigma` (background blur, in radians) is
+  // applied to the captured mip 0 before the roughness filter runs, same
+  // as three's PMREMGenerator - see cpp/environment.hpp radianceBuild's
+  // `blur` parameter. This is NOT yet a port of three's actual Gaussian
+  // _halfBlur: it reuses the per-level GGX filter directly, which measured
+  // worse at low roughness than doing nothing scale-matched (tried
+  // sqrt(sigma) to counter the filter's own alpha=level.x^2, made the
+  // RoomEnvironment low-roughness error worse, not better - reverted).
+  // Left as sigma itself pending an actual port; see the message to main.
   fromScene(
     scene,
     sigma = 0,
