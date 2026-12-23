@@ -58,6 +58,12 @@ emscripten_webgl_destroy_context(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE id) {
     return;
   if (it->second.surface)
     egl::eglDestroySurface(egl::display, it->second.surface);
+  // The first context anchors every other one's shared objects (textures,
+  // programs, buffers): freeing it while any of those still exist would
+  // take the objects with it. Every later canvas's own context has no such
+  // dependent, so it is safe - and needed, or it leaks - to free here.
+  if (it->second.ctx && it->second.ctx != egl::firstContext)
+    egl::eglDestroyContext(egl::display, it->second.ctx);
   desktopContexts().erase(it);
 }
 inline bool emscripten_webgl_enable_extension(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE,
