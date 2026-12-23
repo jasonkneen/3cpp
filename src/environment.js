@@ -70,6 +70,11 @@ vec3 radianceSample(vec3 d,float roughness){
 // one it reads as an ordinary texture uniform.
 export const radiancePars = "uniform highp sampler2D radianceMap;\n" + lookup;
 const built = new WeakMap();
+// Which renderers have already had radianceBuild() compile its passes and
+// upload its quad - compileProgram() always relinks, with no cheap "already
+// this" check of its own, so only pay that cost once per renderer/context,
+// not a static C++ flag that could straddle more than one context.
+const compiledOn = new WeakSet();
 // A GPU-resident target, matching what cpp/environment.hpp radianceBuild()
 // expects to draw into: half float, no depth, clamped and linear.
 function atlasTarget(width, height) {
@@ -123,6 +128,7 @@ export function radiance(renderer, texture) {
     scratchColor = renderer._map(scratch.texture),
     atlasFrame = renderer.targets.get(atlas).frame,
     scratchFrame = renderer.targets.get(scratch).frame;
+  const firstUse = !compiledOn.has(renderer);
   let ok;
   try {
     ok = renderer.backend.radianceFilter(
@@ -132,8 +138,10 @@ export function radiance(renderer, texture) {
       scratchFrame,
       scratchColor,
       cube,
+      firstUse,
       info,
     );
+    if (ok) compiledOn.add(renderer);
   } finally {
     renderer.setRenderTarget(previous, face);
   }
