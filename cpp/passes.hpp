@@ -255,9 +255,18 @@ inline Program &outputProgram(unsigned context) {
 }
 
 // UnrealBloomPass: a bright-pass filter, five separable gaussian blurs at
-// halving resolutions, and an additive combine. Matches
-// src/effects.js's UnrealBloomPass exactly, including its soft-knee
-// threshold and its per-level weight curve.
+// halving resolutions, and an additive combine. The bright-pass matches
+// real three's own LuminosityHighPassShader exactly now: a smoothstep
+// between cutoff and cutoff+0.01 (three's UnrealBloomPass constructor
+// always hardcodes smoothWidth to 0.01, never exposing it), mixing from
+// black up to the ORIGINAL, unscaled texel - not a soft-knee/tonemap
+// compression. A previous version of this shader (and of src/passes.js's
+// matching JS copy) used a Reinhard-style "glow/(1+glow)" knee instead,
+// which crushed a very bright HDR source down to near-unity before it
+// ever reached the blur - roughly 500x too dim at 1500 luminance, which
+// is why bloom spread barely reached pixels any distance from the
+// source. Matching three's own math exactly fixes that at the root,
+// upstream of the *3 composite-scale fix elsewhere in this file.
 inline const char *const highPassFragment = R"(#version 300 es
 precision highp float;
 uniform sampler2D tDiffuse;
@@ -265,14 +274,10 @@ uniform float cutoff;
 in vec2 vUv;
 out vec4 resultColor;
 void main(){
-vec4 texel = texture( tDiffuse, vUv );
-vec3 color=clamp(texel.rgb,0.,65504.);
-float luma=dot(color,vec3(.2126,.7152,.0722));
-float knee=max(.001,.25*cutoff);
-float soft=clamp(luma-cutoff+knee,0.,2.*knee);
-float excess=max(luma-cutoff,soft*soft/(4.*knee));
-float glow=excess/(1.+excess);
-resultColor=vec4(color*(glow/max(luma,.00001)),1.);
+vec4 texel=clamp(texture(tDiffuse,vUv),0.,65504.);
+float luma=dot(texel.rgb,vec3(.2126,.7152,.0722));
+float alpha=smoothstep(cutoff,cutoff+0.01,luma);
+resultColor=vec4(mix(vec3(0.),texel.rgb,alpha),1.);
 })";
 inline const char *const combineFragment = R"(#version 300 es
 precision highp float;
@@ -435,9 +440,15 @@ void main(){resultColor=ApplyFXAA(tDiffuse,resolution.xy,vUv);})";
 inline Program &fxaaProgram(unsigned context) {
   return compileQuad(context, "fxaa", outputVertex, fxaaFragment);
 }
-// Same separable 1D gaussian src/effects.js's gaussian(radius) builds, with
+// Same separable 1D gaussian src/passes.js's gaussian(radius) builds, with
 // every coefficient computed the same way so the taps round to the same
 // float once the shader compiles, whatever text format prints them with.
+// Matches real three's own _getSeparableBlurMaterial: these coefficients
+// are already a normalized Gaussian PDF by construction (0.39894 is
+// 1/sqrt(2*pi)), so three sums the weighted taps directly with no further
+// division. This used to divide by the taps' own truncated sum to force
+// it to exactly 1 - three doesn't, and matching it exactly (not just
+// approximately) is the point of this port.
 inline Program &blurProgram(unsigned context, unsigned radius) {
   const std::string key = "bloomBlur" + std::to_string(radius);
   auto &cache = programCache[context];
@@ -448,10 +459,6 @@ inline Program &blurProgram(unsigned context, unsigned radius) {
   std::vector<double> coeff(radius);
   for (unsigned i = 0; i < radius; i++)
     coeff[i] = (0.39894 / sigma) * std::exp(-0.5 * (i / sigma) * (i / sigma));
-  double total = 0;
-  for (double c : coeff)
-    total += c;
-  total = 2 * total - coeff[0];
   char buf[64];
   const auto num = [&](double v) {
     std::snprintf(buf, sizeof buf, "%.17g", v);
@@ -467,8 +474,7 @@ inline Program &blurProgram(unsigned context, unsigned radius) {
       "#version 300 es\nprecision highp float;\nuniform sampler2D "
       "tDiffuse;\nuniform vec2 stepUV;\nin vec2 vUv;\nout vec4 "
       "resultColor;\nvoid main(){\nvec3 sum=texture(tDiffuse,vUv).rgb*" +
-      num(coeff[0]) + ";\n" + taps + "resultColor=vec4(sum/" + num(total) +
-      ",1.);\n}";
+      num(coeff[0]) + ";\n" + taps + "resultColor=vec4(sum,1.);\n}";
   return compileQuad(context, key, outputVertex, fragment.c_str());
 }
 

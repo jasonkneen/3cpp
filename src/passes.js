@@ -490,12 +490,19 @@ function filter(uniforms, source, options = {}) {
   });
 }
 function gaussian(radius) {
+  // Real three's own _getSeparableBlurMaterial: these coefficients are
+  // already a normalized Gaussian PDF by construction (0.39894 is
+  // 1/sqrt(2*pi)), so three sums the weighted taps directly with no
+  // further division - gl_FragColor = vec4(diffuseSum, 1.0). This used to
+  // divide by the taps' own truncated sum to force it to exactly 1,
+  // which three doesn't do and which drifts the result off three's by
+  // the truncation's own small (but nonzero, and worth matching exactly
+  // since the whole point of this port is pixel parity) amount.
   const sigma = radius / 3;
   const coeff = Array.from(
     { length: radius },
     (_, i) => (0.39894 / sigma) * Math.exp(-0.5 * (i / sigma) ** 2),
   );
-  const total = 2 * coeff.reduce((s, x) => s + x) - coeff[0];
   const taps = coeff
     .slice(1)
     .map(
@@ -510,7 +517,7 @@ function gaussian(radius) {
  void main(){
  vec3 sum=texture2D(tDiffuse,vUv).rgb*${coeff[0]};
  ${taps}
- gl_FragColor=vec4(sum/${total},1.);
+ gl_FragColor=vec4(sum,1.);
  }`,
   );
 }
@@ -542,16 +549,18 @@ export class UnrealBloomPass extends Pass {
       `
  uniform float cutoff;
  void main(){
- vec4 texel = texture2D( tDiffuse, vUv );
- // Extract only excess luminance. Roll off HDR peaks before downsampling
- // so a sunlit planet cannot flood all five blur levels.
- vec3 color=clamp(texel.rgb,0.,65504.);
- float luma=dot(color,vec3(.2126,.7152,.0722));
- float knee=max(.001,.25*cutoff);
- float soft=clamp(luma-cutoff+knee,0.,2.*knee);
- float excess=max(luma-cutoff,soft*soft/(4.*knee));
- float glow=excess/(1.+excess);
- gl_FragColor=vec4(color*(glow/max(luma,.00001)),1.);
+ // Matches real three's own LuminosityHighPassShader exactly: smoothstep
+ // between cutoff and cutoff+0.01 (UnrealBloomPass's constructor always
+ // hardcodes smoothWidth to 0.01, never exposing it), mixing from black
+ // up to the ORIGINAL unscaled texel. This used to roll bright HDR peaks
+ // off through a Reinhard-style "glow/(1+glow)" knee instead, which
+ // crushed a very bright source to near-unity before it ever reached the
+ // blur - about 500x too dim at 1500 luminance - which is why bloom
+ // barely reached pixels any distance from the source.
+ vec4 texel=clamp(texture2D(tDiffuse,vUv),0.,65504.);
+ float luma=dot(texel.rgb,vec3(.2126,.7152,.0722));
+ float alpha=smoothstep(cutoff,cutoff+0.01,luma);
+ gl_FragColor=vec4(mix(vec3(0.),texel.rgb,alpha),1.);
  }`,
     );
     this.combine = filter(

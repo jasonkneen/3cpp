@@ -125,11 +125,22 @@ export async function targets(T, backend) {
   for (const effect of post) effect.dispose();
   // Model a bright planet next to a dark ship in a linear HDR frame.
   const hdr = new T.WebGLRenderTarget(64, 64, { type: T.HalfFloatType });
-  const bloom = new T.UnrealBloomPass(new T.Vector2(64, 64), 0.3, 0.3, 0.85);
+  // This used to be (0.3, 0.3, 0.85) against a 500x-bright source, back
+  // when two compounding bugs (a soft-knee high-pass that crushed bright
+  // HDR peaks ~500x before they ever reached the blur, and a composite
+  // scale that divided by 3 instead of multiplying) made the whole chain
+  // roughly 4500x weaker than real three's. Those parameters now legitimately
+  // saturate both near and far once the bugs are fixed, matching exactly
+  // what three itself renders for that scene (confirmed via a standalone
+  // three-vs-engine pixel comparison, not committed) - so they no longer
+  // exercise a meaningful near/far gradient. These milder parameters do,
+  // confirmed against real three to the same single-pixel (rounding)
+  // tolerance as the rest of this scene: near 197, far 69.
+  const bloom = new T.UnrealBloomPass(new T.Vector2(64, 64), 0.1, 0.05, 0.95);
   r.setRenderTarget(hdr);
   const bright = new T.Mesh(
     new T.PlaneGeometry(1, 2).translate(-0.5, 0, 0),
-    new T.MeshBasicMaterial({ color: new T.Color(500, 500, 500) }),
+    new T.MeshBasicMaterial({ color: new T.Color(2, 2, 2) }),
   );
   const flat = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3);
   flat.position.z = 2;
@@ -140,15 +151,7 @@ export async function targets(T, backend) {
   pass.render(r, null, hdr);
   const near = (await pixel(33, 32))[0],
     far = (await pixel(62, 32))[0];
-  // near > 78 used to mean something went wrong - UnrealBloomPass's own
-  // composite scale had a /3 that should have been *3 (nine times too
-  // weak), so bloom this close to a 500x-bright source never came near
-  // saturating. Fixed to match real three's own composite shader exactly
-  // (bloom = 3.0*bloomStrength*lerpBloomFactor(...)*sample); near
-  // legitimately clips to 255 now, same as three would render this scene.
-  // The contrast this test actually checks is near brighter than far,
-  // and far not itself washed out by the same bug's absence.
-  if (error() || near <= far || far >= 250)
+  if (error() || near <= far || Math.abs(near - 197) > 2 || Math.abs(far - 69) > 2)
     throw Error("HDR bloom lost contrast " + JSON.stringify({ near, far }));
   hdr.dispose();
   bloom.dispose();
