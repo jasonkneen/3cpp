@@ -7,8 +7,9 @@ import { chromium } from "playwright-core";
 import { build } from "../tools/independent.mjs";
 import { serve } from "../tools/serve.mjs";
 import { wasm } from "./engine.mjs";
+import { reach } from "../src/native.js";
 import { bundling, onMac } from "./mac.mjs";
-import { wrong } from "./maths-cases.js";
+import { wrong, prefilterCase } from "./maths-cases.js";
 
 // Node cannot import the shader files that src/ pulls in, so bundle first.
 const out = "dist/test/";
@@ -127,6 +128,18 @@ assert.equal(cube.position.x, 4);
 mixer.update(1);
 assert.equal(cube.position.x, 4);
 assert.equal(finished, 1);
+
+{
+  // Known-answer check for cpp/environment.hpp's prefilterEquirect: see
+  // tests/maths-cases.js prefilterCase() for why this one's exact.
+  const { w, h, data, level0 } = prefilterCase(),
+    { run } = reach(wasm),
+    sizes = new Int32Array(30),
+    count = run("prefilterPlan", [w, h, sizes], 1),
+    out = new Uint8Array(sizes[3 * count]);
+  run("prefilterEquirect", [data, w, h, false, false, out], 1);
+  assert.deepEqual(Array.from(out.subarray(0, w * h * 4)), Array.from(level0));
+}
 
 const server = serve();
 await once(server, "listening");
