@@ -21,10 +21,31 @@ const sampling = () => ({
   resolution: { value: new Vector2(1 / 1024, 1 / 512) },
 });
 export const FXAAShader = {
+  // Ported projects predate three/addons' own FXAAPass class and commonly
+  // still write `new ShaderPass(FXAAShader)` directly: this marker lets
+  // ShaderPass's own constructor in passes.js recognize that idiom too,
+  // without passes.js needing to import this object by reference (it
+  // already imports from passes.js, so that would be a cycle).
+  isFXAAShader: true,
   uniforms: sampling(),
   vertexShader: fxVertex,
   fragmentShader: fxFragment,
 };
+// Matches three/addons' own FXAAPass: a plain ShaderPass with FXAAShader,
+// overriding setSize to keep its resolution uniform current. isFXAAPass (a
+// flag, not instanceof: effects.js already imports from passes.js, so
+// passes.js's own recordFor can't import this class back without a cycle)
+// lets passes.js's EffectComposer recognize it and hand it to the engine's
+// own FXAA kind.
+export class FXAAPass extends ShaderPass {
+  isFXAAPass = true;
+  constructor() {
+    super(FXAAShader);
+  }
+  setSize(width, height) {
+    this.uniforms.resolution.value.set(1 / width, 1 / height);
+  }
+}
 function lookup(uri, nearest) {
   const image = new Image();
   const tex = new Texture();
@@ -43,6 +64,10 @@ export class SMAAPass {
   needsSwap = true;
   clear = false;
   renderToScreen = false;
+  // Lets passes.js's recordFor hand this to the engine's own SMAA kind
+  // instead of running its three internal ShaderPasses as JS, the same
+  // marker pattern as FXAAPass's isFXAAPass.
+  isSMAAPass = true;
   constructor(w = 1, h = 1) {
     const target = () =>
       new WebGLRenderTarget(w, h, { depthBuffer: false, type: HalfFloatType });
@@ -91,6 +116,8 @@ export class SMAAPass {
     this.blend.render(r, write, this._weightsRT);
   }
   dispose() {
+    this._engineBackend?.dropSmaa(this._engineHandle);
+    this._engineHandle = this._engineBackend = undefined;
     for (const obj of [
       this._edgesRT,
       this._weightsRT,
@@ -101,6 +128,25 @@ export class SMAAPass {
       this.blend,
     ])
       obj.dispose();
+  }
+  // Lazily creates, and resizes to match, the engine-side instance (its own
+  // edges and blending-weights targets, matching UnrealBloomPass's _handle.
+  // Unlike Bloom, which keeps its own resolution independent of the
+  // composer's, SMAA always runs at the composer's own width/height (see
+  // setSize), so this takes that size directly rather than reading it off
+  // the pass itself.
+  _handle(renderer, width, height) {
+    const { backend } = renderer;
+    if (this._engineBackend !== backend) {
+      this._engineBackend?.dropSmaa(this._engineHandle);
+      this._engineHandle = backend.createSmaa(width, height);
+      this._engineBackend = backend;
+      this._engineSize = [width, height];
+    } else if (this._engineSize[0] !== width || this._engineSize[1] !== height) {
+      backend.resizeSmaa(this._engineHandle, width, height);
+      this._engineSize = [width, height];
+    }
+    return this._engineHandle;
   }
 }
 export class BokehPass extends ShaderPass {

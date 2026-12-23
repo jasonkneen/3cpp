@@ -60,5 +60,11 @@ static JSValue webEngine(JSContext *js) {
 #define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
   NODE_BINDINGS(BIND)
 #undef BIND
+  // web.cpp's own passes.hpp functions, textually included above, same as
+  // cpp/metal.hpp binds them - these were missing until now, leaving
+  // src/webgl.js's wrapper methods present but unusable on native Linux.
+#define BIND(name) shared::bind<cpp3::passes::name>(js, object, "_" #name);
+  PASS_BINDINGS(BIND)
+#undef BIND
   return object;
 }

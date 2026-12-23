@@ -5,6 +5,7 @@
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 #include "vulkan.hpp"
 #include "backend.hpp"
+#include "passes.hpp"
 #include <array>
 #include <cmath>
 #include <map>

@@ -33,3 +33,9 @@
 #define NATIVE_BINDINGS(BIND) \
   BIND(dracoAttribute) BIND(dracoClose) BIND(dracoFaceCount)                  \
   BIND(dracoIndices) BIND(dracoOpen)
+// The same, for the functions of namespace cpp3::passes (built-in
+// post-processing: EffectComposer's own chain runs through these instead of
+// JS's per-pass loop).
+#define PASS_BINDINGS(BIND) \
+  BIND(composePasses) BIND(createBloom) BIND(resizeBloom) BIND(dropBloom)    \
+  BIND(createSmaa) BIND(resizeSmaa) BIND(dropSmaa)

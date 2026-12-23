@@ -455,6 +455,14 @@ export function makeRenderer(connect) {
     generateCubeMipmaps(t) {
       this.backend.cubeMipmaps(this.targets.get(t).color);
     }
+    // The bindTarget id and the colour attachment's own id, for code (the
+    // post-processing chain) that moves between a render target's roles as
+    // a draw destination and a texture to sample, outside a Material.
+    targetIds(t) {
+      if (!this.targets.has(t)) this._makeTarget(t, !!t?.isWebGLCubeRenderTarget);
+      const { frame, color } = this.targets.get(t);
+      return { frame, texture: color };
+    }
     setRenderTarget(t, face = 0) {
       const { backend } = this,
         cube = !!t?.isWebGLCubeRenderTarget;

@@ -7,6 +7,7 @@
 #include "bind.hpp"
 #include "bindings.hpp"
 #include "backend.hpp"
+#include "passes.hpp"
 #include "nodes3d.hpp"
 #import <Metal/Metal.h>
 #include <array>
@@ -1007,6 +1008,13 @@ static JSObjectRef engine(JSContextRef js) {
 #undef BIND
 #define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
   NODE_BINDINGS(BIND)
+#undef BIND
+  // passes.hpp is already #included above (so these compile into this file
+  // already), but unlike web.cpp/webgpu.cpp's emscripten exports, nothing
+  // here reaches JS without an explicit BIND: these were missing, leaving
+  // src/webgl.js's wrapper methods present but unusable on Metal.
+#define BIND(name) shared::bind<cpp3::passes::name>(js, object, "_" #name);
+  PASS_BINDINGS(BIND)
 #undef BIND
   return object;
 }
