@@ -65,7 +65,9 @@ export class TransformControls extends Events {
     this.dom = null;
     this.helper.visible = false;
     this.handles = [];
-    const baseColors = [0xff3653, 0x8adb00, 0x2c8fff];
+    // Same default per-axis colors as three's real gizmo (setColors can
+    // still override them).
+    const baseColors = [0xff0000, 0x00ff00, 0x0000ff];
     this._colors = baseColors.slice();
     this._activeColor = 0xffff00;
     const add = (geometry, name, mode, axis, color, opacity = 1) => {
@@ -142,12 +144,15 @@ export class TransformControls extends Events {
       [1, 2, "YZ"],
       [2, 0, "ZX"],
     ]) {
+      // Same look as three's real gizmo: each plane quad takes the color
+      // of the one axis it doesn't contain (XY -> blue, YZ -> red,
+      // ZX -> green), not a flat yellow.
       const quad = add(
         new PlaneGeometry(0.25, 0.25),
         name,
         "translate",
         [a, b],
-        0xffff00,
+        baseColors[3 - a - b],
         0.25,
       );
       quad.position
