@@ -237,6 +237,25 @@ inline void open(JSContext *js, const std::string &appFolder) {
   JS_SetPropertyStr(js, g, "__fetch", JS_NewCFunction(js, qjs_fetch, "__fetch", 2));
   JS_FreeValue(js, g);
 }
+// A scene or test script that lets a promise reject with nothing to catch
+// it leaves nothing to ever call report() or move the run loop on, so this
+// app would otherwise hang forever waiting for a frame that is never coming,
+// instead of failing fast the way an unhandled rejection does in a browser's
+// console. Printed and exited here, once, the first time it happens.
+inline void trackRejections(JSRuntime *rt) {
+  JS_SetHostPromiseRejectionTracker(
+      rt,
+      [](JSContext *js, JSValueConst, JSValueConst reason, bool handled,
+         void *) {
+        if (handled)
+          return;
+        const auto s = JS_ToCString(js, reason);
+        fprintf(stderr, "Unhandled rejection: %s\n", s ? s : "?");
+        JS_FreeCString(js, s);
+        exit(1);
+      },
+      nullptr);
+}
 // Lets any pending quickjs job run. There is nothing async waiting on real
 // I/O here, so this never has to sleep the way the Mac's turn() does.
 inline void turn(JSRuntime *rt) {

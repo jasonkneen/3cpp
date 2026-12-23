@@ -154,7 +154,12 @@ inline Surface createContext(bool antialias, bool alpha) {
                                       : config[0][1];
   const int contextAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
   void *ctx = eglCreateContext(display, c, firstContext, contextAttrs);
-  const int surfaceAttrs[] = {EGL_WIDTH, 960, EGL_HEIGHT, 640, EGL_NONE};
+  // __resized() only ever changes JS-side bookkeeping (innerWidth,
+  // domElement.width): there is no window to resize for real, so this
+  // pbuffer has to be big enough up front for the largest canvas any test
+  // or demo asks for (1280x800 today) and draws just use a smaller viewport
+  // within it, the way GL already allows.
+  const int surfaceAttrs[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
   void *surface = eglCreatePbufferSurface(display, c, surfaceAttrs);
   const Surface s{ctx, surface};
   return makeCurrent(s) ? s : Surface{};

@@ -99,6 +99,7 @@ int main(int argc, char **argv) {
   check(loaded, "GLES3 functions did not all resolve, see stderr above");
   const auto folder = folderOf(argv[0]);
   JSRuntime *rt = JS_NewRuntime();
+  host::trackRejections(rt);
   JSContext *js = JS_NewContext(rt);
   const auto g = JS_GetGlobalObject(js);
   JS_SetPropertyStr(js, g, "__metal", webEngine(js));
