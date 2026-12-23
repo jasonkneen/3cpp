@@ -115,7 +115,8 @@ assert.deepEqual(
   "clearing the offset restores the original",
 );
 
-// CubeCamera builds six 90-degree faces
+// CubeCamera (resources.js, light's file) builds six faces; just confirm
+// it still resolves to the same class the rest of the engine uses.
 const cube = new CubeCamera(0.1, 100);
 assert.equal(cube.children.length, 6);
 assert.equal(Math.abs(cube.children[0].fov), 90);

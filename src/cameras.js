@@ -1,5 +1,8 @@
-// Camera kinds beyond the two basic projections: a stereo pair, and an array
-// of sub-cameras each drawn into its own viewport.
+// Camera kinds beyond the two basic projections: a stereo pair and an array
+// of sub-cameras each drawn into its own viewport. CubeCamera already lives
+// in src/resources.js (light's file, feeding PMREMGenerator.fromScene) --
+// it isn't redefined here, since two same-named classes both reached by
+// `export *` make that name ambiguous and drop it from the bundle entirely.
 import { PerspectiveCamera, Matrix4 } from "./core.js";
 
 // A left/right PerspectiveCamera pair, updated from one shared camera: the

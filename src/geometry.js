@@ -492,38 +492,63 @@ export class BufferGeometry extends Events {
 // Every edge of every triangle, undeduplicated by angle: the plain line
 // drawing of a mesh's wireframe, as opposed to EdgesGeometry's silhouette.
 export class WireframeGeometry extends BufferGeometry {
-  constructor(geometry) {
+  constructor(geometry = null) {
     super();
-    const edges = new Set(),
-      position = [];
-    const index = geometry.index ? geometry.index.array : null,
-      p = geometry.attributes.position,
-      count = index ? index.length : p.count;
-    const at = (i) => (index ? index[i] : i);
-    const key = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
-    for (let i = 0; i < count; i += 3) {
-      const a = at(i),
-        b = at(i + 1),
-        c = at(i + 2);
-      for (const [x, y] of [
-        [a, b],
-        [b, c],
-        [c, a],
-      ]) {
-        const k = key(x, y);
-        if (edges.has(k)) continue;
-        edges.add(k);
-        position.push(
-          p.getX(x),
-          p.getY(x),
-          p.getZ(x),
-          p.getX(y),
-          p.getY(y),
-          p.getZ(y),
-        );
+    this.parameters = { geometry };
+    if (geometry === null) return;
+    const positions = [],
+      edges = new Set();
+    const start = new Vector3(),
+      end = new Vector3();
+    const hashOf = (v) => `${v.x},${v.y},${v.z}`;
+    const isUnique = (a, b) => {
+      const h1 = hashOf(a) + "-" + hashOf(b),
+        h2 = hashOf(b) + "-" + hashOf(a);
+      if (edges.has(h1) || edges.has(h2)) return false;
+      edges.add(h1);
+      edges.add(h2);
+      return true;
+    };
+    const take = (a, b) => {
+      if (isUnique(a, b))
+        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    };
+    if (geometry.index) {
+      const position = geometry.attributes.position,
+        idx = geometry.index;
+      let groups = geometry.groups;
+      if (!groups.length)
+        groups = [{ start: 0, count: idx.count, materialIndex: 0 }];
+      for (const group of groups) {
+        const l = Math.min(idx.count, group.start + group.count);
+        for (let i = group.start; i < l; i += 3) {
+          for (let j = 0; j < 3; j++) {
+            const i1 = idx.getX(i + j),
+              i2 = idx.getX(i + ((j + 1) % 3));
+            start.fromBufferAttribute(position, i1);
+            end.fromBufferAttribute(position, i2);
+            take(start.clone(), end.clone());
+          }
+        }
+      }
+    } else {
+      const position = geometry.attributes.position;
+      for (let i = 0, l = position.count / 3; i < l; i++) {
+        for (let j = 0; j < 3; j++) {
+          const i1 = 3 * i + j,
+            i2 = 3 * i + ((j + 1) % 3);
+          start.fromBufferAttribute(position, i1);
+          end.fromBufferAttribute(position, i2);
+          take(start.clone(), end.clone());
+        }
       }
     }
-    this.setAttribute("position", new Float32BufferAttribute(position, 3));
+    this.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = Object.assign({}, source.parameters);
+    return this;
   }
 }
 export function mergeGeometries(gs, useGroups = false) {
@@ -599,6 +624,8 @@ export class CylinderGeometry extends BufferGeometry {
     segments = 32,
     rows = 1,
     open = false,
+    thetaStart = 0,
+    thetaLength = tau,
   ) {
     super();
     this.parameters = {
@@ -608,10 +635,19 @@ export class CylinderGeometry extends BufferGeometry {
       radialSegments: segments,
       heightSegments: rows,
       openEnded: open,
-      thetaStart: 0,
-      thetaLength: tau,
+      thetaStart,
+      thetaLength,
     };
-    this._shape(3, [top, bottom, h, segments, rows, open]);
+    this._shape(3, [
+      top,
+      bottom,
+      h,
+      Math.floor(segments),
+      Math.floor(rows),
+      open,
+      thetaStart,
+      thetaLength,
+    ]);
   }
 }
 export class ConeGeometry extends CylinderGeometry {
@@ -620,30 +656,92 @@ export class ConeGeometry extends CylinderGeometry {
   }
 }
 export class LatheGeometry extends BufferGeometry {
-  constructor(profile, segments = 12) {
+  constructor(profile, segments = 12, phiStart = 0, phiLength = tau) {
     super();
-    this._shape(4, [segments, ...profile.flatMap(({ x, y }) => [x, y])]);
+    this.parameters = { points: profile, segments, phiStart, phiLength };
+    segments = Math.floor(segments);
+    phiLength = Math.min(Math.max(phiLength, 0), tau);
+    this._shape(4, [
+      segments,
+      phiStart,
+      phiLength,
+      ...profile.flatMap(({ x, y }) => [x, y]),
+    ]);
   }
 }
 export class CapsuleGeometry extends BufferGeometry {
-  constructor(r = 1, h = 1, cap = 4, segments = 8) {
+  constructor(r = 1, h = 1, cap = 4, segments = 8, rows = 1) {
     super();
-    this._shape(5, [r, h, cap, segments]);
+    this.parameters = {
+      radius: r,
+      height: h,
+      capSegments: cap,
+      radialSegments: segments,
+      heightSegments: rows,
+    };
+    h = Math.max(0, h);
+    cap = Math.max(1, Math.floor(cap));
+    segments = Math.max(3, Math.floor(segments));
+    rows = Math.max(1, Math.floor(rows));
+    this._shape(5, [r, h, cap, segments, rows]);
   }
 }
 export class SphereGeometry extends BufferGeometry {
   type = "SphereGeometry";
-  constructor(r = 1, w = 32, h = 16) {
+  constructor(
+    r = 1,
+    w = 32,
+    h = 16,
+    phiStart = 0,
+    phiLength = tau,
+    thetaStart = 0,
+    thetaLength = Math.PI,
+  ) {
     super();
-    this.parameters = { radius: r, widthSegments: w, heightSegments: h };
-    this._shape(6, [r, w, h]);
+    this.parameters = {
+      radius: r,
+      widthSegments: w,
+      heightSegments: h,
+      phiStart,
+      phiLength,
+      thetaStart,
+      thetaLength,
+    };
+    w = Math.max(3, Math.floor(w));
+    h = Math.max(2, Math.floor(h));
+    this._shape(6, [r, w, h, phiStart, phiLength, thetaStart, thetaLength]);
   }
 }
 export class TorusGeometry extends BufferGeometry {
   type = "TorusGeometry";
-  constructor(r = 1, t = 0.4, rows = 12, cols = 48, arc = tau) {
+  constructor(
+    r = 1,
+    t = 0.4,
+    rows = 12,
+    cols = 48,
+    arc = tau,
+    thetaStart = 0,
+    thetaLength = tau,
+  ) {
     super();
-    this._shape(7, [r, t, rows, cols, arc]);
+    this.parameters = {
+      radius: r,
+      tube: t,
+      radialSegments: rows,
+      tubularSegments: cols,
+      arc,
+      thetaStart,
+      thetaLength,
+    };
+    this._shape(7, [
+      r,
+      t,
+      Math.floor(rows),
+      Math.floor(cols),
+      arc,
+      thetaStart,
+      thetaLength,
+    ]);
   }
 }
 export class TorusKnotGeometry extends BufferGeometry {
@@ -746,6 +844,10 @@ export class ShapeGeometry extends BufferGeometry {
       }
     }
     this._shape(14, numbers);
+    // Three groups a multi-material array of shapes by index, but never a
+    // single shape -- the C++ side cannot tell the two apart, so undo its
+    // one group here when there was only ever one shape.
+    if (!Array.isArray(shapes)) this.groups = [];
     // Without an index an outline of no area would draw its corners.
     if (!this.index) this.setIndex([]);
   }
@@ -822,14 +924,32 @@ export class TetrahedronGeometry extends BufferGeometry {
 export class TubeGeometry extends BufferGeometry {
   constructor(path, segments = 64, radius = 1, sides = 8, closed = false) {
     super();
+    this.parameters = {
+      path,
+      tubularSegments: segments,
+      radius,
+      radialSegments: sides,
+      closed,
+    };
+    const { tangents, normals, binormals } = path.computeFrenetFrames(
+      segments,
+      closed,
+    );
+    this.tangents = tangents;
+    this.normals = normals;
+    this.binormals = binormals;
     const rings = [];
     for (let i = 0; i <= segments; i++) {
-      const t = closed && i === segments ? 0 : i / segments;
+      // Three's last ring is a regular extra one for an open tube, but for
+      // a closed tube it's a duplicate of the first ring's own point/frame
+      // (with its own distinct UV) rather than the point at i===segments.
+      const k = closed && i === segments ? 0 : i;
       rings.push(
-        ...path.getPoint(t).toArray(),
-        ...path.getTangent(t).toArray(),
+        ...path.getPointAt(k / segments).toArray(),
+        ...normals[k].toArray(),
+        ...binormals[k].toArray(),
       );
     }
-    this._shape(13, [radius, sides, closed, ...rings]);
+    this._shape(13, [radius, sides, ...rings]);
   }
 }
