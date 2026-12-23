@@ -1,119 +1,128 @@
 # Projects ported with this skill
 
 A running log of real, public Three.js projects ported end to end, kept current
-as `compat`, `parts`, `storage` and `loaders` land pieces that unblock more of
-them. "Just the build change" means: no project source edited besides the
-bundler config, and the picture matches.
+as engine gaps close. "Just the build change" means: no project source edited
+besides the bundler config, and the picture matches.
 
 | Project | Bundler | Changed | Picture diff | Stopped by |
 |---|---|---|---|---|
-| pachoclo/vite-threejs-ts-template | Vite | build config only + removed `AxesHelper`/`LoadingManager`/`PointLightHelper`/`DragControls` usage + swapped CSS color strings for hex | rechecked after main's premultiplied-canvas fix: GridHelper's lines are solid again and the shadow edge matches — object-only pixels, frozen clock, against real three at the project's own declared version (0.182.0): mean 0.011/255, max 10, 0.00% of object pixels >12 — pixel-identical in practice | `AxesHelper`, `LoadingManager`, `PointLightHelper`, `DragControls` missing; CSS color strings (now flagged by the checker); `MeshStandardMaterial.wireframe` still missing (lil-gui binding error, non-fatal to the picture) — the GridHelper dashed-lines bug is fixed, not a stopper any more |
-| edwinwebb/three-seed | webpack 5 | build config only (alias) | runs with only the build change; colours differ because of three r147's defaults (see below), not a 3cpp bug — object-pixels-only, frozen clock: r147 vs 3cpp mean 24.2/255 max 139; r147 vs real three 0.188 (same source, no 3cpp) mean 23.6/255 max 138 — nearly identical to the 3cpp gap, so it's r147 vs modern three that differs; 3cpp vs real three 0.188 mean 2.2/255 max 9 | none — full pass, pending the version-compat switch below for exact-looking r147 colours |
-| xulek/muonline-bmd-viewer | Vite | build config (alias wired this round — wasn't actually switched before despite the old row's claim) | not reached | `Matrix4.transpose()` and `TransformControls` now land (storage/compat) — real build attempted, first errors are `VertexNormalsHelper` and `GLTFExporter` not exported by their own addon shims (genuinely missing, reported to the owning agent); `SkeletonUtils.clone()` and the `VectorKeyframeTrack`/`QuaternionKeyframeTrack` animation-track classes are also still missing per the checker, not yet reached by the build itself |
-| jackdbd/threejs-es6-webpack-starter — **unsupported, not counted below** | webpack 4 | attempted alias only | not reached | webpack 4 has no `experiments.topLevelAwait` (webpack 5+ only) — 3cpp's bundle can't load under webpack 4 at all (confirmed not practical to remove: see below); also depends on `three.interaction`/`orbit-controls-es6`/`gltf-loader-ts`, third-party packages coupled to old three internals, and uses pre-r125 APIs (`Geometry`, `CubeGeometry`) that don't exist in current three.js either. Replaced in the count below by doinel1a/webpack-three-js (current three, webpack 5), kept here as a record of what an old-three/old-webpack project hits. The checker now detects an installed webpack <5 and says so up front (`BLOCKED: ...`) instead of silently failing deep into a build. |
-| doinel1a/webpack-three-js | webpack 5 | build config only (no source change — see below) | rechecked with `wireframe: true` restored and the frozen-clock/object-only method, against real three at the project's own declared version (0.172.0): mean 0.000/255, max 0, 0.00% of object pixels >12 — pixel-identical | none — full pass. The earlier "`wireframe` draws nothing" finding was wrong: main traced it to the project's own `window.load` listener racing 3cpp's old top-level-await engine start, not to `wireframe` itself; removing `wireframe` only changed the timing by chance. Fixed by main's synchronous engine start (cpp-engine 4a68c16); `wireframe: true` is restored and now renders correctly |
-| billpwchan/neon-zenith | Vite | not attempted beyond the checker | not reached | down from 61 to 9 missing `three/tsl` names after `nodes`' work this session: `Fn`, `If`, `Loop`, `Discard`, `varying`, `fog`, `lights` — **nodes**; `pass`, `renderOutput` and the `three/addons/tsl/display/BloomNode`/`FXAANode` shims — **nodes, waiting for passes** (the C++ effects behind them, after OutputPass and Bloom draw in C++) — TSL/node-material completeness, not a build-config gap |
-| Codealuxz/three-site | esbuild | its own `examples/demo/main-normal.js` built directly against 3cpp (bypassing the project's own `plugin.js`), no source edits | renders now — `Color.offsetHSL()`/`getHSL()` landed (storage). No MISSING findings at all, down from the earlier block. Visually matches a same-build real-three@0.188.0 baseline closely (frozen clock, object-only pixels: mean 11.6/255, 50% >12) but the scene procedurally randomizes building heights/positions on every load with an unseeded RNG the clock freeze doesn't control, so that number is mostly different random layouts, not an engine gap — looked at both pictures side by side and the city, lighting and colour read the same | none for the checker; the project's own `plugin.js` parsing three.js's own `src/renderers/shaders` source tree at build time for shader trimming has no equivalent against 3cpp's single bundled `dist/3cpp.js` and stays out of scope for a port, not a build-config issue — worked around by building `main-normal.js` directly, as before |
+| pachoclo/vite-threejs-ts-template | Vite | build config only (alias) | object-only pixels, frozen clock, against real three at the project's own declared version (0.182.0): mean 0.012/255, max 10, 0.00% of object pixels >12, zero console errors on either build - pixel-identical in practice | none - full pass, nothing but the build config needed. `3cpp check` reports zero MISSING findings |
+| edwinwebb/three-seed | webpack 5 | build config only (alias) | runs with only the build change; colours differ because of three r147's defaults (see "three version defaults" below), not a 3cpp bug - object-pixels-only, frozen clock: r147 vs 3cpp mean 24.2/255 max 139; r147 vs real three 0.188 (same source, no 3cpp) mean 23.6/255 max 138 - nearly identical to the 3cpp gap, so it's r147 vs modern three that differs; 3cpp vs real three 0.188 mean 2.2/255 max 9 | runs, colours differ until a legacy-compat switch exists (see "three version defaults") - not counted as a full pass: a project whose colours visibly differ isn't the same as one whose picture matches |
+| xulek/muonline-bmd-viewer | Vite | build config (alias) | not reached | 2 `MISSING_EXPORT` errors: `VertexNormalsHelper` and `GLTFExporter` not exported by their own addon shims yet |
+| doinel1a/webpack-three-js | webpack 5 | build config only | object-only pixels, frozen clock, against real three at the project's own declared version (0.172.0): mean 0.000/255, max 0, 0.00% of object pixels >12 - pixel-identical | none - full pass |
+| billpwchan/neon-zenith | Vite | not attempted beyond the checker | not reached | 9 missing `three/tsl` names: `Fn`, `If`, `Loop`, `Discard`, `varying`, `fog`, `lights`, `pass`, `renderOutput`, plus the `three/addons/tsl/display/BloomNode`/`FXAANode` shims - TSL/node-material completeness, not a build-config gap |
+| mrdoob/three.js's `examples/webgl_postprocessing_unreal_bloom.html` (dev branch, r188) | plain script tag (import map), no bundler | import map pointed at 3cpp instead of `../build/three.module.js`/`./jsm/`; `three/addons/libs/*` (stats.js/lil-gui - see "vendor libraries" below) kept pointed at the real files; `clip.optimize()` dropped (see "stopped by"); an explicit `controls.update()` added right after `new OrbitControls(...)` (see "stopped by") | frozen clock, object-only pixels against a same-revision real-three@0.188.0 baseline built from the same HTML: mean 49.6/255, max 171, 90.5% of object pixels >12 - both screenshots show the same model pose and camera angle once the `OrbitControls` workaround is applied, but the bloom glow itself is visibly much weaker/sharper-edged in 3cpp than real three's soft diffuse halo | `OrbitControls`'s constructor doesn't call its own `update()` once internally the way real three's does - confirmed directly: constructing `OrbitControls` on a camera at a non-default position and reading its quaternion immediately after, real three's is already rotated toward the target, 3cpp's is still identity; calling `controls.update()` explicitly right after construction produces the exact same quaternion as real three's constructor does on its own (checked bit-for-bit), so `update()` itself is correct - only the implicit constructor call is missing. Any scene that relies on the common `new OrbitControls(camera, dom)` pattern with no explicit initial `update()`/`lookAt()` call renders looking the wrong way until that's added. Separately, `UnrealBloomPass`'s glow intensity/spread looks much weaker than real three's at identical GUI parameter values (threshold 0, strength 1, radius 0.5) - not numerically isolated the way the fog bug below was, but clearly visible side by side. Also, `AnimationClip.prototype.optimize()` is missing (a real keyframe-deduplication method, not a no-op) - worked around by skipping the call, which doesn't affect playback correctness |
+| Codealuxz/three-site | esbuild | its own `examples/demo/main-normal.js` built directly against 3cpp (bypassing the project's own `plugin.js`), no source edits | seeded `Math.random` (same generator, same seed, injected before either page's scripts run) so the procedural city layout matches exactly (checked both screenshots side by side: identical building heights and positions); a real colour difference remains once layout is no longer confounding it: mean 11.6/255, max 79, 49.9% of object pixels >12, concentrated in the fogged distance, not at the camera | a classic-`Fog` falloff-curve bug (see "fog" below). Isolated with a minimal repro (plain `Fog(0x202020, 10, 50)` on a white `MeshBasicMaterial({fog:true})` plane, several distances): both sides agree exactly at the fog's own near/far bounds (z=10: 255 both; z=50: 32 both), but disagree in between (z=20: real 220, 3cpp 237; z=30: real 144, 3cpp 189; z=40: real 67, 3cpp 114). Separately, the project's own `plugin.js` (which parses three.js's own `src/renderers/shaders` source tree at build time for shader trimming) has no equivalent against 3cpp's single bundled `dist/3cpp.js`; worked around by building `main-normal.js` directly instead |
 
-Score so far (6 counted, threejs-es6-webpack-starter replaced): 2 of 6 need
-nothing but the build change (three-seed, webpack-three-js — the earlier
-"webpack-three-js needed a source removal" was a wrong diagnosis, see its
-row); 2 more (vite-threejs-ts-template, three-site) render with a small
-source change or build-approach difference around real, reported gaps; the
-other 2 (muonline-bmd-viewer, neon-zenith) are still blocked on specific
-engine gaps now reported to the owning agents, re-check once those land.
+Score so far: 2 of 7 pass exactly with only the build change
+(vite-threejs-ts-template, webpack-three-js). three-seed also needs only the
+build change but doesn't count as a pass, since its colours visibly differ
+until the legacy-compat switch described below exists. three-site builds and
+its checker is clean, but the fog falloff bug below keeps its picture from
+matching. The bloom example doesn't pass either, for the `OrbitControls`/
+`UnrealBloomPass` reasons in its row. The remaining two (muonline-bmd-viewer,
+neon-zenith) are blocked on specific missing exports.
+
+## fog
+
+Classic (non-node) `Fog`'s falloff curve doesn't match real three.js's. Real
+three computes the fog factor from `smoothstep(near, far, depth)` and mixes it
+into the already-tone-mapped/colour-converted screen colour; 3cpp mixes fog in
+before that conversion, in linear light, which is what produces the pixel
+differences above (three-site's row). `smoothstep` and the underlying depth
+value are both correct in 3cpp - only the point in the pipeline where fog is
+mixed in is wrong.
+
+## vendor libraries
+
+`three/addons/libs/stats.module.js` and `libs/lil-gui.module.min.js` are
+three.js's own re-export of two independent third-party libraries (Stats.js,
+lil-gui) with no three.js API surface at all. They ship as real files under
+`dist/addons/libs/`, built from the actual npm packages (`stats.js`,
+`lil-gui`), with their licences alongside - not a 3cpp reimplementation, since
+there's no three.js API here to reimplement.
 
 ## three version defaults (why an old project's colours look different)
 
-Found by diffing three.js's own source across published versions — not from
-memory or the migration guide's prose, which wasn't fetchable from this
-machine. Originally recorded as one break at r155; the lead corrected this:
-installing every published patch from 0.150.0 through 0.155.0 and reading
-the actual code shows **two separate steps**, not one:
+Three.js changed its defaults across two separate releases, not one:
 
 | | r151 and earlier | r152 – r154 | r155 and later |
 |---|---|---|---|
 | `ColorManagement.enabled` | `false` (named `.legacyMode` pre-r150) | `true` | `true` |
 | `WebGLRenderer.outputEncoding` / `.outputColorSpace` | `outputEncoding`, default `LinearEncoding` | renamed `outputColorSpace`, default `SRGBColorSpace` | same |
 | `Texture.encoding` / `.colorSpace` | `encoding` | renamed `colorSpace` | same |
-| `useLegacyLights` (named `physicallyCorrectLights` pre-r150) | `true` (legacy) | still `true` (legacy) — confirmed in 0.152.0's `WebGLRenderer.js`: `this.useLegacyLights = true;` | `false`/removed — physically-correct becomes the only mode |
+| `useLegacyLights` (named `physicallyCorrectLights` pre-r150) | `true` (legacy) | still `true` (legacy) | `false`/removed - physically-correct becomes the only mode |
 
 So a project on r152 – r154 needs only the colour-management/output-colour-space
 change; a project on r151 or earlier needs both; a project on r155+ needs
-neither. Checked 0.113.0 through 0.151.3 for any smaller steps in between:
-none found — `physicallyCorrectLights`/`outputEncoding` are flat `false`/
-`LinearEncoding` the whole way (0.113.0 through 0.147.0 predate
-`ColorManagement.js` entirely; it appears between 0.137.0 and 0.140.0 already
-defaulting to `legacyMode: true`, a pure introduction, not a default change).
+neither.
 
 The light intensity scale and distance-falloff formulas (both read via
 `useLegacyLights`, so they move with the r155 step):
 
 | | legacy (`useLegacyLights: true`) | physically-correct (`useLegacyLights: false`) |
 |---|---|---|
-| light intensity scale (`WebGLLights.js`) | ambient/hemisphere colour multiplied by `Math.PI` | no `Math.PI` multiplier (`scaleFactor = useLegacyLights ? Math.PI : 1`) |
-| point/spot distance falloff (`lights_pars_begin.glsl.js`, `getDistanceAttenuation`) | windowed: `cutoffDistance > 0 && decayExponent > 0 ? pow(saturate(-d/cutoff + 1), decay) : 1.0` (no falloff at all if either is 0) | inverse-power law: `1 / max(pow(d, decay), 0.01)`, times an optional smooth window `pow2(saturate(1 - pow4(d/cutoff)))` if `cutoff > 0` |
+| light intensity scale | ambient/hemisphere colour multiplied by `Math.PI` | no `Math.PI` multiplier |
+| point/spot distance falloff | windowed: `cutoffDistance > 0 && decayExponent > 0 ? pow(saturate(-d/cutoff + 1), decay) : 1.0` (no falloff at all if either is 0) | inverse-power law: `1 / max(pow(d, decay), 0.01)`, times an optional smooth window if `cutoff > 0` |
 
 `useLegacyLights` itself (the toggle, not just its default) was removed
-entirely by r165 — by then "physically correct" is the only mode. 3cpp
-matches current three.js's defaults (compat's measurement: 3cpp vs real three
-0.188 object-only mean 2.2/255, max 9), so a project pinned before r155 shows
-a real colour/lighting difference against its own usual look after porting —
-confirmed directly: real three r147 vs real three 0.188, same unmodified
-three-seed source, object-only mean 23.6/255 max 138; r147 vs 3cpp mean
-24.2/255 max 139 (nearly identical to the three-vs-three gap above).
+entirely by r165 - by then "physically correct" is the only mode. 3cpp
+matches current three.js's defaults, so a project pinned before r155 shows a
+real colour/lighting difference against its own usual look after porting.
 
 `3cpp check` warns up front (not a hard block) when a project's declared
 three.js predates either step, and says which one(s) apply.
 
-**Not implemented in 3cpp itself** (the lead is assigning this to compat,
-frame and shaders): a legacy-compat mode so an r<155 project looks the same
-after porting with no source changes. Proposed shape, so the bundler plugins
-can activate it without an engine change of their own each time a detail
-changes:
-- Engine exposes one entry point, e.g. `setCompat({ legacyLights: true, legacyColorManagement: true })` — **two independent flags, not one**, since they now flip at different releases (r155 and r152 respectively).
-- `legacyLights: true` picks the pre-r155 light-intensity scale (`* Math.PI` for ambient/hemisphere) and the pre-r155 distance-falloff formula above, instead of the current physically-correct ones.
+**Not implemented in 3cpp itself yet**: a legacy-compat mode so an r<155
+project looks the same after porting with no source changes. Proposed shape,
+so the bundler plugins can activate it without an engine change of their own
+each time a detail changes:
+- Engine exposes one entry point, e.g. `setCompat({ legacyLights: true, legacyColorManagement: true })` - two independent flags, not one, since they flip at different releases (r155 and r152 respectively).
+- `legacyLights: true` picks the pre-r155 light-intensity scale and distance-falloff formula above, instead of the current physically-correct ones.
 - `legacyColorManagement: true` picks `ColorManagement.enabled = false` behaviour and an output colour space default of `LinearEncoding`-equivalent instead of `SRGBColorSpace`-equivalent.
-- Each bundler plugin (`port-vite.mjs`/`port-esbuild.mjs`/`port-webpack.mjs`) reads the project's installed `node_modules/three/package.json` version at build time, same detection the checker now does, and sets each flag independently based on which step the project's version predates, with one line of console output saying so (e.g. `3cpp: detected three r152, enabling legacy light defaults only (colour management already matches). Pass { legacyCompat: false } to threePlugin() to disable.`). `threePlugin({ legacyCompat: false })` opts out, for a project that already migrated its own look away from legacy defaults while staying on an old three.js version for unrelated reasons.
+- Each bundler plugin (`port-vite.mjs`/`port-esbuild.mjs`/`port-webpack.mjs`) reads the project's installed `node_modules/three/package.json` version at build time, same detection the checker uses, and sets each flag independently based on which step the project's version predates, with one line of console output saying so. `threePlugin({ legacyCompat: false })` opts out, for a project that already migrated its own look away from legacy defaults while staying on an old three.js version for unrelated reasons.
 
 ## webpack 4
 
-Originally blocked by 3cpp's single top-level await (`export const wasm =
-await createEngine();` in src/wasm.js, needing it to be made lazy, which
-would have meant async-ifying object construction across most of src/ — a
-different project, not a build-tooling fix). The lead has since made the
-engine start synchronously instead, so that reason is gone. Re-measured
-whether webpack 4 can load 3cpp now, as asked, instead of assuming: parsed
-`dist/3cpp.js` directly with webpack 4's own bundled parser (`acorn@7.1.1`,
-found in a real webpack-4 project's `node_modules`) at `ecmaVersion: 2020`,
-and it still fails — `globalThis.process?.versions?.node` (optional
-chaining, generated by Emscripten's own glue code) is a syntax error,
-because 7.1.1 predates acorn's optional-chaining support (added in 7.4.0);
-the bundle also uses `import.meta.url` a few lines later, in the same
-Emscripten-generated block, which needs webpack 5's ESM output handling —
-webpack 4 doesn't support `import.meta` or output ES module bundles at all.
-So: webpack 4 genuinely still cannot load 3cpp, but the real reason changed.
-A fix would need two separate things, not a build-tooling flag: (1) an
-older `target` in 3cpp's own `tools/build.mjs` esbuild config, to downlevel
-`?.`/`??` and the like in the handwritten source, which is straightforward;
-and (2) rebuilding the Emscripten engine in a non-ESM output mode (dropping
-`-sEXPORT_ES6`) to remove `import.meta.url` entirely, which is a real
-engine-build change (not something a porting bundler plugin can do), and may
-affect how the engine locates its own wasm siblings. Judged not practical
-for this skill to take on; `3cpp check` detects an installed webpack below
-version 5 and prints a `BLOCKED: ...` message (and a nonzero exit code)
-before anything else, instead of a porter discovering this deep into a
-failed build.
+webpack 4 works: Emscripten's generated glue code inside 3cpp's normal bundle
+uses `import.meta.url` and optional chaining, which webpack 4's bundled
+`acorn@7.1.1` parser (predating optional-chaining support, added in 7.4.0)
+can't parse and has no `import.meta`/ESM-output handling for at all - but the
+fix doesn't need an engine change. One more esbuild pass over the already-built
+`dist/3cpp.js`/`dist/3cpp-tsl.js` is enough -
+`--target=es2019 --define:import.meta.url=__3cpp_url
+"--banner:js=const __3cpp_url = document.currentScript ? document.currentScript.src : document.baseURI;"`
+- downlevels the optional chaining and replaces `import.meta.url` with the
+bundle's own URL while its classic `<script>` tag is executing (the same
+thing `import.meta.url` would have given it, just computed a way acorn 7.1.1
+can parse). That pass runs automatically as part of `npm run build:port`
+(`tools/port-webpack4.mjs`), producing
+`dist/3cpp-webpack4.js`/`dist/3cpp-tsl-webpack4.js`, which ship in `files`.
+See "webpack" in `switch.md` for the alias recipe - `tools/port-webpack.mjs`'s
+`threeResolve()` is ESM and can't be called from a webpack 4 config at all, so
+webpack 4 needs a plain CommonJS alias written directly instead.
+`three/addons/*` needs no equivalent treatment - no `import.meta` or `?.`
+anywhere in `dist/addons`.
 
-Separately, actually attempting a real webpack-4 build of
-jackdbd/threejs-es6-webpack-starter on current Node hit three more failures
-before even reaching that point, all pre-existing and unrelated to 3cpp:
-`sharp`'s prebuilt native binary doesn't match this machine's architecture
-(used by `favicons-webpack-plugin`), Node 17+'s OpenSSL3 breaks webpack 4's
-MD4-based hashing (`error:0308010C:digital envelope routines::unsupported`,
-needs `NODE_OPTIONS=--openssl-legacy-provider`), and its installed
-`@babel/preset-env`/`@babel/compat-data` versions don't match each other
-(`Cannot find module '.../corejs3-shipped-proposals'`). These are the
-project's own toolchain rotting on a modern Node, not a 3cpp issue — but
-they mean this specific project can't be fully built at all right now,
-3cpp or not.
+Verified by parsing the actual downleveled `dist/3cpp-webpack4.js`/
+`dist/3cpp-tsl-webpack4.js` with a real `acorn@7.1.1` at `ecmaVersion: 2019,
+sourceType: "module"` (both parse clean), and by building a real scene with
+webpack 4.47.0 itself (`NODE_OPTIONS=--openssl-legacy-provider` needed on
+Node 17+ for webpack 4's own MD4-based hashing under OpenSSL 3, unrelated to
+3cpp) importing the downleveled bundle, served with a plain `<script src>` tag
+(not a module - `document.currentScript` is only non-null during a classic
+script's own synchronous execution, which is when `__3cpp_url` is captured,
+and webpack 4's own output isn't valid ESM anyway), and reading a pixel back
+from a lit, textured box in real Chrome: matched the scene's expected lit
+orange colour. `webgpu.wasm`/`naga.wasm`/`draco_decoder_gltf.wasm` resolve the
+same way other bundlers' outputs do - relative to the running bundle's own
+URL via `document.currentScript.src`, standard bundler-independent DOM
+behavior, so they ship beside the webpack 4 output exactly as documented in
+`run.md`.
+
+jackdbd/threejs-es6-webpack-starter (webpack 4, old three.js) is not
+portable regardless: it depends on `three.interaction`/`orbit-controls-es6`/
+`gltf-loader-ts`, third-party packages coupled to old three internals, and
+uses pre-r125 APIs (`Geometry`, `CubeGeometry`) that don't exist in current
+three.js either. Its own toolchain (`sharp`, `@babel/preset-env`) also
+doesn't build on a current Node at all, 3cpp or not.
