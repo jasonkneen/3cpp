@@ -12,6 +12,7 @@ import {
 import {
   BufferAttribute,
   InstancedBufferAttribute,
+  BufferGeometry,
   Events,
 } from "./geometry.js";
 import { native } from "./native.js";
@@ -1420,15 +1421,27 @@ class Drawable extends Object3D {
   }
 }
 export class Mesh extends Drawable {
+  // Matches three.js: a geometry- or material-less Mesh is still usable
+  // (raycast, render, clone...) instead of throwing the moment something
+  // reads a property of an undefined material.
+  constructor(geometry = new BufferGeometry(), material = new MeshBasicMaterial()) {
+    super(geometry, material);
+  }
   getVertexPosition(i, out) {
     return out.fromBufferAttribute(this.geometry.attributes.position, i);
   }
   isMesh = true;
 }
 export class Points extends Drawable {
+  constructor(geometry = new BufferGeometry(), material = new PointsMaterial()) {
+    super(geometry, material);
+  }
   isPoints = true;
 }
 export class Line extends Drawable {
+  constructor(geometry = new BufferGeometry(), material = new LineBasicMaterial()) {
+    super(geometry, material);
+  }
   computeLineDistances() {
     const g = this.geometry;
     if (g.index) throw Error("Line distances require non-indexed geometry");
