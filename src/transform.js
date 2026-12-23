@@ -27,6 +27,7 @@ const identity = new Quaternion();
 // local axes, same as three (a world-space stretch isn't a thing a single
 // object can represent).
 export class TransformControls extends Events {
+  object = null;
   enabled = true;
   dragging = false;
   size = 1;
@@ -36,6 +37,9 @@ export class TransformControls extends Events {
   showX = true;
   showY = true;
   showZ = true;
+  showXY = true;
+  showYZ = true;
+  showXZ = true;
   showE = true;
   translationSnap = null;
   rotationSnap = null;
@@ -48,6 +52,13 @@ export class TransformControls extends Events {
   maxZ = Infinity;
   helper = new Group();
   raycaster = new Raycaster();
+  // Same base-class fields three's Controls gives every control, even
+  // though TransformControls keeps its own (camera, dom) constructor
+  // and its own connect/disconnect rather than extending Controls.
+  state = -1;
+  keys = {};
+  mouseButtons = { LEFT: null, MIDDLE: null, RIGHT: null };
+  touches = { ONE: null, TWO: null };
   constructor(camera, dom = null) {
     super();
     this.camera = camera;
@@ -210,6 +221,14 @@ export class TransformControls extends Events {
   getRaycaster() {
     return this.raycaster;
   }
+  // three's base Controls class calls this field domElement; this class
+  // keeps the shorter `dom` it already had, and aliases the longer name.
+  get domElement() {
+    return this.dom;
+  }
+  set domElement(element) {
+    this.dom = element;
+  }
   get visible() {
     return this.helper.visible;
   }
@@ -283,7 +302,13 @@ export class TransformControls extends Events {
     for (const h of this.handles) {
       let visible = h.userData.mode === this.mode;
       if (visible && h.name === "E") visible = this.showE;
-      else if (visible) {
+      else if (visible && h.name.length === 2) {
+        // The two-axis translate plane quads have their own show flag,
+        // same as three's showXY/showYZ/showXZ, as well as each axis's.
+        visible =
+          { XY: this.showXY, YZ: this.showYZ, ZX: this.showXZ }[h.name] &&
+          h.name.split("").every((letter) => this["show" + letter]);
+      } else if (visible) {
         if (h.name.includes("X")) visible &&= this.showX;
         if (h.name.includes("Y")) visible &&= this.showY;
         if (h.name.includes("Z")) visible &&= this.showZ;

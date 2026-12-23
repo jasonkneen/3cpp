@@ -179,6 +179,15 @@ export class OrbitControls extends Controls {
     this._pointers.length = 0;
     this._pointerPositions = {};
     element.style.touchAction = this._touchAction ?? "";
+    if (this._cursorStyle === "grab") element.style.cursor = "";
+  }
+  // Set to "grab" for a hand cursor while idle, "grabbing" while dragging.
+  set cursorStyle(type) {
+    this._cursorStyle = type;
+    this.domElement.style.cursor = type === "grab" ? "grab" : "";
+  }
+  get cursorStyle() {
+    return this._cursorStyle ?? "";
   }
   getPolarAngle() {
     return this._spherical.phi;
@@ -487,6 +496,7 @@ export class OrbitControls extends Controls {
     this._pointers.push(event.pointerId);
     if (event.pointerType === "touch") this._onTouchStart(event);
     else this._onMouseDown(event);
+    if (this._cursorStyle === "grab") this.domElement.style.cursor = "grabbing";
   }
   _handlePointerMove(event) {
     if (!this.enabled) return;
@@ -507,6 +517,7 @@ export class OrbitControls extends Controls {
       );
       this.dispatchEvent({ type: "end" });
       this.state = STATE.NONE;
+      if (this._cursorStyle === "grab") this.domElement.style.cursor = "grab";
     } else if (this._pointers.length === 1) {
       const id = this._pointers[0];
       const p = this._pointerPositions[id];
