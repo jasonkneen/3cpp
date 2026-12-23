@@ -24,6 +24,10 @@ export class Events {
     this.dispatchEvent({ type: "dispose" });
   }
 }
+// Three ships this under its own name; projects extend it directly
+// ("class Car extends THREE.EventDispatcher"), so it has to be the same
+// class real code attaches methods/fields onto, not a lookalike.
+export { Events as EventDispatcher };
 export class BufferAttribute {
   isBufferAttribute = true;
   version = 0;
