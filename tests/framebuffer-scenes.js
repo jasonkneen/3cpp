@@ -402,6 +402,35 @@ export async function fxaa(T, backend) {
   r.dispose();
   return out;
 }
+// Ported projects predate three/addons' own FXAAPass class and commonly
+// still write `new ShaderPass(FXAAShader)` directly: that idiom must also
+// reach the engine's FXAA kind, not silently fall back to running as JS.
+// Same flat-field no-op check as fxaa(), but counts composePasses calls too
+// (and manually sets the resolution uniform, the way code using this older
+// idiom always had to - there's no FXAAPass.setSize to do it automatically).
+export async function fxaaShaderPass(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
+  r.setSize(8, 8);
+  const { pixel } = reader(r);
+  r.setClearColor(0x804020);
+  const composer = new T.EffectComposer(r);
+  composer.addPass(new T.RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  const fxaaPass = new T.ShaderPass(T.FXAAShader);
+  fxaaPass.uniforms.resolution.value.set(1 / 8, 1 / 8);
+  composer.addPass(fxaaPass);
+  composer.addPass(new T.OutputPass());
+  let calls = 0;
+  const real = r.backend.composePasses.bind(r.backend);
+  r.backend.composePasses = (...args) => {
+    calls++;
+    return real(...args);
+  };
+  composer.render();
+  const out = await pixel(4, 4);
+  r.dispose();
+  return { out, calls };
+}
 
 // A hard diagonal split with HDR values above 1 on one side: a Custom pass
 // (no isOutputPass/isFXAAPass/UnrealBloomPass marker), so it always runs as

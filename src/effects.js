@@ -21,6 +21,12 @@ const sampling = () => ({
   resolution: { value: new Vector2(1 / 1024, 1 / 512) },
 });
 export const FXAAShader = {
+  // Ported projects predate three/addons' own FXAAPass class and commonly
+  // still write `new ShaderPass(FXAAShader)` directly: this marker lets
+  // ShaderPass's own constructor in passes.js recognize that idiom too,
+  // without passes.js needing to import this object by reference (it
+  // already imports from passes.js, so that would be a cycle).
+  isFXAAShader: true,
   uniforms: sampling(),
   vertexShader: fxVertex,
   fragmentShader: fxFragment,

@@ -14,12 +14,19 @@ try {
     channel: process.env.CHROME_CHANNEL || "chrome",
   });
   const run = async (backend) => {
-    const [targets, edges, oneCall, fxaa, renderOutputCall, zeroCall] = await Promise.all(
-      ["targets", "edges", "oneCall", "fxaa", "renderOutputCall", "zeroCall"].map((name) =>
-        inPage(browser, server, failures, "framebuffer-scenes", name, backend),
-      ),
-    );
-    return { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall };
+    const [targets, edges, oneCall, fxaa, fxaaShaderPass, renderOutputCall, zeroCall] =
+      await Promise.all(
+        [
+          "targets",
+          "edges",
+          "oneCall",
+          "fxaa",
+          "fxaaShaderPass",
+          "renderOutputCall",
+          "zeroCall",
+        ].map((name) => inPage(browser, server, failures, "framebuffer-scenes", name, backend)),
+      );
+    return { targets, edges, oneCall, fxaa, fxaaShaderPass, renderOutputCall, zeroCall };
   };
   // A/B: the engine chain against the pure-JS loop it replaces, pixel for
   // pixel, across every real tone-mapping mode, Bloom+FXAA together, and an
@@ -45,6 +52,7 @@ try {
     edges: "edges",
     oneCall: "oneCall",
     fxaa: "fxaa",
+    fxaaShaderPass: "fxaaShaderPass",
     renderOutputCall: "renderOutputCall",
     zeroCall: "zeroCall",
     ...abNames,
@@ -102,6 +110,16 @@ import { ${Object.keys(names).join(", ")} } from "./tests/framebuffer-scenes.js"
       got.fxaa.slice(0, 3),
       [128, 64, 32],
       label + " FXAA on a flat field: " + got.fxaa,
+    );
+    assert.deepEqual(
+      got.fxaaShaderPass.out.slice(0, 3),
+      [128, 64, 32],
+      label + " new ShaderPass(FXAAShader): " + JSON.stringify(got.fxaaShaderPass),
+    );
+    assert.equal(
+      got.fxaaShaderPass.calls,
+      1,
+      label + " new ShaderPass(FXAAShader) composePasses calls: " + got.fxaaShaderPass.calls,
     );
   }
   for (const [label, ab, tolerance] of [

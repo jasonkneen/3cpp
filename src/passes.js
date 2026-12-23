@@ -119,6 +119,11 @@ export class ShaderPass extends Pass {
   constructor(shader, textureID = "tDiffuse") {
     super();
     this.textureID = textureID;
+    // `new ShaderPass(FXAAShader)` is the idiom ported projects commonly
+    // still use (predating three/addons' own FXAAPass class): recognize it
+    // here too, the same way FXAAPass itself gets flagged, so recordFor
+    // hands it to the engine's FXAA kind instead of running it as JS.
+    if (shader.isFXAAShader) this.isFXAAPass = true;
     this.material = shader.isShaderMaterial
       ? shader
       : new ShaderMaterial({
