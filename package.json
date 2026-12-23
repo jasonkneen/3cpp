@@ -40,8 +40,8 @@
     "test": "node --test --test-concurrency=4 tests/parity.mjs tests/api.mjs tests/backends.mjs tests/instancing.mjs tests/gltf.mjs tests/controls.mjs tests/framebuffer.mjs tests/pbr.mjs tests/static-glb.mjs tests/math.mjs tests/demos.mjs tests/host.mjs tests/curves.mjs tests/helpers-cameras.mjs tests/constants-bundle.mjs tests/loaders.mjs tests/handles.mjs tests/defaults.mjs tests/controls2.mjs tests/skeleton-utils.mjs",
     "build:treegen": "bash tools/treegen.sh",
     "test:treegen": "node tests/treegen.mjs",
-    "build:port": "node tools/port-addons.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
-    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs"
+    "build:port": "node tools/port-addons.mjs && node tools/port-webpack4.mjs && node tools/port-libs.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
+    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-libs.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
@@ -51,11 +51,15 @@
   "devDependencies": {
     "earcut": "^3.2.5",
     "esbuild": "0.28.2",
-    "playwright-core": "1.66.0"
+    "lil-gui": "^0.21.0",
+    "playwright-core": "1.66.0",
+    "stats.js": "^0.17.0"
   },
   "files": [
     "dist/3cpp.js",
     "dist/3cpp-tsl.js",
+    "dist/3cpp-webpack4.js",
+    "dist/3cpp-tsl-webpack4.js",
     "dist/webgpu.mjs",
     "dist/webgpu.wasm",
     "dist/naga.wasm",
@@ -66,6 +70,8 @@
     "dist/earcut.LICENSE",
     "dist/draco3dgltf.LICENSE",
     "dist/naga.LICENSE",
+    "dist/stats.js.LICENSE",
+    "dist/lil-gui.LICENSE",
     "src",
     "tools/port-cli.mjs",
     "tools/port-check.mjs",
