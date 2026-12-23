@@ -1,0 +1,18 @@
+# CMake toolchain for cross-compiling to Windows with llvm-mingw.
+# Usage: cmake -DCMAKE_TOOLCHAIN_FILE=tools/windows-toolchain.cmake.in -DWINDOWS_ARCH=x86_64|aarch64 ...
+# WINDOWS_TOOLCHAIN_BIN must point at the llvm-mingw bin/ directory (see tools/windows.sh).
+if(NOT DEFINED WINDOWS_ARCH)
+  set(WINDOWS_ARCH x86_64)
+endif()
+if(NOT DEFINED WINDOWS_TOOLCHAIN_BIN)
+  message(FATAL_ERROR "Set WINDOWS_TOOLCHAIN_BIN to the llvm-mingw bin/ directory")
+endif()
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR ${WINDOWS_ARCH})
+set(CMAKE_C_COMPILER ${WINDOWS_TOOLCHAIN_BIN}/${WINDOWS_ARCH}-w64-mingw32-clang)
+set(CMAKE_CXX_COMPILER ${WINDOWS_TOOLCHAIN_BIN}/${WINDOWS_ARCH}-w64-mingw32-clang++)
+set(CMAKE_RC_COMPILER ${WINDOWS_TOOLCHAIN_BIN}/${WINDOWS_ARCH}-w64-mingw32-windres)
+set(CMAKE_FIND_ROOT_PATH ${WINDOWS_TOOLCHAIN_BIN}/../${WINDOWS_ARCH}-w64-mingw32)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
