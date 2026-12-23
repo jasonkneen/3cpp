@@ -454,6 +454,10 @@
       "status": "supported"
     },
     {
+      "name": "EventDispatcher",
+      "status": "supported"
+    },
+    {
       "name": "Events",
       "status": "supported"
     },
@@ -1172,6 +1176,10 @@
       "status": "supported"
     },
     {
+      "name": "PropertyMixer",
+      "status": "supported"
+    },
+    {
       "name": "QuadraticBezierCurve",
       "status": "supported"
     },
@@ -1850,6 +1858,10 @@
       "name": "ZeroStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "baseRaycast",
+      "status": "supported"
     },
     {
       "name": "clone",
