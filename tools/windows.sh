@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-compile the shared C++ (and, once desktop's build lands, the whole app)
+# Cross-compile the shared C++, and the whole app via cpp/desktop/CMakeLists.txt,
 # for Windows x64 and arm64, using a pinned llvm-mingw release. No Windows
 # machine is involved: this runs on macOS or aarch64 Linux (the Spark).
 #
@@ -14,6 +14,17 @@
 # other agents) -- set WINDOWS_TOOLCHAIN_BIN to point straight at its bin/
 # dir there, e.g. WINDOWS_TOOLCHAIN_BIN=~/3cpp-port/windows/toolchain/bin.
 # Otherwise this looks for the first bin/ it finds under .local/win-toolchain.
+#
+# To run an x86_64 build under Wine+box64 (no root or system packages: a
+# WineHQ x86_64 .deb and a box64 built from source, both extracted into
+# your own folder), once WINEPREFIX exists (`wineboot --init` once if not):
+#   WINEPREFIX=<your wineprefix> WINEDEBUG=-all \
+#   WINESERVER=<wine>/bin/wineserver WINELOADER=<wine>/bin/wine64 \
+#   BOX64_LD_LIBRARY_PATH=<box64-x86_64-linux-gnu libs>:<wine>/lib64/wine/x86_64-unix \
+#   <box64> $WINELOADER 3cpp.exe [--headless|--test frame.ppm]
+# BOX64_LD_LIBRARY_PATH is the one env var that's easy to miss: without it,
+# Wine's own ntdll.so fails to even dlopen, with exactly this error:
+#   wine: could not load ntdll.so: Cannot dlopen(".../x86_64-unix/ntdll.so"...
 #
 # Pinned so far (all cross-built and checksum- or commit-verified, x64 and
 # arm64, in .local/deps -- not committed, rebuild with this script):
@@ -105,9 +116,10 @@ echo "compiler: $("${ARCH}-w64-mingw32-clang++" --version | head -1)"
 
 # Zero-warning probe build of the shared headers alone (-Wall -Wextra),
 # statically linked so it needs no libc++.dll/libunwind.dll from Wine. Run it
-# under Wine+box64 (see the report on engine/windows for how that was set up,
-# no root or system packages) against tools/windows-ci/outlines.txt: expect
-# "1 cases, hash 75d2128f968d93b4".
+# under Wine+box64 (set up once, no root or system packages: extract Wine's
+# x86_64 .deb from a WineHQ release and box64 built from source, both into
+# your own folder; see this file's header for the exact run command) against
+# tools/windows-ci/outlines.txt: expect "1 cases, hash 75d2128f968d93b4".
 "${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
   -I "$ROOT/cpp" -O2 -static -o /tmp/windows-ci-probe-"$ARCH".exe "$ROOT/tools/windows-ci/probe.cpp"
 echo "built /tmp/windows-ci-probe-$ARCH.exe"
@@ -118,7 +130,23 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
     -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
     -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
+  # dist/3cpp.exe is the shared, arch-independent RUNTIME_OUTPUT_DIRECTORY
+  # target for both arches' own build dirs. Removing it first forces a real
+  # relink every time: without this, building x64 then arm64 (or the other
+  # order) can leave it newer than an unchanged arch's object files, so make
+  # calls the link up to date and skips it -- silently staging the wrong
+  # arch's binary under a different arch's name. The `file` check below is
+  # a second, independent check of the same thing.
+  rm -f "$ROOT/dist/3cpp.exe"
   cmake --build "$BUILD" --target 3cpp -j8
+  case "$ARCH" in
+    x86_64) WANT="x86-64" ;;
+    aarch64) WANT="Aarch64" ;;
+  esac
+  file "$ROOT/dist/3cpp.exe" | grep -q "$WANT" || {
+    echo "dist/3cpp.exe is not $ARCH after building it ($(file -b "$ROOT/dist/3cpp.exe")); the relink was skipped or failed" >&2
+    exit 1
+  }
   DIST="$ROOT/.local/dist-windows-$ARCH"
   rm -rf "$DIST"
   mkdir -p "$DIST"
