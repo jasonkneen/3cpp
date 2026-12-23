@@ -105,6 +105,13 @@ static void ensureGL() {
     check(desktopGL, SDL_GetError());
     loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
     const auto g = JS_GetGlobalObject(desktopJS);
+    // No manifest needed for per-monitor DPI awareness on Windows: SDL3's
+    // own WIN_VideoInit calls WIN_InitDPIAwareness unconditionally at
+    // SDL_Init(SDL_INIT_VIDEO) time (confirmed by reading SDL_windowsvideo.c
+    // directly), requesting DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 by
+    // default since this project never sets the SDL_WINDOWS_DPI_AWARENESS
+    // hint. SDL_GetWindowPixelDensity() tracks that context's scale, so
+    // devicePixelRatio below already follows a monitor change correctly.
     JS_SetPropertyStr(desktopJS, g, "devicePixelRatio",
                       JS_NewFloat64(desktopJS, SDL_GetWindowPixelDensity(desktopWindow)));
     JS_FreeValue(desktopJS, g);

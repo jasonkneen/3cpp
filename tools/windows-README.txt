@@ -12,6 +12,10 @@ no other download.
 Double-click 3cpp.exe. A window titled "3cpp / GLES3" should open and show
 the demo scene. Close the window when you're done.
 
+Windows may show a blue "Windows protected your PC" screen first (SmartScreen,
+because this .exe isn't digitally signed). Click "More info", then "Run
+anyway" to continue -- this is expected and safe for this build.
+
 If nothing appears, or it crashes immediately: that is exactly the useful
 information -- see "What to send back" below.
 
@@ -33,6 +37,10 @@ Please send back:
   - frame.ppm (the picture from step 2)
   - result.txt (the console output, including the "GLES3 ..." line and any
     error text, which is useful even if step 2 didn't fully succeed)
+
+On our side, frame.ppm is compared against the Linux reference picture with:
+
+    python3 tools/compare-ppm.py frame.ppm <linux-reference>.ppm
 
 That's enough to compare this machine's real GPU output against the
 reference picture on other platforms.
