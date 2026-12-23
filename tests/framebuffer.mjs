@@ -14,7 +14,7 @@ try {
     channel: process.env.CHROME_CHANNEL || "chrome",
   });
   const run = async (backend) => {
-    const [targets, edges, oneCall, fxaa, fxaaShaderPass, renderOutputCall, zeroCall] =
+    const [targets, edges, oneCall, fxaa, fxaaShaderPass, smaa, renderOutputCall, zeroCall] =
       await Promise.all(
         [
           "targets",
@@ -22,11 +22,12 @@ try {
           "oneCall",
           "fxaa",
           "fxaaShaderPass",
+          "smaa",
           "renderOutputCall",
           "zeroCall",
         ].map((name) => inPage(browser, server, failures, "framebuffer-scenes", name, backend)),
       );
-    return { targets, edges, oneCall, fxaa, fxaaShaderPass, renderOutputCall, zeroCall };
+    return { targets, edges, oneCall, fxaa, fxaaShaderPass, smaa, renderOutputCall, zeroCall };
   };
   // A/B: the engine chain against the pure-JS loop it replaces, pixel for
   // pixel, across every real tone-mapping mode, Bloom+FXAA together, and an
@@ -37,6 +38,7 @@ try {
   const abNames = {
     compareOutputModes: "modes",
     compareBloomFXAA: "bloomFXAA",
+    compareSMAA: "smaaDiff",
     compareInterleaved: "interleaved",
     effectsChangePixels: "effects",
     disposeThenRecreate: "disposeThenRecreate",
@@ -54,6 +56,7 @@ try {
     oneCall: "oneCall",
     fxaa: "fxaa",
     fxaaShaderPass: "fxaaShaderPass",
+    smaa: "smaa",
     renderOutputCall: "renderOutputCall",
     zeroCall: "zeroCall",
     ...abNames,
@@ -122,6 +125,16 @@ import { ${Object.keys(names).join(", ")} } from "./tests/framebuffer-scenes.js"
       1,
       label + " new ShaderPass(FXAAShader) composePasses calls: " + got.fxaaShaderPass.calls,
     );
+    assert.deepEqual(
+      got.smaa.out.slice(0, 3),
+      [128, 64, 32],
+      label + " SMAA on a flat field: " + JSON.stringify(got.smaa),
+    );
+    assert.equal(
+      got.smaa.calls,
+      1,
+      label + " SMAA composePasses calls: " + got.smaa.calls,
+    );
   }
   for (const [label, ab, tolerance] of [
     ["WebGL", abWebgl, 0],
@@ -137,6 +150,10 @@ import { ${Object.keys(names).join(", ")} } from "./tests/framebuffer-scenes.js"
     assert.ok(
       ab.bloomFXAA <= tolerance,
       label + " Bloom+FXAA+Output engine vs JS pixel diff: " + ab.bloomFXAA,
+    );
+    assert.ok(
+      ab.smaaDiff <= tolerance,
+      label + " SMAA+Output engine vs JS pixel diff: " + ab.smaaDiff,
     );
     assert.ok(
       ab.interleaved <= tolerance,

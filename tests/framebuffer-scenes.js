@@ -431,6 +431,36 @@ export async function fxaaShaderPass(T, backend) {
   r.dispose();
   return { out, calls };
 }
+// cheap, solid-color sanity check for the engine's own SMAA kind, matching
+// fxaa()'s: on a flat field, the edges fragment's own discard means every
+// pixel keeps whatever was already in that target, the weights pass finds
+// no edge at all, and the blend stage's low-weight-sum branch passes tColor
+// straight through - so a flat field should round-trip exactly, same as
+// FXAA. Counts composePasses calls too (needsSwap=true costs the same
+// single call a RenderPass+Output chain does once Output joins the chain).
+export async function smaa(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
+  r.setSize(8, 8);
+  const { pixel } = reader(r);
+  r.setClearColor(0x804020);
+  const composer = new T.EffectComposer(r);
+  composer.addPass(new T.RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  const smaaPass = new T.SMAAPass();
+  await Promise.all([smaaPass._areaTexture.ready, smaaPass._searchTexture.ready]);
+  composer.addPass(smaaPass);
+  composer.addPass(new T.OutputPass());
+  let calls = 0;
+  const real = r.backend.composePasses.bind(r.backend);
+  r.backend.composePasses = (...args) => {
+    calls++;
+    return real(...args);
+  };
+  composer.render();
+  const out = await pixel(4, 4);
+  r.dispose();
+  return { out, calls };
+}
 
 // A hard diagonal split with HDR values above 1 on one side: a Custom pass
 // (no isOutputPass/isFXAAPass/UnrealBloomPass marker), so it always runs as
@@ -496,7 +526,11 @@ async function compareChains(T, backend, configs, n = 8) {
     for (const { key, addPasses } of configs) {
       const composer = new T.EffectComposer(r);
       composer.addPass(diagonalSource(T));
-      addPasses(T, composer);
+      // await: SMAAPass's own lookup textures decode asynchronously (see
+      // lookup() in effects.js), and the JS fallback side actually samples
+      // them - without this, that side could render before they're ready
+      // and look wrong for a reason that has nothing to do with the engine.
+      await addPasses(T, composer);
       composer.render();
       const rows = [];
       for (let y = 0; y < n; y++)
@@ -560,6 +594,29 @@ export async function compareBloomFXAA(T, backend) {
   );
   return diffs.bloomFXAA;
 }
+// SMAA alone feeding an OutputPass, same A/B comparison. 64x64: its search
+// passes walk up to SMAA_MAX_SEARCH_STEPS (8) texels looking for the far
+// edge of each line, so a tiny target would clip every search against its
+// own border on both sides equally and never actually exercise them.
+export async function compareSMAA(T, backend) {
+  const diffs = await compareChains(
+    T,
+    backend,
+    [
+      {
+        key: "smaa",
+        addPasses: async (T, composer) => {
+          const smaa = new T.SMAAPass();
+          await Promise.all([smaa._areaTexture.ready, smaa._searchTexture.ready]);
+          composer.addPass(smaa);
+          composer.addPass(new T.OutputPass());
+        },
+      },
+    ],
+    64,
+  );
+  return diffs.smaa;
+}
 // An interleaved chain - Custom, Bloom, Custom, FXAA, Custom, Output - the
 // same A/B comparison again: no other test here runs a scene's own pass
 // after an engine-driven segment, which is where stale target or viewport
@@ -611,7 +668,7 @@ export async function effectsChangePixels(T, backend) {
     const { pixel } = reader(r);
     const composer = new T.EffectComposer(r);
     composer.addPass(diagonalSource(T));
-    addPasses(T, composer);
+    await addPasses(T, composer);
     composer.render();
     const out = [];
     for (const [x, y] of samples) out.push(await pixel(x, y));
@@ -626,11 +683,21 @@ export async function effectsChangePixels(T, backend) {
     composer.addPass(new T.FXAAPass());
     composer.addPass(new T.OutputPass());
   });
+  const withSMAA = await render(async (T, composer) => {
+    const smaa = new T.SMAAPass();
+    await Promise.all([smaa._areaTexture.ready, smaa._searchTexture.ready]);
+    composer.addPass(smaa);
+    composer.addPass(new T.OutputPass());
+  });
   const withBloom = await render((T, composer) => {
     composer.addPass(new T.UnrealBloomPass(new T.Vector2(32, 32), 1, 0.5, 0.8));
     composer.addPass(new T.OutputPass());
   });
-  const results = { fxaa: differs(base, withFXAA), bloom: differs(base, withBloom) };
+  const results = {
+    fxaa: differs(base, withFXAA),
+    smaa: differs(base, withSMAA),
+    bloom: differs(base, withBloom),
+  };
   for (let mode = 1; mode <= 6; mode++)
     results[`mode${mode}`] = differs(
       base,
@@ -709,3 +776,4 @@ export async function timeEngineVsJS(T, backend) {
   const jsTime = await run(false, iterations);
   return { engineTime, jsTime, ratio: engineTime / jsTime };
 }
+
