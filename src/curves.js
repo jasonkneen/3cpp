@@ -1,7 +1,7 @@
 // Curves and paths: the pure-math building blocks procedural geometry (Tube,
 // Extrude, Lathe, Shape, Text outlines) samples points from. A scene can
 // subclass Curve with its own getPoint and still use every method here.
-import { MathUtils, Vector2, Vector3 } from "./math.js";
+import { Color, MathUtils, Vector2, Vector3 } from "./math.js";
 import { engine } from "./engine.js";
 
 export class Curve {
@@ -756,7 +756,12 @@ export class ShapePath {
   type = "ShapePath";
   subPaths = [];
   currentPath = null;
-  color = { r: 1, g: 1, b: 1 };
+  // Three's real ShapePath.color is a Color instance, not a plain {r,g,b}
+  // stub - SVGLoader.js calls path.color.setStyle(fill, colorSpace) and
+  // tmpColor.getStyle(colorSpace) on it directly, which threw
+  // "setStyle is not a function" against the stub (reported as "SVGLoader
+  // throws" - the Color class itself was already right).
+  color = new Color(1, 1, 1);
   moveTo(x, y) {
     this.currentPath = new Path();
     this.subPaths.push(this.currentPath);

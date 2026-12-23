@@ -1,6 +1,7 @@
 // Known-answer tests for curves, paths, shapes and the geometry/attribute
 // classes built on them (packages H/C of the porting audit).
 import "./engine.mjs";
+import "../src/math-extra.js"; // Color.prototype.getStyle/getHSL/etc.
 import assert from "node:assert/strict";
 import {
   LineCurve,
@@ -136,6 +137,16 @@ sp2.lineTo(-1, -1);
 const shapes = sp2.toShapes(false);
 assert.equal(shapes.length, 1, "ShapePath grouped outer+hole into one Shape");
 assert.equal(shapes[0].holes.length, 1, "hole attached");
+
+// ShapePath.color is a real Color (three's SVGLoader calls
+// path.color.setStyle(fill, colorSpace) and tmpColor.getStyle(colorSpace)
+// directly on it - a plain {r,g,b} stub throws "setStyle is not a function").
+sp2.color.setStyle("#4caf50", "srgb");
+assert(
+  typeof sp2.color.getStyle === "function" &&
+    sp2.color.getStyle("srgb") === "rgb(76,175,80)",
+  "ShapePath.color is a Color instance, not a plain {r,g,b} object",
+);
 
 // TubeGeometry still works with any object exposing getPoint/getTangent (a plain line)
 const tube = new TubeGeometry(
