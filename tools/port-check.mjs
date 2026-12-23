@@ -12,11 +12,32 @@ import {
   behaviorGaps,
   colorAcceptingConstructors,
   colorAcceptingProperties,
+  transformVectorProperties,
 } from "./port-notes.mjs";
 
 const HEX_COLOR = /^#?[0-9a-fA-F]{3}$|^#?[0-9a-fA-F]{6}$/;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+
+// src/defaults-unhonoured.json (same convention as
+// constants-unhonoured.json): a flat array of "Class.prop" strings for
+// material/light/texture properties three accepts but 3cpp's renderer
+// doesn't act on yet. Flattened to a property-name -> owning-class-names map,
+// since the checker has no type info to confirm which class an object
+// literal or property assignment actually belongs to (same limitation as
+// colorAcceptingProperties above).
+function loadDefaultsUnhonoured() {
+  const path = join(root, "src/defaults-unhonoured.json");
+  const map = new Map();
+  if (!existsSync(path)) return map;
+  for (const entry of JSON.parse(readFileSync(path, "utf8"))) {
+    const [className, prop] = entry.split(".");
+    if (!map.has(prop)) map.set(prop, []);
+    map.get(prop).push(className);
+  }
+  return map;
+}
+const defaultsUnhonoured = loadDefaultsUnhonoured();
 const IGNORE = new Set(["node_modules", "dist", "build", ".git", ".next", "out"]);
 const CODE_EXT = new Set([".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cts"]);
 
@@ -154,6 +175,32 @@ function checkFile(ts, file, table, findings) {
     // this cannot verify statically, so it is always reported as partial.
     if (ts.isPropertyAccessExpression(node) && node.name.text === "onBeforeCompile")
       findings.push({ file, line: line(node.getStart(sf)), kind: "onBeforeCompile", status: "partial", detail: `only rewrites these chunks: ${onBeforeCompileChunks.join(", ")}` });
+    // position/scale/rotation/quaternion are native-memory vectors: spread or
+    // Object.keys()/values()/entries() on one won't see x/y/z/w the way a
+    // plain vector would (JSON.stringify works, via a dedicated toJSON hook).
+    // Soft flag only - this can't tell a real Vector3 from an unrelated
+    // object with the same property name.
+    if (ts.isSpreadAssignment(node) && ts.isPropertyAccessExpression(node.expression) && transformVectorProperties.includes(node.expression.name.text))
+      findings.push({ file, line: line(node.getStart(sf)), kind: "transform-vector-reflection", status: "partial", detail: `{...${node.expression.getText(sf)}}: spreading a native-memory vector/quaternion won't copy x/y/z/w; use .clone() or read them by name instead` });
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "Object" && ["keys", "values", "entries"].includes(node.expression.name.text)) {
+      const arg = node.arguments[0];
+      if (arg && ts.isPropertyAccessExpression(arg) && transformVectorProperties.includes(arg.name.text))
+        findings.push({ file, line: line(node.getStart(sf)), kind: "transform-vector-reflection", status: "partial", detail: `Object.${node.expression.name.text}(${arg.getText(sf)}): won't see x/y/z/w on a native-memory vector/quaternion; use .clone() or read them by name instead` });
+    }
+    // defaults-unhonoured.json: a property three accepts but
+    // 3cpp's renderer doesn't act on yet - accepted, silently not drawn, not
+    // a missing export. Checked wherever the name is set, whether as an
+    // object-literal property (material constructor options) or a plain
+    // property assignment (e.g. light.power = ...). No type info, so this
+    // can't confirm the object is really one of the owning classes.
+    if (ts.isPropertyAssignment(node) && node.name && ts.isIdentifier(node.name) && defaultsUnhonoured.has(node.name.text)) {
+      const classes = defaultsUnhonoured.get(node.name.text);
+      findings.push({ file, line: line(node.getStart(sf)), kind: "default-unhonoured", status: "partial", detail: `${node.name.text}: accepted on ${classes.join("/")} but not yet drawn by the renderer` });
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && defaultsUnhonoured.has(node.left.name.text)) {
+      const classes = defaultsUnhonoured.get(node.left.name.text);
+      findings.push({ file, line: line(node.getStart(sf)), kind: "default-unhonoured", status: "partial", detail: `${node.left.name.text}: accepted on ${classes.join("/")} but not yet drawn by the renderer` });
+    }
     ts.forEachChild(node, visit);
   }
   const colorFindings = [];
@@ -162,8 +209,9 @@ function checkFile(ts, file, table, findings) {
   // three.js, so an unrelated `{ color: 'name' }` elsewhere isn't flagged.
   if (hasThree) {
     const gap = behaviorGaps.cssColorString;
-    for (const c of colorFindings)
-      findings.push({ file, line: c.line, kind: "css-color-string", status: gap.status, detail: `"${c.value}": ${gap.description}` });
+    if (gap.status !== "fixed")
+      for (const c of colorFindings)
+        findings.push({ file, line: c.line, kind: "css-color-string", status: gap.status, detail: `"${c.value}": ${gap.description}` });
   }
   return hasThree;
 }
@@ -184,16 +232,12 @@ function checkHtml(file, text, findings) {
     findings.push({ file, line: 1, kind: "script-tag", status: "missing", detail: `${m[1]} loads three.js directly; remove it and switch to 3cpp` });
 }
 
-// 3cpp's bundle is an ES module and uses syntax webpack 4 cannot parse at
-// all: Emscripten's own glue code emits `import.meta.url` and optional
-// chaining (`globalThis.process?.versions?.node`), confirmed by parsing
-// dist/3cpp.js directly with webpack 4's bundled acorn (7.1.1, predates
-// optional-chaining support, added in 7.4.0) - see "webpack 4" in
-// skills/port-threejs/references/ported-projects.md. (Earlier this was
-// blocked by a top-level await the engine no longer has; re-measured rather
-// than assumed once that was fixed, and it's still blocked, for a different
-// reason.) Detected from the project's own installed webpack, so this is a
-// real finding, not a guess from a version range in package.json.
+// webpack 4 and earlier can't parse 3cpp's normal bundle (Emscripten's glue
+// code uses `import.meta.url` and optional chaining, both unsupported by
+// webpack 4's bundled acorn). Not a block: dist/3cpp-webpack4.js is a
+// downleveled copy webpack 4 can read - see "webpack" in
+// skills/port-threejs/references/switch.md for the alias recipe. Detected
+// from the project's own installed webpack, not guessed from a range.
 function webpackMajor(projectDir) {
   const pkgPath = join(projectDir, "node_modules/webpack/package.json");
   if (!existsSync(pkgPath)) return null;
@@ -201,11 +245,9 @@ function webpackMajor(projectDir) {
   return Number(version.split(".")[0]);
 }
 
-// three.js versions as 0.MAJOR.0: MAJOR is its "revision" (r-number). These
-// are two separate steps, not one (confirmed by installing every published
-// patch from 0.150.0 through 0.155.0 and diffing three's own source, not
-// from memory - see "three version defaults" in
-// skills/port-threejs/references/ported-projects.md):
+// three.js versions as 0.MAJOR.0: MAJOR is its "revision" (r-number). Two
+// separate default-changing steps, not one - see "three version defaults"
+// in skills/port-threejs/references/ported-projects.md:
 //   r152: ColorManagement.enabled and the output colour space default flip
 //         (useLegacyLights is still true/legacy at this point).
 //   r155: useLegacyLights flips to false (physically-correct becomes the
@@ -232,9 +274,9 @@ export async function check(projectDir) {
   let filesWithThree = 0;
   for (const file of files) if (checkFile(ts, file, table, findings)) filesWithThree++;
   const major = webpackMajor(projectDir);
-  const bundlerWarning =
+  const bundlerNote =
     major !== null && major < 5
-      ? `installed webpack is version ${major}, which cannot parse 3cpp's bundle (it uses import.meta and optional chaining that webpack 4's own parser doesn't support) and cannot load under webpack 4 or earlier. Upgrade to webpack 5+, or switch to Vite/esbuild.`
+      ? `installed webpack is version ${major}: its own parser doesn't support import.meta or optional chaining, both used by Emscripten's generated glue code, so alias to dist/3cpp-webpack4.js instead (a downleveled copy) with the plain CommonJS recipe under "webpack" in skills/port-threejs/references/switch.md - threeResolve() is ESM and can't be called from a webpack ${major} config at all. On Node 17+, also set NODE_OPTIONS=--openssl-legacy-provider for webpack ${major}'s own MD4-based hashing (unrelated to 3cpp).`
       : null;
   const rev = threeRevision(projectDir);
   const needsColorStep = rev !== null && rev < THREE_COLOR_MANAGEMENT_BREAK;
@@ -247,7 +289,7 @@ export async function check(projectDir) {
   return {
     files: files.length,
     filesWithThree,
-    bundlerWarning,
+    bundlerNote,
     versionWarning,
     findings: findings.map((f) => ({ ...f, file: relative(projectDir, f.file) })),
   };
@@ -256,7 +298,7 @@ export async function check(projectDir) {
 function report(result) {
   const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
   for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
-  if (result.bundlerWarning) console.log(`BLOCKED: ${result.bundlerWarning}\n`);
+  if (result.bundlerNote) console.log(`NOTE: ${result.bundlerNote}\n`);
   if (result.versionWarning) console.log(`NOTE: ${result.versionWarning}\n`);
   console.log(`3cpp check: ${result.filesWithThree} of ${result.files} files reference three.js\n`);
   for (const status of ["missing", "partial", "unknown", "supported"]) {
@@ -265,7 +307,7 @@ function report(result) {
     for (const f of byStatus[status]) console.log(`  ${f.file}:${f.line}  ${f.kind}  ${f.spec ?? f.detail ?? ""}${f.spec && f.detail ? "  " + f.detail : ""}`);
     console.log();
   }
-  return !result.bundlerWarning && byStatus.missing.length === 0;
+  return byStatus.missing.length === 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

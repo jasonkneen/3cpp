@@ -2011,6 +2011,16 @@
       "path": "environments/RoomEnvironment",
       "status": "supported",
       "exportName": "RoomEnvironment"
+    },
+    {
+      "path": "libs/stats.module",
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"stats.js\" 0.17.0 - not three.js API, no 3cpp equivalent needed"
+    },
+    {
+      "path": "libs/lil-gui.module.min",
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"lil-gui\" 0.21.0 - not three.js API, no 3cpp equivalent needed"
     }
   ],
   "missingAddons": [
