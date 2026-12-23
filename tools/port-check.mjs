@@ -63,7 +63,7 @@ function classifyImport(spec, table, exportName) {
   if (spec === "three" || spec === "three/webgpu") {
     if (!exportName) return { status: "supported", detail: "core (namespace)" };
     const core = table.core.find((e) => e.name === exportName);
-    return core ? { status: "supported", detail: exportName, caveat: core.caveat } : { status: "missing", detail: exportName };
+    return core ? { status: core.status, detail: exportName, caveat: core.caveat } : { status: "missing", detail: exportName };
   }
   if (spec === "three/tsl") {
     if (!exportName) return { status: "supported", detail: "tsl (namespace)" };

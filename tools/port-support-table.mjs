@@ -11,11 +11,22 @@ import { addonMap, knownMissingAddons, caveats } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
+// Reads src/constants-unhonoured.json if it exists: a flat array of exported
+// names (owned by the `compat` agent, not this file) that exist but aren't
+// honoured by the renderer yet. Those are "partial", not "supported", in the
+// table. Optional on purpose: this file works before that one exists.
+function unhonoured(root) {
+  const path = join(root, "src/constants-unhonoured.json");
+  if (!existsSync(path)) return new Set();
+  return new Set(JSON.parse(readFileSync(path, "utf8")));
+}
+
 export function build(root) {
   const coreSource = readFileSync(join(root, "dist/3cpp.js"), "utf8");
   const tslSource = readFileSync(join(root, "dist/3cpp-tsl.js"), "utf8");
   const core = [...bundleExports(coreSource)].sort();
   const tsl = [...bundleExports(tslSource)].sort();
+  const notHonoured = unhonoured(root);
   const addons = Object.entries(addonMap).map(([path, exportName]) => ({
     path,
     status: core.includes(exportName) ? "supported" : "missing",
@@ -25,10 +36,10 @@ export function build(root) {
   const missing = knownMissingAddons.map((path) => ({ path, status: "missing" }));
   const core2 = core.map((name) => ({
     name,
-    status: "supported",
-    caveat: caveats[name],
+    status: notHonoured.has(name) ? "partial" : "supported",
+    caveat: notHonoured.has(name) ? "exported but not yet honoured by the renderer" : caveats[name],
   }));
-  return { generatedFrom: "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs", core: core2, tsl, addons, missingAddons: missing };
+  return { generatedFrom: "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs + src/constants-unhonoured.json", core: core2, tsl, addons, missingAddons: missing };
 }
 
 function toMarkdown(table) {
@@ -42,7 +53,7 @@ function toMarkdown(table) {
     "| Export | Status | Notes |",
     "| --- | --- | --- |",
   ];
-  for (const e of table.core) lines.push(`| \`${e.name}\` | supported | ${e.caveat ?? ""} |`);
+  for (const e of table.core) lines.push(`| \`${e.name}\` | ${e.status} | ${e.caveat ?? ""} |`);
   lines.push("", "## `three/tsl` exports", "", table.tsl.map((n) => `\`${n}\``).join(", "));
   lines.push("", "## `three/addons` and `three/examples/jsm`", "", "| Path | Status | Notes |", "| --- | --- | --- |");
   for (const a of table.addons) lines.push(`| \`${a.path}\` | ${a.status} | ${a.caveat ?? ""} |`);

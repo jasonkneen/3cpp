@@ -1,5 +1,5 @@
 {
-  "generatedFrom": "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs",
+  "generatedFrom": "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs + src/constants-unhonoured.json",
   "core": [
     {
       "name": "ACESFilmicToneMapping",
