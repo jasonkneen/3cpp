@@ -8,6 +8,7 @@ import {
   EventDispatcher,
   BufferAttribute,
   Float32BufferAttribute,
+  Int8BufferAttribute,
   InstancedBufferAttribute,
   InterleavedBuffer,
   InstancedInterleavedBuffer,
@@ -93,6 +94,72 @@ import {
   const v = new Vector3(0, 1, 0).applyNormalMatrix(nm);
   assert(Math.abs(attr.getY(0) - v.y) < 1e-5);
   assert(Math.abs(attr.getZ(0) - v.z) < 1e-5);
+}
+
+// Normalized integer attributes: setX/Y/Z/W/setComponent/setXY/XYZ/XYZW
+// must normalize on write the same way getComponent denormalizes on read,
+// matching three's own BufferAttribute exactly (Int8: scale 127).
+{
+  const a = new Int8BufferAttribute([0, 0, 0], 3, true);
+  a.setXYZ(0, 1, -1, 0.5);
+  assert.equal(a.array[0], 127, "1.0 normalizes to the Int8 max");
+  assert.equal(a.array[1], -127, "-1.0 normalizes to the Int8 min");
+  assert.equal(a.array[2], Math.round(0.5 * 127));
+  assert(Math.abs(a.getX(0) - 1) < 1e-6, "round-trips back through getX");
+  assert(Math.abs(a.getZ(0) - 0.5) < 0.01);
+
+  a.setComponent(0, 1, -1);
+  assert.equal(a.array[1], -127);
+  a.setX(0, 0.5);
+  assert.equal(a.array[0], Math.round(0.5 * 127));
+  a.setY(0, 0.5);
+  assert.equal(a.array[1], Math.round(0.5 * 127));
+  a.setZ(0, -0.5);
+  assert.equal(a.array[2], Math.round(-0.5 * 127));
+
+  // Not normalized: writes go through raw, same as before.
+  const b = new Int8BufferAttribute([0, 0, 0], 3, false);
+  b.setX(0, 42);
+  assert.equal(b.array[0], 42);
+}
+
+// BufferGeometry/InterleavedBuffer uuid has a setter (ObjectLoader-style
+// round-trips assign a known uuid rather than generating a fresh one).
+{
+  const g = new BufferGeometry();
+  g.uuid = "known-geometry-uuid";
+  assert.equal(g.uuid, "known-geometry-uuid");
+
+  const ib = new InterleavedBuffer(new Float32Array([1, 2, 3]), 3);
+  ib.uuid = "known-interleaved-uuid";
+  assert.equal(ib.uuid, "known-interleaved-uuid");
+}
+
+// clone() carries name/usage/gpuType (BufferAttribute) and meshPerAttribute
+// (InstancedBufferAttribute), via copy(), not just the bare constructor.
+{
+  const a = new Float32BufferAttribute([1, 2, 3], 3);
+  a.name = "custom";
+  a.setUsage(35048); // DynamicDrawUsage
+  const c = a.clone();
+  assert.equal(c.name, "custom");
+  assert.equal(c.usage, 35048);
+  assert.notEqual(c.array, a.array);
+
+  const inst = new InstancedBufferAttribute(new Float32Array([1, 2, 3]), 3, false, 4);
+  const instClone = inst.clone();
+  assert.equal(instClone.meshPerAttribute, 4);
+}
+
+// InterleavedBuffer.copy() carries stride (not inherited blindly from
+// BufferAttribute, which doesn't know about stride).
+{
+  const src = new InterleavedBuffer(new Float32Array([1, 2, 3, 4, 5, 6]), 2);
+  const dst = new InterleavedBuffer(new Float32Array([0, 0, 0, 0]), 4);
+  dst.copy(src);
+  assert.equal(dst.stride, 2);
+  assert.equal(dst.itemSize, 2);
+  assert.equal(dst.count, src.count);
 }
 
 // InstancedBufferAttribute.meshPerAttribute
