@@ -738,6 +738,14 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "Light",
+      "status": "supported"
+    },
+    {
+      "name": "LightShadow",
+      "status": "supported"
+    },
+    {
       "name": "Line",
       "status": "supported"
     },
