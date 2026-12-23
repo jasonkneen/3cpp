@@ -1,6 +1,548 @@
 import { Events } from "./geometry.js";
 import { engine } from "./engine.js";
-import { LoopOnce, LoopRepeat } from "./constants.js";
+import { Quaternion } from "./math.js";
+import "./math-extra.js"; // patches Quaternion.slerpFlat on, for QuaternionLinearInterpolant
+import {
+  LoopOnce,
+  LoopRepeat,
+  InterpolateDiscrete,
+  InterpolateLinear,
+  InterpolateSmooth,
+  ZeroCurvatureEnding,
+  ZeroSlopeEnding,
+  WrapAroundEnding,
+} from "./constants.js";
+
+export const AnimationUtils = {
+  convertArray(array, type) {
+    if (!array || array.constructor === type) return array;
+    return type.BYTES_PER_ELEMENT
+      ? new type(array)
+      : Array.prototype.slice.call(array);
+  },
+  isTypedArray: (o) => ArrayBuffer.isView(o) && !(o instanceof DataView),
+  hasTangents: (s) =>
+    s?.inTangents !== undefined && s?.outTangents !== undefined,
+};
+// Abstract base of every Interpolant: it finds the keyframe interval around
+// `t` and hands the actual blend to a subclass's interpolate_.
+export class Interpolant {
+  _cachedIndex = 0;
+  settings = null;
+  DefaultSettings_ = {};
+  constructor(parameterPositions, sampleValues, sampleSize, resultBuffer) {
+    this.parameterPositions = parameterPositions;
+    this.sampleValues = sampleValues;
+    this.valueSize = sampleSize;
+    this.resultBuffer =
+      resultBuffer ?? new sampleValues.constructor(sampleSize);
+  }
+  evaluate(t) {
+    const pp = this.parameterPositions;
+    let i1 = this._cachedIndex,
+      t1 = pp[i1],
+      t0 = pp[i1 - 1];
+    if (!(t < t1) && t1 !== undefined) {
+      // scan forward, falling back to a binary search past two steps
+      for (let give = i1 + 2; i1 !== give;) {
+        if (t1 === undefined) {
+          if (t < t0) break;
+          this._cachedIndex = pp.length;
+          return this.copySampleValue_(pp.length - 1);
+        }
+        t0 = t1;
+        t1 = pp[++i1];
+        if (t < t1) {
+          this._cachedIndex = i1;
+          this.intervalChanged_(i1, t0, t1);
+          return this.interpolate_(i1, t0, t, t1);
+        }
+      }
+      let right = pp.length;
+      while (i1 < right) {
+        const mid = (i1 + right) >>> 1;
+        if (t < pp[mid]) right = mid;
+        else i1 = mid + 1;
+      }
+      t1 = pp[i1];
+      t0 = pp[i1 - 1];
+    } else if (!(t >= t0) || t0 === undefined) {
+      if (t < pp[1]) {
+        i1 = 2;
+        t0 = pp[1];
+      }
+      for (let give = i1 - 2; i1 !== give;) {
+        if (t0 === undefined) {
+          this._cachedIndex = 0;
+          return this.copySampleValue_(0);
+        }
+        t1 = t0;
+        t0 = pp[--i1 - 1];
+        if (t >= t0) {
+          this._cachedIndex = i1;
+          this.intervalChanged_(i1, t0, t1);
+          return this.interpolate_(i1, t0, t, t1);
+        }
+      }
+      let right = i1;
+      i1 = 0;
+      while (i1 < right) {
+        const mid = (i1 + right) >>> 1;
+        if (t < pp[mid]) right = mid;
+        else i1 = mid + 1;
+      }
+      t1 = pp[i1];
+      t0 = pp[i1 - 1];
+    }
+    if (t0 === undefined) {
+      this._cachedIndex = 0;
+      return this.copySampleValue_(0);
+    }
+    if (t1 === undefined) {
+      this._cachedIndex = pp.length;
+      return this.copySampleValue_(pp.length - 1);
+    }
+    this._cachedIndex = i1;
+    this.intervalChanged_(i1, t0, t1);
+    return this.interpolate_(i1, t0, t, t1);
+  }
+  getSettings_() {
+    return this.settings ?? this.DefaultSettings_;
+  }
+  copySampleValue_(index) {
+    const result = this.resultBuffer,
+      values = this.sampleValues,
+      stride = this.valueSize,
+      offset = index * stride;
+    for (let i = 0; i !== stride; ++i) result[i] = values[offset + i];
+    return result;
+  }
+  interpolate_() {
+    throw Error("Interpolant: call to abstract method");
+  }
+  intervalChanged_() {}
+}
+export class DiscreteInterpolant extends Interpolant {
+  interpolate_(i1) {
+    return this.copySampleValue_(i1 - 1);
+  }
+}
+export class LinearInterpolant extends Interpolant {
+  interpolate_(i1, t0, t, t1) {
+    const result = this.resultBuffer,
+      values = this.sampleValues,
+      stride = this.valueSize,
+      offset1 = i1 * stride,
+      offset0 = offset1 - stride,
+      weight1 = (t - t0) / (t1 - t0),
+      weight0 = 1 - weight1;
+    for (let i = 0; i !== stride; ++i)
+      result[i] = values[offset0 + i] * weight0 + values[offset1 + i] * weight1;
+    return result;
+  }
+}
+export class QuaternionLinearInterpolant extends Interpolant {
+  interpolate_(i1, t0, t, t1) {
+    const result = this.resultBuffer,
+      values = this.sampleValues,
+      stride = this.valueSize,
+      alpha = (t - t0) / (t1 - t0);
+    for (
+      let offset = i1 * stride, end = offset + stride;
+      offset !== end;
+      offset += 4
+    )
+      Quaternion.slerpFlat(
+        result,
+        0,
+        values,
+        offset - stride,
+        values,
+        offset,
+        alpha,
+      );
+    return result;
+  }
+}
+// A Hermite spline whose slope at each sample is the chord to its neighbours.
+export class CubicInterpolant extends Interpolant {
+  _weightPrev = -0;
+  _offsetPrev = -0;
+  _weightNext = -0;
+  _offsetNext = -0;
+  DefaultSettings_ = {
+    endingStart: ZeroCurvatureEnding,
+    endingEnd: ZeroCurvatureEnding,
+  };
+  intervalChanged_(i1, t0, t1) {
+    const pp = this.parameterPositions;
+    let iPrev = i1 - 2,
+      iNext = i1 + 1,
+      tPrev = pp[iPrev],
+      tNext = pp[iNext];
+    if (tPrev === undefined) {
+      switch (this.getSettings_().endingStart) {
+        case ZeroSlopeEnding:
+          iPrev = i1;
+          tPrev = 2 * t0 - t1;
+          break;
+        case WrapAroundEnding:
+          iPrev = pp.length - 2;
+          tPrev = t0 + pp[iPrev] - pp[iPrev + 1];
+          break;
+        default:
+          iPrev = i1;
+          tPrev = t1;
+      }
+    }
+    if (tNext === undefined) {
+      switch (this.getSettings_().endingEnd) {
+        case ZeroSlopeEnding:
+          iNext = i1;
+          tNext = 2 * t1 - t0;
+          break;
+        case WrapAroundEnding:
+          iNext = 1;
+          tNext = t1 + pp[1] - pp[0];
+          break;
+        default:
+          iNext = i1 - 1;
+          tNext = t0;
+      }
+    }
+    const halfDt = (t1 - t0) * 0.5,
+      stride = this.valueSize;
+    this._weightPrev = halfDt / (t0 - tPrev);
+    this._weightNext = halfDt / (tNext - t1);
+    this._offsetPrev = iPrev * stride;
+    this._offsetNext = iNext * stride;
+  }
+  interpolate_(i1, t0, t, t1) {
+    const result = this.resultBuffer,
+      values = this.sampleValues,
+      stride = this.valueSize,
+      o1 = i1 * stride,
+      o0 = o1 - stride,
+      oP = this._offsetPrev,
+      oN = this._offsetNext,
+      wP = this._weightPrev,
+      wN = this._weightNext,
+      p = (t - t0) / (t1 - t0),
+      pp = p * p,
+      ppp = pp * p,
+      sP = -wP * ppp + 2 * wP * pp - wP * p,
+      s0 = (1 + wP) * ppp + (-1.5 - 2 * wP) * pp + (-0.5 + wP) * p + 1,
+      s1 = (-1 - wN) * ppp + (1.5 + wN) * pp + 0.5 * p,
+      sN = wN * ppp - wN * pp;
+    for (let i = 0; i !== stride; ++i)
+      result[i] =
+        sP * values[oP + i] +
+        s0 * values[o0 + i] +
+        s1 * values[o1 + i] +
+        sN * values[oN + i];
+    return result;
+  }
+}
+// A timed sequence of keyframes animating one property. Subclasses only set
+// ValueTypeName/ValueBufferType/DefaultInterpolation (and, for quaternions,
+// the slerp factory): the data and its interpolants live here, so a user's
+// own subclass or Interpolant works the same way three's does.
+export class KeyframeTrack {
+  constructor(name, times, values, interpolation) {
+    if (name === undefined)
+      throw Error("KeyframeTrack: track name is undefined");
+    if (times === undefined || times.length === 0)
+      throw Error("KeyframeTrack: no keyframes in track named " + name);
+    this.name = name;
+    this.times = AnimationUtils.convertArray(times, this.TimeBufferType);
+    this.values = AnimationUtils.convertArray(values, this.ValueBufferType);
+    this.setInterpolation(interpolation ?? this.DefaultInterpolation);
+  }
+  static toJSON(track) {
+    const type = track.constructor;
+    let json;
+    if (type.toJSON !== KeyframeTrack.toJSON) json = type.toJSON(track);
+    else {
+      json = {
+        name: track.name,
+        times: AnimationUtils.convertArray(track.times, Array),
+        values: AnimationUtils.convertArray(track.values, Array),
+      };
+      const interpolation = track.getInterpolation();
+      if (interpolation !== track.DefaultInterpolation)
+        json.interpolation = interpolation;
+      if (AnimationUtils.hasTangents(track.settings))
+        json.settings = {
+          inTangents: AnimationUtils.convertArray(
+            track.settings.inTangents,
+            Array,
+          ),
+          outTangents: AnimationUtils.convertArray(
+            track.settings.outTangents,
+            Array,
+          ),
+        };
+    }
+    json.type = track.ValueTypeName;
+    return json;
+  }
+  InterpolantFactoryMethodDiscrete(result) {
+    return new DiscreteInterpolant(
+      this.times,
+      this.values,
+      this.getValueSize(),
+      result,
+    );
+  }
+  InterpolantFactoryMethodLinear(result) {
+    return new LinearInterpolant(
+      this.times,
+      this.values,
+      this.getValueSize(),
+      result,
+    );
+  }
+  InterpolantFactoryMethodSmooth(result) {
+    return new CubicInterpolant(
+      this.times,
+      this.values,
+      this.getValueSize(),
+      result,
+    );
+  }
+  setInterpolation(interpolation) {
+    const factory = {
+      [InterpolateDiscrete]: this.InterpolantFactoryMethodDiscrete,
+      [InterpolateLinear]: this.InterpolantFactoryMethodLinear,
+      [InterpolateSmooth]: this.InterpolantFactoryMethodSmooth,
+    }[interpolation];
+    if (!factory) {
+      if (this.createInterpolant === undefined) {
+        if (interpolation !== this.DefaultInterpolation)
+          return this.setInterpolation(this.DefaultInterpolation);
+        throw Error(
+          "unsupported interpolation for " +
+            this.ValueTypeName +
+            " track named " +
+            this.name,
+        );
+      }
+      console.warn(
+        "KeyframeTrack: unsupported interpolation for " +
+          this.ValueTypeName +
+          " track named " +
+          this.name,
+      );
+      return this;
+    }
+    this.createInterpolant = factory;
+    return this;
+  }
+  getInterpolation() {
+    if (this.createInterpolant === this.InterpolantFactoryMethodDiscrete)
+      return InterpolateDiscrete;
+    if (this.createInterpolant === this.InterpolantFactoryMethodLinear)
+      return InterpolateLinear;
+    if (this.createInterpolant === this.InterpolantFactoryMethodSmooth)
+      return InterpolateSmooth;
+  }
+  getValueSize() {
+    return this.values.length / this.times.length;
+  }
+  shift(timeOffset) {
+    if (timeOffset)
+      for (let i = 0; i < this.times.length; ++i) this.times[i] += timeOffset;
+    return this;
+  }
+  scale(timeScale) {
+    if (timeScale !== 1)
+      for (let i = 0; i < this.times.length; ++i) this.times[i] *= timeScale;
+    return this;
+  }
+  trim(startTime, endTime) {
+    const times = this.times,
+      nKeys = times.length;
+    let from = 0,
+      to = nKeys - 1;
+    while (from !== nKeys && times[from] < startTime) ++from;
+    while (to !== -1 && times[to] > endTime) --to;
+    ++to;
+    if (from !== 0 || to !== nKeys) {
+      if (from >= to) {
+        to = Math.max(to, 1);
+        from = to - 1;
+      }
+      const stride = this.getValueSize();
+      this.times = times.slice(from, to);
+      this.values = this.values.slice(from * stride, to * stride);
+    }
+    return this;
+  }
+  validate() {
+    let valid = true;
+    const valueSize = this.getValueSize();
+    if (valueSize - Math.floor(valueSize) !== 0) {
+      console.error("KeyframeTrack: invalid value size in track", this);
+      valid = false;
+    }
+    const { times, values } = this;
+    if (!times.length) {
+      console.error("KeyframeTrack: track is empty", this);
+      valid = false;
+    }
+    let prev = null;
+    for (let i = 0; i !== times.length; i++) {
+      const t = times[i];
+      if (typeof t === "number" && Number.isNaN(t)) {
+        console.error("KeyframeTrack: time is not a valid number", this, i, t);
+        valid = false;
+        break;
+      }
+      if (prev !== null && prev > t) {
+        console.error("KeyframeTrack: out of order keys", this, i, t, prev);
+        valid = false;
+        break;
+      }
+      prev = t;
+    }
+    if (values && AnimationUtils.isTypedArray(values))
+      for (let i = 0; i !== values.length; ++i)
+        if (Number.isNaN(values[i])) {
+          console.error(
+            "KeyframeTrack: value is not a valid number",
+            this,
+            i,
+            values[i],
+          );
+          valid = false;
+          break;
+        }
+    return valid;
+  }
+  optimize() {
+    const times = this.times.slice(),
+      values = this.values.slice(),
+      stride = this.getValueSize(),
+      smooth = this.getInterpolation() === InterpolateSmooth,
+      lastIndex = times.length - 1;
+    let writeIndex = 1;
+    for (let i = 1; i < lastIndex; ++i) {
+      let keep = false;
+      const time = times[i],
+        timeNext = times[i + 1];
+      if (time !== timeNext && (i !== 1 || time !== times[0])) {
+        if (!smooth) {
+          const offset = i * stride,
+            offsetP = offset - stride,
+            offsetN = offset + stride;
+          for (let j = 0; j !== stride; ++j) {
+            const value = values[offset + j];
+            if (
+              value !== values[offsetP + j] ||
+              value !== values[offsetN + j]
+            ) {
+              keep = true;
+              break;
+            }
+          }
+        } else keep = true;
+      }
+      if (keep) {
+        if (i !== writeIndex) {
+          times[writeIndex] = times[i];
+          for (let j = 0; j !== stride; ++j)
+            values[writeIndex * stride + j] = values[i * stride + j];
+        }
+        ++writeIndex;
+      }
+    }
+    if (lastIndex > 0) {
+      times[writeIndex] = times[lastIndex];
+      for (let j = 0; j !== stride; ++j)
+        values[writeIndex * stride + j] = values[lastIndex * stride + j];
+      ++writeIndex;
+    }
+    if (writeIndex !== times.length) {
+      this.times = times.slice(0, writeIndex);
+      this.values = values.slice(0, writeIndex * stride);
+    } else {
+      this.times = times;
+      this.values = values;
+    }
+    return this;
+  }
+  clone() {
+    const Type = this.constructor,
+      track = new Type(this.name, this.times.slice(), this.values.slice());
+    track.createInterpolant = this.createInterpolant;
+    if (AnimationUtils.hasTangents(this.settings))
+      track.settings = {
+        inTangents: this.settings.inTangents.slice(),
+        outTangents: this.settings.outTangents.slice(),
+      };
+    return track;
+  }
+}
+// Defaults live on the prototype, not as class fields: a class field only
+// takes effect after super() returns, which is too late for KeyframeTrack's
+// own constructor to see a subclass's ValueBufferType/DefaultInterpolation.
+Object.assign(KeyframeTrack.prototype, {
+  ValueTypeName: "",
+  TimeBufferType: Float32Array,
+  ValueBufferType: Float32Array,
+  DefaultInterpolation: InterpolateLinear,
+});
+export class NumberKeyframeTrack extends KeyframeTrack {}
+NumberKeyframeTrack.prototype.ValueTypeName = "number";
+export class VectorKeyframeTrack extends KeyframeTrack {}
+VectorKeyframeTrack.prototype.ValueTypeName = "vector";
+export class ColorKeyframeTrack extends KeyframeTrack {}
+ColorKeyframeTrack.prototype.ValueTypeName = "color";
+export class BooleanKeyframeTrack extends KeyframeTrack {}
+Object.assign(BooleanKeyframeTrack.prototype, {
+  ValueTypeName: "bool",
+  ValueBufferType: Array,
+  DefaultInterpolation: InterpolateDiscrete,
+  InterpolantFactoryMethodLinear: undefined,
+  InterpolantFactoryMethodSmooth: undefined,
+});
+export class StringKeyframeTrack extends KeyframeTrack {}
+Object.assign(StringKeyframeTrack.prototype, {
+  ValueTypeName: "string",
+  ValueBufferType: Array,
+  DefaultInterpolation: InterpolateDiscrete,
+  InterpolantFactoryMethodLinear: undefined,
+  InterpolantFactoryMethodSmooth: undefined,
+});
+export class QuaternionKeyframeTrack extends KeyframeTrack {
+  InterpolantFactoryMethodLinear(result) {
+    return new QuaternionLinearInterpolant(
+      this.times,
+      this.values,
+      this.getValueSize(),
+      result,
+    );
+  }
+}
+Object.assign(QuaternionKeyframeTrack.prototype, {
+  ValueTypeName: "quaternion",
+  InterpolantFactoryMethodSmooth: undefined,
+});
+export class LoaderUtils {
+  static extractUrlBase(url) {
+    const i = url.lastIndexOf("/");
+    return i === -1 ? "./" : url.slice(0, i + 1);
+  }
+  static resolveURL(url, path) {
+    if (typeof url !== "string" || url === "") return "";
+    if (/^https?:\/\//i.test(path) && /^\//.test(url))
+      path = path.replace(/(^https?:\/\/[^/]+).*/i, "$1");
+    if (/^(https?:)?\/\//i.test(url)) return url;
+    if (/^data:.*,.*$/i.test(url)) return url;
+    if (/^blob:.*$/i.test(url)) return url;
+    return path + url;
+  }
+}
 
 export class Timer {
   elapsed = 0;
@@ -154,24 +696,45 @@ export class PropertyBinding {
     else this.target[this.key] = a[i];
   }
 }
+// Whether a track is one the engine can sample itself: a plain gltf.js
+// track (no class, just STEP/LINEAR/CUBICSPLINE strings - never seen here,
+// since CUBICSPLINE ones already set createInterpolant), or a KeyframeTrack
+// left at its class's own default/discrete/slerp interpolant. Anything a
+// user retuned - Smooth, Bezier, a subclassed factory or interpolate_ - must
+// run its own Interpolant instead.
+const standard = (track) => {
+  const f = track.createInterpolant;
+  return (
+    f === undefined ||
+    f === KeyframeTrack.prototype.InterpolantFactoryMethodDiscrete ||
+    f === KeyframeTrack.prototype.InterpolantFactoryMethodLinear ||
+    f === QuaternionKeyframeTrack.prototype.InterpolantFactoryMethodLinear
+  );
+};
 // How a track's values run between its keys, as numbered in cpp/maths.hpp.
-const kind = (track, width) =>
-  track.interpolation === "STEP"
+const kind = (track, width) => {
+  const f = track.createInterpolant;
+  if (f === KeyframeTrack.prototype.InterpolantFactoryMethodDiscrete) return 1;
+  if (f === QuaternionKeyframeTrack.prototype.InterpolantFactoryMethodLinear)
+    return 2;
+  if (f !== undefined) return 0;
+  return track.interpolation === "STEP"
     ? 1
     : width === 4 && track.name.endsWith(".quaternion")
       ? 2
       : 0;
+};
 // Some tracks sample themselves, or hold names or switches the engine cannot.
 function sampler(track) {
   const { times, values } = track;
+  const n = values.length / times.length;
+  if (!times.length || !Number.isInteger(n))
+    throw Error("Invalid animation track");
+  if (typeof values[0] === "number" && standard(track)) return null;
   if (track.createInterpolant) {
     const own = track.createInterpolant();
     return (t) => own.evaluate(t);
   }
-  const n = values.length / times.length;
-  if (!times.length || !Number.isInteger(n))
-    throw Error("Invalid animation track");
-  if (typeof values[0] === "number") return null;
   return (t) => {
     const i = Math.max(
       0,
