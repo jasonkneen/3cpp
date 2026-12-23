@@ -103,7 +103,7 @@ export const caveats = {
 
 // partialClasses: real, exported classes whose rendering support is
 // incomplete, so the table must say "partial", not "supported", even though
-// the export itself exists. Unlike constants-unhonoured.json (compat's, for
+// the export itself exists. Unlike constants-unhonoured.json (for
 // constants), this is this file's own hand-kept list for exported classes.
 export const partialClasses = {
   ArrayCamera: "the class exists, but the renderer does not yet draw its multiple viewports",
@@ -158,5 +158,5 @@ export const colorAcceptingProperties = ["color", "emissive", "specular", "groun
 // spread ({...obj.position}) or Object.keys()/values()/entries() on them
 // silently sees nothing where a plain vector would show x/y/z. JSON.stringify
 // works (there's a toJSON hook for that specifically) - only these reflective
-// idioms are affected. Soft flag, not a missing export: storage's request.
+// idioms are affected. Soft flag, not a missing export.
 export const transformVectorProperties = ["position", "scale", "rotation", "quaternion"];

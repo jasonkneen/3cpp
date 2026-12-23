@@ -13,19 +13,12 @@ import { fileURLToPath } from "node:url";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const esbuild = join(root, "node_modules/.bin/esbuild");
 
-// Both packages are plain devDependencies of 3cpp itself (not resolved on
-// behalf of some other installed project), so their directory is simply
-// node_modules/<pkg> under 3cpp's own root - deliberately not
-// require.resolve(`${pkg}/package.json`): both packages' own "exports" map
-// doesn't expose "./package.json" as a subpath, so that resolution fails
-// even when the package is installed.
-function need(pkg) {
+// By folder: lil-gui's "exports" hides its package.json from require.resolve.
+function packageDir(pkg) {
   const dir = join(root, "node_modules", pkg);
-  if (!existsSync(dir)) {
-    console.error(`port-libs: ${pkg} isn't installed - npm install ${pkg} first`);
-    process.exit(1);
-  }
-  return dir;
+  if (existsSync(dir)) return dir;
+  console.error(`port-libs: ${pkg} isn't installed - run npm install first`);
+  process.exit(1);
 }
 
 export function generate(root) {
@@ -37,19 +30,19 @@ export function generate(root) {
   // verbatim, so bundle its real ESM source through esbuild instead (no
   // minify, matching how three's own copy of this file isn't minified
   // either, unlike lil-gui's path below).
-  const statsDir = need("stats.js");
+  const statsPkg = packageDir("stats.js");
   execFileSync(esbuild, [
-    join(statsDir, "src/Stats.js"),
+    join(statsPkg, "src/Stats.js"),
     "--bundle",
     "--format=esm",
     `--outfile=${join(libsDir, "stats.module.js")}`,
   ]);
-  copyFileSync(join(statsDir, "LICENSE"), join(root, "dist/stats.js.LICENSE"));
+  copyFileSync(join(statsPkg, "LICENSE"), join(root, "dist/stats.js.LICENSE"));
 
   // lil-gui publishes a real minified ESM build already - copy it verbatim.
-  const guiDir = need("lil-gui");
-  copyFileSync(join(guiDir, "dist/lil-gui.esm.min.js"), join(libsDir, "lil-gui.module.min.js"));
-  copyFileSync(join(guiDir, "LICENSE.md"), join(root, "dist/lil-gui.LICENSE"));
+  const guiPkg = packageDir("lil-gui");
+  copyFileSync(join(guiPkg, "dist/lil-gui.esm.min.js"), join(libsDir, "lil-gui.module.min.js"));
+  copyFileSync(join(guiPkg, "LICENSE.md"), join(root, "dist/lil-gui.LICENSE"));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

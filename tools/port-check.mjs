@@ -19,7 +19,7 @@ const HEX_COLOR = /^#?[0-9a-fA-F]{3}$|^#?[0-9a-fA-F]{6}$/;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// src/defaults-unhonoured.json (compat's, same convention as
+// src/defaults-unhonoured.json (same convention as
 // constants-unhonoured.json): a flat array of "Class.prop" strings for
 // material/light/texture properties three accepts but 3cpp's renderer
 // doesn't act on yet. Flattened to a property-name -> owning-class-names map,
@@ -187,7 +187,7 @@ function checkFile(ts, file, table, findings) {
       if (arg && ts.isPropertyAccessExpression(arg) && transformVectorProperties.includes(arg.name.text))
         findings.push({ file, line: line(node.getStart(sf)), kind: "transform-vector-reflection", status: "partial", detail: `Object.${node.expression.name.text}(${arg.getText(sf)}): won't see x/y/z/w on a native-memory vector/quaternion; use .clone() or read them by name instead` });
     }
-    // defaults-unhonoured.json (compat's): a property three accepts but
+    // defaults-unhonoured.json: a property three accepts but
     // 3cpp's renderer doesn't act on yet - accepted, silently not drawn, not
     // a missing export. Checked wherever the name is set, whether as an
     // object-literal property (material constructor options) or a plain
