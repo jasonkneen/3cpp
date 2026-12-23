@@ -59,6 +59,11 @@ export class BufferAttribute extends Events {
   clearUpdateRanges() {
     this.updateRanges.length = 0;
   }
+  // Matches three: array is allowed to be undefined (count 0 then), not
+  // just the common array+itemSize call shape -- a subclass like
+  // InstancedInterleavedBuffer that forwards `super(array, stride)` must
+  // not crash just because a caller (or this project's own introspection
+  // tooling) constructs one with no args at all.
   constructor(array, itemSize, normalized = false) {
     super();
     Object.defineProperty(this, "id", { value: bufferAttributeId++ });
@@ -66,7 +71,7 @@ export class BufferAttribute extends Events {
       array,
       itemSize,
       normalized,
-      count: array.length / itemSize,
+      count: array !== undefined ? array.length / itemSize : 0,
     });
   }
   // Real three defines this as a plain overridable method, not a setter --
