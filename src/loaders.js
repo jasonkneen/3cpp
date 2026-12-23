@@ -2,7 +2,7 @@
 // behaviour (handlers, start/progress/error, an abortable URL resolver), a
 // Cache the network loaders below share, and the loaders built on top of
 // them. This is what existing Three.js projects import to fetch assets;
-// GLTFLoader and DRACOLoader build on Loader and FileLoader too.
+// GLTFLoader builds on Loader and FileLoader too.
 import { Texture } from "./core.js";
 import { AnimationClip } from "./animation.js";
 
@@ -43,6 +43,7 @@ export class Loader {
     this.priority = "auto";
     this.cache = "default";
   }
+  static DEFAULT_MATERIAL_NAME = "__DEFAULT";
   load() {}
   loadAsync(url, onProgress) {
     return new Promise((resolve, reject) =>
@@ -208,7 +209,7 @@ export class FileLoader extends Loader {
                     });
                   controller.enqueue(value);
                   pump();
-                });
+                }, (e) => controller.error(e));
               pump();
             },
           }),
@@ -344,12 +345,16 @@ export class ImageBitmapLoader extends Loader {
         return bitmap;
       })
       .catch((e) => {
-        onError?.(e);
         Cache.remove("image-bitmap:" + url);
+        onError?.(e);
         this.manager.itemError(url);
         this.manager.itemEnd(url);
+        throw e;
       });
     Cache.add("image-bitmap:" + url, promise);
+    // The rejection above is already delivered to onError; this only stops
+    // Node from reporting it as unhandled for the copy held in the Cache.
+    promise.catch(() => {});
     this.manager.itemStart(url);
   }
   abort() {

@@ -68,8 +68,8 @@ export class AnimationClip {
       json.duration,
       (json.tracks ?? []).map((t) => ({
         name: t.name,
-        times: Float32Array.from(t.times),
-        values: Float32Array.from(t.values),
+        times: Float32Array.from(t.times ?? []),
+        values: Float32Array.from(t.values ?? []),
         interpolation: t.interpolation,
       })),
       json.blendMode,
