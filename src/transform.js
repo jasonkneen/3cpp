@@ -94,26 +94,33 @@ export class TransformControls extends Events {
       const axis = axes[i],
         name = letters[i],
         color = baseColors[i];
+      // Same sizes as three's real gizmoTranslate/gizmoRotate/gizmoScale:
+      // a thin 0.5-long line/line-equivalent with arrowheads (or scale
+      // boxes) at both +-0.5, not one long stem to a single head.
       const stem = add(
-        new BoxGeometry(0.025, 0.95, 0.025),
+        new BoxGeometry(0.015, 0.5, 0.015),
         name,
         "translate",
         i,
         color,
       );
-      stem.position.copy(axis).multiplyScalar(0.475);
       stem.quaternion.setFromUnitVectors(axes[1], axis);
-      const head = add(
-        new ConeGeometry(0.055, 0.15, 12),
-        name,
-        "translate",
-        i,
-        color,
-      );
-      head.position.copy(axis);
-      head.quaternion.copy(stem.quaternion);
+      for (const sign of [1, -1]) {
+        const head = add(
+          new ConeGeometry(0.04, 0.1, 12),
+          name,
+          "translate",
+          i,
+          color,
+        );
+        head.position.copy(axis).multiplyScalar(0.5 * sign);
+        head.quaternion.setFromUnitVectors(
+          axes[1],
+          sign > 0 ? axis : axis.clone().negate(),
+        );
+      }
       const ring = add(
-        new TorusGeometry(0.75, 0.017, 8, 64),
+        new TorusGeometry(0.5, 0.0075, 8, 64),
         name,
         "rotate",
         i,
@@ -121,24 +128,26 @@ export class TransformControls extends Events {
       );
       ring.quaternion.setFromUnitVectors(axes[2], axis);
       const sStem = add(
-        new BoxGeometry(0.025, 0.7, 0.025),
+        new BoxGeometry(0.015, 0.5, 0.015),
         name,
         "scale",
         i,
         color,
       );
-      sStem.position.copy(axis).multiplyScalar(0.35);
       sStem.quaternion.setFromUnitVectors(axes[1], axis);
-      const sHead = add(
-        new BoxGeometry(0.1, 0.1, 0.1),
-        name,
-        "scale",
-        i,
-        color,
-      );
-      sHead.position.copy(axis).multiplyScalar(0.72);
+      for (const sign of [1, -1]) {
+        const sHead = add(
+          new BoxGeometry(0.08, 0.08, 0.08),
+          name,
+          "scale",
+          i,
+          color,
+        );
+        sHead.position.copy(axis).multiplyScalar(0.5 * sign);
+      }
     }
     // Two-axis plane quads for translate: "XY" drags free in the XY plane.
+    // Same positions/sizes as three's real gizmoTranslate.XY/YZ/XZ.
     for (const [a, b, name] of [
       [0, 1, "XY"],
       [1, 2, "YZ"],
@@ -148,7 +157,7 @@ export class TransformControls extends Events {
       // of the one axis it doesn't contain (XY -> blue, YZ -> red,
       // ZX -> green), not a flat yellow.
       const quad = add(
-        new PlaneGeometry(0.25, 0.25),
+        new PlaneGeometry(0.15, 0.15),
         name,
         "translate",
         [a, b],
@@ -157,13 +166,25 @@ export class TransformControls extends Events {
       );
       quad.position
         .copy(axes[a])
-        .multiplyScalar(0.25)
-        .addScaledVector(axes[b], 0.25);
+        .multiplyScalar(0.15)
+        .addScaledVector(axes[b], 0.15);
       quad.quaternion.setFromUnitVectors(
         new Vector3(0, 0, 1),
         axes[a].clone().cross(axes[b]),
       );
     }
+    // Free 3-axis translate: a small white cube at the origin, same as
+    // three's translate XYZ handle (an octahedron there; 3cpp has no
+    // octahedron geometry primitive, so a cube stands in - same size,
+    // same drag behaviour).
+    add(
+      new BoxGeometry(0.1, 0.1, 0.1),
+      "XYZ",
+      "translate",
+      null,
+      0xffffff,
+      0.25,
+    );
     // Two-axis plane quads for scale: same positions/colors as three's real
     // scaleXY/scaleYZ/scaleXZ, half the size of the translate ones.
     for (const [a, b, name] of [
@@ -193,7 +214,7 @@ export class TransformControls extends Events {
     add(new BoxGeometry(0.1, 0.1, 0.1), "XYZ", "scale", null, 0xffffff, 0.25);
     // Screen-aligned free rotate: axis is computed from the eye each drag.
     add(
-      new TorusGeometry(0.9, 0.013, 8, 64),
+      new TorusGeometry(0.75, 0.0075, 8, 64),
       "E",
       "rotate",
       null,
@@ -418,7 +439,9 @@ export class TransformControls extends Events {
       axis,
       twoAxis: Array.isArray(handle.userData.axis)
         ? handle.userData.axis
-        : null,
+        : handle.name === "XYZ" && this.mode === "translate"
+          ? true
+          : null,
       center,
       plane,
       start,
