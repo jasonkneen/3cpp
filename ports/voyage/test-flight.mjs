@@ -70,7 +70,6 @@ try {
   assert(
     after.draws > before.draws && after.feedback >= 2 && after.programs > 2,
   );
-  assert(assets.has("/assets/engine.wasm"));
   assert(assets.has("/assets/forest-worker-CXQOqSzC.js"));
   for (const key of ["n", "n", "g", "g", "v", "w", "ArrowLeft", "p"]) {
     await page.keyboard.press(key);

@@ -7,15 +7,47 @@
     },
     {
       "name": "AddEquation",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "AddOperation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "AdditiveAnimationBlendMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "AdditiveBlending",
       "status": "supported"
     },
     {
+      "name": "AgXToneMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "AlphaFormat",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "AlwaysCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "AlwaysDepth",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "AlwaysStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "AmbientLight",
@@ -23,6 +55,10 @@
     },
     {
       "name": "AnimationClip",
+      "status": "supported"
+    },
+    {
+      "name": "AnimationLoader",
       "status": "supported"
     },
     {
@@ -35,11 +71,17 @@
     },
     {
       "name": "ArrayCamera",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "the class exists, but the renderer does not yet draw its multiple viewports"
     },
     {
       "name": "ArrowHelper",
       "status": "supported"
+    },
+    {
+      "name": "AttachedBindMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "AxesHelper",
@@ -48,6 +90,16 @@
     {
       "name": "BackSide",
       "status": "supported"
+    },
+    {
+      "name": "BasicDepthPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "BasicShadowMap",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "BatchedMesh",
@@ -59,6 +111,10 @@
     },
     {
       "name": "Bone",
+      "status": "supported"
+    },
+    {
+      "name": "Box2",
       "status": "supported"
     },
     {
@@ -86,6 +142,15 @@
       "status": "supported"
     },
     {
+      "name": "ByteType",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "Cache",
+      "status": "supported"
+    },
+    {
       "name": "Camera",
       "status": "supported"
     },
@@ -104,6 +169,11 @@
     {
       "name": "CatmullRomCurve3",
       "status": "supported"
+    },
+    {
+      "name": "CineonToneMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "CircleGeometry",
@@ -130,8 +200,32 @@
       "status": "supported"
     },
     {
+      "name": "ConstantAlphaFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ConstantColorFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "Controls",
+      "status": "supported"
+    },
+    {
       "name": "CubeCamera",
       "status": "supported"
+    },
+    {
+      "name": "CubeReflectionMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "CubeRefractionMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "CubicBezierCurve",
@@ -140,6 +234,26 @@
     {
       "name": "CubicBezierCurve3",
       "status": "supported"
+    },
+    {
+      "name": "CullFaceBack",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "CullFaceFront",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "CullFaceFrontBack",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "CullFaceNone",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Curve",
@@ -151,10 +265,20 @@
     },
     {
       "name": "CustomBlending",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "CustomToneMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "CylinderGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Cylindrical",
       "status": "supported"
     },
     {
@@ -174,16 +298,37 @@
       "status": "supported"
     },
     {
+      "name": "DecrementStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "DecrementWrapStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "DefaultLoadingManager",
       "status": "supported"
     },
     {
       "name": "DepthFormat",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "DepthStencilFormat",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "DepthTexture",
       "status": "supported"
+    },
+    {
+      "name": "DetachedBindMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "DirectionalLight",
@@ -202,8 +347,33 @@
       "status": "supported"
     },
     {
-      "name": "DynamicDrawUsage",
+      "name": "DragControls",
       "status": "supported"
+    },
+    {
+      "name": "DstAlphaFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "DstColorFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "DynamicCopyUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "DynamicDrawUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "DynamicReadUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "EdgesGeometry",
@@ -218,8 +388,29 @@
       "status": "supported"
     },
     {
+      "name": "EqualCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "EqualDepth",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "EqualStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "EquirectangularReflectionMapping",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "EquirectangularRefractionMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Euler",
@@ -242,6 +433,14 @@
       "status": "supported"
     },
     {
+      "name": "FileLoader",
+      "status": "supported"
+    },
+    {
+      "name": "FirstPersonControls",
+      "status": "supported"
+    },
+    {
       "name": "Float16BufferAttribute",
       "status": "supported"
     },
@@ -251,6 +450,10 @@
     },
     {
       "name": "FloatType",
+      "status": "supported"
+    },
+    {
+      "name": "FlyControls",
       "status": "supported"
     },
     {
@@ -278,8 +481,48 @@
       "status": "supported"
     },
     {
+      "name": "GLSL1",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GLSL3",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "GLTFLoader",
       "status": "supported"
+    },
+    {
+      "name": "GreaterCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GreaterDepth",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GreaterEqualCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GreaterEqualDepth",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GreaterEqualStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GreaterStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "GridHelper",
@@ -306,8 +549,22 @@
       "status": "supported"
     },
     {
+      "name": "ImageBitmapLoader",
+      "status": "supported"
+    },
+    {
       "name": "ImageLoader",
       "status": "supported"
+    },
+    {
+      "name": "IncrementStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "IncrementWrapStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "InstancedBufferAttribute",
@@ -335,12 +592,47 @@
       "status": "supported"
     },
     {
+      "name": "IntType",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "InterleavedBuffer",
       "status": "supported"
     },
     {
       "name": "InterleavedBufferAttribute",
       "status": "supported"
+    },
+    {
+      "name": "InterpolateBezier",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "InterpolateDiscrete",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "InterpolateLinear",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "InterpolateSmooth",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "InvertStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "KeepStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "LOD",
@@ -355,15 +647,41 @@
       "status": "supported"
     },
     {
+      "name": "LessCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "LessDepth",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "LessEqualCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "LessEqualDepth",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "LessEqualStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "LessStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Line",
+      "status": "supported"
+    },
+    {
+      "name": "Line3",
       "status": "supported"
     },
     {
@@ -407,20 +725,53 @@
       "status": "supported"
     },
     {
+      "name": "LinearMipMapLinearFilter",
+      "status": "supported"
+    },
+    {
+      "name": "LinearMipMapNearestFilter",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "LinearMipmapLinearFilter",
       "status": "supported"
     },
     {
       "name": "LinearMipmapNearestFilter",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "LinearSRGBColorSpace",
       "status": "supported"
     },
     {
+      "name": "LinearToneMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "LinearTransfer",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "Loader",
+      "status": "supported"
+    },
+    {
+      "name": "LoadingManager",
+      "status": "supported"
+    },
+    {
       "name": "LoopOnce",
       "status": "supported"
+    },
+    {
+      "name": "LoopPingPong",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "LoopRepeat",
@@ -431,8 +782,17 @@
       "status": "supported"
     },
     {
+      "name": "MapControls",
+      "status": "supported"
+    },
+    {
       "name": "Material",
       "status": "supported"
+    },
+    {
+      "name": "MaterialBlending",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "MathUtils",
@@ -445,6 +805,11 @@
     {
       "name": "Matrix4",
       "status": "supported"
+    },
+    {
+      "name": "MaxEquation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Mesh",
@@ -492,36 +857,134 @@
       "status": "supported"
     },
     {
+      "name": "MinEquation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "MirroredRepeatWrapping",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "MixOperation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "MultiplyBlending",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "MultiplyOperation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "NearestFilter",
       "status": "supported"
     },
     {
+      "name": "NearestMipMapLinearFilter",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NearestMipMapNearestFilter",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "NearestMipmapLinearFilter",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "NearestMipmapNearestFilter",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NeutralToneMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NeverCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NeverDepth",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NeverStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NoBlending",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "NoColorSpace",
       "status": "supported"
     },
     {
+      "name": "NoNormalPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "NoToneMapping",
       "status": "supported"
+    },
+    {
+      "name": "NormalAnimationBlendMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "NormalBlending",
       "status": "supported"
     },
     {
+      "name": "NormalGAPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NormalRGPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NotEqualCompare",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NotEqualDepth",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "NotEqualStencilFunc",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "Object3D",
       "status": "supported"
+    },
+    {
+      "name": "ObjectSpaceNormalMap",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "OctahedronGeometry",
@@ -529,7 +992,38 @@
     },
     {
       "name": "OneFactor",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OneMinusConstantAlphaFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OneMinusConstantColorFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OneMinusDstAlphaFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OneMinusDstColorFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OneMinusSrcAlphaFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OneMinusSrcColorFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "OrbitControls",
@@ -545,11 +1039,13 @@
     },
     {
       "name": "PCFShadowMap",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "PCFSoftShadowMap",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "PMREMGenerator",
@@ -584,6 +1080,10 @@
       "status": "supported"
     },
     {
+      "name": "PointerLockControls",
+      "status": "supported"
+    },
+    {
       "name": "Points",
       "status": "supported"
     },
@@ -612,20 +1112,211 @@
       "status": "supported"
     },
     {
+      "name": "R11_EAC_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RED_GREEN_RGTC2_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RED_RGTC1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "REVISION",
       "status": "supported"
+    },
+    {
+      "name": "RG11_EAC_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBADepthPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "RGBAFormat",
       "status": "supported"
     },
     {
+      "name": "RGBAIntegerFormat",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_10x10_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_10x5_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_10x6_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_10x8_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_12x10_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_12x12_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_4x4_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_5x4_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_5x5_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_6x5_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_6x6_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_8x5_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_8x6_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ASTC_8x8_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_BPTC_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_ETC2_EAC_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_PVRTC_2BPPV1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_PVRTC_4BPPV1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_S3TC_DXT1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_S3TC_DXT3_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBA_S3TC_DXT5_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGBDepthPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "RGBFormat",
       "status": "supported"
     },
     {
+      "name": "RGBIntegerFormat",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_BPTC_SIGNED_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_BPTC_UNSIGNED_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_ETC1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_ETC2_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_PVRTC_2BPPV1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_PVRTC_4BPPV1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGB_S3TC_DXT1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGDepthPacking",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "RGFormat",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RGIntegerFormat",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Ray",
@@ -637,7 +1328,18 @@
     },
     {
       "name": "RedFormat",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "RedIntegerFormat",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ReinhardToneMapping",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "RenderPass",
@@ -652,6 +1354,16 @@
       "status": "supported"
     },
     {
+      "name": "ReplaceStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ReverseSubtractEquation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "RingGeometry",
       "status": "supported"
     },
@@ -664,6 +1376,26 @@
       "status": "supported"
     },
     {
+      "name": "SIGNED_R11_EAC_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SIGNED_RED_GREEN_RGTC2_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SIGNED_RED_RGTC1_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SIGNED_RG11_EAC_Format",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "SMAAPass",
       "status": "supported"
     },
@@ -673,7 +1405,8 @@
     },
     {
       "name": "SRGBTransfer",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Scene",
@@ -711,6 +1444,11 @@
     {
       "name": "ShapeUtils",
       "status": "supported"
+    },
+    {
+      "name": "ShortType",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Skeleton",
@@ -757,16 +1495,76 @@
       "status": "supported"
     },
     {
+      "name": "SrcAlphaFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SrcAlphaSaturateFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SrcColorFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "StaticCopyUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "StaticDrawUsage",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "StaticReadUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "StereoCamera",
       "status": "supported"
     },
     {
+      "name": "StreamCopyUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "StreamDrawUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "StreamReadUsage",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SubtractEquation",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SubtractiveBlending",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "TOUCH",
+      "status": "supported"
+    },
+    {
       "name": "TSL",
       "status": "supported"
+    },
+    {
+      "name": "TangentSpaceNormalMap",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "TetrahedronGeometry",
@@ -793,6 +1591,10 @@
       "status": "supported"
     },
     {
+      "name": "TrackballControls",
+      "status": "supported"
+    },
+    {
       "name": "TransformControls",
       "status": "supported"
     },
@@ -801,12 +1603,28 @@
       "status": "supported"
     },
     {
+      "name": "TriangleFanDrawMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "TriangleStripDrawMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "TrianglesDrawMode",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "TubeGeometry",
       "status": "supported"
     },
     {
       "name": "UVMapping",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Uint16BufferAttribute",
@@ -838,11 +1656,42 @@
     },
     {
       "name": "UnsignedInt101111Type",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "UnsignedInt248Type",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "UnsignedInt5999Type",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "UnsignedIntType",
       "status": "supported"
+    },
+    {
+      "name": "UnsignedShort4444Type",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "UnsignedShort5551Type",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "UnsignedShortType",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "VSMShadowMap",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "Vector2",
@@ -858,7 +1707,8 @@
     },
     {
       "name": "WebGLCoordinateSystem",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "WebGLCubeRenderTarget",
@@ -873,6 +1723,11 @@
       "status": "supported"
     },
     {
+      "name": "WebGPUCoordinateSystem",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
       "name": "WebGPURenderer",
       "status": "supported",
       "caveat": "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session"
@@ -880,6 +1735,31 @@
     {
       "name": "WireframeGeometry",
       "status": "supported"
+    },
+    {
+      "name": "WrapAroundEnding",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ZeroCurvatureEnding",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ZeroFactor",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ZeroSlopeEnding",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "ZeroStencilOp",
+      "status": "partial",
+      "caveat": "exported but not yet honoured by the renderer"
     },
     {
       "name": "clone",
@@ -1084,6 +1964,10 @@
     }
   ],
   "missingAddons": [
+    {
+      "path": "utils/SkeletonUtils",
+      "status": "missing"
+    },
     {
       "path": "controls/TransformControls",
       "status": "missing"

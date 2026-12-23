@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundleExports } from "./port-addons.mjs";
-import { addonMap, knownMissingAddons, caveats } from "./port-notes.mjs";
+import { addonMap, knownMissingAddons, caveats, partialClasses } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -36,8 +36,8 @@ export function build(root) {
   const missing = knownMissingAddons.map((path) => ({ path, status: "missing" }));
   const core2 = core.map((name) => ({
     name,
-    status: notHonoured.has(name) ? "partial" : "supported",
-    caveat: notHonoured.has(name) ? "exported but not yet honoured by the renderer" : caveats[name],
+    status: notHonoured.has(name) || partialClasses[name] ? "partial" : "supported",
+    caveat: notHonoured.has(name) ? "exported but not yet honoured by the renderer" : (partialClasses[name] ?? caveats[name]),
   }));
   return { generatedFrom: "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs + src/constants-unhonoured.json", core: core2, tsl, addons, missingAddons: missing };
 }

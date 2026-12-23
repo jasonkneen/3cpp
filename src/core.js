@@ -1566,54 +1566,6 @@ export class Fog {
     this.far = far;
   }
 }
-export class ImageLoader {
-  constructor(manager = DefaultLoadingManager) {
-    this.manager = manager;
-  }
-  load(url, onLoad, onProgress, onError) {
-    if (typeof Image === "undefined")
-      throw Error("Native image loading unavailable");
-    const img = new Image();
-    url = this.manager.resolveURL(url);
-    this.manager.itemStart(url);
-    img.onload = () => {
-      try {
-        onLoad?.(img);
-      } finally {
-        this.manager.itemEnd(url);
-      }
-    };
-    img.onerror = (e) => {
-      try {
-        this.manager.itemError(url);
-        onError?.(e);
-      } finally {
-        this.manager.itemEnd(url);
-      }
-    };
-    img.src = url;
-    return img;
-  }
-  loadAsync(url) {
-    return new Promise((ok, fail) => this.load(url, ok, null, fail));
-  }
-}
-export class TextureLoader extends ImageLoader {
-  load(url, onLoad, onProgress, onError) {
-    const t = new Texture();
-    super.load(
-      url,
-      (img) => {
-        t.image = img;
-        t.needsUpdate = true;
-        onLoad?.(t);
-      },
-      onProgress,
-      onError,
-    );
-    return t;
-  }
-}
 export const REVISION = "3cpp-0.1",
   MirroredRepeatWrapping = 1002,
   NearestFilter = 1003,
@@ -1705,28 +1657,3 @@ export class FogExp2 {
     return new FogExp2(this.color, this.density);
   }
 }
-class LoadingManager {
-  loaded = 0;
-  total = 0;
-  itemStart(url) {
-    if (this.total === this.loaded)
-      this.onStart?.(url, this.loaded, this.total + 1);
-    this.total++;
-  }
-  itemEnd(url) {
-    this.loaded++;
-    this.onProgress?.(url, this.loaded, this.total);
-    if (this.loaded === this.total) this.onLoad?.();
-  }
-  itemError(url) {
-    this.onError?.(url);
-  }
-  setURLModifier(fn) {
-    this.modifier = fn;
-    return this;
-  }
-  resolveURL(url) {
-    return this.modifier?.(url) ?? url;
-  }
-}
-export const DefaultLoadingManager = new LoadingManager();

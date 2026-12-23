@@ -190,7 +190,6 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
   attrs.antialias = aa;
   attrs.alpha = alpha;
   attrs.preserveDrawingBuffer = preserve;
-  attrs.premultipliedAlpha = false;
   int id = emscripten_webgl_create_context(selector, &attrs);
   if (id <= 0)
     return 0;

@@ -24,6 +24,14 @@ namespace nodes3d {
 #define NODES3D_HEAP
 inline void *heapAlloc(size_t n) { return ::operator new(n); }
 inline void heapFree(void *p) { ::operator delete(p); }
+// What nodeAddress() below subtracts to turn a chunk's real pointer into
+// the byte offset JS's own view of this same memory needs. Emscripten's
+// pointers already are such offsets (base 0, the default here); a target
+// whose heapAlloc hands out real addresses into a shared arena -- the
+// Mac's shared::memory(), and anything else built on cpp/arena.hpp -- must
+// override this to that arena's own base, the same one heapFree already
+// subtracts before calling shared::release().
+inline void *heapBase() { return nullptr; }
 #endif
 
 constexpr unsigned chunkRecords = 4096;
@@ -197,10 +205,12 @@ API unsigned nodeAlloc() { return alloc(); }
 API void nodeFree(unsigned id) { free(id); }
 API void nodeAttach(unsigned parent, unsigned id) { attach(parent, id); }
 API void nodeDetach(unsigned id) { detach(id); }
-// The byte address of node `id`, for JS to build a view from. Pointers in
-// this engine already double as such offsets (see NODES3D_HEAP above).
+// The byte offset of node `id` into whatever buffer JS's own view of this
+// memory is based at -- heapBase() above (see NODES3D_HEAP) is that base,
+// zero by default since Emscripten's pointers already are such offsets.
 API uintptr_t nodeAddress(unsigned id) {
-  return reinterpret_cast<uintptr_t>(&pool.at(id));
+  return reinterpret_cast<uintptr_t>(&pool.at(id)) -
+         reinterpret_cast<uintptr_t>(heapBase());
 }
 API void nodePlace(unsigned id) { place(id); }
 // Just position/quaternion/scale -> matrix, for Object3D.updateMatrix()'s
