@@ -1,5 +1,8 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 import { NAMES } from "./color-names.js";
+// Three's own hex lookup table for generateUUID, below.
+const hex = Array.from({ length: 256 }, (_, i) => (i < 16 ? "0" : "") + i.toString(16));
+let seed = 1234567;
 export const MathUtils = {
   euclideanModulo: (n, m) => ((n % m) + m) % m,
   smootherstep(x, a, b) {
@@ -14,12 +17,49 @@ export const MathUtils = {
   clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
   degToRad: (x) => (x * Math.PI) / 180,
   radToDeg: (x) => (x * 180) / Math.PI,
-  // The native apps have no crypto object, so this makes do without one.
-  generateUUID: () =>
-    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const n = Math.floor(Math.random() * 16);
-      return (c === "x" ? n : (n & 3) | 8).toString(16);
-    }),
+  randInt: (low, high) => low + Math.floor(Math.random() * (high - low + 1)),
+  randFloat: (low, high) => low + Math.random() * (high - low),
+  randFloatSpread: (range) => range * (0.5 - Math.random()),
+  // Mulberry32, matching three.js bit for bit.
+  seededRandom(s) {
+    if (s !== undefined) seed = s;
+    let t = (seed += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  },
+  // The native apps have no crypto object, so this makes do without one --
+  // but still calling Math.random() exactly four times per id, like three's
+  // own generateUUID, so a scene seeded with Math.random() places objects
+  // the same way on both.
+  generateUUID: () => {
+    const d0 = (Math.random() * 0xffffffff) | 0,
+      d1 = (Math.random() * 0xffffffff) | 0,
+      d2 = (Math.random() * 0xffffffff) | 0,
+      d3 = (Math.random() * 0xffffffff) | 0;
+    return (
+      hex[d0 & 0xff] +
+      hex[(d0 >> 8) & 0xff] +
+      hex[(d0 >> 16) & 0xff] +
+      hex[(d0 >> 24) & 0xff] +
+      "-" +
+      hex[d1 & 0xff] +
+      hex[(d1 >> 8) & 0xff] +
+      "-" +
+      hex[((d1 >> 16) & 0x0f) | 0x40] +
+      hex[(d1 >> 24) & 0xff] +
+      "-" +
+      hex[(d2 & 0x3f) | 0x80] +
+      hex[(d2 >> 8) & 0xff] +
+      "-" +
+      hex[(d2 >> 16) & 0xff] +
+      hex[(d2 >> 24) & 0xff] +
+      hex[d3 & 0xff] +
+      hex[(d3 >> 8) & 0xff] +
+      hex[(d3 >> 16) & 0xff] +
+      hex[(d3 >> 24) & 0xff]
+    ).toLowerCase();
+  },
 };
 export class Vector2 {
   isVector2 = true;
