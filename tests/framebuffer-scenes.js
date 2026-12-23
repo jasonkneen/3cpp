@@ -345,3 +345,21 @@ export async function oneCall(T, backend) {
   r.dispose();
   return calls;
 }
+// FXAA on a flat field finds no edge to smooth, so it must be a no-op: a
+// cheap, solid-color sanity check for the engine's own FXAA kind that
+// doesn't need pixel-level knowledge of the algorithm itself to verify.
+export async function fxaa(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
+  r.setSize(8, 8);
+  const { pixel } = reader(r);
+  r.setClearColor(0x804020);
+  const composer = new T.EffectComposer(r);
+  composer.addPass(new T.RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  composer.addPass(new T.FXAAPass());
+  composer.addPass(new T.OutputPass());
+  composer.render();
+  const out = await pixel(4, 4);
+  r.dispose();
+  return out;
+}

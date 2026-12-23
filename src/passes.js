@@ -316,6 +316,7 @@ function recordFor(pass, renderToScreen, renderer, width, height) {
       floats: [pass.strength, pass.radius, pass.threshold, 0],
     };
   }
+  if (pass.isFXAAPass) return { ...base, kind: 4 /* FXAA */ };
   return { ...base, kind: 0 /* Custom */ };
 }
 

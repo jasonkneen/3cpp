@@ -25,6 +25,21 @@ export const FXAAShader = {
   vertexShader: fxVertex,
   fragmentShader: fxFragment,
 };
+// Matches three/addons' own FXAAPass: a plain ShaderPass with FXAAShader,
+// overriding setSize to keep its resolution uniform current. isFXAAPass (a
+// flag, not instanceof: effects.js already imports from passes.js, so
+// passes.js's own recordFor can't import this class back without a cycle)
+// lets passes.js's EffectComposer recognize it and hand it to the engine's
+// own FXAA kind.
+export class FXAAPass extends ShaderPass {
+  isFXAAPass = true;
+  constructor() {
+    super(FXAAShader);
+  }
+  setSize(width, height) {
+    this.uniforms.resolution.value.set(1 / width, 1 / height);
+  }
+}
 function lookup(uri, nearest) {
   const image = new Image();
   const tex = new Texture();
