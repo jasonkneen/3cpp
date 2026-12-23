@@ -1,7 +1,29 @@
 // Builds small GLB files in memory.
 import assert from "node:assert/strict";
 import draco from "draco3dgltf";
+import { deflateSync, crc32 } from "node:zlib";
 const float = { componentType: 5126 };
+// A minimal RGBA8 PNG, for a texture fixture that needs real image bytes.
+export function png(width, height, rgba) {
+  const chunk = (name, data) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length);
+    out.write(name, 4);
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const header = Buffer.from([0, 0, 0, width, 0, 0, 0, height, 8, 6, 0, 0, 0]);
+  const rows = Array.from({ length: height }, (_, y) =>
+    Buffer.from([0, ...rgba.slice(4 * width * y, 4 * width * (y + 1))]),
+  );
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 export function glb(json, views, editText) {
   let length = 0;
   const bufferViews = views.map(({ data, byteStride }) => {

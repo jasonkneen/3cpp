@@ -2,12 +2,12 @@
 // against hand-computed values.
 import "./engine.mjs";
 import assert from "node:assert/strict";
-import { dracoModel, glb } from "./glb.mjs";
+import { dracoModel, glb, png } from "./glb.mjs";
 import { GLTFLoader } from "../src/gltf.js";
 import { DRACOLoader } from "../src/draco.js";
 import { AnimationMixer } from "../src/animation.js";
 import { clone } from "../src/skeleton.js";
-import { Vector3, Matrix4 } from "../src/core.js";
+import { Vector3, Matrix4, NoColorSpace, SRGBColorSpace } from "../src/core.js";
 import { wasm } from "../src/native.js";
 
 function near(got, want, label) {
@@ -75,6 +75,72 @@ const float = { componentType: 5126 };
     [5, 8, 7],
     "matrix node",
   );
+}
+
+// Every PBR texture slot a material can carry, not just baseColor: a
+// DamagedHelmet-style material with no map at all would fall back to flat
+// metalness/roughness factors and render as a featureless blob under an
+// environment, which is what motivated wiring these up in the first place.
+{
+  const image = (rgba) => ({ data: png(1, 1, rgba), mimeType: "image/png" });
+  const images = [
+      image([10, 20, 30, 255]), // base colour
+      image([0, 128, 200, 255]), // metallic-roughness (g=rough, b=metal)
+      image([128, 128, 255, 255]), // normal (flat, tangent-space up)
+      image([255, 255, 255, 255]), // occlusion
+      image([255, 80, 0, 255]), // emissive
+    ],
+    textures = images.map((_, source) => ({ source }));
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    faces = [0, 1, 2];
+  const { scene } = await loader.parseAsync(
+    glb(
+      {
+        images: images.map((_, i) => ({ bufferView: i, mimeType: "image/png" })),
+        textures,
+        materials: [
+          {
+            pbrMetallicRoughness: {
+              baseColorTexture: { index: 0 },
+              metallicRoughnessTexture: { index: 1 },
+            },
+            normalTexture: { index: 2, scale: 2 },
+            occlusionTexture: { index: 3, strength: 0.5 },
+            emissiveTexture: { index: 4 },
+            emissiveFactor: [1, 1, 1],
+          },
+        ],
+        accessors: [
+          { bufferView: 5, type: "VEC3", count: 3, ...float },
+          { bufferView: 6, type: "SCALAR", count: 3, componentType: 5123 },
+        ],
+        meshes: [
+          {
+            primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }],
+          },
+        ],
+        nodes: [{ mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+      },
+      [
+        ...images,
+        { data: new Float32Array(points) },
+        { data: new Uint16Array(faces) },
+      ],
+    ),
+  );
+  const { material } = scene.children[0];
+  assert.equal(material.map.colorSpace, SRGBColorSpace, "baseColor is sRGB");
+  assert.equal(material.emissiveMap.colorSpace, SRGBColorSpace, "emissive is sRGB");
+  for (const key of ["roughnessMap", "metalnessMap", "normalMap", "aoMap"])
+    assert.equal(material[key].colorSpace, NoColorSpace, key + " is linear");
+  assert.equal(
+    material.roughnessMap,
+    material.metalnessMap,
+    "metallicRoughness aliases one texture into both slots",
+  );
+  assert.deepEqual(material.normalScale.toArray(), [2, 2], "normalTexture.scale");
+  assert.equal(material.aoMapIntensity, 0.5, "occlusionTexture.strength");
 }
 
 // A two-joint skin with inverse bind matrices, a LINEAR turn and a STEP hop.

@@ -13,5 +13,8 @@ globalThis.fetch = async (url, ...rest) =>
 // that exercise the browser's lazy fetch call setDecoderPath, resolved
 // against this stand-in for the page's own location.
 globalThis.document ??= { baseURI: new URL("../dist/", import.meta.url).href };
+// A real browser decodes image bytes itself; tests that only check how a
+// decoded texture gets wired into a material don't need real pixels back.
+globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
 export const { wasm } = await import("../src/native.js");
 export { engine } from "../src/engine.js";

@@ -12,7 +12,9 @@ import {
   Texture,
   DoubleSide,
   SRGBColorSpace,
+  NoColorSpace,
   Color,
+  Vector2,
   Matrix4,
 } from "./core.js";
 import { Bone, SkinnedMesh, Skeleton } from "./skeleton.js";
@@ -294,7 +296,10 @@ export class GLTFLoader extends Loader {
       parser.fileLoader = new FileLoader(this.manager).setPath(path);
       const plugins = Array.from(this.plugins, (fn) => fn(parser));
       const maps = new Map();
-      async function texture(index) {
+      // metallicRoughness, normal and occlusion carry numeric data, not
+      // colour, so unlike baseColor/diffuse/emissive they must stay linear:
+      // sRGB-decoding them would apply an unwanted gamma curve to raw values.
+      async function texture(index, colorSpace = SRGBColorSpace) {
         const src = json.textures[index],
           image =
             json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
@@ -304,16 +309,20 @@ export class GLTFLoader extends Loader {
         );
         const t = new Texture(bitmap);
         t.flipY = false;
-        t.colorSpace = SRGBColorSpace;
+        t.colorSpace = colorSpace;
         t.needsUpdate = true;
         return t;
+      }
+      function mapOf(index, colorSpace) {
+        if (index == null) return undefined;
+        const key = index + ":" + colorSpace;
+        if (!maps.has(key)) maps.set(key, texture(index, colorSpace));
+        return maps.get(key);
       }
       const materials = await Promise.all(
         (json.materials ?? []).map(async (m, i) => {
           const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
           const specIndex = sg?.specularGlossinessTexture?.index;
-          if (specIndex != null && !maps.has(specIndex))
-            maps.set(specIndex, texture(specIndex));
           const p = sg
               ? {
                   baseColorFactor: sg.diffuseFactor,
@@ -323,9 +332,11 @@ export class GLTFLoader extends Loader {
                 }
               : (m.pbrMetallicRoughness ?? {}),
             rgba = p.baseColorFactor ?? [1, 1, 1, 1],
-            index = p.baseColorTexture?.index;
-          if (index != null && !maps.has(index))
-            maps.set(index, texture(index));
+            index = p.baseColorTexture?.index,
+            metallicRoughnessIndex = p.metallicRoughnessTexture?.index,
+            normalDef = m.normalTexture,
+            occlusionDef = m.occlusionTexture,
+            emissiveIndex = m.emissiveTexture?.index;
           const M = m.extensions?.KHR_materials_unlit
             ? MeshBasicMaterial
             : MeshStandardMaterial;
@@ -333,10 +344,10 @@ export class GLTFLoader extends Loader {
             name: m.name ?? "",
             color: new Color(...rgba),
             emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
-            map: await maps.get(index),
+            map: await mapOf(index, SRGBColorSpace),
             ...(sg
               ? {
-                  specularGlossinessMap: await maps.get(specIndex),
+                  specularGlossinessMap: await mapOf(specIndex, SRGBColorSpace),
                   specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
                   isSpecularGlossiness: true,
                 }
@@ -348,6 +359,20 @@ export class GLTFLoader extends Loader {
             transparent: m.alphaMode === "BLEND",
             alphaTest: m.alphaMode === "MASK" ? (m.alphaCutoff ?? 0.5) : 0,
             side: m.doubleSided ? DoubleSide : 0,
+            ...(M === MeshStandardMaterial
+              ? {
+                  roughnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
+                  metalnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
+                  normalMap: await mapOf(normalDef?.index, NoColorSpace),
+                  normalScale: new Vector2(
+                    normalDef?.scale ?? 1,
+                    normalDef?.scale ?? 1,
+                  ),
+                  aoMap: await mapOf(occlusionDef?.index, NoColorSpace),
+                  aoMapIntensity: occlusionDef?.strength ?? 1,
+                  emissiveMap: await mapOf(emissiveIndex, SRGBColorSpace),
+                }
+              : {}),
           });
           associations.set(mat, { materials: i });
           return mat;
