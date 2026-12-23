@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 
-echo === parity.bat starting === > "%~dp0result.txt"
+echo === parity.bat starting (build @@BUILD_COMMIT@@) === > "%~dp0result.txt"
 
 if not exist "%~dp0libEGL.dll" (
   echo libEGL.dll is missing next to parity.bat -- run this from inside the >> "%~dp0result.txt"

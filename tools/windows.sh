@@ -198,7 +198,12 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
       cp "$LICENSE_DIR/$name" "$DIST/$name"
     done
     cp "$ROOT/tools/windows-README.txt" "$DIST/README.txt"
-    cp "$ROOT/tools/windows-parity.bat" "$DIST/parity.bat"
+    # @@BUILD_COMMIT@@ matches BUILD_COMMIT above: same hash, so parity.bat's
+    # own first line names the build even if 3cpp.exe never gets to print
+    # its own. sed -i needs a real backup suffix on macOS's BSD sed; GNU
+    # sed on the Spark accepts the same form.
+    sed "s/@@BUILD_COMMIT@@/$COMMIT/" "$ROOT/tools/windows-parity.bat" \
+      > "$DIST/parity.bat"
   else
     echo "note: no ANGLE build exists for $ARCH in MSYS2; $ARCH stays compile-only for GLES3" >&2
   fi
