@@ -339,8 +339,7 @@
     },
     {
       "name": "DragControls",
-      "status": "supported",
-      "caveat": "partly checked: not yet driven with real pointer events against three's own class"
+      "status": "supported"
     },
     {
       "name": "DstAlphaFactor",
@@ -427,7 +426,7 @@
     {
       "name": "FirstPersonControls",
       "status": "supported",
-      "caveat": "partly checked: not yet driven with real pointer/keyboard events against three's own class"
+      "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Float16BufferAttribute",
@@ -444,7 +443,7 @@
     {
       "name": "FlyControls",
       "status": "supported",
-      "caveat": "partly checked: not yet driven with real pointer/keyboard events against three's own class"
+      "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Fog",
@@ -762,7 +761,7 @@
     {
       "name": "MapControls",
       "status": "supported",
-      "caveat": "partly checked: not yet driven with real pointer events against three's own class"
+      "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Material",
@@ -1061,7 +1060,7 @@
     {
       "name": "PointerLockControls",
       "status": "supported",
-      "caveat": "partly checked: not yet driven with real pointer/keyboard events against three's own class"
+      "caveat": "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Points",
@@ -1573,7 +1572,7 @@
     {
       "name": "TrackballControls",
       "status": "supported",
-      "caveat": "partly checked: not yet driven with real pointer events against three's own class"
+      "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class"
     },
     {
       "name": "TransformControls",

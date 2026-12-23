@@ -72,17 +72,18 @@ export const caveats = {
     "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session",
   morphTargets: "morph targets are not implemented; geometries with morph attributes render without them",
   XR: "WebXR sessions are not implemented",
-  // Only OrbitControls (tests/controls.mjs) is driven with real pointer
-  // events against the exact numbers three's own class would produce.
-  // These five are implemented and smoke-tested (construct, call methods,
-  // dispose) but not yet checked against three with real input: partly
-  // checked, not fully verified.
-  DragControls: "partly checked: not yet driven with real pointer events against three's own class",
-  FirstPersonControls: "partly checked: not yet driven with real pointer/keyboard events against three's own class",
-  FlyControls: "partly checked: not yet driven with real pointer/keyboard events against three's own class",
-  MapControls: "partly checked: not yet driven with real pointer events against three's own class",
-  PointerLockControls: "partly checked: not yet driven with real pointer/keyboard events against three's own class",
-  TrackballControls: "partly checked: not yet driven with real pointer events against three's own class",
+  // Only OrbitControls (tests/controls.mjs) and DragControls
+  // (tests/controls2.mjs, exact: an orthographic camera makes the dragged
+  // position unambiguous) are checked against the precise numbers three's
+  // own class would produce. These four are now driven with real pointer/
+  // keyboard events too (tests/controls2.mjs), but only checked for
+  // correct direction and magnitude, not diffed against three's own class
+  // line for line: partly checked, not fully verified.
+  FirstPersonControls: "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  FlyControls: "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  MapControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  PointerLockControls: "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  TrackballControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
