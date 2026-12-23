@@ -496,7 +496,7 @@ inline unsigned nextBloomColor = owned + 0x01400000, nextBloomFrame = owned + 0x
 inline BloomTarget makeBloomTarget(unsigned w, unsigned h) {
   BloomTarget t{++nextBloomColor, ++nextBloomFrame};
   if (!attachment(t.color, int(w), int(h), 1 /* rgba16float */, false, 0) ||
-      !makeTarget(t.frame, t.color, 0, int(w), int(h), false, false))
+      !makeTarget(t.frame, t.color, 0, int(w), int(h), false, false, 0))
     throw std::runtime_error("3cpp bloom target allocation failed");
   return t;
 }
@@ -693,8 +693,7 @@ inline const char *const smaaWeightsFragment = R"(#version 300 es
 precision highp float;
 #define SMAA_MAX_SEARCH_STEPS 8
 #define SMAA_AREATEX_MAX_DISTANCE 16
-#define SMAA_AREATEX_PIXEL_SIZE (1.0/vec2(160.0,560.0))
-#define SMAA_AREATEX_SUBTEX_SIZE (1.0/7.0)
+#define SMAA_AREATEX_PIXEL_SIZE (1.0/vec2(160.0,80.0))
 #define SMAASampleLevelZeroOffset(tex,coord,offset) texture(tex,coord+float(offset)*resolution,0.0)
 uniform sampler2D tDiffuse;
 uniform sampler2D tArea;
@@ -763,7 +762,6 @@ return texcoord.y;
 vec2 SMAAArea(sampler2D areaTex,vec2 dist,float e1,float e2,float offset){
 vec2 texcoord=float(SMAA_AREATEX_MAX_DISTANCE)*round(4.*vec2(e1,e2))+dist;
 texcoord=SMAA_AREATEX_PIXEL_SIZE*texcoord+(0.5*SMAA_AREATEX_PIXEL_SIZE);
-texcoord.y+=SMAA_AREATEX_SUBTEX_SIZE*offset;
 return texture(areaTex,texcoord,0.0).rg;
 }
 vec4 SMAABlendingWeightCalculationPS(vec2 texcoord,vec2 pixcoord,vec4 offset[3],sampler2D edgesTex,sampler2D areaTex,sampler2D searchTex,ivec4 subsampleIndices){
