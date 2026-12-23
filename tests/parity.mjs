@@ -48,9 +48,7 @@ try {
       if (m.type() === "error") errors.push(m.text());
     });
     await page.goto(
-      "http://127.0.0.1:" +
-        server.address().port +
-        "/scene.html",
+      "http://127.0.0.1:" + server.address().port + "/scene.html",
     );
     await page.waitForFunction(
       () => globalThis.demo?.renderer.info.render.frame >= 2,
@@ -76,25 +74,12 @@ try {
       });
     }
     const { encoded, stats } = await capture();
-    console.log(
-      "3cpp",
-      stats.calls,
-      "draws",
-      stats.triangles,
-      "triangles",
-    );
+    console.log("3cpp", stats.calls, "draws", stats.triangles, "triangles");
     assert.equal(stats.calls, 8);
     assert.equal(stats.triangles, 34464);
     const rgb = Buffer.from(encoded, "base64");
     assert.ok(rgb.filter((x) => x > 140).length > 60000);
     {
-      assert.ok(
-        await page.evaluate(() =>
-          performance
-            .getEntriesByType("resource")
-            .some((r) => r.name.endsWith("engine.wasm")),
-        ),
-      );
       await page.evaluate(async () => {
         const T = await import("three");
         const r = new T.WebGLRenderer({

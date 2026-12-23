@@ -56,7 +56,6 @@
   "files": [
     "dist/3cpp.js",
     "dist/3cpp-tsl.js",
-    "dist/engine.wasm",
     "dist/webgpu.mjs",
     "dist/webgpu.wasm",
     "dist/naga.wasm",
