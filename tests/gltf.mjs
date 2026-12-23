@@ -2,12 +2,23 @@
 // against hand-computed values.
 import "./engine.mjs";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { dracoModel, glb, png } from "./glb.mjs";
 import { GLTFLoader } from "../src/gltf.js";
 import { DRACOLoader } from "../src/draco.js";
 import { AnimationMixer } from "../src/animation.js";
 import { clone } from "../src/skeleton.js";
-import { Vector3, Matrix4, NoColorSpace, SRGBColorSpace } from "../src/core.js";
+import {
+  Vector3,
+  Matrix4,
+  NoColorSpace,
+  SRGBColorSpace,
+  ClampToEdgeWrapping,
+  NearestFilter,
+} from "../src/core.js";
 import { wasm } from "../src/native.js";
 
 function near(got, want, label) {
@@ -141,6 +152,109 @@ const float = { componentType: 5126 };
   );
   assert.deepEqual(material.normalScale.toArray(), [2, 2], "normalTexture.scale");
   assert.equal(material.aoMapIntensity, 0.5, "occlusionTexture.strength");
+}
+
+// A plain (non-GLB) .gltf: JSON only, with its geometry in an external .bin
+// file and its texture in an external .png, each resolved relative to the
+// file's own path -- the two things a "normal glTF" needs that a single
+// embedded .glb never exercises. The texture's sampler also picks nearest
+// filtering and clamp-to-edge wrapping, translated from glTF's raw GL enums
+// to this engine's own Texture constants.
+{
+  const dir = mkdtempSync(join(tmpdir(), "gltf-external-"));
+  try {
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      indices = new Uint16Array([0, 1, 2]),
+      posBytes = Buffer.from(
+        positions.buffer,
+        positions.byteOffset,
+        positions.byteLength,
+      ),
+      idxBytes = Buffer.from(indices.buffer, indices.byteOffset, indices.byteLength);
+    writeFileSync(join(dir, "model.bin"), Buffer.concat([posBytes, idxBytes]));
+    writeFileSync(join(dir, "texture.png"), png(1, 1, [200, 100, 50, 255]));
+    const json = {
+      asset: { version: "2.0" },
+      buffers: [
+        { uri: "model.bin", byteLength: posBytes.length + idxBytes.length },
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: posBytes.length },
+        { buffer: 0, byteOffset: posBytes.length, byteLength: idxBytes.length },
+      ],
+      accessors: [
+        { bufferView: 0, type: "VEC3", count: 3, ...float },
+        { bufferView: 1, type: "SCALAR", count: 3, componentType: 5123 },
+      ],
+      images: [{ uri: "texture.png" }],
+      samplers: [{ wrapS: 33071, wrapT: 33071, magFilter: 9728, minFilter: 9728 }],
+      textures: [{ source: 0, sampler: 0 }],
+      materials: [
+        { pbrMetallicRoughness: { baseColorTexture: { index: 0 } } },
+      ],
+      meshes: [
+        { primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] },
+      ],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    };
+    const data = new TextEncoder().encode(JSON.stringify(json)).buffer;
+    const { scene } = await loader.parseAsync(
+      data,
+      pathToFileURL(dir + "/").href,
+    );
+    const mesh = scene.children[0];
+    near(
+      mesh.geometry.attributes.position.array,
+      positions,
+      "external .bin geometry",
+    );
+    assert.equal(
+      [...mesh.geometry.index.array].join(","),
+      "0,1,2",
+      "external .bin indices",
+    );
+    assert.ok(mesh.material.map, "external .png texture loaded");
+    assert.equal(mesh.material.map.wrapS, ClampToEdgeWrapping, "sampler wrapS");
+    assert.equal(mesh.material.map.wrapT, ClampToEdgeWrapping, "sampler wrapT");
+    assert.equal(mesh.material.map.magFilter, NearestFilter, "sampler magFilter");
+    assert.equal(mesh.material.map.minFilter, NearestFilter, "sampler minFilter");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// A plain .gltf with its buffer as a data: URI instead of an external file --
+// the other half of "normal (non-GLB) glTF" support.
+{
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    posBytes = Buffer.from(
+      positions.buffer,
+      positions.byteOffset,
+      positions.byteLength,
+    ),
+    base64 = posBytes.toString("base64");
+  const json = {
+    asset: { version: "2.0" },
+    buffers: [
+      {
+        uri: "data:application/octet-stream;base64," + base64,
+        byteLength: posBytes.length,
+      },
+    ],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posBytes.length }],
+    accessors: [{ bufferView: 0, type: "VEC3", count: 3, ...float }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+  };
+  const data = new TextEncoder().encode(JSON.stringify(json)).buffer;
+  const { scene } = await loader.parseAsync(data);
+  near(
+    scene.children[0].geometry.attributes.position.array,
+    positions,
+    "data: URI buffer",
+  );
 }
 
 // A two-joint skin with inverse bind matrices, a LINEAR turn and a STEP hop.
