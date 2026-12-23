@@ -160,18 +160,18 @@ import { ${Object.keys(names).join(", ")} } from "./tests/framebuffer-scenes.js"
     // level at the one HDR edge pixel where that matters. Measured (per
     // compareChains's own max-over-every-channel metric, bigger than the
     // +16/+17 a single-channel debug grid showed), and in every case
-    // confirmed deterministic across 8 repeat runs, not noise: real
-    // WebGL, real WebGPU and Metal all read exactly 41, with and without
-    // the edges-target clear below (the clear is still correct - it
-    // matches what a plain ShaderPass's own autoClear does on the JS
-    // side - isolated testing just showed it isn't what this diff comes
-    // from). The Spark's own software rasterizers split by backend
-    // instead of all matching each other: its software WebGL reads a
-    // steady 0 (coincidentally sampling the same base level the engine
-    // does on purpose, unlike real GPUs which do pick a mip and so need
-    // the tolerance), its software WebGPU a steady 47 - higher than real
-    // hardware, not lower, so 41 alone isn't a safe bound. Flagged the
-    // root cause to textures.
+    // confirmed deterministic across 8 repeat runs, not noise, but NOT
+    // the same on every GPU: Apple hardware (WebGL, WebGPU and Metal
+    // alike) reads a steady 41, with or without the edges-target clear
+    // below (the clear is still correct - it matches what a plain
+    // ShaderPass's own autoClear does on the JS side - isolated testing
+    // just showed it isn't what this diff comes from). The Spark's real
+    // NVIDIA hardware WebGL (confirmed via UNMASKED_RENDERER_WEBGL, not
+    // software) reads a steady 0 instead, and its WebGPU (believed
+    // software there) a steady 47. Two real GPUs disagreeing with each
+    // other on the same shader and texture setup isn't explained yet;
+    // 48 covers every value actually measured, not a theory of why they
+    // differ. Flagged the mip-filtering root cause itself to textures.
     assert.ok(
       ab.smaaDiff <= 48,
       label + " SMAA+Output engine vs JS pixel diff: " + ab.smaaDiff,
