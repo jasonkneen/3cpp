@@ -10,6 +10,7 @@ import { Vector2, Vector3, Matrix3, Matrix4, Quaternion, Color, Plane, MathUtils
 import { Euler } from "./core.js";
 import { Box3, Sphere, Ray, Triangle, Vector4, Spherical } from "./spatial.js";
 import { NAMES as COLOR_NAMES } from "./color-names.js";
+import { ColorManagement } from "./constants.js";
 
 const clamp = MathUtils.clamp;
 
@@ -479,8 +480,13 @@ Object.assign(Color.prototype, {
   // silently shadow the correct implementation.
   copySRGBToLinear(color) { return this.setRGB(...color.toArray().map(linFn)); },
   copyLinearToSRGB(color) { return this.setRGB(...color.toArray().map(gammaFn)); },
-  getHSL(target) {
-    const [r, g, b] = this.toArray();
+  // target/colorSpace defaults and conversion direction match three's real
+  // Color.getHSL/getRGB/getStyle: convert a copy from the working color
+  // space to the requested one, read that copy, leave `this` untouched.
+  getHSL(target, colorSpace = ColorManagement.workingColorSpace) {
+    const c = new Color(this);
+    ColorManagement.convert(c, ColorManagement.workingColorSpace, colorSpace);
+    const [r, g, b] = c.toArray();
     const max = Math.max(r, g, b), min = Math.min(r, g, b);
     let hue = 0, saturation = 0;
     const lightness = (min + max) / 2;
@@ -494,13 +500,20 @@ Object.assign(Color.prototype, {
     }
     return Object.assign(target, { h: hue, s: saturation, l: lightness });
   },
-  getRGB(target) {
-    target.r = this.r; target.g = this.g; target.b = this.b;
+  getRGB(target, colorSpace = ColorManagement.workingColorSpace) {
+    const c = new Color(this);
+    ColorManagement.convert(c, ColorManagement.workingColorSpace, colorSpace);
+    target.r = c.r; target.g = c.g; target.b = c.b;
     return target;
   },
-  getStyle() {
-    const [r, g, b] = this.toArray().map((x) => Math.round(clamp(gammaFn(x), 0, 1) * 255));
-    return `rgb(${r},${g},${b})`;
+  getStyle(colorSpace = "srgb") {
+    const c = new Color(this);
+    ColorManagement.convert(c, ColorManagement.workingColorSpace, colorSpace);
+    if (colorSpace !== "srgb") {
+      // CSS Color Module Level 4 (https://www.w3.org/TR/css-color-4/).
+      return `color(${colorSpace} ${c.r.toFixed(3)} ${c.g.toFixed(3)} ${c.b.toFixed(3)})`;
+    }
+    return `rgb(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)})`;
   },
   offsetHSL(h, s, l) {
     const hsl = this.getHSL({});
@@ -512,6 +525,11 @@ Object.assign(Color.prototype, {
   addScalar(s) { return this.setRGB(this.r + s, this.g + s, this.b + s); },
   lerpHSL(c, t) {
     const a = this.getHSL({}), b = c.getHSL({});
+    // grays have no hue, so use the hue of the other color (matches three's
+    // Color.lerpHSL - without this, lerping to/from black or white spins
+    // the hue through whatever h happens to default to).
+    if (a.s === 0) a.h = b.h;
+    if (b.s === 0) b.h = a.h;
     return this.setHSL(
       a.h + (b.h - a.h) * t,
       a.s + (b.s - a.s) * t,
