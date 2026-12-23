@@ -1,5 +1,6 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 import { NAMES } from "./color-names.js";
+import { ColorManagement } from "./constants.js";
 export const MathUtils = {
   euclideanModulo: (n, m) => ((n % m) + m) % m,
   smootherstep(x, a, b) {
@@ -642,6 +643,14 @@ export class Matrix4 {
 const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const gamma = (x) =>
   x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+// Implicit sRGB<->linear conversions (parsing a hex/CSS colour, printing one
+// back out) go through ColorManagement.enabled, matching three: with it set
+// false (THREE.ColorManagement.enabled = false, as an old/legacy-mode
+// project does), hex and CSS colours are taken and printed as given, with no
+// conversion. The explicit convertSRGBToLinear()/convertLinearToSRGB() calls
+// below are unconditional either way - three's own real versions are too.
+const toWorking = (x) => (ColorManagement.enabled ? lin(x) : x);
+const fromWorking = (x) => (ColorManagement.enabled ? gamma(x) : x);
 export class Color {
   sub(c) {
     return this.setRGB(
@@ -693,7 +702,7 @@ export class Color {
     if (g !== undefined) return this.setRGB(r, g, b);
     if (r?.isColor) return this.copy(r);
     if (typeof r === "string") return this.setStyle(r);
-    return this.setRGB(...[16, 8, 0].map((s) => lin(((r >> s) & 255) / 255)));
+    return this.setRGB(...[16, 8, 0].map((s) => toWorking(((r >> s) & 255) / 255)));
   }
   // CSS-style strings: #rgb, #rrggbb, rgb()/rgba(), hsl()/hsla() (ints,
   // percentages and extra spaces all accepted), and NAMES keywords. Matches
@@ -714,7 +723,7 @@ export class Color {
           ) {
             return this.setRGB(
               ...[c[1], c[2], c[3]].map((v) =>
-                lin(Math.min(255, parseInt(v, 10)) / 255),
+                toWorking(Math.min(255, parseInt(v, 10)) / 255),
               ),
             );
           }
@@ -726,7 +735,7 @@ export class Color {
           ) {
             return this.setRGB(
               ...[c[1], c[2], c[3]].map((v) =>
-                lin(Math.min(100, parseFloat(v)) / 100),
+                toWorking(Math.min(100, parseFloat(v)) / 100),
               ),
             );
           }
@@ -739,11 +748,12 @@ export class Color {
                 components,
               ))
           ) {
-            return this.setHSL(
+            this.setHSL(
               parseFloat(c[1]) / 360,
               parseFloat(c[2]) / 100,
               parseFloat(c[3]) / 100,
-            ).convertSRGBToLinear();
+            );
+            return ColorManagement.enabled ? this.convertSRGBToLinear() : this;
           }
           break;
       }
@@ -751,12 +761,12 @@ export class Color {
       const hex = m[1];
       if (hex.length === 3) {
         return this.setRGB(
-          ...[0, 1, 2].map((i) => lin(parseInt(hex.charAt(i), 16) / 15)),
+          ...[0, 1, 2].map((i) => toWorking(parseInt(hex.charAt(i), 16) / 15)),
         );
       }
       if (hex.length === 6) {
         const v = parseInt(hex, 16);
-        return this.setRGB(...[16, 8, 0].map((s) => lin(((v >> s) & 255) / 255)));
+        return this.setRGB(...[16, 8, 0].map((s) => toWorking(((v >> s) & 255) / 255)));
       }
       console.warn("THREE.Color: Invalid hex color " + style + ".");
       return this;
@@ -769,7 +779,7 @@ export class Color {
   setColorName(style) {
     const hex = NAMES[style.toLowerCase()];
     if (hex !== undefined) {
-      return this.setRGB(...[16, 8, 0].map((s) => lin(((hex >> s) & 255) / 255)));
+      return this.setRGB(...[16, 8, 0].map((s) => toWorking(((hex >> s) & 255) / 255)));
     }
     console.warn("THREE.Color: Unknown color " + style);
     return this;
@@ -806,7 +816,7 @@ export class Color {
   getHexString() {
     return this.toArray()
       .map((x) =>
-        Math.round(MathUtils.clamp(gamma(x), 0, 1) * 255)
+        Math.round(MathUtils.clamp(fromWorking(x), 0, 1) * 255)
           .toString(16)
           .padStart(2, "0"),
       )

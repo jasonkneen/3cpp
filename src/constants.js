@@ -206,3 +206,11 @@ export const ColorManagement = {
     return c;
   },
 };
+
+// Pre-r152 encoding constants: removed from current three (not part of the
+// generated list above), but still imported by an old project's own code
+// (texture.encoding = THREE.sRGBEncoding) - see src/legacy.js for the
+// .encoding/.outputEncoding/.useLegacyLights compatibility shims that use
+// them. Values match three's own pre-r152 THREE.LinearEncoding/sRGBEncoding.
+export const LinearEncoding = 3000,
+  sRGBEncoding = 3001;
