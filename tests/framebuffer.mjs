@@ -34,6 +34,14 @@ try {
     bloomFXAA: await inPage(browser, server, failures, "framebuffer-scenes", "compareBloomFXAA", backend),
     interleaved: await inPage(browser, server, failures, "framebuffer-scenes", "compareInterleaved", backend),
     effects: await inPage(browser, server, failures, "framebuffer-scenes", "effectsChangePixels", backend),
+    disposeThenRecreate: await inPage(
+      browser,
+      server,
+      failures,
+      "framebuffer-scenes",
+      "disposeThenRecreate",
+      backend,
+    ),
   });
   const [webgl, webgpu, mac, abWebgl, abWebgpu] = await Promise.all([
     run("WebGLRenderer"),
@@ -108,6 +116,13 @@ import { targets, edges, oneCall, fxaa, renderOutputCall, zeroCall } from "./tes
     );
     for (const [key, changed] of Object.entries(ab.effects))
       assert.ok(changed, label + " " + key + " had no visible effect at all");
+    assert.deepEqual(
+      ab.disposeThenRecreate.first,
+      ab.disposeThenRecreate.second,
+      label +
+        " dispose-then-recreate: " +
+        JSON.stringify(ab.disposeThenRecreate),
+    );
   }
 } finally {
   await browser?.close();

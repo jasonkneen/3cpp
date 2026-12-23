@@ -599,3 +599,29 @@ export async function effectsChangePixels(T, backend) {
   );
   return results;
 }
+// passes.hpp caches its quad mesh and programs keyed by context id, because
+// its own GL/WebGPU objects are only as current as the context that made
+// them: if a disposed renderer's context id is ever handed to a new one,
+// the new renderer must not be able to find the old entry still marked
+// "ready" and skip setting its own copies up. Disposes one renderer and
+// makes a fresh one of the same kind right after, in the same page, so an
+// id really can recur if the browser is willing to reuse it, and checks the
+// new one still renders a built-in chain correctly either way.
+export async function disposeThenRecreate(T, backend) {
+  async function once() {
+    const r = new T[backend]();
+    await r.init?.();
+    r.setSize(8, 8);
+    r.setClearColor(0x804020);
+    const composer = new T.EffectComposer(r);
+    composer.addPass(new T.RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+    composer.addPass(new T.OutputPass());
+    composer.render();
+    const out = await reader(r).pixel(4, 4);
+    r.dispose();
+    return out;
+  }
+  const first = await once();
+  const second = await once();
+  return { first, second };
+}
