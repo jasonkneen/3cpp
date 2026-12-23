@@ -21,7 +21,7 @@ until the name is published, nothing stops someone else registering a package ca
 Once 3cpp is published to the registry, this paragraph and the install line above are
 the only two places across these docs that change.
 
-## Install it as `three` (any bundler, no config)
+## Install it as `three` (no config)
 
 Put 3cpp in `node_modules/three`, and every `import "three"` finds it: the project's own,
 and every dependency's. Nothing in the bundler config or the code changes.
@@ -40,8 +40,9 @@ for `three >= 0.156`, and it replaces copies of three.js that packages bring alo
 
 Use this for React Three Fiber and for any project whose dependencies import `three`
 (see [react.md](react.md)). Checked with a React Three Fiber scene in npm, yarn 1 and
-pnpm 10, and with module resolution in Vite 6 and 8, Next.js 14 (webpack) and Next.js 16
-(Turbopack). The bundle is byte for byte the one that the Vite plugin below gives.
+pnpm 10, and with module resolution in Vite 6 and 8, webpack 5 (in Next.js 14),
+Turbopack (in Next.js 16) and esbuild. webpack 4 can't read this build of 3cpp: use its
+recipe below. The bundle is byte for byte the one that the Vite plugin below gives.
 
 Two things to know:
 
