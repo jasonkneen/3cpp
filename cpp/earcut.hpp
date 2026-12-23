@@ -11,8 +11,14 @@
 // earcut.LICENSE. It must choose the same triangles in the same order, so
 // keep every test and the order of every sum as they are there.
 namespace cpp3 {
-// Whether points are in line depends on both products rounding alike.
+// Whether points are in line depends on both products rounding alike, and on
+// every sum here happening in the written order -- an optimizer is free to
+// fuse a*b+c into one rounding (contract) or reorder a chain of +/- into a
+// different one (reassociate) otherwise, and either can flip a near-zero
+// area's sign (so a different ear, or a different hole bridge) on one
+// platform's compiler and not another's, even from the same source.
 #pragma clang fp contract(off)
+#pragma clang fp reassociate(off)
 class Earcut {
   struct Node {
     unsigned i;
@@ -508,5 +514,6 @@ public:
     earcutLinked(outer, 0);
   }
 };
+#pragma clang fp reassociate(on)
 #pragma clang fp contract(on)
 } // namespace cpp3

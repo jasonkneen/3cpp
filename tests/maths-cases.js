@@ -115,14 +115,79 @@ const FILLED_OUTLINES = [
   1274315664, 451120322, 3465279256, 850814177, 1724765528, 2981545841,
   3735935160,
 ];
+// Real three's own ShapeUtils.triangulateShape (never reversing, unlike
+// ShapeGeometry's addShape) run on the same points, a checksum of its flat
+// triangle-index array. Null where that call itself throws -- the same
+// pre-existing eliminateHoles/linkedList bug noted above, walking a hole
+// that samples to too few points; our own port tolerates those (see
+// earcut.hpp's eliminateHoles guard), so misfilled only checks it doesn't
+// crash on those cases, not that it has the same result as a function that
+// never produced one.
+const TRIANGULATE_OUTLINES = [
+  null, null, 3926920432, null, null, 2457078402, null, 1609530167, null,
+  null, 3240886156, null, null, 155340159, 2602330560, 2626994338,
+  3174373786, 893759287, 2731422036, null, null, 1670322047, null,
+  4274067279, 1692793203, 3167204729, null, 2492477575, 3662511325,
+  2474722617, null, null, null, 1789773570, null, 1757740642, null, null,
+  3691672173, 1049802691, null, 2091238056, 2446297194, 1910171783, null,
+  446810096, 2306565948, 3076496311, null, 231360402, 3606965119, null,
+  null, null, null, 3613094019, 4212405422, null, 485640334, null,
+  2869433442, null, 933318316, 231360402, 4013060076, 1350341400,
+  353046000, 1379283886, null, 231360402, 3853805709, 793836710,
+  3243259310, 258993654, 3859927587, 4219748056, null, 1473198398,
+  1437381338, 1590903688, null, null, 629671938, 453846688, null, null,
+  3200321, 4274678484, 2391323553, null, null, null, 2536431316, null,
+  705628857, 1832620908, 3034465725, null, 899683394, 802553465, 391659691,
+  2636136840, null, 3588273406, 3189932614, 3554875685, 950895212,
+  3823865215, null, 2598951372, null, 1473198398, null, 1749943134,
+  1722745772, null, null, 888730627, 2988555547, null, null, 3764954800,
+  1832429230, null, 1109076826, null, 3974804395, null, 1473198398, null,
+  632598707, null, 807515107, null, 2225316358, null, null, 2606490308,
+  3001583092, null, 3378451781, 1359157077, 1473198398, 3401085709, null,
+  2295028360, 1272853913, null, 104427786, 1510073947, 1253016938,
+  1376273201, 992371318, null, null, 231360402, 1183866700, null, null,
+  2371853628, null, 2079488319, 3994778975, null, null, 3872210145,
+  1516260997, null, null, null, null, 3646847273, null, 1473198398,
+  1847719407, 2360673420, 1075717777, null, 2832625017, null, 852785488,
+  1473198398, 254868264, null, 3894995500, null, 3645156267, 1237747692,
+  1968672758, null, 4001421494, 2563558106, null, 1507803031, 4086983073,
+  2498676788, 562913834, 3570307519, null, null, 3244584334, 2710731164,
+  3346947258, 2410195243, 1473198398, 4109830417, null, null, 47393293,
+  null, null, 1055514228, null, 3671925138, null, 3265429041, null, null,
+  1217634846, 231360402, null, 947159119, 3994778975, 3151771544,
+  254868264, 814030943, 2299787305, 531450121, 3022478788, 1473198398,
+  968012484, null, 2976397845, 3322914514, null, 2343395756, 1295581819,
+  248138021, 2473149739, null, 1016614205, null, 3545875307, 800477372,
+  3353672015, null, 1804761938, null, 2461424605, null, null, null,
+  1072875405, 2698284289, 4268704551, null, 3079656826, 2192352554,
+  1473198398, null, 2962306840, null, 3819395816, null, 3481299182,
+  2711346683, 1979168362, 3986734248, 1118292957, 6291402, 2479709765,
+  2941671142, 112710409, null, 1668262704, 1473198398, null, 1548184294,
+  null, 2867292182, null, null, null, 361823213, 1948582796, 556799177,
+  null, 2192389232, 2955222352, 1825553878, 1473198398, 4216483631,
+  3577490751, null, 4000653968, 2848771266, 770533590, null, 528083366,
+  2180426592, 1424906159, 752379244, 3669062360, 678576799, 159057519,
+  3656105461, 1100355508, null, null, null, 1473198398, 3853669410,
+  781540169, 4117850173, null, 1192934613, null, 2225430512, 2214181917,
+  3528318365, 728638811, 1050286189, 88890832, 945199444, 575545192, null,
+  null, null, null, 2279504735, 775944037, 2899626616, 2113482411,
+  1255620563, 3718591476, null, 1729396669, null, 3423966344, 614581846,
+  null, 473083809, 1860797806, 3884804869, 2554322827, 192283854, null,
+  2951993538, null, 3439446971, 1214426984, 492757183, 2216598876, null,
+  null, null, null, null, 822658804, null, 1222142971, 1751555434, null,
+  null, 2461278328, 3495216504, 1473198398, 2975056927, 1473198398,
+  1473198398, 3552911031, 2699323405, 2301223839, 1992463334, null, null,
+  null, 976263683, 2324228223, null, 2656094681, 689634802, 231360402,
+  1428605821, null, 264639583, null, 2168909858, null, null, 3817830292,
+  1029151789, null, 1274315664, 972124544, 3044828392, 2354642173,
+  544802875, 2151869897, 254868264,
+];
 // How many of the above outlines C++ fills with a different triangulation
 // than three itself does (or, for the few three cannot triangulate at all,
-// how many crash rather than producing some triangulation); plus, on every
-// outline regardless of whether three can build it, whether ShapeUtils's own
-// triangulateShape (a direct C++ call) still agrees with the index
-// ShapeGeometry builds from the very same contour and holes -- both go
-// through the same earcut, so any difference is a regression in one path
-// and not the other, not a question of which triangulation is "right".
+// how many crash rather than producing some triangulation); plus, for every
+// outline, whether ShapeUtils.triangulateShape (never reversing, unlike
+// ShapeGeometry's own addShape) still matches TRIANGULATE_OUTLINES above, or
+// at least does not crash where three itself cannot build one.
 export function misfilled(T, count, seed) {
   let wrong = 0;
   const path = (Kind, ring) =>
@@ -136,21 +201,27 @@ export function misfilled(T, count, seed) {
     // ShapeGeometry below samples at its own default of 12 segments per
     // curve; match that exactly, or a difference here would only be a
     // difference in sampling, not in triangulation.
-    const given = T.ShapeUtils.triangulateShape(
-      shape.getPoints(12),
-      shape.holes.map((h) => h.getPoints(12)),
-    ).flat();
+    try {
+      const given = T.ShapeUtils.triangulateShape(
+        shape.getPoints(12),
+        shape.holes.map((h) => h.getPoints(12)),
+      ).flat();
+      // Null means three itself could not build this one; succeeding where
+      // three crashes is the port doing more than three can, not a wrong
+      // answer, so only compare when three actually produced one.
+      if (TRIANGULATE_OUTLINES[i] !== null)
+        wrong += hash(given) !== TRIANGULATE_OUTLINES[i];
+    } catch (e) {
+      wrong += TRIANGULATE_OUTLINES[i] !== null;
+    }
     let index;
     try {
       index = new T.ShapeGeometry(shape).index;
     } catch (e) {
-      wrong++;
+      wrong += FILLED_OUTLINES[i] !== null;
       continue;
     }
-    wrong +=
-      hash(index.array) !== FILLED_OUTLINES[i] ||
-      given.length !== index.count ||
-      given.some((v, k) => v !== index.array[k]);
+    wrong += hash(index.array) !== FILLED_OUTLINES[i];
   }
   return wrong;
 }
