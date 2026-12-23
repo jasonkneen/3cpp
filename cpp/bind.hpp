@@ -2,64 +2,12 @@
 // browser: a pointer is an offset into one block of memory both sides can see,
 // so src/native.js serves the Mac app and the browser alike.
 #pragma once
+#include "arena.hpp"
 #include <JavaScriptCore/JavaScriptCore.h>
-#include <iterator>
-#include <map>
 #include <stdexcept>
 #include <string>
-#include <sys/mman.h>
 #include <type_traits>
-#include <unordered_map>
 namespace shared {
-// Pages are only given real memory once they are written to.
-constexpr size_t capacity = size_t(2) << 30;
-inline char *memory() {
-  static char *const at = [] {
-    void *p = mmap(nullptr, capacity, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANON, -1, 0);
-    return p == MAP_FAILED ? nullptr : static_cast<char *>(p);
-  }();
-  return at;
-}
-// Unused stretches by offset, and the size of each one in use. Offset zero is
-// never given out, as it stands for a null pointer.
-inline std::map<unsigned, unsigned> spare{{16, unsigned(capacity - 16)}};
-inline std::unordered_map<unsigned, unsigned> held;
-inline unsigned allocate(double wanted) {
-  if (!(wanted >= 0 && wanted < capacity - 16))
-    return 0;
-  const unsigned size = (std::max(1u, unsigned(wanted)) + 15) & ~15u;
-  for (auto it = spare.begin(); it != spare.end(); ++it) {
-    const auto [at, room] = *it;
-    if (room < size)
-      continue;
-    spare.erase(it);
-    if (room > size)
-      spare[at + size] = room - size;
-    held[at] = size;
-    return at;
-  }
-  return 0;
-}
-inline void release(unsigned at) {
-  const auto it = held.find(at);
-  if (it == held.end())
-    return;
-  auto next = spare.emplace(at, it->second).first;
-  held.erase(it);
-  if (const auto after = std::next(next);
-      after != spare.end() && next->first + next->second == after->first) {
-    next->second += after->second;
-    spare.erase(after);
-  }
-  if (next == spare.begin())
-    return;
-  const auto before = std::prev(next);
-  if (before->first + before->second == next->first) {
-    before->second += next->second;
-    spare.erase(next);
-  }
-}
 inline std::string text(JSContextRef js, JSValueRef value) {
   JSStringRef s = JSValueToStringCopy(js, value, nullptr);
   if (!s)
