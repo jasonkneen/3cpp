@@ -136,7 +136,7 @@ int main(int argc, char **argv) {
   eval(js, readFile(folder + "/scene.js"), "scene.js");
   // A test's one frame waits for whatever the scene is loading.
   do
-    host::turn(rt);
+    host::turn(rt, headless);
   while (test && host::waiting);
   const auto start = SDL_GetTicks();
   while (running) {
@@ -147,7 +147,7 @@ int main(int argc, char **argv) {
         running = false;
       else
         host::input(js, event, window);
-    host::turn(rt);
+    host::turn(rt, headless);
     JSValueConst tick[] = {JS_NewFloat64(js, test ? 0 : SDL_GetTicks() - start)};
     host::call(js, "__tick", 1, tick);
     if (test)

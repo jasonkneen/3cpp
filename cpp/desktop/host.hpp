@@ -237,31 +237,38 @@ inline void open(JSContext *js, const std::string &appFolder) {
   JS_SetPropertyStr(js, g, "__fetch", JS_NewCFunction(js, qjs_fetch, "__fetch", 2));
   JS_FreeValue(js, g);
 }
-// A scene or test script that lets a promise reject with nothing to catch
-// it leaves nothing to ever call report() or move the run loop on, so this
-// app would otherwise hang forever waiting for a frame that is never coming,
-// instead of failing fast the way an unhandled rejection does in a browser's
-// console. Printed and exited here, once, the first time it happens.
+// Promises that failed with nothing to catch them, and why. One that finds a
+// handler before the pending jobs run out was caught after all.
+inline std::vector<std::pair<void *, std::string>> uncaught;
 inline void trackRejections(JSRuntime *rt) {
   JS_SetHostPromiseRejectionTracker(
       rt,
-      [](JSContext *js, JSValueConst, JSValueConst reason, bool handled,
+      [](JSContext *js, JSValueConst promise, JSValueConst reason, bool handled,
          void *) {
-        if (handled)
+        void *const key = JS_VALUE_GET_PTR(promise);
+        if (handled) {
+          std::erase_if(uncaught, [&](auto &u) { return u.first == key; });
           return;
+        }
         const auto s = JS_ToCString(js, reason);
-        fprintf(stderr, "Unhandled rejection: %s\n", s ? s : "?");
+        uncaught.emplace_back(key, s ? s : "?");
         JS_FreeCString(js, s);
-        exit(1);
       },
       nullptr);
 }
 // Lets any pending quickjs job run. There is nothing async waiting on real
-// I/O here, so this never has to sleep the way the Mac's turn() does.
-inline void turn(JSRuntime *rt) {
+// I/O here, so this never has to sleep the way the Mac's turn() does. A game
+// plays on after an uncaught failure, as it would in a browser, but a headless
+// run stops: whatever it was waiting for is not coming.
+inline void turn(JSRuntime *rt, bool headless) {
   JSContext *ctx;
   while (JS_IsJobPending(rt))
     JS_ExecutePendingJob(rt, &ctx);
+  for (const auto &[_, why] : uncaught)
+    fprintf(stderr, "Unhandled rejection: %s\n", why.c_str());
+  if (headless && !uncaught.empty())
+    exit(1);
+  uncaught.clear();
 }
 // The names a browser gives keys, which go by position on the keyboard. Same
 // table as cpp/host.hpp, without the Objective-C.
