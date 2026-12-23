@@ -27,19 +27,19 @@ resolves from inside `node_modules/three`.
 ```js
 // build.mjs
 import * as esbuild from "esbuild";
-import { threePlugin, threeLoaders } from "3cpp/tools/port-esbuild.mjs";
+import { threePlugin } from "3cpp/tools/port-esbuild.mjs";
 
 await esbuild.build({
   // ...your existing options
   plugins: [threePlugin()],
-  loader: { ...threeLoaders }, // sets ".wasm": "copy"
 });
 ```
 
 esbuild has no asset pipeline for `new URL("x.wasm", import.meta.url)` the way Vite and
-webpack do, so `threeLoaders` sets the `.wasm` loader to esbuild's built-in `"copy"`
-loader, which copies the file to the output directory and rewrites the reference.
-Without it esbuild will try to parse the wasm binary as JavaScript and fail.
+webpack do — it only applies a loader to a file it actually resolves through an import,
+and nothing in 3cpp's bundle imports the wasm files; it only builds a URL to fetch them
+at runtime. So `threePlugin()` copies 3cpp's wasm siblings (and the lazily-loaded WebGPU
+engine file) next to your `outfile`/`outdir` itself, in an `onEnd` hook, every build.
 
 ## webpack
 

@@ -1,11 +1,17 @@
-// esbuild plugin: routes "three" imports to 3cpp and copies 3cpp's wasm
-// siblings next to the output. esbuild does not auto-handle
-// `new URL("x.wasm", import.meta.url)` the way Vite/webpack do, so this also
-// sets the ".wasm" loader to "copy", which esbuild supports since 0.17.
+// esbuild plugin: routes "three" imports to 3cpp, and copies 3cpp's wasm
+// siblings (and the lazily-loaded WebGPU engine file) next to the build
+// output. esbuild has no automatic handling for the
+// `new URL("x.wasm", import.meta.url)` idiom Emscripten uses (unlike Vite and
+// webpack 5, which both detect and rewrite it) — an onEnd copy is the actual
+// fix; a ".wasm" loader alone does nothing for these, since esbuild only
+// applies a loader to a file it resolves through an import, and nothing in
+// 3cpp's bundle imports the wasm files, it only builds a URL to fetch them.
 //
-//   import { threePlugin, threeLoaders } from "3cpp/../tools/port-esbuild.mjs";
-//   await esbuild.build({ plugins: [threePlugin()], loader: threeLoaders, ... });
+//   import { threePlugin } from "3cpp/tools/port-esbuild.mjs";
+//   await esbuild.build({ plugins: [threePlugin()], ... });
 import { createRequire } from "node:module";
+import { copyFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
 
@@ -17,7 +23,12 @@ function resolveTarget(id) {
   return null;
 }
 
-export const threeLoaders = { ".wasm": "copy" };
+// Kept as a documented no-op for projects that already set it: esbuild's
+// "copy" loader never actually touches these files (see above), so this
+// plugin no longer depends on it. Real copying happens in the onEnd hook.
+export const threeLoaders = {};
+
+const SIDECARS = ["engine.wasm", "webgpu.wasm", "naga.wasm", "webgpu.mjs", "draco_decoder_gltf.wasm"];
 
 export function threePlugin() {
   return {
@@ -37,6 +48,12 @@ export function threePlugin() {
             },
           ],
         };
+      });
+      build.onEnd(() => {
+        const outDir = build.initialOptions.outdir ?? (build.initialOptions.outfile ? dirname(build.initialOptions.outfile) : null);
+        if (!outDir) return; // write-to-stdout builds have nowhere to put a sidecar file
+        const distDir = dirname(require.resolve("3cpp"));
+        for (const name of SIDECARS) copyFileSync(join(distDir, name), join(outDir, name));
       });
     },
   };
