@@ -7,6 +7,7 @@ import {
   Matrix4,
   Matrix3,
   Quaternion,
+  MathUtils,
 } from "./math.js";
 import {
   BufferAttribute,
@@ -150,18 +151,6 @@ const nodes = new FinalizationRegistry((id) => native.wasm._nodeFree(id));
 // reused node id. A uuid is made only when first read -- building thousands
 // of objects a frame shouldn't pay for a string nobody asked for.
 let nextObjectId = 0;
-const hex = Array.from({ length: 256 }, (_, i) =>
-  (i + 0x100).toString(16).slice(1),
-);
-function makeUUID() {
-  const r = Array.from({ length: 16 }, () => (Math.random() * 256) | 0);
-  r[6] = (r[6] & 0x0f) | 0x40;
-  r[8] = (r[8] & 0x3f) | 0x80;
-  return Array.from(r, (b) => hex[b])
-    .join("")
-    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
-    .toLowerCase();
-}
 // Objects with their own updateWorldMatrix (a subclass method, or one
 // assigned on the instance, as src/transform.js does): C++ stops its native
 // walk at one of these and leaves its subtree for JavaScript to drive, the
@@ -448,7 +437,7 @@ export class Object3D extends Events {
   _pu32 = this._addr / 4;
   id = nextObjectId++;
   get uuid() {
-    return (this._uuid ??= makeUUID());
+    return (this._uuid ??= MathUtils.generateUUID());
   }
   set uuid(v) {
     this._uuid = v;
@@ -650,10 +639,26 @@ Object.defineProperties(Object3D.prototype, {
       heap().f64[this._p3 + NODE.renderOrder] = v;
     },
   },
+  // Some helpers (CameraHelper, the *LightHelpers) deliberately alias this
+  // to another object's matrixWorld, with matrixAutoUpdate turned off, so
+  // their own world transform tracks that object's live current value.
+  // Reads give back the exact object assigned, same as a plain field would;
+  // keeping the native record in step with it reuses the updateMatrix hook
+  // below, since the same "run instead of compose()" need is just a copy
+  // this time, not a C++ callback -- recognisable here because it's set
+  // through this setter, not landed yet because something else wrote it.
   matrix: {
     configurable: true,
     get() {
-      return (this._matrix ??= backMatrix(this._p3 + NODE.matrix));
+      return "_matrixAlias" in this
+        ? this._matrixAlias
+        : (this._matrix ??= backMatrix(this._p3 + NODE.matrix));
+    },
+    set(m) {
+      this._matrixAlias = m;
+      this.updateMatrix = function () {
+        heap().f64.set(m.elements, this._p3 + NODE.matrix);
+      };
     },
   },
   matrixWorld: {
@@ -708,6 +713,8 @@ export class Camera extends Object3D {
       "far",
       "zoom",
       "filmOffset",
+      "focus",
+      "filmGauge",
       "coordinateSystem",
       "left",
       "right",
@@ -727,7 +734,27 @@ export class PerspectiveCamera extends Camera {
   zoom = 1;
   coordinateSystem = 2000;
   filmOffset = 0;
+  focus = 10;
+  filmGauge = 35;
   view = null;
+  // A 35mm-equivalent focal length, for code that thinks in camera lenses
+  // instead of field of view.
+  getFocalLength() {
+    return (
+      (0.5 * this.getFilmHeight()) / Math.tan((Math.PI / 180) * 0.5 * this.fov)
+    );
+  }
+  setFocalLength(focalLength) {
+    const slope = (0.5 * this.getFilmHeight()) / focalLength;
+    this.fov = (180 / Math.PI) * 2 * Math.atan(slope);
+    this.updateProjectionMatrix();
+  }
+  getFilmWidth() {
+    return this.filmGauge * Math.min(this.aspect, 1);
+  }
+  getFilmHeight() {
+    return this.filmGauge / Math.max(this.aspect, 1);
+  }
   getEffectiveFOV() {
     return (
       (360 / Math.PI) *
@@ -786,6 +813,8 @@ export class PerspectiveCamera extends Camera {
 }
 export class OrthographicCamera extends Camera {
   isOrthographicCamera = true;
+  zoom = 1;
+  view = null;
   constructor(
     left = -1,
     right = 1,
@@ -798,13 +827,48 @@ export class OrthographicCamera extends Camera {
     Object.assign(this, { left, right, top, bottom, near, far });
     this.updateProjectionMatrix();
   }
+  clearViewOffset() {
+    if (this.view) this.view.enabled = false;
+    this.updateProjectionMatrix();
+  }
+  // Ties this camera to a tile of a larger virtual frame: the owner of a
+  // tiled render, or a view that must land at an exact pixel rect.
+  setViewOffset(fullWidth, fullHeight, offsetX, offsetY, width, height) {
+    this.view = {
+      enabled: true,
+      fullWidth,
+      fullHeight,
+      offsetX,
+      offsetY,
+      width,
+      height,
+    };
+    this.updateProjectionMatrix();
+  }
   updateProjectionMatrix() {
+    const dx = (this.right - this.left) / (2 * this.zoom),
+      dy = (this.top - this.bottom) / (2 * this.zoom),
+      cx = (this.right + this.left) / 2,
+      cy = (this.top + this.bottom) / 2;
+    let left = cx - dx,
+      right = cx + dx,
+      top = cy + dy,
+      bottom = cy - dy;
+    const v = this.view;
+    if (v?.enabled) {
+      const scaleW = (this.right - this.left) / v.fullWidth / this.zoom,
+        scaleH = (this.top - this.bottom) / v.fullHeight / this.zoom;
+      left += scaleW * v.offsetX;
+      right = left + scaleW * v.width;
+      top -= scaleH * v.offsetY;
+      bottom = top - scaleH * v.height;
+    }
     mat4.ortho(
       this.projectionMatrix.elements,
-      this.left,
-      this.right,
-      this.bottom,
-      this.top,
+      left,
+      right,
+      bottom,
+      top,
       this.near,
       this.far,
     );
@@ -848,7 +912,7 @@ export class DirectionalLight extends Light {
 export class Material extends Events {
   id = nextObjectId++;
   get uuid() {
-    return (this._uuid ??= makeUUID());
+    return (this._uuid ??= MathUtils.generateUUID());
   }
   set uuid(v) {
     this._uuid = v;
@@ -1127,7 +1191,7 @@ export class InstancedMesh extends Mesh {
 export class Texture extends Events {
   id = nextObjectId++;
   get uuid() {
-    return (this._uuid ??= makeUUID());
+    return (this._uuid ??= MathUtils.generateUUID());
   }
   set uuid(v) {
     this._uuid = v;

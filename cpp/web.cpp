@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
-#include "api.hpp"
+#include "backend.hpp"
 #include "nodes3d.hpp" // storage: exports node alloc/attach/world-update for src/core.js
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
@@ -200,7 +200,8 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
 }
 API int create(const char *selector, int aa, int alpha, int preserve) {
   int id = attachSurface(selector, aa, alpha, preserve);
-  if (!id) return 0;
+  if (!id)
+    return 0;
   glGenBuffers(1, &current->ubo);
   glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
   glBufferData(GL_UNIFORM_BUFFER, sizeof(Draw), nullptr, GL_DYNAMIC_DRAW);
@@ -256,23 +257,22 @@ static void reflect(Program &p, const char *vertex, const char *fragment) {
     Setting *setting;
     GLint *table = nullptr;
   };
-  const Known known[] = {
-      {"viewMatrix", true, &p.view},
-      {"cameraPosition", true, &p.eye},
-      {"isOrthographic", true, &p.orthographic},
-      {"toneMappingExposure", true, &p.exposure},
-      {"logDepthBufFC", true, &p.logDepth},
-      {"sunMatrix", found.sun, &p.sunMatrix},
-      {"sunParams", found.sun, &p.sunParams},
-      {"probeView", found.probe, &p.probeView},
-      {"probeParams", found.probe, &p.probeParams},
-      {"radianceInfo", found.radiance, &p.radiance},
-      {"localShadowOn", found.local, &p.localOn},
-      {"localShadowTile", found.local, nullptr, &p.tile},
-      {"localShadowRange", found.local, nullptr, &p.range},
-      {"localShadowFilter", found.local, nullptr, &p.filter},
-      {"localShadowMatrix", found.local, nullptr, &p.matrix},
-      {"localShadowAxes", found.local, nullptr, &p.axes}};
+  const Known known[] = {{"viewMatrix", true, &p.view},
+                         {"cameraPosition", true, &p.eye},
+                         {"isOrthographic", true, &p.orthographic},
+                         {"toneMappingExposure", true, &p.exposure},
+                         {"logDepthBufFC", true, &p.logDepth},
+                         {"sunMatrix", found.sun, &p.sunMatrix},
+                         {"sunParams", found.sun, &p.sunParams},
+                         {"probeView", found.probe, &p.probeView},
+                         {"probeParams", found.probe, &p.probeParams},
+                         {"radianceInfo", found.radiance, &p.radiance},
+                         {"localShadowOn", found.local, &p.localOn},
+                         {"localShadowTile", found.local, nullptr, &p.tile},
+                         {"localShadowRange", found.local, nullptr, &p.range},
+                         {"localShadowFilter", found.local, nullptr, &p.filter},
+                         {"localShadowMatrix", found.local, nullptr, &p.matrix},
+                         {"localShadowAxes", found.local, nullptr, &p.axes}};
   GLint total = 0;
   glGetProgramiv(p.id, GL_ACTIVE_UNIFORMS, &total);
   unsigned offset = 0;
@@ -418,7 +418,7 @@ static void sample(GLenum target, unsigned how, GLenum smooth) {
   if (target == GL_TEXTURE_3D)
     wrap(GL_TEXTURE_WRAP_R, RepeatR);
 }
-API void texture(unsigned id, int w, int h, const void *bytes, int srgb,
+API void texture(unsigned id, int w, int h, const void *bytes, bool srgb,
                  unsigned how) {
   textureAt(id, GL_TEXTURE_2D);
   glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
@@ -428,7 +428,7 @@ API void texture(unsigned id, int w, int h, const void *bytes, int srgb,
 }
 // Replaces one generated level with one the author supplied.
 API void textureLevel(unsigned id, int level, int w, int h, const void *bytes,
-                      int srgb) {
+                      bool srgb) {
   textureAt(id, GL_TEXTURE_2D);
   glTexImage2D(GL_TEXTURE_2D, level, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
                GL_RGBA, GL_UNSIGNED_BYTE, bytes);
@@ -465,12 +465,11 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                     unsigned how) {
   static constexpr struct {
     GLenum stored, format, type;
-  } formats[] = {
-      {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
-      {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT},
-      {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
-      {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
-      {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT}};
+  } formats[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
+                 {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT},
+                 {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
+                 {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
+                 {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT}};
   const auto &f = formats[format];
   const bool depth = f.format == GL_DEPTH_COMPONENT;
   if (format && !depth &&
@@ -492,7 +491,7 @@ API void cubeMipmaps(unsigned id) {
                   GL_LINEAR_MIPMAP_LINEAR);
 }
 // Draws go to this target, or to the canvas if there is no such target.
-API void bindTarget(unsigned id, int face) {
+API void bindTarget(unsigned id, unsigned face) {
   const auto it = current->targets.find(id);
   const Offscreen t = it == current->targets.end() ? Offscreen{} : it->second;
   glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
@@ -532,10 +531,10 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     glRenderbufferStorage(GL_RENDERBUFFER,
                           stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24,
                           w, h);
-    glFramebufferRenderbuffer(
-        GL_FRAMEBUFFER,
-        stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
-        GL_RENDERBUFFER, t.buffer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,
+                              stencil ? GL_DEPTH_STENCIL_ATTACHMENT
+                                      : GL_DEPTH_ATTACHMENT,
+                              GL_RENDERBUFFER, t.buffer);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
   }
   return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -556,7 +555,8 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
     glDepthMask(GL_TRUE);
     current->state = keep;
   }
-  glClear((color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0) |
+  glClear((color ? GL_COLOR_BUFFER_BIT : 0) |
+          (depth ? GL_DEPTH_BUFFER_BIT : 0) |
           (stencil ? GL_STENCIL_BUFFER_BIT : 0));
 }
 // Leaves the context as other code would expect to find it.
@@ -830,7 +830,7 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
                out);
   return glGetError() == GL_NO_ERROR;
 }
-API void release(unsigned id, int texture) {
+API void release(unsigned id, bool texture) {
   if (texture) {
     auto it = current->textures.find(id);
     if (it == current->textures.end())
@@ -988,10 +988,10 @@ API ClusterList *clusterTriangles(const float *p, int count) {
   for (int start = 0; start < count; start += 192) {
     Cluster box{};
     for (int a = 0; a < 3; ++a) {
-      box.lo[a] = box.hi[a] = p[start*3+a];
-      for (int i=start+1;i<std::min(count,start+192);++i) {
-        box.lo[a] = std::min(box.lo[a],p[i*3+a]);
-        box.hi[a] = std::max(box.hi[a],p[i*3+a]);
+      box.lo[a] = box.hi[a] = p[start * 3 + a];
+      for (int i = start + 1; i < std::min(count, start + 192); ++i) {
+        box.lo[a] = std::min(box.lo[a], p[i * 3 + a]);
+        box.hi[a] = std::max(box.hi[a], p[i * 3 + a]);
       }
     }
     list->bounds.push_back(box);
@@ -999,36 +999,47 @@ API ClusterList *clusterTriangles(const float *p, int count) {
   return list;
 }
 API void dropClusters(ClusterList *list) { delete list; }
-API int drawClusters(const ClusterList *list, const float *clip, int *stats, int width) {
-  auto draw = [width](int start,int count) {
-    if(width) glDrawElements(GL_TRIANGLES,count,width==4?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,
-                            reinterpret_cast<const void*>(uintptr_t(start)*width));
-    else glDrawArrays(GL_TRIANGLES,start,count);
+API int drawClusters(const ClusterList *list, const float *clip, int *stats,
+                     int width) {
+  auto draw = [width](int start, int count) {
+    if (width)
+      glDrawElements(GL_TRIANGLES, count,
+                     width == 4 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                     reinterpret_cast<const void *>(uintptr_t(start) * width));
+    else
+      glDrawArrays(GL_TRIANGLES, start, count);
   };
   float planes[6][4];
-  for(int i=0;i<6;++i)
-    for(int j=0;j<4;++j)
-      planes[i][j] = clip[4*j+3]+(i%2?1:-1)*clip[4*j+i/2];
-  int begin=-1, start=0, draws=0;
-  stats[0]=stats[1]=0;
-  for(const auto &box:list->bounds) {
-    bool visible=true;
-    for(const auto &p:planes) {
-      float d=p[3];
-      for(int a=0;a<3;++a)d+=p[a]*(p[a]>=0?box.hi[a]:box.lo[a]);
-      if(d < -0.0001f) {visible=false;break;}
+  for (int i = 0; i < 6; ++i)
+    for (int j = 0; j < 4; ++j)
+      planes[i][j] = clip[4 * j + 3] + (i % 2 ? 1 : -1) * clip[4 * j + i / 2];
+  int begin = -1, start = 0, draws = 0;
+  stats[0] = stats[1] = 0;
+  for (const auto &box : list->bounds) {
+    bool visible = true;
+    for (const auto &p : planes) {
+      float d = p[3];
+      for (int a = 0; a < 3; ++a)
+        d += p[a] * (p[a] >= 0 ? box.hi[a] : box.lo[a]);
+      if (d < -0.0001f) {
+        visible = false;
+        break;
+      }
     }
     ++stats[0];
-    if(!visible)++stats[1];
-    if(visible && begin<0)begin=start;
-    if(!visible && begin>=0) {
-      draw(begin,start-begin);
-      ++draws;begin=-1;
+    if (!visible)
+      ++stats[1];
+    if (visible && begin < 0)
+      begin = start;
+    if (!visible && begin >= 0) {
+      draw(begin, start - begin);
+      ++draws;
+      begin = -1;
     }
-    start+=192;
+    start += 192;
   }
-  if(begin>=0) {
-    draw(begin,list->vertices-begin);
+  if (begin >= 0) {
+    draw(begin, list->vertices - begin);
     ++draws;
   }
   return draws;
