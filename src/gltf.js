@@ -1,7 +1,6 @@
 // Self-contained glTF 2 binary meshes. Unsupported features fail
 // explicitly rather than displaying bind poses or missing primitives.
 import {
-  DefaultLoadingManager,
   BufferAttribute,
   BufferGeometry,
   Mesh,
@@ -19,6 +18,7 @@ import {
 import { Bone, SkinnedMesh, Skeleton } from "./skeleton.js";
 import { AnimationClip } from "./animation.js";
 import { native, wasm } from "./native.js";
+import { Loader, FileLoader } from "./loaders.js";
 const types = {
   5120: Int8Array,
   5121: Uint8Array,
@@ -246,13 +246,30 @@ function unpack(data) {
     },
   };
 }
-export class GLTFLoader {
-  constructor(manager = DefaultLoadingManager) {
-    this.manager = manager;
+// A relative URL's own directory, and a URL resolved against a base path
+// (absolute, data: and blob: URLs pass through), matching LoaderUtils.
+const urlBase = (url) => url.slice(0, url.lastIndexOf("/") + 1) || "./";
+const resolveURL = (url, path) =>
+  /^(https?:)?\/\/|^data:.*,|^blob:/i.test(url) ? url : path + url;
+
+export class GLTFLoader extends Loader {
+  constructor(manager) {
+    super(manager);
+    this.dracoLoader = null;
+    this.ktx2Loader = null;
+    this.meshoptDecoder = null;
   }
   plugins = new Set();
   setDRACOLoader(loader) {
-    this.draco = loader;
+    this.dracoLoader = loader;
+    return this;
+  }
+  setKTX2Loader(loader) {
+    this.ktx2Loader = loader;
+    return this;
+  }
+  setMeshoptDecoder(decoder) {
+    this.meshoptDecoder = decoder;
     return this;
   }
   register(fn) {
@@ -263,13 +280,36 @@ export class GLTFLoader {
     this.plugins.delete(fn);
     return this;
   }
-  load(url, done, progress, fail) {
-    this.loadAsync(url).then(done, fail);
+  load(url, onLoad, onProgress, onError) {
+    const resourcePath =
+      this.resourcePath || resolveURL(urlBase(url), this.path);
+    this.manager.itemStart(url);
+    const fail = (e) => {
+      onError ? onError(e) : console.error(e);
+      this.manager.itemError(url);
+      this.manager.itemEnd(url);
+    };
+    const loader = new FileLoader(this.manager);
+    loader.setPath(this.path);
+    loader.setResponseType("arraybuffer");
+    loader.setRequestHeader(this.requestHeader);
+    loader.setWithCredentials(this.withCredentials);
+    loader.load(
+      url,
+      (data) => {
+        this.parseAsync(data, resourcePath).then((gltf) => {
+          onLoad(gltf);
+          this.manager.itemEnd(url);
+        }, fail);
+      },
+      onProgress,
+      fail,
+    );
   }
-  async loadAsync(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw Error("GLB HTTP " + res.status);
-    return this.parseAsync(await res.arrayBuffer());
+  loadAsync(url, onProgress) {
+    return new Promise((resolve, reject) =>
+      this.load(url, resolve, onProgress, reject),
+    );
   }
   parse(data, path, done, fail) {
     this.parseAsync(data, path).then(done, fail);
@@ -279,7 +319,7 @@ export class GLTFLoader {
       { json, bytes, attribute, associations } = parser;
     try {
       parser.options = { path, manager: this.manager };
-      parser.fileLoader = { manager: this.manager };
+      parser.fileLoader = new FileLoader(this.manager).setPath(path);
       const plugins = Array.from(this.plugins, (fn) => fn(parser));
       const maps = new Map();
       async function texture(index) {
@@ -346,11 +386,11 @@ export class GLTFLoader {
         for (const p of mesh.primitives) {
           const ext = p.extensions?.KHR_draco_mesh_compression;
           if (!ext) continue;
-          if (!this.draco)
+          if (!this.dracoLoader)
             throw Error("A DRACOLoader is required for compressed geometry");
           compressed.set(
             p,
-            await this.draco.decodePrimitive(
+            await this.dracoLoader.decodePrimitive(
               bytes(ext.bufferView),
               ext,
               p,

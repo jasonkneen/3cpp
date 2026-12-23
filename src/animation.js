@@ -60,6 +60,21 @@ export class AnimationClip {
   static findByName(root, name) {
     return (root.animations ?? root).find((c) => c.name === name) ?? null;
   }
+  // AnimationLoader's counterpart to the plain objects gltf.js builds tracks
+  // as: no per-type KeyframeTrack classes here, just typed arrays.
+  static parse(json) {
+    return new AnimationClip(
+      json.name,
+      json.duration,
+      (json.tracks ?? []).map((t) => ({
+        name: t.name,
+        times: Float32Array.from(t.times),
+        values: Float32Array.from(t.values),
+        interpolation: t.interpolation,
+      })),
+      json.blendMode,
+    );
+  }
   clone() {
     return new AnimationClip(
       this.name,
