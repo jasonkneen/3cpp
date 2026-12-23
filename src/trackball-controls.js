@@ -28,6 +28,7 @@ export class TrackballControls extends Controls {
     this._panStart = new Vector2();
     this._panEnd = new Vector2();
     this._state = -1;
+    if (domElement) this.connect(domElement);
   }
   connect(element) {
     super.connect(element);
@@ -121,8 +122,7 @@ export class TrackballControls extends Controls {
   }
   _zoomCamera() {
     const eye = this.object.position.clone().sub(this.target);
-    const factor =
-      1 + (this._zoomEnd.y - this._zoomStart.y) * this.zoomSpeed;
+    const factor = 1 + (this._zoomEnd.y - this._zoomStart.y) * this.zoomSpeed;
     if (factor !== 1 && factor > 0) {
       eye.multiplyScalar(factor);
       const len = eye.length();
@@ -138,11 +138,10 @@ export class TrackballControls extends Controls {
     const eye = this.object.position.clone().sub(this.target);
     change.multiplyScalar(eye.length() * this.panSpeed);
     const pan = this.object.matrix.elements;
-    const mouseX = new Vector3(pan[0], pan[1], pan[2])
-      .multiplyScalar(-change.x);
-    const mouseY = new Vector3(pan[4], pan[5], pan[6]).multiplyScalar(
-      change.y,
+    const mouseX = new Vector3(pan[0], pan[1], pan[2]).multiplyScalar(
+      -change.x,
     );
+    const mouseY = new Vector3(pan[4], pan[5], pan[6]).multiplyScalar(change.y);
     const offset = mouseX.add(mouseY);
     this.target.add(offset);
     this.object.position.add(offset);

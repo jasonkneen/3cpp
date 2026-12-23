@@ -1,10 +1,10 @@
 // Builds dist/addons/libs/*.js from the real, independent npm packages three's
 // own examples re-export under those paths (see "vendorLibs" in
 // tools/port-notes.mjs) - not a 3cpp reimplementation, since there's no
-// three.js API here, just two unrelated libraries people commonly import
-// alongside three.js. Ships their license next to the engine's other
-// third-party notices. Run after `npm install` (needs stats.js/lil-gui in
-// node_modules) and before tools/port-licenses.mjs.
+// three.js API here, just libraries people commonly import alongside
+// three.js. Ships their licenses next to the engine's other third-party
+// notices. Run after `npm install` (needs stats.js, lil-gui, @tweenjs/tween.js
+// and meshoptimizer in node_modules) and before tools/port-licenses.mjs.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -43,6 +43,18 @@ export function generate(root) {
   const guiPkg = packageDir("lil-gui");
   copyFileSync(join(guiPkg, "dist/lil-gui.esm.min.js"), join(libsDir, "lil-gui.module.min.js"));
   copyFileSync(join(guiPkg, "LICENSE.md"), join(root, "dist/lil-gui.LICENSE"));
+
+  // @tweenjs/tween.js publishes a real ESM build already - copy it verbatim
+  // (same named + default exports as three's own copy of this file).
+  const tweenPkg = packageDir("@tweenjs/tween.js");
+  copyFileSync(join(tweenPkg, "dist/tween.esm.js"), join(libsDir, "tween.module.js"));
+  copyFileSync(join(tweenPkg, "LICENSE"), join(root, "dist/tween.js.LICENSE"));
+
+  // meshoptimizer's own meshopt_decoder.mjs *is* three's meshopt_decoder.module.js
+  // (byte-identical but for one stripped comment line) - copy it verbatim.
+  const meshoptPkg = packageDir("meshoptimizer");
+  copyFileSync(join(meshoptPkg, "meshopt_decoder.mjs"), join(libsDir, "meshopt_decoder.module.js"));
+  copyFileSync(join(meshoptPkg, "LICENSE.md"), join(root, "dist/meshoptimizer.LICENSE"));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -51,5 +63,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   }
   generate(root);
-  console.log("port-libs: wrote dist/addons/libs/stats.module.js and lil-gui.module.min.js");
+  console.log(
+    "port-libs: wrote dist/addons/libs/stats.module.js, lil-gui.module.min.js, tween.module.js, meshopt_decoder.module.js",
+  );
 }

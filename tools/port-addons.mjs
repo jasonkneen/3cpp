@@ -42,13 +42,19 @@ export function generate(root) {
   const exported = bundleExports(source);
   const missing = [];
   for (const [addonPath, exportName] of Object.entries(addonMap)) {
-    if (!exported.has(exportName)) {
-      missing.push(`${addonPath} -> ${exportName}`);
+    // addonMap's value is usually one export name, but a few addon paths
+    // (e.g. utils/BufferGeometryUtils.js) are a real namespace of several -
+    // a value can be an array of names instead, all re-exported from one
+    // shim, each checked individually so a stale name still shows up here.
+    const names = Array.isArray(exportName) ? exportName : [exportName];
+    const bad = names.filter((n) => !exported.has(n));
+    if (bad.length) {
+      missing.push(`${addonPath} -> ${bad.join(", ")}`);
       continue;
     }
     writeShim(addonPath, [
       `// Generated from tools/port-notes.mjs. Do not edit by hand.`,
-      `export { ${exportName} } from "__BUNDLE__";`,
+      `export { ${names.join(", ")} } from "__BUNDLE__";`,
     ]);
   }
   for (const addonPath of knownMissingAddons) {

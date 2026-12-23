@@ -28,6 +28,7 @@ export class FlyControls extends Controls {
     this._mouseActive = false;
     this._mx = 0;
     this._my = 0;
+    if (domElement) this.connect(domElement);
   }
   connect(element) {
     super.connect(element);
