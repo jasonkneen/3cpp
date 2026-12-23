@@ -35,12 +35,18 @@ mixed in is wrong.
 
 ## vendor libraries
 
-`three/addons/libs/stats.module.js` and `libs/lil-gui.module.min.js` are
-three.js's own re-export of two independent third-party libraries (Stats.js,
-lil-gui) with no three.js API surface at all. They ship as real files under
-`dist/addons/libs/`, built from the actual npm packages (`stats.js`,
-`lil-gui`), with their licences alongside - not a 3cpp reimplementation, since
-there's no three.js API here to reimplement.
+`three/addons/libs/stats.module.js`, `libs/lil-gui.module.min.js`,
+`libs/tween.module.js`, and `libs/meshopt_decoder.module.js` are three.js's own
+re-export of independent third-party libraries (Stats.js, lil-gui,
+`@tweenjs/tween.js`, meshoptimizer's own decoder) with no three.js API surface
+of their own. They ship as real files under `dist/addons/libs/`, built from
+the actual npm packages, with their licences alongside - not a 3cpp
+reimplementation, since there's no three.js API here to reimplement.
+`meshopt_decoder.module.js` is copied verbatim from meshoptimizer's own
+`meshopt_decoder.mjs` (it's where three's own copy of this file comes from);
+whether 3cpp's `GLTFLoader.setMeshoptDecoder()` actually uses the decoder it's
+handed, and whether there's a native (non-WebAssembly) equivalent for desktop
+builds, is tracked separately - see the loaders section of the support table.
 
 ## three version defaults (why an old project's colours look different)
 

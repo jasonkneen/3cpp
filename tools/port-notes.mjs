@@ -40,6 +40,8 @@ export const addonMap = {
 export const vendorLibs = {
   "libs/stats.module": { package: "stats.js", version: "0.17.0" },
   "libs/lil-gui.module.min": { package: "lil-gui", version: "0.21.0" },
+  "libs/tween.module": { package: "@tweenjs/tween.js", version: "25.0.0" },
+  "libs/meshopt_decoder.module": { package: "meshoptimizer", version: "1.3.0" },
 };
 
 // knownMissingAddons: paths people commonly import that have no 3cpp export at
