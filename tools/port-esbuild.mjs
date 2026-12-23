@@ -38,7 +38,7 @@ function resolveTarget(id) {
 // plugin no longer depends on it. Real copying happens in the onEnd hook.
 export const threeLoaders = {};
 
-const SIDECARS = ["webgpu.wasm", "naga.wasm", "webgpu.mjs", "draco_decoder_gltf.wasm"];
+const SIDECARS = ["webgpu.wasm", "naga.wasm", "webgpu.mjs"];
 
 export function threePlugin() {
   return {

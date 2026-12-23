@@ -36,13 +36,12 @@ await build({
   outfile: "dist/3cpp-tsl.js",
   format: "esm",
 });
-copyFileSync(
-  "node_modules/draco3dgltf/draco_decoder_gltf.wasm",
-  "dist/draco_decoder_gltf.wasm",
-);
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
 copyFileSync("cpp/earcut.LICENSE", "dist/earcut.LICENSE");
+// Draco's decoder is compiled straight into the engine now (cpp/draco/),
+// the same as earcut and gl-matrix above -- no separate binary to ship.
+copyFileSync("cpp/draco.LICENSE", "dist/draco.LICENSE");
 mkdirSync("dist/demos", { recursive: true });
 writeFileSync(
   "dist/index.html",

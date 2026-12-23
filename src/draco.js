@@ -1,95 +1,70 @@
 import { BufferAttribute } from "./core.js";
+import { native, wasm } from "./native.js";
 
-// The decoder is Google's C++ glTF build. Keep it out of the startup path.
+// Google's decoder, compiled from source straight into the engine (see
+// cpp/draco.hpp): one mesh open between dracoOpen and dracoClose at a time.
 export class DRACOLoader {
-  setDecoderPath(path) {
-    this.path = path;
+  setDecoderPath() {
     return this;
   }
-  async module() {
-    if (!this.pending) {
-      this.pending = (async () => {
-        const { default: create } = await import(
-          "draco3dgltf/draco_decoder_gltf_nodejs.js"
-        );
-        if (typeof window === "undefined") return create();
-        const url = this.path
-          ? new URL(this.path + "draco_decoder.wasm", document.baseURI)
-          : new URL("./draco_decoder_gltf.wasm", import.meta.url);
-        const response = await fetch(url);
-        if (!response.ok) throw Error("Draco decoder HTTP " + response.status);
-        return create({ wasmBinary: await response.arrayBuffer() });
-      })();
-    }
-    return this.pending;
-  }
   dispose() {
-    this.pending = null;
     return this;
   }
   async decodePrimitive(data, extension, primitive, accessors) {
-    const d = await this.module(),
-      decoder = new d.Decoder(),
-      mesh = new d.Mesh();
-    const decoded = {};
-    function extract(Type, count, read) {
-      const bytes = count * Type.BYTES_PER_ELEMENT;
-      const ptr = d._malloc(bytes);
-      try {
-        if (!read(bytes, ptr)) throw Error("Failed to extract Draco data");
-        return new Type(d.HEAPU8.buffer, ptr, count).slice();
-      } finally {
-        d._free(ptr);
-      }
-    }
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+      inPtr = native.allocate(bytes.byteLength);
+    wasm.HEAPU8.set(bytes, inPtr);
+    let count;
     try {
-      const status = decoder.DecodeArrayToMesh(
-        new Int8Array(data.buffer, data.byteOffset, data.byteLength),
-        data.byteLength,
-        mesh,
-      );
-      if (!status.ok()) throw Error(status.error_msg());
+      count = wasm._dracoOpen(inPtr, bytes.byteLength);
+    } finally {
+      wasm._free(inPtr);
+    }
+    if (!count) throw Error("Failed to decode Draco mesh");
+    try {
+      const decoded = {};
       for (const [key, id] of Object.entries(extension.attributes)) {
-        const a = decoder.GetAttributeByUniqueId(mesh, id);
         const spec = accessors[primitive.attributes[key]];
-        if (!a?.ptr || mesh.num_points() !== spec.count)
-          throw Error("Invalid Draco attribute " + key);
-        const size = a.num_components();
-        const values = extract(Float32Array, spec.count * size, (n, p) =>
-          decoder.GetAttributeDataArrayForAllPoints(
-            mesh,
-            a,
-            d.DT_FLOAT32,
-            n,
-            p,
-          ),
-        );
+        if (spec.count !== count) throw Error("Invalid Draco attribute " + key);
+        const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[spec.type],
+          out = new Float32Array(count * size),
+          outPtr = native.allocate(out.byteLength);
+        try {
+          if (!wasm._dracoAttribute(id, size, outPtr))
+            throw Error("Invalid Draco attribute " + key);
+          out.set(new Float32Array(wasm.HEAPU8.buffer, outPtr, out.length));
+        } finally {
+          wasm._free(outPtr);
+        }
         if (spec.normalized) {
           const max = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[
             spec.componentType
           ];
           if (!max) throw Error("Invalid normalized Draco component");
-          for (let i = 0; i < values.length; i++)
-            values[i] = Math.max(-1, values[i] / max);
+          for (let i = 0; i < out.length; i++)
+            out[i] = Math.max(-1, out[i] / max);
         }
-        decoded[key] = new BufferAttribute(values, size);
+        decoded[key] = new BufferAttribute(out, size);
       }
-      const count = mesh.num_faces() * 3;
+      const indexCount = 3 * wasm._dracoFaceCount();
       if (
         primitive.indices != null &&
-        count !== accessors[primitive.indices].count
+        indexCount !== accessors[primitive.indices].count
       )
         throw Error("Invalid Draco index count");
-      decoded.index = new BufferAttribute(
-        extract(Uint32Array, count, (n, p) =>
-          decoder.GetTrianglesUInt32Array(mesh, n, p),
-        ),
-        1,
-      );
+      const index = new Uint32Array(indexCount),
+        indexPtr = native.allocate(index.byteLength);
+      try {
+        if (!wasm._dracoIndices(indexPtr))
+          throw Error("Invalid Draco mesh");
+        index.set(new Uint32Array(wasm.HEAPU8.buffer, indexPtr, index.length));
+      } finally {
+        wasm._free(indexPtr);
+      }
+      decoded.index = new BufferAttribute(index, 1);
       return decoded;
     } finally {
-      d.destroy(mesh);
-      d.destroy(decoder);
+      wasm._dracoClose();
     }
   }
 }

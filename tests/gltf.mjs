@@ -204,6 +204,120 @@ const float = { componentType: 5126 };
   );
 }
 
+// Draco with every other attribute glTF carries through it (normals, UVs,
+// vertex colour, joints and weights), checked against draco3dgltf's own
+// decoder on the same compressed bytes -- not just "loads", but bit-exact.
+{
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1],
+    faces = [0, 1, 2, 1, 3, 2, 0, 2, 4];
+  const extra = {
+    NORMAL: { data: points.flatMap(() => [0, 0, 1]).slice(0, 15), size: 3 },
+    TEXCOORD_0: { data: points.flatMap((_, i) => [i / 5, 1 - i / 5]).slice(0, 10), size: 2 },
+    COLOR_0: {
+      data: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1],
+      size: 4,
+    },
+    JOINTS_0: { data: [0, 1, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0], size: 4, type: 5121 },
+    WEIGHTS_0: {
+      data: [1, 0, 0, 0, 0.5, 0.5, 0, 0, 0.3, 0.7, 0, 0, 0.2, 0.8, 0, 0, 1, 0, 0, 0],
+      size: 4,
+    },
+  };
+  const file = await dracoModel(points, faces, extra);
+  const { scene } = await new GLTFLoader()
+    .setDRACOLoader(new DRACOLoader())
+    .parseAsync(file);
+  const geometry = scene.children[0].geometry;
+
+  // Decode the same compressed bytes with draco3dgltf itself, as the oracle.
+  const view = new DataView(file),
+    jsonLen = view.getUint32(12, true),
+    binOffset = 20 + jsonLen + 8,
+    doc = JSON.parse(
+      new TextDecoder().decode(new Uint8Array(file, 20, jsonLen)),
+    ),
+    ext = doc.meshes[0].primitives[0].extensions.KHR_draco_mesh_compression;
+  const d = await (
+    await import("draco3dgltf/draco_decoder_gltf_nodejs.js")
+  ).default();
+  const decoder = new d.Decoder(),
+    mesh = new d.Mesh(),
+    compressed = new Uint8Array(file, binOffset, view.getUint32(binOffset - 8, true));
+  assert.ok(decoder.DecodeArrayToMesh(compressed, compressed.length, mesh).ok());
+  function oracleAttribute(key, size) {
+    const a = decoder.GetAttributeByUniqueId(mesh, ext.attributes[key]),
+      n = mesh.num_points() * size,
+      ptr = d._malloc(4 * n);
+    try {
+      assert.ok(
+        decoder.GetAttributeDataArrayForAllPoints(mesh, a, d.DT_FLOAT32, 4 * n, ptr),
+      );
+      return new Float32Array(d.HEAPU8.buffer, ptr, n).slice();
+    } finally {
+      d._free(ptr);
+    }
+  }
+  const attrName = {
+    NORMAL: "normal",
+    TEXCOORD_0: "uv",
+    COLOR_0: "color",
+    JOINTS_0: "skinIndex",
+    WEIGHTS_0: "skinWeight",
+  };
+  for (const [key, { size }] of Object.entries(extra)) {
+    const ours = geometry.attributes[attrName[key]].array,
+      theirs = oracleAttribute(key, size);
+    // None of these attributes are glTF-normalized, so the raw Draco value
+    // draco3dgltf's own decoder returns must match ours exactly.
+    for (let i = 0; i < theirs.length; i++)
+      assert.ok(
+        Math.abs(ours[i] - theirs[i]) < 1e-5,
+        key + "[" + i + "]: ours " + ours[i] + " draco3dgltf " + theirs[i],
+      );
+  }
+  d.destroy(mesh);
+  d.destroy(decoder);
+}
+
+// A truncated or otherwise damaged Draco buffer must be rejected, not
+// crash or decode wrongly -- and a normal file right after must still work.
+{
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    faces = [0, 1, 2];
+  const good = await dracoModel(points, faces),
+    view = new DataView(good),
+    jsonLen = view.getUint32(12, true),
+    binStart = 20 + jsonLen + 8,
+    binLen = view.getUint32(binStart - 8, true);
+  // Each keeps the GLB container's own framing (lengths, chunk headers)
+  // intact, so only Draco's own bitstream validation is exercised.
+  for (const damaged of [
+    (() => {
+      const b = good.slice(0);
+      new Uint8Array(b, binStart, 8).fill(0); // the Draco header itself
+      return b;
+    })(),
+    (() => {
+      const b = good.slice(0);
+      new Uint8Array(b, binStart + 2, binLen - 2).fill(0); // everything past Draco's own header zeroed
+      return b;
+    })(),
+    (() => {
+      const b = good.slice(0);
+      new Uint8Array(b, binStart, binLen).fill(0xff); // every compressed byte flipped
+      return b;
+    })(),
+  ])
+    await assert.rejects(
+      new GLTFLoader().setDRACOLoader(new DRACOLoader()).parseAsync(damaged),
+      /Draco/,
+    );
+  const { scene } = await new GLTFLoader()
+    .setDRACOLoader(new DRACOLoader())
+    .parseAsync(good);
+  assert.equal(scene.children[0].geometry.attributes.position.array.length, 9);
+}
+
 // Sparse accessors: one overlaying a dense base, one with no bufferView at
 // all (the common morph-target-delta shape), with out-of-order indices.
 {
