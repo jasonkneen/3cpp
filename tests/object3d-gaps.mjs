@@ -159,4 +159,42 @@ new MyDispatcher().addEventListener("z", () => {}); // must not throw
   assert.equal(out2[0].augmented, true);
 }
 
+// rotation and quaternion describe one turn. Reading either never changes the
+// other, whichever was written, and whether or not rotation was used before.
+for (const usedBefore of [false, true]) {
+  const h = Math.SQRT1_2;
+  const close = (got, want, what) =>
+    got.forEach((v, i) =>
+      assert(Math.abs(v - want[i]) < 1e-12, `${what} (${usedBefore}): ${got}`),
+    );
+  const fresh = () => {
+    const o = new Object3D();
+    if (usedBefore) o.rotation.x;
+    return o;
+  };
+  // A negative and a non-unit quaternion keep their sign and length.
+  for (const q of [[0, h, 0, h], [0, -h, 0, -h], [0, 1, 0, 1]]) {
+    const o = fresh();
+    o.quaternion.set(...q);
+    close([o.rotation.x, o.rotation.y, o.rotation.z], [0, Math.PI / 2, 0], "e");
+    close(o.quaternion.toArray(), q, "quaternion after reading rotation");
+  }
+  const parts = fresh();
+  parts.quaternion.x = h;
+  parts.quaternion.w = h;
+  close([parts.rotation.x], [Math.PI / 2], "rotation from quaternion.x=");
+  // Writing one angle, or the order, keeps the other angles.
+  const one = fresh();
+  one.quaternion.set(h, 0, 0, h);
+  one.rotation.y = 0.5;
+  close([one.rotation.x, one.rotation.y], [Math.PI / 2, 0.5], "one angle");
+  const order = fresh();
+  order.quaternion.set(h, 0, 0, h);
+  order.rotation.order = "YXZ";
+  close([order.rotation.x], [Math.PI / 2], "order");
+  const copied = fresh();
+  copied.quaternion.set(0, h, 0, h);
+  close(copied.clone().quaternion.toArray(), [0, h, 0, h], "clone");
+}
+
 console.log("object3d-gaps: all checks passed");
