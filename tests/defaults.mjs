@@ -104,13 +104,13 @@ const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-5, msg + `: ${a} != $
   near(hsl.l, 0.331508, "getHSL linear l");
   let rgb = {};
   c.getRGB(rgb, "srgb");
-  near(rgb.r, 0.498039, "getRGB srgb r");
-  near(rgb.b, 0.701961, "getRGB srgb b");
+  near(rgb.r, 0.498045, "getRGB srgb r");
+  near(rgb.b, 0.701965, "getRGB srgb b");
   let c2 = new Color(0.212231, 0.212231, 0.450786);
   c2.getHSL(hsl, "srgb");
   near(hsl.h, 0.666667, "getHSL srgb h");
-  near(hsl.s, 0.254902, "getHSL srgb s");
-  near(hsl.l, 0.6, "getHSL srgb l");
+  near(hsl.s, 0.254903, "getHSL srgb s");
+  near(hsl.l, 0.600005, "getHSL srgb l");
 
   // getStyle: "srgb" (the default) prints rgb(...); any other colour space
   // prints a CSS Color Module 4 color(...) string instead.

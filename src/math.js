@@ -640,9 +640,13 @@ export class Matrix4 {
     return a;
   }
 }
-const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+// three's exact SRGBToLinear/LinearToSRGB (src/math/ColorManagement.js) -
+// gamma's exponent is the literal constant 0.41666, not 1/2.4 (0.4166666...):
+// three rounds it, so matching 1/2.4 exactly would drift from it below the
+// 8th decimal place. Everything else is the same formula, precomputed.
+const lin = (x) => (x < 0.04045 ? x * 0.0773993808 : (x * 0.9478672986 + 0.0521327014) ** 2.4);
 const gamma = (x) =>
-  x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+  x < 0.0031308 ? x * 12.92 : 1.055 * x ** 0.41666 - 0.055;
 // three's SRGBColorSpace value, as a literal: core.js's own SRGBColorSpace
 // constant can't be imported here (core.js imports this file - a cycle).
 // Only "srgb" and ColorManagement.workingColorSpace ("srgb-linear") exist

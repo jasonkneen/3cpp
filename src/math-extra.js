@@ -551,8 +551,10 @@ Object.assign(Color.prototype, {
   },
   toJSON() { return this.getHex(); },
 });
-const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
-const gammaFn = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+// Matches src/math.js's lin/gamma exactly (same three@0.188 ColorManagement.js
+// constants, including gamma's rounded 0.41666 exponent) - see its comment.
+const lin = (x) => (x < 0.04045 ? x * 0.0773993808 : (x * 0.9478672986 + 0.0521327014) ** 2.4);
+const gammaFn = (x) => (x < 0.0031308 ? x * 12.92 : 1.055 * x ** 0.41666 - 0.055);
 const linFn = lin;
 
 // --- Box3 ---
