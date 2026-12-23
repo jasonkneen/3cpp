@@ -63,6 +63,38 @@ top-level `import` works instead. Webpack 5's asset modules already handle
 `new URL("x.wasm", import.meta.url)` without extra loader config, and 3cpp's engine
 starts synchronously (no top-level await), so no `experiments` entry is needed at all.
 
+webpack 4's own config loader doesn't accept a config that resolves from a promise, and
+(tested directly) webpack-cli's own `v8-compile-cache` require shim can't load an ESM
+file either, even on a Node new enough for `require(esm)` elsewhere - so
+`threeResolve()` itself can't be called from a webpack 4 config at all. Since you're
+already on webpack 4 explicitly here, write the alias directly instead - this is plain
+CommonJS, no ESM import involved:
+
+```js
+// webpack.config.js
+const { dirname, join } = require("path");
+const distDir = dirname(require.resolve("3cpp"));
+module.exports = {
+  // ...your existing config
+  resolve: {
+    alias: {
+      "three/webgpu$": join(distDir, "3cpp-webpack4.js"),
+      "three/tsl$": join(distDir, "3cpp-tsl-webpack4.js"),
+      "three$": join(distDir, "3cpp-webpack4.js"),
+      "three/addons": join(distDir, "addons"),
+      "three/examples/jsm": join(distDir, "addons"),
+    },
+  },
+};
+```
+
+`dist/3cpp-webpack4.js`/`dist/3cpp-tsl-webpack4.js` are downleveled copies of the normal
+bundle that webpack 4's own parser can actually read (it predates optional-chaining and
+`import.meta` support) - see "webpack 4" in `ported-projects.md` for the full story and
+the real build+render proof this is based on. On Node 17 and later, also set
+`NODE_OPTIONS=--openssl-legacy-provider` (webpack 4's own MD4-based hashing breaks under
+OpenSSL 3, unrelated to 3cpp).
+
 ## Plain import map (no bundler)
 
 ```sh
