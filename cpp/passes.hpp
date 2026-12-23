@@ -94,7 +94,7 @@ struct Value {
 inline void drawQuad(Program &program, unsigned target, unsigned width,
                      unsigned height, bool clear, const float color[4],
                      const std::vector<std::pair<const char *, unsigned>> &textures,
-                     const std::vector<Value> &values) {
+                     const std::vector<Value> &values, unsigned extraFlags = 0) {
   ensureQuad();
   bindTarget(target, 0);
   const int box[4] = {0, 0, int(width), int(height)};
@@ -105,7 +105,7 @@ inline void drawQuad(Program &program, unsigned target, unsigned width,
   Call *call = reinterpret_cast<Call *>(buffer.data());
   call->program = program.id;
   call->mesh = quadMesh;
-  call->flags = NoDepth | NoWrite;
+  call->flags = NoDepth | NoWrite | extraFlags;
   call->mode = Triangles;
   call->first = 0;
   call->size = 3;
@@ -155,12 +155,205 @@ inline Program &outputProgram() {
   return compileQuad("output", outputVertex, outputFragment);
 }
 
+// UnrealBloomPass: a bright-pass filter, five separable gaussian blurs at
+// halving resolutions, and an additive combine. Matches
+// src/effects.js's UnrealBloomPass exactly, including its soft-knee
+// threshold and its per-level weight curve.
+inline const char *const highPassFragment = R"(
+uniform sampler2D tDiffuse;
+uniform float cutoff;
+varying vec2 vUv;
+void main(){
+vec4 texel = texture2D( tDiffuse, vUv );
+vec3 color=clamp(texel.rgb,0.,65504.);
+float luma=dot(color,vec3(.2126,.7152,.0722));
+float knee=max(.001,.25*cutoff);
+float soft=clamp(luma-cutoff+knee,0.,2.*knee);
+float excess=max(luma-cutoff,soft*soft/(4.*knee));
+float glow=excess/(1.+excess);
+gl_FragColor=vec4(color*(glow/max(luma,.00001)),1.);
+})";
+inline const char *const combineFragment = R"(
+uniform sampler2D tDiffuse;
+uniform vec3 factor;
+varying vec2 vUv;
+void main(){gl_FragColor=vec4(texture2D(tDiffuse,vUv).rgb*factor,1.);})";
+
+inline Program &highPassProgram() {
+  return compileQuad("bloomHighPass", outputVertex, highPassFragment);
+}
+inline Program &combineProgram() {
+  return compileQuad("bloomCombine", outputVertex, combineFragment);
+}
+// Same separable 1D gaussian src/effects.js's gaussian(radius) builds, with
+// every coefficient computed the same way so the taps round to the same
+// float once the shader compiles, whatever text format prints them with.
+inline Program &blurProgram(unsigned radius) {
+  const std::string key = "bloomBlur" + std::to_string(radius);
+  auto found = programCache.find(key);
+  if (found != programCache.end())
+    return found->second;
+  const double sigma = radius / 3.0;
+  std::vector<double> coeff(radius);
+  for (unsigned i = 0; i < radius; i++)
+    coeff[i] = (0.39894 / sigma) * std::exp(-0.5 * (i / sigma) * (i / sigma));
+  double total = 0;
+  for (double c : coeff)
+    total += c;
+  total = 2 * total - coeff[0];
+  char buf[64];
+  const auto num = [&](double v) {
+    std::snprintf(buf, sizeof buf, "%.17g", v);
+    return std::string(buf);
+  };
+  std::string taps;
+  for (unsigned i = 1; i < radius; i++)
+    taps += "sum+=" + num(coeff[i]) +
+            "*(texture2D(tDiffuse,vUv+stepUV*" + std::to_string(i) +
+            ".).rgb+texture2D(tDiffuse,vUv-stepUV*" + std::to_string(i) +
+            ".).rgb);\n";
+  const std::string fragment =
+      "\nuniform sampler2D tDiffuse;\nuniform vec2 stepUV;\nvarying vec2 "
+      "vUv;\nvoid main(){\nvec3 sum=texture2D(tDiffuse,vUv).rgb*" +
+      num(coeff[0]) + ";\n" + taps + "gl_FragColor=vec4(sum/" + num(total) +
+      ",1.);\n}";
+  return compileQuad(key, outputVertex, fragment.c_str());
+}
+
+// Eleven private targets per instance: one bright pass, five horizontal and
+// five vertical blurs, each level at half the previous one's size.
+struct BloomTarget {
+  unsigned color, frame;
+};
+struct BloomState {
+  BloomTarget bright;
+  BloomTarget horizontal[5], vertical[5];
+  unsigned baseWidth = 0, baseHeight = 0;
+  unsigned levelWidth[5], levelHeight[5]; // this level's own size, halved each step
+};
+inline std::unordered_map<unsigned, BloomState> bloomInstances;
+inline unsigned nextBloomColor = owned + 0x01400000, nextBloomFrame = owned + 0x01500000,
+                nextBloomId = owned + 0x01600000;
+
+inline BloomTarget makeBloomTarget(unsigned w, unsigned h) {
+  BloomTarget t{++nextBloomColor, ++nextBloomFrame};
+  if (!attachment(t.color, int(w), int(h), 1 /* rgba16float */, false, 0) ||
+      !makeTarget(t.frame, t.color, 0, int(w), int(h), false, false))
+    throw std::runtime_error("3cpp bloom target allocation failed");
+  return t;
+}
+inline void sizeBloomTarget(BloomTarget &t, unsigned w, unsigned h) {
+  dropTarget(t.frame);
+  release(t.color, true);
+  t = makeBloomTarget(w, h);
+}
+API unsigned createBloom(unsigned width, unsigned height) {
+  const unsigned id = ++nextBloomId;
+  BloomState state;
+  unsigned w = width, h = height;
+  for (unsigned i = 0; i < 5; i++) {
+    w = std::max(1u, (w + 1) / 2);
+    h = std::max(1u, (h + 1) / 2);
+    state.levelWidth[i] = w;
+    state.levelHeight[i] = h;
+    if (!i)
+      state.bright = makeBloomTarget(w, h);
+    state.horizontal[i] = makeBloomTarget(w, h);
+    state.vertical[i] = makeBloomTarget(w, h);
+  }
+  state.baseWidth = width;
+  state.baseHeight = height;
+  bloomInstances.emplace(id, std::move(state));
+  return id;
+}
+API void resizeBloom(unsigned id, unsigned width, unsigned height) {
+  auto &state = bloomInstances.at(id);
+  if (state.baseWidth == width && state.baseHeight == height)
+    return;
+  state.baseWidth = width;
+  state.baseHeight = height;
+  unsigned w = width, h = height;
+  for (unsigned i = 0; i < 5; i++) {
+    w = std::max(1u, (w + 1) / 2);
+    h = std::max(1u, (h + 1) / 2);
+    state.levelWidth[i] = w;
+    state.levelHeight[i] = h;
+    if (!i)
+      sizeBloomTarget(state.bright, w, h);
+    sizeBloomTarget(state.horizontal[i], w, h);
+    sizeBloomTarget(state.vertical[i], w, h);
+  }
+}
+API void dropBloom(unsigned id) {
+  auto it = bloomInstances.find(id);
+  if (it == bloomInstances.end())
+    return;
+  for (auto *t : {&it->second.bright})
+    sizeBloomTarget(*t, 1, 1), dropTarget(t->frame), release(t->color, true);
+  for (auto &t : it->second.horizontal)
+    dropTarget(t.frame), release(t.color, true);
+  for (auto &t : it->second.vertical)
+    dropTarget(t.frame), release(t.color, true);
+  bloomInstances.erase(it);
+}
+// strength, radius and threshold match UnrealBloomPass's constructor
+// arguments; tint is left at white, the overwhelmingly common case, so a
+// scene that colours a level keeps running that pass as JS instead.
+// Draws nowhere: UnrealBloomPass never swaps, so it always ends by adding
+// onto the read buffer in place, or (renderToScreen) onto the canvas.
+inline void runBloom(unsigned id, unsigned readFrame, unsigned readTexture,
+                     bool toScreen, float strength, float radius,
+                     float threshold) {
+  auto &state = bloomInstances.at(id);
+  auto &high = highPassProgram();
+  drawQuad(high, state.bright.frame, state.levelWidth[0], state.levelHeight[0],
+          false, nullptr, {{"tDiffuse", readTexture}},
+          {{"cutoff", {threshold, 0, 0, 0}, 1}});
+  static constexpr unsigned radii[5] = {6, 10, 14, 18, 22};
+  unsigned src = state.bright.color;
+  for (unsigned i = 0; i < 5; i++) {
+    auto &blur = blurProgram(radii[i]);
+    auto &x = state.horizontal[i];
+    auto &y = state.vertical[i];
+    const unsigned w = state.levelWidth[i], h = state.levelHeight[i];
+    drawQuad(blur, x.frame, w, h, false, nullptr, {{"tDiffuse", src}},
+            {{"stepUV", {1.0f / w, 0, 0, 0}, 2}});
+    drawQuad(blur, y.frame, w, h, false, nullptr, {{"tDiffuse", x.color}},
+            {{"stepUV", {0, 1.0f / h, 0, 0}, 2}});
+    src = y.color;
+  }
+  auto &combine = combineProgram();
+  const unsigned composed = state.horizontal[0].frame,
+                composedTexture = state.horizontal[0].color,
+                w0 = state.levelWidth[0], h0 = state.levelHeight[0];
+  bindTarget(composed, 0);
+  const int box[4] = {0, 0, int(w0), int(h0)};
+  area(box, false);
+  clearFrame(true, false, false, 0, 0, 0, 0);
+  for (unsigned i = 0; i < 5; i++) {
+    const float weight = 1 - i * 0.2f,
+                scale = strength * (weight + (1.2f - 2 * weight) * radius) / 3;
+    drawQuad(combine, composed, w0, h0, false, nullptr,
+            {{"tDiffuse", state.vertical[i].color}},
+            {{"factor", {scale, scale, scale, 0}, 3}}, Additive);
+  }
+  const unsigned target = toScreen ? 0 : readFrame;
+  if (toScreen) {
+    const float clear[4] = {0, 0, 0, 0};
+    drawQuad(combine, target, state.baseWidth, state.baseHeight, true, clear,
+            {{"tDiffuse", readTexture}}, {{"factor", {1, 1, 1, 0}, 3}});
+  }
+  drawQuad(combine, target, state.baseWidth, state.baseHeight, false, nullptr,
+          {{"tDiffuse", composedTexture}}, {{"factor", {1, 1, 1, 0}, 3}},
+          Additive);
+}
+
 // One built-in post pass as JS packs it. Kinds not yet ported (Custom and,
 // for now, Render) make composePasses stop and hand that pass back to JS.
-enum PassKind : unsigned { Custom, Render, Output };
+enum PassKind : unsigned { Custom, Render, Output, Bloom };
 struct PassRecord {
-  unsigned kind, enabled, renderToScreen, needsSwap, clear;
-  float floats[4]; // Output: exposure, filmic, srgb, unused
+  unsigned kind, enabled, renderToScreen, needsSwap, clear, handle;
+  float floats[4]; // Output: exposure, filmic, srgb. Bloom: strength, radius, threshold.
 };
 static_assert(sizeof(PassRecord) % 4 == 0);
 
@@ -182,9 +375,9 @@ API unsigned composePasses(const PassRecord *records, unsigned count,
       continue;
     if (pass.kind == Custom || pass.kind == Render)
       break;
-    const unsigned target = pass.renderToScreen ? 0 : wf;
     switch (pass.kind) {
     case Output: {
+      const unsigned target = pass.renderToScreen ? 0 : wf;
       auto &program = outputProgram();
       drawQuad(program, target, width, height, pass.clear, pass.floats,
               {{"tDiffuse", rt}},
@@ -193,6 +386,11 @@ API unsigned composePasses(const PassRecord *records, unsigned count,
                {"srgb", {pass.floats[2], 0, 0, 0}, 1}});
       break;
     }
+    case Bloom:
+      // Never swaps: it always adds onto the read side, or the screen.
+      runBloom(pass.handle, rf, rt, bool(pass.renderToScreen), pass.floats[0],
+              pass.floats[1], pass.floats[2]);
+      break;
     default:
       break;
     }
