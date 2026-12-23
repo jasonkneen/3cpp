@@ -472,7 +472,6 @@ export function makeRenderer(connect) {
         texture.type === UnsignedInt101111Type;
       if (
         !t.isWebGLRenderTarget ||
-        t.samples ||
         (dt &&
           (cube ||
             t.stencilBuffer ||
@@ -481,7 +480,7 @@ export function makeRenderer(connect) {
           (texture.format !== RGBAFormat ||
             ![UnsignedByteType, HalfFloatType].includes(texture.type)))
       )
-        throw Error("Expected single-sample RGBA target with optional depth renderbuffer");
+        throw Error("Expected RGBA target with optional depth renderbuffer");
       const frame = this.serial++;
       const free = () => {
         if (this.target === t) this.setRenderTarget(null);

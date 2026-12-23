@@ -44,6 +44,9 @@ struct Offscreen {
   wgpu::TextureFormat format{}, deep{};
   int width = 0, height = 0;
   bool own = false;
+  // Draws go here when it has several samples a pixel, and end up in `color`.
+  wgpu::Texture many;
+  unsigned samples = 1;
 };
 // A program needs a different layout for each mix of texture kinds it is
 // given: ones to compare, ones that cannot be smoothed, and the rest.
@@ -380,6 +383,10 @@ static Offscreen surface() {
     return {c.samples > 1 ? c.sampled : shown(), c.depth};
   return c.targets.at(c.target);
 }
+static unsigned samplesNow() {
+  const auto &c = *current;
+  return c.target ? c.targets.at(c.target).samples : c.samples;
+}
 // Starts drawing to the current target, unless that has been done.
 static bool open() {
   auto &c = *current;
@@ -390,7 +397,10 @@ static bool open() {
     return false;
   wgpu::RenderPassColorAttachment color;
   color.view = viewOf(to.color, 0, c.face);
-  if (!c.target && c.samples > 1)
+  if (to.many) {
+    color.resolveTarget = color.view;
+    color.view = viewOf(to.many);
+  } else if (!c.target && c.samples > 1)
     color.resolveTarget = viewOf(shown());
   color.loadOp = c.clearColor ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
   color.storeOp = wgpu::StoreOp::Store;
@@ -571,7 +581,7 @@ API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
   depth &= to.depth != nullptr;
   if ((!color && !depth) || !open() || !aim(true))
     return;
-  const unsigned samples = c.target ? 1 : c.samples;
+  const unsigned samples = samplesNow();
   auto &made = c.wipers[{unsigned(to.color.GetFormat()),
                          to.depth ? unsigned(to.depth.GetFormat()) : 0, samples,
                          color, depth}];
@@ -772,12 +782,14 @@ API void dropTarget(unsigned id) {
     bindTarget(0, 0);
   if (it->second.own)
     drop(it->second.depth);
+  drop(it->second.many);
   c.targets.erase(it);
 }
 // Joins textures into a target. Depth is a texture, a buffer of its own or
-// nothing. The engine draws no stencil, so none is kept.
+// nothing. The engine draws no stencil, so none is kept. WebGPU can only
+// average colour, so a target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool own, bool) {
+                    bool own, bool, int samples) {
   auto &c = *current;
   const auto it = c.textures.find(color);
   if (it == c.textures.end())
@@ -787,11 +799,22 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   t.width = w;
   t.height = h;
   t.own = !depth && own;
+  const auto f = t.format;
+  using F = wgpu::TextureFormat;
+  // Whole floats can't be averaged, and a cube gets one sample, as in Three.
+  const bool averaged = f != F::RGBA32Float && f != F::RG32Float &&
+                        f != F::R32Float &&
+                        t.color.GetDepthOrArrayLayers() == 1;
+  if (samples > 1 && !depth && averaged) {
+    t.samples = 4;
+    t.many = image(t.format, w, h, drawable, {.samples = t.samples});
+  }
   if (depth)
     t.depth = c.textures.at(depth).data;
   else if (own)
     t.depth =
-        farthest(image(wgpu::TextureFormat::Depth24Plus, w, h, drawable));
+        farthest(image(wgpu::TextureFormat::Depth24Plus, w, h, drawable,
+                       {.samples = t.samples}));
   if (t.depth)
     t.deep = t.depth.GetFormat();
   c.targets[id] = t;
@@ -945,7 +968,7 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
   const auto *to = c.target ? &c.targets.at(c.target) : nullptr;
   const auto format = to ? to->format : c.format,
              depth = to ? to->deep : wgpu::TextureFormat::Depth24Plus;
-  const unsigned samples = to ? 1 : c.samples;
+  const unsigned samples = samplesNow();
   static std::vector<unsigned> key;
   key = {unsigned(format), unsigned(depth), samples,
          flags,            mode + (squares ? 8 : 0),

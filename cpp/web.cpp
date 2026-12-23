@@ -26,11 +26,18 @@ struct Texture {
   GLuint name = 0;
   GLenum target = GL_TEXTURE_2D;
   bool owned = true;
+  // How a texture that draws go to keeps its pixels.
+  GLenum stored = 0;
 };
 // Textures that draws go to, with a depth buffer if it needs its own.
 struct Offscreen {
   // The cube texture whose faces it draws, if it has one.
   GLuint frame = 0, buffer = 0, cube = 0;
+  // Where draws go when it has several samples a pixel, and what it holds.
+  // resolve() averages them into `frame`, whose textures can be read.
+  GLuint many = 0, colors = 0;
+  bool deep = false;
+  int width = 0, height = 0;
 };
 // A uniform the engine sets itself, with the value the program last received.
 struct Setting {
@@ -63,6 +70,8 @@ struct Context {
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
   std::unordered_map<unsigned, Offscreen> targets;
+  // The target draws go to now.
+  unsigned target = 0;
   Eye eye{};
   Sun sun{};
   Local local{};
@@ -495,6 +504,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   for (int i = 0; i < (cube ? 6 : 1); ++i)
     glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
                  f.stored, w, h, 0, f.format, f.type, nullptr);
+  current->textures[id].stored = f.stored;
   sample(target, depth ? NearMin | NearMag : how, GL_LINEAR);
   return true;
 }
@@ -518,27 +528,56 @@ API void cubeFace(unsigned id, int face, int w, int h, const void *bytes,
     sample(GL_TEXTURE_CUBE_MAP, how, GL_LINEAR_MIPMAP_LINEAR);
   }
 }
+// Averages what was drawn into the current target's textures, and leaves
+// those bound, for reading. A texture can't be sampled while it is drawn to,
+// so this is only needed on leaving a target and to copy from it. Returns the
+// frame to go back to for more drawing, or zero if nothing changed.
+static GLuint resolve() {
+  const auto it = current->targets.find(current->target);
+  if (it == current->targets.end() || !it->second.many)
+    return 0;
+  const auto &t = it->second;
+  // A copy keeps to the scissor box, and all of the target has to be copied.
+  const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+  glDisable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, t.many);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.frame);
+  glBlitFramebuffer(0, 0, t.width, t.height, 0, 0, t.width, t.height,
+                    GL_COLOR_BUFFER_BIT | (t.deep ? GL_DEPTH_BUFFER_BIT : 0),
+                    GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
+  if (scissor)
+    glEnable(GL_SCISSOR_TEST);
+  return t.many;
+}
 // Draws go to this target, or to the canvas if there is no such target.
 API void bindTarget(unsigned id, unsigned face) {
+  resolve();
   const auto it = current->targets.find(id);
   const Offscreen t = it == current->targets.end() ? Offscreen{} : it->second;
+  current->target = id;
   glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
   if (t.cube)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                            GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, 0);
+  if (t.many)
+    glBindFramebuffer(GL_FRAMEBUFFER, t.many);
 }
 API void dropTarget(unsigned id) {
   const auto it = current->targets.find(id);
   if (it == current->targets.end())
     return;
-  glDeleteFramebuffers(1, &it->second.frame);
-  glDeleteRenderbuffers(1, &it->second.buffer);
+  const auto &t = it->second;
+  const GLuint frames[] = {t.frame, t.many}, buffers[] = {t.buffer, t.colors};
+  glDeleteFramebuffers(2, frames);
+  glDeleteRenderbuffers(2, buffers);
   current->targets.erase(it);
 }
 // Joins textures into a target. Depth is a texture, a buffer of its own, with
-// or without stencil, or nothing.
+// or without stencil, or nothing. More than one sample smooths edges, though
+// a cube's faces only ever get one, as in Three.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool buffer, bool stencil) {
+                    bool buffer, bool stencil, int samples) {
   auto &t = current->targets[id];
   const auto it = current->textures.find(color);
   if (it == current->textures.end())
@@ -553,18 +592,43 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   if (depth)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
                            textureName(depth), 0);
-  else if (buffer) {
-    glGenRenderbuffers(1, &t.buffer);
-    glBindRenderbuffer(GL_RENDERBUFFER, t.buffer);
-    glRenderbufferStorage(GL_RENDERBUFFER,
-                          stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24,
-                          w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER,
-                              stencil ? GL_DEPTH_STENCIL_ATTACHMENT
-                                      : GL_DEPTH_ATTACHMENT,
-                              GL_RENDERBUFFER, t.buffer);
+  // What the depth texture holds, so that its samples can hold the same.
+  GLenum deep = 0;
+  if (const auto d = current->textures.find(depth); depth)
+    deep = d == current->textures.end() ? 0 : d->second.stored;
+  const GLenum own = stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24;
+  if (t.cube || !it->second.stored || (depth && !deep))
+    samples = 0;
+  // The limit differs from format to format. The highest count comes first.
+  for (const GLenum stored : {it->second.stored, depth ? deep : own})
+    if (samples > 1) {
+      GLint most = 0;
+      glGetInternalformativ(GL_RENDERBUFFER, stored, GL_SAMPLES, 1, &most);
+      samples = std::min(samples, int(most));
+    }
+  const auto hold = [&](GLuint &buffer, GLenum stored, GLenum at) {
+    glGenRenderbuffers(1, &buffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, buffer);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, stored, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, at, GL_RENDERBUFFER, buffer);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
-  }
+  };
+  if (samples > 1) {
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+      return false;
+    t.width = w;
+    t.height = h;
+    t.deep = depth;
+    glGenFramebuffers(1, &t.many);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.many);
+    hold(t.colors, it->second.stored, GL_COLOR_ATTACHMENT0);
+  } else
+    samples = 0;
+  if (t.many && depth)
+    hold(t.buffer, deep, GL_DEPTH_ATTACHMENT);
+  else if (!depth && buffer)
+    hold(t.buffer, own,
+         stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT);
   return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 // The viewport, then the scissor box.
@@ -813,6 +877,8 @@ API void backdrop(bool target, bool alpha) {
   // inherit and misreport. A plain, non-float target copies into RGBA8,
   // matching the canvas case below it.
   GLint componentType = GL_UNSIGNED_NORMALIZED;
+  // Only averaged samples can be copied.
+  const GLuint many = resolve();
   if (target)
     glGetFramebufferAttachmentParameteriv(
         GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
@@ -823,6 +889,8 @@ API void backdrop(bool target, bool alpha) {
                    : alpha ? GL_RGBA8
                            : GL_RGB8,
                    view[0], view[1], view[2], view[3], 0);
+  if (many)
+    glBindFramebuffer(GL_FRAMEBUFFER, many);
   if (!target) {
     sample(GL_TEXTURE_2D, NearMin, GL_LINEAR);
     if (!c.programs.count(decodeKey)) {
@@ -867,8 +935,11 @@ void main(){
 }
 // Reads back part of whatever is being drawn to, bottom row first.
 API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
+  const GLuint many = resolve();
   glReadPixels(x, y, w, h, GL_RGBA, kind ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
                out);
+  if (many)
+    glBindFramebuffer(GL_FRAMEBUFFER, many);
   return glGetError() == GL_NO_ERROR;
 }
 API void release(unsigned id, bool texture) {

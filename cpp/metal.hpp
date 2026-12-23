@@ -35,7 +35,9 @@ struct Texture {
   id<MTLTexture> view = nil;
 };
 struct Offscreen {
-  id<MTLTexture> color = nil, depth = nil;
+  // Draws go to `many` when there are several samples a pixel, and end up in
+  // `color`.
+  id<MTLTexture> color = nil, depth = nil, many = nil;
 };
 struct Program {
   id<MTLFunction> vertex = nil, fragment = nil;
@@ -212,8 +214,12 @@ API void resize(int w, int h) {
 static Offscreen surface() {
   auto &c = *current;
   if (!c.target)
-    return {c.color, c.depth};
+    return {c.color, c.depth, c.sampled};
   return c.targets.at(c.target);
+}
+static unsigned samplesNow() {
+  const auto many = surface().many;
+  return many ? unsigned(many.sampleCount) : 1;
 }
 struct Clear {
   bool color, depth;
@@ -228,10 +234,14 @@ static void open(const Clear *clear = nullptr) {
   need(to.color, "Nothing to draw to");
   auto d = [MTLRenderPassDescriptor renderPassDescriptor];
   auto color = d.colorAttachments[0];
-  const bool sampled = !c.target && c.sampled;
-  color.texture = sampled ? c.sampled : to.color;
+  const bool sampled = to.many;
+  const int face = to.color.textureType == MTLTextureTypeCube ? c.face : 0;
+  color.texture = sampled ? to.many : to.color;
   color.resolveTexture = sampled ? to.color : nil;
-  color.slice = to.color.textureType == MTLTextureTypeCube ? c.face : 0;
+  if (sampled)
+    color.resolveSlice = face;
+  else
+    color.slice = face;
   color.loadAction =
       clear && clear->color ? MTLLoadActionClear : MTLLoadActionLoad;
   color.storeAction = sampled ? MTLStoreActionStoreAndMultisampleResolve
@@ -335,7 +345,7 @@ API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
   open();
   if (!aim(true))
     return;
-  const unsigned samples = c.target ? 1 : c.samples;
+  const unsigned samples = samplesNow();
   static std::map<std::array<unsigned, 4>, id<MTLRenderPipelineState>> made;
   auto &state = made[{unsigned(to.color.pixelFormat), to.depth != nil,
                       samples, color}];
@@ -497,18 +507,31 @@ API void dropTarget(unsigned id) {
   current->targets.erase(id);
 }
 // Joins textures into a target. Depth is a texture, a buffer of its own or
-// nothing. The engine draws no stencil, so none is kept.
+// nothing. The engine draws no stencil, so none is kept. As with WebGPU, a
+// target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool own, bool) {
+                    bool own, bool, int samples) {
   auto &c = *current;
   const auto it = c.textures.find(color);
   if (it == c.textures.end())
     return false;
   Offscreen t{it->second.data};
+  const auto f = t.color.pixelFormat;
+  // Whole floats can't be averaged, and a cube gets one sample, as in Three.
+  const bool averaged =
+      f != MTLPixelFormatRGBA32Float && f != MTLPixelFormatRG32Float &&
+      f != MTLPixelFormatR32Float && t.color.textureType == MTLTextureType2D;
+  const unsigned count = samples > 1 && !depth && averaged ? 4 : 1;
+  if (count > 1) {
+    t.many = image(t.color.pixelFormat, w, h, false, MTLTextureType2D, 1,
+                   count);
+    blank(t.many);
+  }
   if (depth)
     t.depth = c.textures.at(depth).data;
   else if (own) {
-    t.depth = image(MTLPixelFormatDepth32Float, w, h);
+    t.depth = image(MTLPixelFormatDepth32Float, w, h, false,
+                    MTLTextureType2D, 1, count);
     blank(t.depth);
   }
   c.targets[id] = t;
@@ -674,7 +697,7 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
                                            const Batch *batch,
                                            unsigned flags) {
   const auto to = surface();
-  const unsigned samples = current->target ? 1 : current->samples,
+  const unsigned samples = samplesNow(),
                  blend = flags & (Additive | Transparent);
   std::array<unsigned, 18> key{unsigned(to.color.pixelFormat),
                                to.depth != nil,

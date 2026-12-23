@@ -325,3 +325,58 @@ export async function edges(T, backend) {
   }
   return out;
 }
+// Targets with several samples a pixel: how many pixels are part covered, and
+// the middle one, where the nearer square must hide the other.
+export async function samples(T, backend) {
+  const r = new T[backend](),
+    size = 64;
+  await r.init?.();
+  r.setSize(size, size);
+  const scene = new T.Scene(),
+    camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 5;
+  const square = (color, z, turn) => {
+    const mesh = new T.Mesh(
+      new T.PlaneGeometry(1, 1),
+      new T.MeshBasicMaterial({ color }),
+    );
+    mesh.position.z = z;
+    mesh.rotation.z = turn;
+    scene.add(mesh);
+  };
+  // The nearer one is drawn first, so only depth can keep it in front.
+  square(0xffffff, 1, 0.3);
+  square(0x0000ff, 0, 0.3);
+  const read = async (target) => {
+    const out = new Uint8Array(size * size * 4);
+    if (r.backend.isWebGPUBackend)
+      return r.readRenderTargetPixelsAsync(target, 0, 0, size, size);
+    r.readRenderTargetPixels(target, 0, 0, size, size, out);
+    return out;
+  };
+  const got = {};
+  for (const [name, options] of Object.entries({
+    one: {},
+    four: { samples: 4 },
+    stencil: { samples: 4, stencilBuffer: true },
+    depth: { samples: 4, depthTexture: new T.DepthTexture(size, size) },
+  })) {
+    const target = new T.WebGLRenderTarget(size, size, options);
+    r.setRenderTarget(target);
+    r.render(scene, camera);
+    // Reading must leave the target ready for more drawing.
+    await read(target);
+    r.render(scene, camera);
+    const pixels = await read(target);
+    let part = 0;
+    for (let i = 0; i < pixels.length; i += 4)
+      if (pixels[i] > 0 && pixels[i] < 255) part++;
+    const middle = 4 * (size * (size / 2) + size / 2);
+    got[name] = [part, ...pixels.slice(middle, middle + 4)];
+    r.setRenderTarget(null);
+    target.dispose();
+  }
+  got.error = r.backend.isWebGPUBackend ? 0 : (r.getContext()?.getError() ?? 0);
+  r.dispose();
+  return got;
+}

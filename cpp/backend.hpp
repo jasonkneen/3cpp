@@ -31,7 +31,7 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                     unsigned how);
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool buffer, bool stencil);
+                    bool buffer, bool stencil, int samples);
 API void cubeMipmaps(unsigned id);
 API void dropTarget(unsigned id);
 API void release(unsigned id, bool texture);
