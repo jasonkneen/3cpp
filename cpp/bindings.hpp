@@ -13,6 +13,7 @@
   BIND(lights) BIND(makeTarget) BIND(measure) BIND(movePoints)                \
   BIND(packPlanes) BIND(placeItemCopy) BIND(prefilterEquirect)                \
   BIND(prefilterPlan) BIND(programInputs) BIND(radianceFilter)                \
+  BIND(radianceFilterCube)                                                    \
   BIND(rayReach) BIND(rayStrike) BIND(rayStruck) BIND(readPixels)             \
   BIND(release) BIND(replaceItem) BIND(reset) BIND(setEye) BIND(setLocal)     \
   BIND(setSun) BIND(shapeEdges) BIND(shapeMake) BIND(shapeTake)               \
