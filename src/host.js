@@ -3,6 +3,10 @@ globalThis.window = globalThis;
 globalThis.innerWidth = 960;
 globalThis.innerHeight = 640;
 globalThis.devicePixelRatio = 1;
+// The Mac app's window never scrolls, so these are always 0; some
+// controls (TrackballControls' handleResize) read them unconditionally.
+globalThis.pageXOffset = 0;
+globalThis.pageYOffset = 0;
 globalThis.navigator = { userAgent: "3cpp/Metal" };
 globalThis.performance = { now: () => Date.now() - started };
 const started = Date.now();
@@ -120,6 +124,8 @@ globalThis.document = Object.assign(new EventTarget(), {
   baseURI: __folder,
   hidden: false,
   visibilityState: "visible",
+  // Same reasoning as pageXOffset/pageYOffset above.
+  documentElement: { clientLeft: 0, clientTop: 0 },
   createElement(name) {
     if (name !== "canvas") throw Error("The Mac app has no <" + name + ">");
     const canvas = new Canvas();

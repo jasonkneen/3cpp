@@ -454,6 +454,10 @@
       "status": "supported"
     },
     {
+      "name": "EventDispatcher",
+      "status": "supported"
+    },
+    {
       "name": "Events",
       "status": "supported"
     },
@@ -619,6 +623,10 @@
     },
     {
       "name": "InstancedBufferGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "InstancedInterleavedBuffer",
       "status": "supported"
     },
     {
@@ -1169,6 +1177,10 @@
     },
     {
       "name": "PropertyBinding",
+      "status": "supported"
+    },
+    {
+      "name": "PropertyMixer",
       "status": "supported"
     },
     {
@@ -1850,6 +1862,10 @@
       "name": "ZeroStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "baseRaycast",
+      "status": "supported"
     },
     {
       "name": "clone",

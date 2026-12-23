@@ -10,6 +10,7 @@ import { ShaderMaterial } from "./resources.js";
 // Expand each segment to a single quad. The second endpoint travels in the
 // normal slot, and round caps are clipped at pixel resolution in the shader.
 export class LineSegmentsGeometry extends BufferGeometry {
+  type = "LineSegmentsGeometry";
   isLineSegmentsGeometry = true;
   fromEdgesGeometry(g) {
     return this.setPositions(g.attributes.position.array);
@@ -88,6 +89,7 @@ export class LineMaterial extends ShaderMaterial {
   }
 }
 export class LineSegments2 extends Mesh {
+  type = "LineSegments2";
   isLineSegments2 = true;
   constructor(g = new LineSegmentsGeometry(), m = new LineMaterial()) {
     super(g, m);

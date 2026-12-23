@@ -704,17 +704,22 @@ export const ShapeUtils = {
   isClockWise(pts) {
     return ShapeUtils.area(pts) < 0;
   },
-  // Splits a contour-with-holes into triangles. Runs the same C++ earcut
-  // (Kind::Flat in cpp/shapes.hpp) that ShapeGeometry itself builds from, so
-  // this and a geometry built from the same shape always agree.
+  // Splits a contour-with-holes into triangles, exactly as three's own
+  // ShapeUtils.triangulateShape does -- unlike ShapeGeometry's own call into
+  // the same C++ earcut (Kind::Flat), this never reverses a contour's
+  // winding (only ShapeGeometry's addShape does that, before calling this),
+  // and -- matching three's removeDupEndPts, which pops the point in place
+  // -- trims a contour's own repeated closing point from the caller's array
+  // too, not only from what gets triangulated.
   triangulateShape(contour, holes) {
     const numbers = [1 + holes.length];
     for (const c of [contour, ...holes]) {
+      if (c.length > 2 && c[c.length - 1].equals(c[0])) c.pop();
       numbers.push(c.length);
       for (const p of c) numbers.push(p.x, p.y);
     }
     const sizes = new Uint32Array(3);
-    engine.makeShape(14, Float64Array.from(numbers), numbers.length, sizes);
+    engine.makeShape(15, Float64Array.from(numbers), numbers.length, sizes);
     const [n, count, parts] = sizes,
       index = new Uint32Array(count);
     engine.takeShape(
@@ -731,7 +736,9 @@ export const ShapeUtils = {
   },
 };
 
+// A plain id string, good enough to tell two Shapes apart. Not crypto.
 export class Shape extends Path {
+  type = "Shape";
   uuid = MathUtils.generateUUID();
   holes = [];
   getPointsHoles(divisions) {

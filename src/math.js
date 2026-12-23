@@ -932,6 +932,7 @@ export class Color {
   }
 }
 export class Plane {
+  isPlane = true;
   constructor(normal = new Vector3(1, 0, 0), constant = 0) {
     Object.assign(this, { normal, constant });
   }

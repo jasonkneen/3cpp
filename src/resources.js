@@ -78,6 +78,7 @@ export class WebGLRenderTarget extends Events {
   }
 }
 export class ShaderMaterial extends Material {
+  type = "ShaderMaterial";
   isShaderMaterial = true;
   constructor(opts = {}) {
     super({
@@ -147,6 +148,7 @@ export class WebGLCubeRenderTarget extends WebGLRenderTarget {
 // PMREMGenerator.fromScene feeds PMREMGenerator.fromCubemap's GPU filter
 // (filterProbe, already in C++) instead of the coarse CPU raycast fallback.
 export class CubeCamera extends Object3D {
+  type = "CubeCamera";
   constructor(near, far, target) {
     super();
     this.renderTarget = target;

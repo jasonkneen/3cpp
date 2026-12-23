@@ -1057,23 +1057,34 @@ function sampler(track) {
 const dropped = new FinalizationRegistry((id) => engine.dropClip(id));
 // Two or more actions can target the same property (crossfading between
 // clips, or layering an additive one over a base pose): the mixer shares
-// one Binding per (root, track name) across every action that touches it,
-// so their contributions blend instead of each just overwriting the last.
-// Mirrors three's PropertyMixer: a weighted running average for the normal
-// blend (order-independent), a separate running sum for the additive one,
-// composed together only once, when applied.
-class Binding {
+// one PropertyMixer per (root, track name) across every action that touches
+// it, so their contributions blend instead of each just overwriting the
+// last - a weighted running average for the normal blend (order-
+// independent), a separate running sum for the additive one, composed
+// together only once, when applied.
+// Weighted running-average blending for one bound property, shared by every
+// AnimationAction that targets it - same job and math as three's own
+// PropertyMixer, just without its five-slot double buffer (this one
+// starts every tick's accumulation from zero instead, via AnimationMixer's
+// _touched set, so it doesn't need one).
+export class PropertyMixer {
   cum = 0;
   cumAdd = 0;
-  constructor(root, path) {
-    this.binding = new PropertyBinding(root, path);
-    const v = this.binding.target?.[this.binding.key];
-    this.quat = !!v?.isQuaternion;
-    this.select = typeof v === "boolean" || typeof v === "string";
-    this.width = this.quat ? 4 : v?.toArray ? v.toArray().length : 1;
+  constructor(binding, typeName, valueSize) {
+    this.binding = binding;
+    this.valueSize = valueSize;
+    this.quat = typeName === "quaternion";
+    this.select = typeName === "string" || typeName === "bool";
+    this.width = valueSize;
     this.rest = new Array(this.width);
-    this.binding.getValue(this.rest);
+    this.saveOriginalState();
     this.mixed = this.rest.slice();
+  }
+  saveOriginalState() {
+    this.binding.getValue(this.rest);
+  }
+  restoreOriginalState() {
+    this.binding.setValue(this.rest);
   }
   accumulate(v, weight) {
     if (!weight) return;
@@ -1321,7 +1332,7 @@ export class AnimationAction {
             a.tracks.some((ot) => ot.binding === t.binding),
         )
       )
-        t.binding.binding.setValue(t.binding.rest);
+        t.binding.restoreOriginalState();
     this._unload();
     return this.reset();
   }
@@ -1486,7 +1497,18 @@ export class AnimationMixer extends Events {
     let forRoot = this._bindings.get(root);
     if (!forRoot) this._bindings.set(root, (forRoot = new Map()));
     let b = forRoot.get(path);
-    if (!b) forRoot.set(path, (b = new Binding(root, path)));
+    if (!b) {
+      const binding = new PropertyBinding(root, path),
+        v = binding.target?.[binding.key],
+        typeName = v?.isQuaternion
+          ? "quaternion"
+          : typeof v === "boolean" || typeof v === "string"
+            ? "bool"
+            : "number",
+        valueSize =
+          typeName === "quaternion" ? 4 : (v?.toArray?.().length ?? 1);
+      forRoot.set(path, (b = new PropertyMixer(binding, typeName, valueSize)));
+    }
     return b;
   }
   existingAction(clip, root = this.root) {
@@ -1533,6 +1555,22 @@ export class AnimationMixer extends Events {
         this.actions.delete(a);
       }
     this._bindings.delete(root);
+  }
+  // Deallocate every action still using this clip - call stop() on them
+  // first, same as three asks for.
+  uncacheClip(clip) {
+    for (const a of this.actions)
+      if (a.getClip() === clip) {
+        a.stop();
+        this.actions.delete(a);
+      }
+  }
+  uncacheAction(clip, optionalRoot) {
+    const a = this.existingAction(clip, optionalRoot);
+    if (a) {
+      a.stop();
+      this.actions.delete(a);
+    }
   }
 }
 

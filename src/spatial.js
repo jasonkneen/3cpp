@@ -1,6 +1,11 @@
 import { bounds, engine, indices, values } from "./engine.js";
 import { Vector3 as V, Matrix4 } from "./math.js";
 const axes = ["x", "y", "z"];
+// Object3D's default raycast() (matches three: a no-op, left for Mesh/
+// Points/Line to override). Exported so core.js's Object3D can hold this
+// exact reference and Raycaster below can detect a real override with a
+// plain `!==`, without importing Object3D and creating a cycle.
+export function baseRaycast(/* raycaster, intersects */) {}
 export class Vector4 {
   isVector4 = true;
   constructor(x = 0, y = 0, z = 0, w = 1) {
@@ -43,6 +48,25 @@ export class Vector4 {
   toArray(a = [], i = 0) {
     for (const k of ["x", "y", "z", "w"]) a[i++] = this[k];
     return a;
+  }
+  // The four small helpers below exist for SkinnedMesh.applyBoneTransform's
+  // sake (src/skeleton.js) - matching Vector3's own shape for the same ops.
+  setScalar(s) {
+    return this.set(s, s, s, s);
+  }
+  getComponent(i) {
+    return this[axes[i] ?? "w"];
+  }
+  addScaledVector(v, s) {
+    return this.set(
+      this.x + v.x * s,
+      this.y + v.y * s,
+      this.z + v.z * s,
+      this.w + v.w * s,
+    );
+  }
+  fromBufferAttribute(a, i) {
+    return this.set(...[0, 1, 2, 3].map((k) => a.getComponent(i, k)));
   }
   applyMatrix4(m) {
     const e = m.elements;
@@ -487,7 +511,12 @@ export class Raycaster {
     target[7] = this.far;
     const visit = (o) => {
       if (o.layers.mask & this.layers.mask) {
-        if (o.raycast) o.raycast(this, out);
+        // A real override (a project's own raycast(), including one that
+        // does nothing to turn picking off for an object) always runs.
+        // Anything still holding the shared default -- or with no raycast
+        // at all, e.g. a bare Object3D used only as a group -- takes the
+        // C++ fast path below instead of paying for a no-op JS call.
+        if (o.raycast && o.raycast !== baseRaycast) o.raycast(this, out);
         else if (o.isMesh) {
           const g = o.geometry,
             { position } = g.attributes;

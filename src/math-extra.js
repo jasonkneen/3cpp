@@ -854,6 +854,7 @@ Object.assign(Spherical.prototype, {
 // atlases. Not ported by reference from Box3 (different vector type) but
 // the same algorithms. ---
 export class Box2 {
+  isBox2 = true;
   constructor(min = new Vector2(Infinity, Infinity), max = new Vector2(-Infinity, -Infinity)) {
     this.min = min;
     this.max = max;
