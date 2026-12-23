@@ -107,6 +107,8 @@ export const caveats = {
 // constants), this is this file's own hand-kept list for exported classes.
 export const partialClasses = {
   ArrayCamera: "the class exists, but the renderer does not yet draw its multiple viewports",
+  GLTFLoader:
+    "only a single-buffer .glb loads; a .gltf with an external .bin/images or data: URIs fails. Materials read baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture and the old specular/glossiness maps, each with the right colour space, but every texture samples TEXCOORD_0 regardless of its own texCoord index, and json.samplers (wrapS/wrapT/filters) is never read. Missing extensions: KHR_texture_transform, KHR_lights_punctual, KHR_materials_clearcoat/transmission/volume/ior/sheen/specular/iridescence/anisotropy/dispersion/emissive_strength, KHR_texture_basisu, EXT_texture_avif, EXT_meshopt_compression, EXT_mesh_gpu_instancing, EXT_materials_bump. Missing geometry: primitive modes other than 1 (LINES) and 4 (TRIANGLES) - no POINTS, LINE_LOOP, LINE_STRIP, TRIANGLE_STRIP or TRIANGLE_FAN - plus morph targets and TEXCOORD_1 through 3. Not checked against real three for: cameras, asset, parser getDependency(ies)/associations, userData, names, or errors on broken files",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks

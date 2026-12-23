@@ -29,9 +29,13 @@ export function build(root) {
   const notHonoured = unhonoured(root);
   const addons = Object.entries(addonMap).map(([path, exportName]) => ({
     path,
-    status: core.includes(exportName) ? "supported" : "missing",
+    status: !core.includes(exportName)
+      ? "missing"
+      : partialClasses[exportName]
+        ? "partial"
+        : "supported",
     exportName,
-    caveat: caveats[exportName],
+    caveat: partialClasses[exportName] ?? caveats[exportName],
   }));
   const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version }]) => ({
     path,
