@@ -33,9 +33,17 @@ inline void call(JSContext *js, const char *name, int argc, JSValueConst *argv) 
   JS_FreeValue(js, r);
 }
 inline JSValue buffer(JSContext *js, void *bytes, size_t size) {
+  // quickjs-ng's one realloc/free callback: asked to shrink to zero, it frees
+  // and must return null; this buffer is never resized, so that is its only
+  // call.
   return JS_NewArrayBuffer(
-      js, (uint8_t *)bytes, size,
-      [](JSRuntime *, void *, void *p) { free(p); }, nullptr, false);
+      js, (uint8_t *)bytes, size, 0,
+      [](JSRuntime *, void *, void *p, size_t size) -> void * {
+        if (!size)
+          free(p);
+        return nullptr;
+      },
+      nullptr, false);
 }
 // bytes(from, at, size): from is always a plain ArrayBuffer by the time
 // src/host.js calls here, as it is for the Mac.

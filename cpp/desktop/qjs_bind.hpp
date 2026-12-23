@@ -83,10 +83,11 @@ inline JSValue keepText(JSContext *js, JSValueConst, int n, JSValueConst *v) {
 // The object that stands where Emscripten's module does in a browser.
 inline JSValue module(JSContext *js) {
   const auto object = JS_NewObject(js);
-  JS_SetPropertyStr(
-      js, object, "HEAPU8",
-      JS_NewUint8Array(js, (uint8_t *)memory(), capacity,
-                       [](JSRuntime *, void *, void *) {}, nullptr, false));
+  // No realloc/free callback at all: this block outlives the JS runtime, and
+  // quickjs-ng must never manage it.
+  JS_SetPropertyStr(js, object, "HEAPU8",
+                    JS_NewUint8Array(js, (uint8_t *)memory(), capacity,
+                                     nullptr, nullptr, false));
   bind<allocate>(js, object, "_malloc");
   bind<release>(js, object, "_free");
   JS_SetPropertyStr(js, object, "stringToNewUTF8",
