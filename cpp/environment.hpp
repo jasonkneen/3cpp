@@ -6,6 +6,7 @@
 // JavaScript; it moves here once it can draw through the shared backend
 // ops the frame agent is building (see the SendMessage on this).
 #pragma once
+#include "shapes.hpp" // for cpp3::pi - not M_PI, which MSVC lacks by default
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -78,11 +79,15 @@ inline Vec3 normalize(const Vec3 &a) {
   return l > 0 ? Vec3{a.x / l, a.y / l, a.z / l} : a;
 }
 inline double clamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+// Matches a Uint8Array write of a JS number: NaN becomes 0, not whatever
+// lround(NaN) or a float-to-int cast of it happens to do (both undefined).
+inline uint8_t toByte(double v) {
+  return std::isnan(v) ? 0 : uint8_t(std::lround(clamp01(v) * 255));
+}
 
 // The direction a prefiltered texel stands for, same layout the equirect
 // atlas and the three engines agree on.
 inline Vec3 probeDirection(int x, int y, int w, int h) {
-  constexpr double pi = 3.14159265358979323846;
   const double a = 2 * pi * ((x + 0.5) / w - 0.5),
                b = pi * ((y + 0.5) / h - 0.5);
   return {std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b)};
@@ -121,34 +126,11 @@ void prefilterLevel(int w, int h, int levelIndex, uint8_t *out, Sample sample) {
                    g = weight > 0 ? sumG / weight : sumG,
                    b = weight > 0 ? sumB / weight : sumB;
       uint8_t *px = out + 4 * (size_t(j) * w + i);
-      px[0] = uint8_t(std::lround(clamp01(r) * 255));
-      px[1] = uint8_t(std::lround(clamp01(g) * 255));
-      px[2] = uint8_t(std::lround(clamp01(b) * 255));
+      px[0] = toByte(r);
+      px[1] = toByte(g);
+      px[2] = toByte(b);
       px[3] = 255;
     }
-}
-
-// Builds the full mip chain down to 1x1 into one flat buffer, `sizes`
-// receiving each level's byte offset, width and height. Returns the level
-// count, matching resources.js `prefilter()`.
-template <class Sample>
-int prefilterChain(int w, int h, std::vector<uint8_t> &out,
-                   std::vector<int> &sizes, Sample sample) {
-  int level = 0, offset = 0;
-  while (true) {
-    out.resize(offset + size_t(w) * h * 4);
-    prefilterLevel(w, h, level, out.data() + offset, sample);
-    sizes.push_back(offset);
-    sizes.push_back(w);
-    sizes.push_back(h);
-    offset += int(size_t(w) * h * 4);
-    ++level;
-    if (w == 1 && h == 1)
-      break;
-    w = std::max(1, w >> 1);
-    h = std::max(1, h >> 1);
-  }
-  return level;
 }
 
 inline double srgbToLinear(double x) {
@@ -161,14 +143,10 @@ struct Equirect {
   const void *data;
   int w, h;
   bool isFloat, srgb;
-  void operator()(const Vec3 &d, double &r, double &g, double &b) const {
-    int x = int(std::floor((std::atan2(d.z, d.x) / (2 * M_PI) + 0.5) * w)) % w;
-    if (x < 0)
-      x += w;
-    const int y = std::min(
-        h - 1,
-        int(std::floor(
-            (std::asin(std::max(-1.0, std::min(1.0, d.y))) / M_PI + 0.5) * h)));
+  // Reads source texel (x, y) directly, converting colour space but doing
+  // no further lookup - shared by the exact top-level mapping below and
+  // the direction-based one blurred levels still use.
+  void fetch(int x, int y, double &r, double &g, double &b) const {
     const size_t at = 4 * (size_t(y) * w + x);
     if (isFloat) {
       const float *f = static_cast<const float *>(data);
@@ -187,7 +165,66 @@ struct Equirect {
       b = srgbToLinear(b);
     }
   }
+  void operator()(const Vec3 &d, double &r, double &g, double &b) const {
+    int x = int(std::floor((std::atan2(d.z, d.x) / (2 * pi) + 0.5) * w)) % w;
+    if (x < 0)
+      x += w;
+    const int y = std::min(
+        h - 1,
+        int(std::floor(
+            (std::asin(std::max(-1.0, std::min(1.0, d.y))) / pi + 0.5) * h)));
+    fetch(x, y, r, g, b);
+  }
 };
+
+// The unblurred top level needs no trigonometry: output texel (i, j) reads
+// exactly source texel floor((2i+1)*W/(2w)), floor((2j+1)*H/(2h)) - the
+// texel the maths mean, computed in integers so every platform agrees.
+// direction()'s atan2/asin round trip (still used for the blurred levels
+// below, which average away the one or two texels it might pick wrong)
+// disagreed between engines on the many samples that land exactly on a
+// source texel boundary, which happens whenever W is a multiple of w.
+inline void prefilterTopLevel(int w, int h, const Equirect &source,
+                              uint8_t *out) {
+  for (int j = 0; j < h; ++j) {
+    const int y = int((int64_t(2 * j + 1) * source.h) / (2 * h));
+    for (int i = 0; i < w; ++i) {
+      const int x = int((int64_t(2 * i + 1) * source.w) / (2 * w));
+      double r, g, b;
+      source.fetch(x, y, r, g, b);
+      uint8_t *px = out + 4 * (size_t(j) * w + i);
+      px[0] = toByte(r);
+      px[1] = toByte(g);
+      px[2] = toByte(b);
+      px[3] = 255;
+    }
+  }
+}
+
+// Builds the full mip chain down to 1x1 into one flat buffer, `sizes`
+// receiving each level's byte offset, width and height. Returns the level
+// count, matching resources.js `prefilter()`.
+inline int prefilterChain(int w, int h, const Equirect &source,
+                          std::vector<uint8_t> &out, std::vector<int> &sizes) {
+  int level = 0, offset = 0, lw = w, lh = h;
+  while (true) {
+    out.resize(offset + size_t(lw) * lh * 4);
+    if (level == 0)
+      prefilterTopLevel(lw, lh, source, out.data() + offset);
+    else
+      prefilterLevel(lw, lh, level, out.data() + offset, source);
+    sizes.push_back(offset);
+    sizes.push_back(lw);
+    sizes.push_back(lh);
+    offset += int(size_t(lw) * lh * 4);
+    ++level;
+    if (lw == 1 && lh == 1)
+      break;
+    lw = std::max(1, lw >> 1);
+    lh = std::max(1, lh >> 1);
+  }
+  return level;
+}
 
 // Builds the fromEquirectangular() mip chain: min(128,w) x min(64,h) levels
 // down to 1x1, sampling the equirect source with no interpolation.
@@ -196,8 +233,8 @@ inline int prefilterEquirectangular(const void *data, int srcW, int srcH,
                                     std::vector<uint8_t> &out,
                                     std::vector<int> &sizes) {
   const int w = std::min(128, srcW), h = std::min(64, srcH);
-  return prefilterChain(w, h, out, sizes,
-                        Equirect{data, srcW, srcH, isFloat, srgb});
+  return prefilterChain(w, h, Equirect{data, srcW, srcH, isFloat, srgb}, out,
+                        sizes);
 }
 
 } // namespace cpp3
