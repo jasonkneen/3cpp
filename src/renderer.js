@@ -22,7 +22,7 @@ import {
   drawFloats,
   materialPrograms,
 } from "./materials.js";
-import { radiance } from "./environment.js";
+import { radiance, radianceFromCube } from "./environment.js";
 import { BufferAttribute } from "./geometry.js";
 
 // Objects on their way to the engine, 24 numbers each: a world matrix, a
@@ -229,14 +229,26 @@ export function makeRenderer(connect) {
         },
       };
     }
-    // The filtered atlas of an equirectangular scene.environment, if any.
+    // The filtered atlas for one environment texture - an equirectangular
+    // texture and a cube texture both resolve to one atlas, the way three
+    // keeps a single reflection path rather than a separate cube one. A
+    // cube source is expected to be a render target's own texture (a
+    // CubeCamera capture, same as fromCubemap/fromScene take); the
+    // equirect branch keeps its existing exclusion of one, unchanged.
+    // Used for both scene.environment and a material's own envMap, so a
+    // material override gets the same atlas treatment scene-wide lighting
+    // does, not the probeMap path this replaces.
+    _envLighting(env) {
+      if (!this.backend.radiance) return null;
+      if (env?.isRadianceAtlas)
+        return { texture: env, info: env.radianceInfo };
+      if (env?.mapping === EquirectangularReflectionMapping)
+        return env.isRenderTargetTexture ? null : radiance(this, env);
+      if (env?.isCubeTexture) return radianceFromCube(this, env);
+      return null;
+    }
     _lighting(scene) {
-      const env = scene.environment;
-      return this.backend.radiance &&
-        env?.mapping === EquirectangularReflectionMapping &&
-        !env.isRenderTargetTexture
-        ? radiance(this, env)
-        : null;
+      return this._envLighting(scene.environment);
     }
     compile(scene, camera) {
       if (!camera?.isCamera) throw TypeError("Expected a camera");
@@ -1145,29 +1157,20 @@ export function makeRenderer(connect) {
           );
           if (m.isShaderMaterial || !units)
             backend.bindSamplers?.(program, values, (t) => this._map(t));
-          const lit = this._radiance;
+          // material.envMap overrides scene.environment with its own atlas
+          // (the same one scene-wide lighting uses - see _envLighting),
+          // not a separate cube path, so it gets its own cache entry and
+          // intensity rather than reusing this._radiance's.
+          const lit = m.envMap
+            ? this._envLighting(m.envMap)
+            : this._radiance;
           if (lit && m.isMeshStandardMaterial)
             backend.radiance(program, this._map(lit.texture), [
               lit.info[0],
               lit.info[1],
               lit.info[2],
-              scene.environmentIntensity ?? 1,
+              (m.envMap ? m.envMapIntensity : scene.environmentIntensity) ?? 1,
             ]);
-          if (m.isMeshStandardMaterial && backend.environment) {
-            const env = m.envMap ?? scene.environment;
-            const hasProbe = env?.probeLevels != null;
-            backend.environment(
-              program,
-              hasProbe ? this._map(env) : null,
-              env?.probeLevels ?? 0,
-              hasProbe
-                ? ((m.envMap
-                    ? m.envMapIntensity
-                    : scene.environmentIntensity) ?? 1)
-                : 0,
-              camera.matrixWorldInverse.elements,
-            );
-          }
           if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }, slot) => {
             const a = g.attributes[name] ?? absent(g, name, size);

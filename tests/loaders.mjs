@@ -12,6 +12,7 @@ import {
   ImageBitmapLoader,
   AnimationLoader,
 } from "../src/loaders.js";
+import { InterpolateDiscrete } from "../src/constants.js";
 
 // A LoadingManager tracks concurrent items and fires start/progress/load once.
 {
@@ -211,10 +212,11 @@ globalThis.fetch = realFetch;
 
 // A clip as real Three.js's AnimationClip.toJSON actually serializes one
 // (captured once from the `three` package in scratch, not written by hand):
-// a vector track, a quaternion track, and a discrete ("STEP") number track
-// using Three's own numeric InterpolateDiscrete constant, which this
-// project's animation.js reads as the string "STEP" instead (see kind() in
-// src/animation.js) -- AnimationClip.parse must translate it.
+// a vector track, a quaternion track, and a discrete number track using
+// Three's own numeric InterpolateDiscrete constant. Every track here
+// carries a `type`, so AnimationClip.parse takes the real-KeyframeTrack
+// path (see its own comment) and builds real NumberKeyframeTrack etc.
+// instances, not the plain objects gltf.js's loader produces.
 {
   const json = {
     name: "fixture",
@@ -247,9 +249,9 @@ globalThis.fetch = realFetch;
   assert.deepEqual(Array.from(clip.tracks[0].values), json.tracks[0].values);
   assert.deepEqual(Array.from(clip.tracks[1].values), json.tracks[1].values);
   assert.equal(
-    clip.tracks[2].interpolation,
-    "STEP",
-    '2300 must become "STEP", not stay numeric',
+    clip.tracks[2].getInterpolation(),
+    InterpolateDiscrete,
+    "a real track reports its interpolation through getInterpolation(), not a string field",
   );
 }
 

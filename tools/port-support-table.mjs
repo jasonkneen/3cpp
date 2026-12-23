@@ -27,16 +27,20 @@ export function build(root) {
   const core = [...bundleExports(coreSource)].sort();
   const tsl = [...bundleExports(tslSource)].sort();
   const notHonoured = unhonoured(root);
-  const addons = Object.entries(addonMap).map(([path, exportName]) => ({
+  const addons = Object.entries(addonMap).map(([path, exportName]) => {
+    const names = Array.isArray(exportName) ? exportName : [exportName];
+    const caveat = names.map((n) => caveats[n]).filter(Boolean).join("; ") || undefined;
+    return {
+      path,
+      status: names.every((n) => core.includes(n)) ? "supported" : "missing",
+      exportName,
+      caveat,
+    };
+  });
+  const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version, note }]) => ({
     path,
-    status: core.includes(exportName) ? "supported" : "missing",
-    exportName,
-    caveat: caveats[exportName],
-  }));
-  const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version }]) => ({
-    path,
-    status: "supported",
-    caveat: `vendored from the real npm package "${pkg}" ${version} - not three.js API, no 3cpp equivalent needed`,
+    status: note ? "partial" : "supported",
+    caveat: `vendored from the real npm package "${pkg}" ${version} - not three.js API, no 3cpp equivalent needed${note ? `; ${note}` : ""}`,
   }));
   const missing = knownMissingAddons.map((path) => ({ path, status: "missing" }));
   const core2 = core.map((name) => ({
