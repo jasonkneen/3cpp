@@ -731,8 +731,18 @@ export const ShapeUtils = {
   },
 };
 
+// A plain id string, good enough to tell two Shapes apart. Not crypto.
+// randomUUID(): the Mac app's embedded JavaScriptCore has no Web Crypto.
+function generateId() {
+  let id = "";
+  for (let i = 0; i < 32; i++) {
+    id += ((Math.random() * 16) | 0).toString(16);
+    if (i === 7 || i === 11 || i === 15 || i === 19) id += "-";
+  }
+  return id;
+}
 export class Shape extends Path {
-  uuid = crypto.randomUUID();
+  uuid = generateId();
   holes = [];
   getPointsHoles(divisions) {
     return this.holes.map((h) => h.getPoints(divisions));

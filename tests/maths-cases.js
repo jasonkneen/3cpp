@@ -34,15 +34,30 @@ export function misfilled(T, count, seed) {
   const path = (Kind, ring) =>
     new Kind(ring.map(([x, y]) => new T.Vector2(x, y)));
   for (const [outline, ...holes] of outlines(count, seed)) {
-    const shape = path(T.Shape, outline),
-      starts = [];
+    const shape = path(T.Shape, outline);
     shape.holes = holes.map((ring) => path(T.Path, ring));
-    let n = outline.length;
-    for (const ring of holes) {
+    // Triangulate the exact points ShapeGeometry itself samples, not the raw
+    // generated rings: three.js's own Path/Curve resampling can legitimately
+    // drop a repeated or collinear point before it ever reaches earcut (a
+    // LineCurve's two endpoints collapse to one where consecutive points are
+    // equal), so this checks the C++ earcut port against the reference on
+    // the same input the geometry actually builds from.
+    const { shape: outPts, holes: allHolePts } = shape.extractPoints(12),
+      // A single-point ring (no lineTo segments for a curve-based Path to
+      // build) samples to zero points. ShapeGeometry still lists it as an
+      // empty contour -- harmless there -- but the reference earcut library
+      // throws walking an empty hole, so only the truly-empty ones are
+      // dropped here; anything earcut can actually accept is kept, to match
+      // exactly what ShapeGeometry itself feeds the C++ port.
+      holePts = allHolePts.filter((ring) => ring.length > 0),
+      flat = (pts) => pts.flatMap((p) => [p.x, p.y]),
+      starts = [];
+    let n = outPts.length;
+    for (const ring of holePts) {
       starts.push(n);
       n += ring.length;
     }
-    const want = earcut([outline, ...holes].flat(2), starts),
+    const want = earcut([...flat(outPts), ...holePts.flatMap(flat)], starts),
       { index } = new T.ShapeGeometry(shape);
     wrong +=
       index.count !== want.length || want.some((v, i) => v !== index.array[i]);
