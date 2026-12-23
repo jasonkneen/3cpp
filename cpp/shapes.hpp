@@ -63,7 +63,8 @@ enum class Kind {
   Solid,
   Extrude,
   Tube,
-  Flat
+  Flat,
+  Triangulate
 };
 
 inline void plane(Shape &s, double w, double h, unsigned cols, unsigned rows) {
@@ -544,7 +545,21 @@ inline void extrude(Shape &s, double depth, bool bevel, double size,
 }
 // Fills outlines. Each comes as a count of contours, itself first and then its
 // holes, and each contour as a count of points followed by x and y pairs.
-inline void flat(Shape &s, const double *v, const double *end) {
+// `reverse` matches three's own addShape (ShapeGeometry/ExtrudeGeometry):
+// it reverses the outer contour if it isn't clockwise, and any hole that
+// is, before triangulating. Three's own ShapeUtils.triangulateShape never
+// does that reversal -- only addShape does, before calling it -- so the
+// standalone triangulateShape binding below passes reverse=false, and must
+// index the points exactly as given, not as ShapeGeometry would reorder
+// them.
+// The winding-area sum below must round the same way on every platform, or
+// a near-zero area (an almost-straight contour) can flip sign on one
+// compiler and not another, reversing a contour there and not here -- see
+// earcut.hpp's own fp pragmas for the same reasoning.
+#pragma clang fp contract(off)
+#pragma clang fp reassociate(off)
+inline void flat(Shape &s, const double *v, const double *end,
+                 bool reverse = true) {
   while (v < end) {
     const unsigned first = s.count(), start = s.index.size();
     std::vector<double> points;
@@ -553,21 +568,22 @@ inline void flat(Shape &s, const double *v, const double *end) {
       const unsigned length = *v++;
       const size_t from = points.size();
       points.insert(points.end(), v, v + 2 * length);
-      // Three reverses the outer contour if it isn't clockwise, and any
-      // hole that is, before triangulating -- in that order, before the
-      // closing-point trim below, which runs on the now-reversed array
-      // (same object, in three) and so can end up trimming the opposite
-      // end from where the untouched order would have.
-      double area = 0;
-      for (size_t i = from, n = points.size(); i < n; i += 2) {
-        const size_t j = i + 2 < n ? i + 2 : from;
-        area += points[i] * points[j + 1] - points[j] * points[i + 1];
-      }
-      if (ends.empty() ? area >= 0 : area < 0)
-        for (size_t i = from, j = points.size() - 2; i < j; i += 2, j -= 2) {
-          std::swap(points[i], points[j]);
-          std::swap(points[i + 1], points[j + 1]);
+      if (reverse) {
+        // The closing-point trim below runs on the now-reversed array
+        // (the same object, in three) and so can end up trimming the
+        // opposite end from where the untouched order would have -- the
+        // reversal above must happen first.
+        double area = 0;
+        for (size_t i = from, n = points.size(); i < n; i += 2) {
+          const size_t j = i + 2 < n ? i + 2 : from;
+          area += points[i] * points[j + 1] - points[j] * points[i + 1];
         }
+        if (ends.empty() ? area >= 0 : area < 0)
+          for (size_t i = from, j = points.size() - 2; i < j; i += 2, j -= 2) {
+            std::swap(points[i], points[j]);
+            std::swap(points[i + 1], points[j + 1]);
+          }
+      }
       // Three's own triangulateShape drops a contour's closing point when
       // it repeats its first (removeDupEndPts) -- and the shortened array
       // is what it then also uses for the vertex/uv buffers, not just the
@@ -584,9 +600,11 @@ inline void flat(Shape &s, const double *v, const double *end) {
     Earcut(s.index).cut(points.data(), ends);
     for (size_t i = start; i < s.index.size(); ++i)
       s.index[i] += first;
-    s.group(start, s.index.size());
+    if (reverse) s.group(start, s.index.size());
   }
 }
+#pragma clang fp reassociate(on)
+#pragma clang fp contract(on)
 // Follows a path given as a point and a direction for each ring.
 // Each ring carries the point three's own computeFrenetFrames already gave
 // JS (curves.js), as position + normal + binormal; three builds the tube's
@@ -664,6 +682,9 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
     break;
   case Kind::Flat:
     flat(s, v, v + count);
+    break;
+  case Kind::Triangulate:
+    flat(s, v, v + count, false);
   }
   sizes[0] = s.count();
   sizes[1] = s.index.size();
