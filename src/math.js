@@ -15,6 +15,18 @@ export const MathUtils = {
   radToDeg: (x) => (x * 180) / Math.PI,
 };
 export class Vector2 {
+  isVector2 = true;
+  distanceToSquared(v) {
+    const dx = this.x - v.x,
+      dy = this.y - v.y;
+    return dx * dx + dy * dy;
+  }
+  distanceTo(v) {
+    return Math.sqrt(this.distanceToSquared(v));
+  }
+  subVectors(a, b) {
+    return this.set(a.x - b.x, a.y - b.y);
+  }
   clampLength(min, max) {
     const length = this.length();
     return this.multiplyScalar(
