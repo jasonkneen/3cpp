@@ -44,11 +44,11 @@
     "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs"
   },
   "dependencies": {
-    "draco3dgltf": "^1.5.9",
     "gl-matrix": "^3.4.4",
     "typescript": "^5.7.0"
   },
   "devDependencies": {
+    "draco3dgltf": "^1.5.9",
     "earcut": "^3.2.5",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0"
@@ -64,7 +64,8 @@
     "dist/THREE-LICENSE",
     "dist/gl-matrix.LICENSE",
     "dist/earcut.LICENSE",
-    "dist/draco3dgltf.LICENSE",
+    "dist/draco.LICENSE",
+    "dist/draco.AUTHORS",
     "dist/naga.LICENSE",
     "src",
     "tools/port-cli.mjs",

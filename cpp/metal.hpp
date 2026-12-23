@@ -939,7 +939,7 @@ API void destroy(int id) {
 static JSObjectRef engine(JSContextRef js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  SHARED_BINDINGS(BIND) BIND(create) BIND(resize)
+  SHARED_BINDINGS(BIND) NATIVE_BINDINGS(BIND) BIND(create) BIND(resize)
 #undef BIND
 #define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
   NODE_BINDINGS(BIND)

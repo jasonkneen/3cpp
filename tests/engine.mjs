@@ -7,5 +7,11 @@ globalThis.fetch = async (url, ...rest) =>
         headers: { "content-type": "application/wasm" },
       })
     : fetch(url, ...rest);
+// DRACOLoader's default decoder path is relative to src/draco.js's own
+// location, a dist/ sibling once bundled or served flat (tools/serve.mjs);
+// neither is true for src/draco.js imported straight from here, so tests
+// that exercise the browser's lazy fetch call setDecoderPath, resolved
+// against this stand-in for the page's own location.
+globalThis.document ??= { baseURI: new URL("../dist/", import.meta.url).href };
 export const { wasm } = await import("../src/native.js");
 export { engine } from "../src/engine.js";
