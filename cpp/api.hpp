@@ -6,6 +6,7 @@
 #include "gltf.hpp"
 #include "hdr.hpp"
 #include "shapes.hpp"
+#include "skinning.hpp"
 #include <cstddef>
 #include <string>
 #include <unordered_map>
@@ -216,6 +217,11 @@ API void movePoints(const double *p, const double *normal, unsigned n,
 }
 API void findPalette(const double *matrices, unsigned n, float *out) {
   palette(matrices, n, out);
+}
+API bool measureSkin(const double *p, const unsigned *joints,
+                     const double *weights, unsigned n, const double *matrices,
+                     unsigned bones, double *out) {
+  return skinBounds(p, joints, weights, n, matrices, bones, out);
 }
 API bool rayReach(const Target *target, const double *copies, unsigned count) {
   return reach(*target, copies, count);

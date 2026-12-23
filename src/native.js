@@ -117,6 +117,7 @@ export function reach(wasm) {
 export const native = reach(wasm);
 const calls = {
   bounds: ["measure", 1],
+  skinBounds: ["measureSkin", 1],
   normals: ["findNormals", 1],
   transform: ["movePoints", 2],
   palette: ["findPalette", 1],
