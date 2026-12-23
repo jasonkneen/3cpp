@@ -1,0 +1,210 @@
+// `npx 3cpp check <project>`: parses a project (real TS/JS AST, not text
+// search) and reports every three.js import, class and option use, against
+// the support table generated from 3cpp's own exports. Exit code is nonzero
+// if anything is "missing", so CI can gate on it.
+import { readFileSync, existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
+import { dirname, join, extname, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execSync } from "node:child_process";
+import { reservedShaderNames, onBeforeCompileChunks } from "./port-notes.mjs";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const IGNORE = new Set(["node_modules", "dist", "build", ".git", ".next", "out"]);
+const CODE_EXT = new Set([".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cts"]);
+
+async function loadTypescript() {
+  try {
+    return (await import("typescript")).default;
+  } catch {
+    // Fallback for environments without a local install, e.g. this worktree,
+    // where node_modules is a read-only link shared with other agents.
+    for (const candidate of globalCandidates()) {
+      const path = join(candidate, "typescript/lib/typescript.js");
+      if (existsSync(path)) return (await import(pathToFileURL(path).href)).default;
+    }
+    throw new Error("3cpp check needs the 'typescript' package (a declared dependency); install project dependencies first");
+  }
+}
+
+function globalCandidates() {
+  const out = [];
+  try {
+    out.push(execSync("npm root -g").toString().trim());
+  } catch {}
+  out.push(join(process.env.HOME ?? "", ".bun/install/global/node_modules"));
+  return out;
+}
+
+async function walk(dir, out = []) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (IGNORE.has(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) await walk(full, out);
+    else if (CODE_EXT.has(extname(entry.name))) out.push(full);
+    else if (entry.name.endsWith(".html")) out.push(full);
+  }
+  return out;
+}
+
+function loadSupportTable() {
+  const path = join(root, "tools/port-support-table.json");
+  if (!existsSync(path)) throw new Error("Run `npm run build:port` first to generate tools/port-support-table.json");
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+function classifyImport(spec, table, exportName) {
+  if (spec === "three" || spec === "three/webgpu") {
+    if (!exportName) return { status: "supported", detail: "core (namespace)" };
+    const core = table.core.find((e) => e.name === exportName);
+    return core ? { status: "supported", detail: exportName, caveat: core.caveat } : { status: "missing", detail: exportName };
+  }
+  if (spec === "three/tsl") {
+    if (!exportName) return { status: "supported", detail: "tsl (namespace)" };
+    return table.tsl.includes(exportName) ? { status: "supported", detail: exportName } : { status: "missing", detail: exportName };
+  }
+  const addon = spec.match(/^three\/(?:addons|examples\/jsm)\/(.+?)(?:\.js)?$/);
+  if (addon) {
+    const path = addon[1];
+    if (table.addons.some((a) => a.path === path && a.status === "supported")) return { status: "supported", detail: path };
+    if (table.missingAddons.some((a) => a.path === path)) return { status: "missing", detail: path };
+    return { status: "unknown", detail: path };
+  }
+  return { status: "unknown", detail: spec };
+}
+
+function checkFile(ts, file, table, findings) {
+  const text = readFileSync(file, "utf8");
+  if (file.endsWith(".html")) {
+    checkHtml(file, text, findings);
+    return;
+  }
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : file.endsWith(".jsx") ? ts.ScriptKind.JSX : file.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const line = (pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+  const threeNames = new Map(); // local identifier -> three export/spec info
+  let hasThree = false;
+
+  // A named import is checked against the real export list right away. A
+  // namespace import ("import * as THREE") can't be checked until we see
+  // which property the code actually reads off it, so it's checked lazily at
+  // each THREE.Something use instead (see the PropertyAccessExpression case
+  // below), and the import line itself is recorded as "supported (namespace)".
+  function record(spec, localName, line_, exportName, isNamespace) {
+    hasThree = true;
+    const isCore = spec === "three" || spec === "three/webgpu" || spec === "three/tsl";
+    const c = classifyImport(spec, table, isCore ? exportName : null);
+    findings.push({ file, line: line_, kind: "import", spec: isCore && exportName ? `${spec}:${exportName}` : spec, ...c });
+    if (localName) threeNames.set(localName, { spec, isNamespace });
+  }
+
+  function visit(node) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && /^three(\/|$)/.test(node.moduleSpecifier.text)) {
+      const spec = node.moduleSpecifier.text.replace(/\.js$/, "");
+      const ln = line(node.getStart(sf));
+      const clause = node.importClause;
+      if (clause?.name) record(spec, clause.name.text, ln);
+      if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings)) record(spec, clause.namedBindings.name.text, ln, null, true);
+      if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings))
+        for (const el of clause.namedBindings.elements) record(spec, el.name.text, ln, (el.propertyName ?? el.name).text);
+      if (!clause) record(spec, null, ln);
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const isRequireOrImport = (ts.isIdentifier(callee) && callee.text === "require") || callee.kind === ts.SyntaxKind.ImportKeyword;
+      if (isRequireOrImport && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && /^three(\/|$)/.test(node.arguments[0].text))
+        record(node.arguments[0].text.replace(/\.js$/, ""), null, line(node.getStart(sf)));
+    }
+    // A property read off a namespace import (THREE.AxesHelper) is the first
+    // point a namespace import can actually be checked against the real
+    // export list; only check the outermost access of a chain.
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && threeNames.get(node.expression.text)?.isNamespace) {
+      const info = threeNames.get(node.expression.text);
+      const c = classifyImport(info.spec, table, node.name.text);
+      findings.push({ file, line: line(node.getStart(sf)), kind: "namespace-use", spec: `${info.spec}:${node.name.text}`, ...c });
+    }
+    // ShaderMaterial / RawShaderMaterial construction with a reserved name,
+    // whether imported by name (`new ShaderMaterial(...)`) or off a namespace
+    // import (`new THREE.ShaderMaterial(...)`).
+    if (ts.isNewExpression(node)) {
+      let ctorName = null;
+      if (ts.isIdentifier(node.expression)) ctorName = node.expression.text;
+      else if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && threeNames.has(node.expression.expression.text))
+        ctorName = node.expression.name.text;
+      if ((ctorName === "ShaderMaterial" || ctorName === "RawShaderMaterial") && node.arguments?.[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
+        for (const prop of node.arguments[0].properties) {
+          const name = prop.name && ts.isIdentifier(prop.name) ? prop.name.text : null;
+          if (name === "uniforms" && ts.isPropertyAssignment(prop) && ts.isObjectLiteralExpression(prop.initializer))
+            for (const u of prop.initializer.properties) {
+              const uname = u.name && ts.isIdentifier(u.name) ? u.name.text : null;
+              if (uname && reservedShaderNames.includes(uname))
+                findings.push({ file, line: line(prop.getStart(sf)), kind: "shader-uniform", status: "partial", detail: `uniform "${uname}" collides with 3cpp's built-in shader block` });
+            }
+        }
+      }
+    }
+    // onBeforeCompile hooks: supported only for a fixed set of chunks, which
+    // this cannot verify statically, so it is always reported as partial.
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "onBeforeCompile")
+      findings.push({ file, line: line(node.getStart(sf)), kind: "onBeforeCompile", status: "partial", detail: `only rewrites these chunks: ${onBeforeCompileChunks.join(", ")}` });
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return hasThree;
+}
+
+function checkHtml(file, text, findings) {
+  const importMapMatch = text.match(/<script[^>]*type=["']importmap["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (importMapMatch) {
+    try {
+      const map = JSON.parse(importMapMatch[1]);
+      for (const [spec, target] of Object.entries(map.imports ?? {}))
+        if (spec === "three" || spec.startsWith("three/"))
+          findings.push({ file, line: 1, kind: "importmap", spec, status: /3cpp/.test(target) ? "supported" : "missing", detail: target });
+    } catch {
+      findings.push({ file, line: 1, kind: "importmap", status: "unknown", detail: "could not parse import map JSON" });
+    }
+  }
+  for (const m of text.matchAll(/<script[^>]*src=["']([^"']*three[^"']*)["']/gi))
+    findings.push({ file, line: 1, kind: "script-tag", status: "missing", detail: `${m[1]} loads three.js directly; remove it and switch to 3cpp` });
+}
+
+export async function check(projectDir) {
+  const ts = await loadTypescript();
+  const table = loadSupportTable();
+  const files = await walk(projectDir);
+  const findings = [];
+  let filesWithThree = 0;
+  for (const file of files) if (checkFile(ts, file, table, findings)) filesWithThree++;
+  return { files: files.length, filesWithThree, findings: findings.map((f) => ({ ...f, file: relative(projectDir, f.file) })) };
+}
+
+function report(result) {
+  const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
+  for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
+  console.log(`3cpp check: ${result.filesWithThree} of ${result.files} files reference three.js\n`);
+  for (const status of ["missing", "partial", "unknown", "supported"]) {
+    if (!byStatus[status].length) continue;
+    console.log(`${status.toUpperCase()} (${byStatus[status].length})`);
+    for (const f of byStatus[status]) console.log(`  ${f.file}:${f.line}  ${f.kind}  ${f.spec ?? f.detail ?? ""}${f.spec && f.detail ? "  " + f.detail : ""}`);
+    console.log();
+  }
+  return byStatus.missing.length === 0;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const dir = process.argv[2];
+  if (!dir) {
+    console.error("usage: 3cpp check <project-dir>");
+    process.exit(1);
+  }
+  const result = await check(dir);
+  const ok = report(result);
+  process.exit(ok ? 0 : 1);
+}
