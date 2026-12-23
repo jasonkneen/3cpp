@@ -286,3 +286,26 @@ const parentOffset = (() => {
   root.updateMatrixWorld();
   assert.equal(root.children[0], b);
 }
+
+// JSON.stringify sees a backed position/quaternion the same way it would a
+// plain one, even though x/y/z(/w) live on a prototype now, not the
+// instance (plain object spread still can't, and isn't expected to: see
+// NodeVector3.prototype.toJSON's comment in src/core.js).
+{
+  const o = new Object3D();
+  o.position.set(1, 2, 3);
+  o.quaternion.set(0.1, 0.2, 0.3, 0.9);
+  assert.deepEqual(JSON.parse(JSON.stringify(o.position)), {
+    isVector3: true,
+    x: 1,
+    y: 2,
+    z: 3,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(o.quaternion)), {
+    isQuaternion: true,
+    x: 0.1,
+    y: 0.2,
+    z: 0.3,
+    w: 0.9,
+  });
+}

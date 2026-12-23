@@ -95,6 +95,17 @@ Object.defineProperties(NodeVector3.prototype, {
   y: { configurable: true, get: vecGetY, set: vecSetY },
   z: { configurable: true, get: vecGetZ, set: vecSetZ },
 });
+// JSON.stringify() only sees OWN properties, and x/y/z live on the
+// prototype now (see above) -- toJSON() is the one hook JSON.stringify
+// respects for exactly this case, so a plain Vector3's output shape is
+// restored there. Plain object spread ({...v}) has no such hook and still
+// won't see x/y/z; nothing outside this file spreads a position/scale/
+// quaternion directly today, and reintroducing per-instance accessors to
+// cover that would undo the whole speed fix above for a case that isn't
+// actually used.
+NodeVector3.prototype.toJSON = function () {
+  return { isVector3: true, x: this.x, y: this.y, z: this.z };
+};
 class NodeQuaternion extends Quaternion {}
 Object.defineProperties(NodeQuaternion.prototype, {
   x: { configurable: true, get: vecGetX, set: vecSetX },
@@ -102,6 +113,38 @@ Object.defineProperties(NodeQuaternion.prototype, {
   z: { configurable: true, get: vecGetZ, set: vecSetZ },
   w: { configurable: true, get: vecGetW, set: vecSetW },
 });
+// Quaternion's own set()/toArray()/identity() touch x/y/z/w one at a time
+// (Object.assign, an array literal...), which setFromEuler alone calls
+// around two dozen times for one rotation.y write -- fine at native field
+// speed, not fine at one heap() round trip per field. These collapse each
+// call back down to a single heap() touch, matching how they're used.
+function quatSet(x, y, z, w) {
+  if (this._p3 === undefined)
+    return Quaternion.prototype.set.call(this, x, y, z, w);
+  const f = heap().f64,
+    p = this._p3;
+  f[p] = x;
+  f[p + 1] = y;
+  f[p + 2] = z;
+  f[p + 3] = w;
+  return this;
+}
+function quatToArray() {
+  if (this._p3 === undefined) return [this.x, this.y, this.z, this.w];
+  const f = heap().f64,
+    p = this._p3;
+  return [f[p], f[p + 1], f[p + 2], f[p + 3]];
+}
+function quatIdentity() {
+  return quatSet.call(this, 0, 0, 0, 1);
+}
+NodeQuaternion.prototype.set = quatSet;
+NodeQuaternion.prototype.toArray = quatToArray;
+NodeQuaternion.prototype.identity = quatIdentity;
+// Same reasoning as NodeVector3.prototype.toJSON above.
+NodeQuaternion.prototype.toJSON = function () {
+  return { isQuaternion: true, x: this.x, y: this.y, z: this.z, w: this.w };
+};
 function backVector(isQuat, p3) {
   const v = isQuat ? new NodeQuaternion() : new NodeVector3();
   v._p3 = p3;
