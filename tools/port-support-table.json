@@ -823,6 +823,10 @@
       "status": "supported"
     },
     {
+      "name": "LoaderUtils",
+      "status": "supported"
+    },
+    {
       "name": "LoadingManager",
       "status": "supported"
     },

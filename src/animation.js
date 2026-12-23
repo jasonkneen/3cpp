@@ -667,22 +667,6 @@ Object.assign(QuaternionKeyframeTrack.prototype, {
   ValueTypeName: "quaternion",
   InterpolantFactoryMethodSmooth: undefined,
 });
-export class LoaderUtils {
-  static extractUrlBase(url) {
-    const i = url.lastIndexOf("/");
-    return i === -1 ? "./" : url.slice(0, i + 1);
-  }
-  static resolveURL(url, path) {
-    if (typeof url !== "string" || url === "") return "";
-    if (/^https?:\/\//i.test(path) && /^\//.test(url))
-      path = path.replace(/(^https?:\/\/[^/]+).*/i, "$1");
-    if (/^(https?:)?\/\//i.test(url)) return url;
-    if (/^data:.*,.*$/i.test(url)) return url;
-    if (/^blob:.*$/i.test(url)) return url;
-    return path + url;
-  }
-}
-
 export class Timer {
   elapsed = 0;
   delta = 0;
