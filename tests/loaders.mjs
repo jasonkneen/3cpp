@@ -105,6 +105,30 @@ await (async () => {
   assert.deepEqual(ended, ["load"], "itemEnd must still run manager.onLoad");
 })();
 
+// FileLoader: an error thrown by onLoad is the caller's own, so it comes out
+// as an unhandled one instead of going to onError as a failed download.
+await (async () => {
+  stubFetch(async () => ({ status: 200, text: async () => "hello" }));
+  const manager = new LoadingManager(),
+    seen = [];
+  manager.onError = (url) => seen.push("manager " + url);
+  const thrown = new Promise((resolve) =>
+    process.once("unhandledRejection", resolve),
+  );
+  const ended = new Promise((resolve) => (manager.onLoad = resolve));
+  new FileLoader(manager).load(
+    "parsed",
+    () => {
+      throw Error("bad parse");
+    },
+    undefined,
+    () => seen.push("onError"),
+  );
+  assert.equal((await thrown).message, "bad parse");
+  await ended;
+  assert.deepEqual(seen, ["manager parsed"]);
+})();
+
 // ImageBitmapLoader: two concurrent loaders for the same URL share the one
 // in-flight fetch (the second must see the cached *promise*, not run its
 // own), and when it fails both waiters reject rather than one of them
