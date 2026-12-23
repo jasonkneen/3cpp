@@ -1,10 +1,17 @@
 // Stands in for Emscripten's WebGL context calls, for cpp/web.cpp to compile
-// unchanged on Linux and Windows. There is one real GLES3 context, made by
-// SDL before main() runs any JS, so these just hand out bookkeeping ids.
+// unchanged on Linux and Windows. On the headless EGL path (no window
+// system: this project's Spark node) each canvas gets its own real EGL
+// context from egl::createContext, honouring its own antialias flag, the
+// way a real browser's own per-canvas contexts do. On the windowed SDL path
+// there is still only the one real context SDL made before main() runs any
+// JS, so every canvas there shares it regardless of antialias - a known,
+// narrower gap than the headless path had until egl.hpp grew per-context
+// support.
 #pragma once
+#include "../egl.hpp"
 #include <GLES3/gl3.h>
 #include <cstring>
-#include <unordered_set>
+#include <unordered_map>
 typedef int EMSCRIPTEN_WEBGL_CONTEXT_HANDLE;
 typedef int EMSCRIPTEN_RESULT;
 #define EMSCRIPTEN_RESULT_SUCCESS 0
@@ -17,20 +24,32 @@ inline void
 emscripten_webgl_init_context_attributes(EmscriptenWebGLContextAttributes *a) {
   *a = {};
 }
-inline std::unordered_set<int> &desktopContexts() {
-  static std::unordered_set<int> ids;
+inline std::unordered_map<int, egl::Surface> &desktopContexts() {
+  static std::unordered_map<int, egl::Surface> ids;
   return ids;
 }
-// selector is unused: one real GPU context serves every logical canvas.
-inline EMSCRIPTEN_WEBGL_CONTEXT_HANDLE
-emscripten_webgl_create_context(const char *, const EmscriptenWebGLContextAttributes *) {
+// selector is unused: there is one canvas-sized pbuffer either way.
+inline EMSCRIPTEN_WEBGL_CONTEXT_HANDLE emscripten_webgl_create_context(
+    const char *, const EmscriptenWebGLContextAttributes *attrs) {
   static int next = 0;
-  desktopContexts().insert(++next);
-  return next;
+  const int id = ++next;
+  // egl::display is only set up on the headless path; the windowed SDL path
+  // has no second real context to give this canvas, so it keeps sharing
+  // the one SDL made (an empty Surface: make_context_current below is then
+  // a no-op, since that context is already current).
+  desktopContexts()[id] = egl::display
+                               ? egl::createContext(attrs->antialias, attrs->alpha)
+                               : egl::Surface{};
+  return id;
 }
 inline EMSCRIPTEN_RESULT
 emscripten_webgl_make_context_current(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE id) {
-  return desktopContexts().count(id) ? EMSCRIPTEN_RESULT_SUCCESS : -1;
+  const auto it = desktopContexts().find(id);
+  if (it == desktopContexts().end())
+    return -1;
+  if (!egl::display || egl::makeCurrent(it->second))
+    return EMSCRIPTEN_RESULT_SUCCESS;
+  return -1;
 }
 inline void
 emscripten_webgl_destroy_context(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE id) {
