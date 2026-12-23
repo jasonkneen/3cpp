@@ -48,8 +48,8 @@ Two things to know:
 - Vite 7 and older move dependencies while the dev server runs, which breaks the wasm
   files for `WebGPURenderer` and Draco: "Incorrect response MIME type". Add
   `optimizeDeps: { exclude: ["three"] }` to the Vite config. Builds and Vite 8 don't need it.
-- An addon that 3cpp doesn't have gives an error in the browser, not in the build. Run
-  `npx --no-install 3cpp check .` first.
+- Many addons that 3cpp doesn't have give an error only when the page runs, not in the
+  build. Run `npx --no-install 3cpp check .` first.
 
 The sections below switch the bundler instead. They keep `three` and `3cpp` side by side,
 which is useful while you compare, and stop the build when real three.js gets in.
