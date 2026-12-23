@@ -3,7 +3,7 @@
 #include <SDL3/SDL.h>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 #include "../web.cpp"
-#include "compat/egl_headless.hpp"
+#include "compat/egl.hpp"
 #include "host.hpp"
 #include "web_engine.hpp"
 #include <cstdio>
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
   SDL_GLContext gl = nullptr;
   // A machine with no window system at all (no X11, no Wayland: this
   // project's Spark) can still run --headless and --test, over a surfaceless
-  // EGL context gotten the way cpp/desktop/compat/egl_headless.hpp explains.
+  // EGL context gotten the way cpp/desktop/compat/egl.hpp explains.
   const bool noWindowSystem = headless && egl::makeHeadlessContext();
   if (noWindowSystem) {
     loadGLFunctions(egl::procAddress());

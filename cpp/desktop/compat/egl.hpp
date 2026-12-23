@@ -1,23 +1,38 @@
-// A surfaceless EGL context for --headless and --test on a machine with no
-// window system at all (this project's Spark node): the probe at
-// ~/3cpp-port/probe/egl.c on that machine found this exact path gives
-// "OpenGL ES 3.2 NVIDIA" through eglQueryDevicesEXT/eglGetPlatformDisplayEXT,
-// with no X11/Wayland/EGL headers installed, only the libraries. So this
-// loads libEGL.so.1 itself with dlopen and resolves every call by name,
-// the way that probe does, instead of linking or including EGL/egl.h.
+// One EGL context, loaded by name instead of linked, for both platforms that
+// need it: Linux's own libEGL.so.1 (this project's Spark node has no -dev
+// package, only the library, confirmed by the probe at ~/3cpp-port/probe/egl.c
+// on that machine) and Windows's ANGLE libEGL.dll/libGLESv2.dll, which ships
+// the same entry points under the same names. Only the two library names and
+// how a symbol is pulled out of them differ by platform; the EGL calls
+// themselves, their numeric enum values and the surfaceless-device path below
+// are identical on both, so they live here once.
 #pragma once
 #include <cstdio>
+#ifdef _WIN32
+#include <windows.h>
+#define EGL_LIB "libEGL.dll"
+#define GLES_LIB "libGLESv2.dll"
+#define OPEN_LIB(name) LoadLibraryA(name)
+#define LIB_SYM(lib, name) GetProcAddress((HMODULE)(lib), name)
+#else
 #include <dlfcn.h>
+#define EGL_LIB "libEGL.so.1"
+#define GLES_LIB "libGLESv2.so.2"
+#define OPEN_LIB(name) dlopen(name, RTLD_NOW)
+#define LIB_SYM(lib, name) dlsym(lib, name)
+#endif
 namespace egl {
+// True once a current, surfaceless-created context is made current: there is
+// no window system at all on this machine, so draws go to an off-screen
+// pbuffer the size save() falls back to.
 inline bool makeHeadlessContext() {
-  void *libEGL = dlopen("libEGL.so.1", RTLD_NOW);
-  void *libGLES = dlopen("libGLESv2.so.2", RTLD_NOW);
+  void *libEGL = OPEN_LIB(EGL_LIB);
+  void *libGLES = OPEN_LIB(GLES_LIB);
   if (!libEGL || !libGLES) {
-    fprintf(stderr, "No libEGL.so.1/libGLESv2.so.2 to open headlessly: %s\n",
-            dlerror());
+    fprintf(stderr, "No " EGL_LIB "/" GLES_LIB " to open headlessly\n");
     return false;
   }
-#define SYM(lib, type, name) auto name = (type)dlsym(lib, #name)
+#define SYM(lib, type, name) auto name = (type)LIB_SYM(lib, #name)
   SYM(libEGL, void *(*)(const char *), eglGetProcAddress);
   SYM(libEGL, unsigned(*)(void *, int *, int *), eglInitialize);
   SYM(libEGL, unsigned(*)(unsigned), eglBindAPI);
@@ -84,8 +99,14 @@ inline bool makeHeadlessContext() {
   }
   return false;
 }
+// The one function pointer both the headless path above and a windowed
+// EGL/ANGLE context need to resolve every GLES3 entry point afterwards.
 inline void *(*procAddress())(const char *) {
-  void *libEGL = dlopen("libEGL.so.1", RTLD_NOW);
-  return (void *(*)(const char *))dlsym(libEGL, "eglGetProcAddress");
+  void *libEGL = OPEN_LIB(EGL_LIB);
+  return (void *(*)(const char *))LIB_SYM(libEGL, "eglGetProcAddress");
 }
 } // namespace egl
+#undef EGL_LIB
+#undef GLES_LIB
+#undef OPEN_LIB
+#undef LIB_SYM
