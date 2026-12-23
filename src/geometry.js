@@ -30,6 +30,19 @@ export class Events {
 // class real code attaches methods/fields onto, not a lookalike.
 export { Events as EventDispatcher };
 let bufferAttributeId = 0;
+// Vertex loops go in C++: this reuses the same cpp/maths.hpp transform()
+// entrypoint BufferGeometry.applyMatrix4's own _move() already calls,
+// rather than looping per vertex in JS, for any itemSize-3 attribute
+// (BufferAttribute or InterleavedBufferAttribute, both of which `values()`
+// already knows how to read generically).
+function transformAttribute(a, m) {
+  const n = a.count;
+  const from = values(a, 3, Float64Array);
+  const to = new Float64Array(from.length);
+  engine.transform(from, null, n, Float64Array.from(m.elements), to, null);
+  for (let i = 0; i < n; i++) a.setXYZ(i, to[3 * i], to[3 * i + 1], to[3 * i + 2]);
+  return a;
+}
 // Matches three: extends EventDispatcher (Events here), so dispose() and a
 // project's own addEventListener('dispose', ...) actually work, not just
 // named-but-inert.
@@ -46,6 +59,11 @@ export class BufferAttribute extends Events {
   clearUpdateRanges() {
     this.updateRanges.length = 0;
   }
+  // Matches three: array is allowed to be undefined (count 0 then), not
+  // just the common array+itemSize call shape -- a subclass like
+  // InstancedInterleavedBuffer that forwards `super(array, stride)` must
+  // not crash just because a caller (or this project's own introspection
+  // tooling) constructs one with no args at all.
   constructor(array, itemSize, normalized = false) {
     super();
     Object.defineProperty(this, "id", { value: bufferAttributeId++ });
@@ -53,7 +71,7 @@ export class BufferAttribute extends Events {
       array,
       itemSize,
       normalized,
-      count: array.length / itemSize,
+      count: array !== undefined ? array.length / itemSize : 0,
     });
   }
   // Real three defines this as a plain overridable method, not a setter --
@@ -91,6 +109,10 @@ export class BufferAttribute extends Events {
     this.array.set(array);
     return this;
   }
+  // No matching C++ entrypoint for a plain 3x3 transform yet (unlike
+  // applyMatrix4/applyNormalMatrix below, which reuse transform() from
+  // cpp/maths.hpp): stays a JS loop. Rarer in practice (UV/2D warps) than
+  // the 4x4 position/normal transforms above.
   applyMatrix3(m) {
     if (this.itemSize === 2) {
       const v = new Vector2();
@@ -107,13 +129,15 @@ export class BufferAttribute extends Events {
     }
     return this;
   }
+  // transform() in cpp/maths.hpp (the same entrypoint _move() already uses
+  // for BufferGeometry.applyMatrix4) expects the real 4x4 model matrix and
+  // derives its own inverse-transpose normal matrix *from* it. That matches
+  // applyMatrix4(m)'s own contract (m is that same 4x4), but not
+  // applyNormalMatrix(m)'s: m there is already the computed Matrix3 normal
+  // matrix, not a 4x4 to derive one from, so only applyMatrix4 below can
+  // reuse it; applyNormalMatrix and transformDirection stay JS loops.
   applyMatrix4(m) {
-    const v = new Vector3();
-    for (let i = 0; i < this.count; i++) {
-      v.fromBufferAttribute(this, i).applyMatrix4(m);
-      this.setXYZ(i, v.x, v.y, v.z);
-    }
-    return this;
+    return transformAttribute(this, m);
   }
   applyNormalMatrix(m) {
     const v = new Vector3();
@@ -135,22 +159,39 @@ export class BufferAttribute extends Events {
     this.array.set(value, offset);
     return this;
   }
+  // The scale a normalized integer attribute's values are divided/multiplied
+  // by to map to/from the GLSL [0,1]/[-1,1] float range. undefined for
+  // float arrays (and anything else), which aren't scaled at all.
+  _scale() {
+    switch (this.array.constructor) {
+      case Uint32Array:
+        return 4294967295;
+      case Uint16Array:
+        return 65535;
+      case Uint8Array:
+      case Uint8ClampedArray:
+        return 255;
+      case Int32Array:
+        return 2147483647;
+      case Int16Array:
+        return 32767;
+      case Int8Array:
+        return 127;
+      default:
+        return undefined;
+    }
+  }
+  _denormalize(value) {
+    const scale = this._scale();
+    return scale === undefined ? value : Math.max(value / scale, -1);
+  }
+  _normalize(value) {
+    const scale = this._scale();
+    return scale === undefined ? value : Math.round(value * scale);
+  }
   getComponent(i, j) {
     const value = this.array[i * this.itemSize + j];
-    if (
-      !this.normalized ||
-      this.array instanceof Float32Array ||
-      this.array instanceof Float64Array
-    )
-      return value;
-    const signed =
-      this.array instanceof Int8Array ||
-      this.array instanceof Int16Array ||
-      this.array instanceof Int32Array;
-    return Math.max(
-      -1,
-      value / (2 ** (8 * this.array.BYTES_PER_ELEMENT - Number(signed)) - 1),
-    );
+    return this.normalized ? this._denormalize(value) : value;
   }
   getX(i) {
     return this.getComponent(i, 0);
@@ -164,47 +205,72 @@ export class BufferAttribute extends Events {
   getW(i) {
     return this.getComponent(i, 3);
   }
-  // Matches getComponent/setX/Y/Z's existing style: normalized integer
-  // attributes aren't denormalized on write here, same as those three
-  // (pre-existing, not newly introduced by this method).
   setComponent(i, j, value) {
-    this.array[i * this.itemSize + j] = value;
+    this.array[i * this.itemSize + j] = this.normalized
+      ? this._normalize(value)
+      : value;
     return this;
   }
   setX(i, x) {
-    this.array[i * this.itemSize] = x;
+    this.array[i * this.itemSize] = this.normalized ? this._normalize(x) : x;
     return this;
   }
   setZ(i, z) {
-    this.array[i * this.itemSize + 2] = z;
+    this.array[i * this.itemSize + 2] = this.normalized
+      ? this._normalize(z)
+      : z;
     return this;
   }
   setY(i, y) {
-    this.array[i * this.itemSize + 1] = y;
+    this.array[i * this.itemSize + 1] = this.normalized
+      ? this._normalize(y)
+      : y;
     return this;
   }
   setXY(i, x, y) {
+    if (this.normalized) {
+      x = this._normalize(x);
+      y = this._normalize(y);
+    }
     this.array.set([x, y], i * this.itemSize);
     return this;
   }
   setXYZ(i, x, y, z) {
+    if (this.normalized) {
+      x = this._normalize(x);
+      y = this._normalize(y);
+      z = this._normalize(z);
+    }
     this.array.set([x, y, z], i * this.itemSize);
     return this;
   }
   setXYZW(i, x, y, z, w) {
+    if (this.normalized) {
+      x = this._normalize(x);
+      y = this._normalize(y);
+      z = this._normalize(z);
+      w = this._normalize(w);
+    }
     this.array.set([x, y, z, w], i * this.itemSize);
     return this;
   }
   setW(i, w) {
-    this.array[i * this.itemSize + 3] = w;
+    this.array[i * this.itemSize + 3] = this.normalized
+      ? this._normalize(w)
+      : w;
     return this;
   }
   clone() {
-    return new this.constructor(
+    // this.constructor(array, itemSize, normalized) covers the common case;
+    // copy() on top carries name/usage/gpuType (and meshPerAttribute, for
+    // InstancedBufferAttribute, via its own copy()) the same way three's own
+    // `new this.constructor().copy(this)` does.
+    const c = new this.constructor(
       this.array.slice(),
       this.itemSize,
       this.normalized,
     );
+    return c.copy(this);
   }
   toJSON() {
     const data = {
@@ -252,6 +318,11 @@ export class InstancedBufferAttribute extends BufferAttribute {
   constructor(array, itemSize, normalized, meshPerAttribute = 1) {
     super(array, itemSize, normalized);
     this.meshPerAttribute = meshPerAttribute;
+  }
+  copy(source) {
+    super.copy(source);
+    this.meshPerAttribute = source.meshPerAttribute;
+    return this;
   }
 }
 // A vertex attribute whose buffer the GPU is told to read directly, for
@@ -304,6 +375,9 @@ export class BufferGeometry extends Events {
   }
   get uuid() {
     return (this._uuid ??= MathUtils.generateUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
   }
   applyQuaternion(q) {
     return this.applyMatrix4(
@@ -486,7 +560,12 @@ export class BufferGeometry extends Events {
     this.setAttribute("normal", new BufferAttribute(normals, 3));
   }
   // Has the engine build a shape: Kind in cpp/shapes.hpp, by position.
-  _shape(kind, numbers) {
+  // `materialIndex` maps a group's own ordinal (0, 1, 2, ...) to the
+  // material index three would give it; ShapeGeometry's own groups (one
+  // per shape in an array) want the ordinal itself, but ExtrudeGeometry's
+  // addGroup calls are hardcoded 0 for every lid and 1 for every side, so
+  // it passes `(i) => i % 2` instead.
+  _shape(kind, numbers, materialIndex = (i) => i) {
     const sizes = new Uint32Array(3);
     engine.makeShape(kind, Float64Array.from(numbers), numbers.length, sizes);
     const [n, count, parts] = sizes,
@@ -501,7 +580,8 @@ export class BufferGeometry extends Events {
     this.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     if (count) this.setIndex(new BufferAttribute(index, 1));
     for (let i = 0; i < parts; i++)
-      if (groups[2 * i + 1]) this.addGroup(groups[2 * i], groups[2 * i + 1], i);
+      if (groups[2 * i + 1])
+        this.addGroup(groups[2 * i], groups[2 * i + 1], materialIndex(i));
   }
   build(p, n, uv, idx) {
     this.setAttribute("position", new Float32BufferAttribute(p, 3));
@@ -618,8 +698,11 @@ export class BufferGeometry extends Events {
     if (Object.keys(this.userData).length) data.userData = this.userData;
     // A geometry built by one of this file's named constructors reduces to
     // its constructor arguments, exactly as three.js does for its own
-    // parametric geometries.
-    if (this.parameters) return Object.assign(data, this.parameters);
+    // parametric geometries. _transformed opts a geometry back out of this
+    // (three's own escape hatch), e.g. when a parameter can't be safely
+    // reduced to JSON yet (see TubeGeometry below).
+    if (this.parameters && !this._transformed)
+      return Object.assign(data, this.parameters);
     const d = (data.data = { attributes: {} });
     if (this.morphTargetsRelative) d.morphTargetsRelative = true;
     if (this.index)
@@ -766,14 +849,91 @@ export class BoxGeometry extends BufferGeometry {
     return new BoxGeometry(data.width, data.height, data.depth, data.widthSegments, data.heightSegments, data.depthSegments);
   }
 }
+// How far along one of RoundedBoxGeometry's rounded edges a point sits, as a
+// fraction of that whole face's own UV space -- a straight port of the
+// examples/jsm addon's own getUv, which pre-divides a face's UV strip
+// between its two end arcs (each a quarter-circle) and the flat plane
+// between them, in proportion to their own lengths.
+function roundedBoxUv(faceDir, normal, uvAxis, projectionAxis, radius, side) {
+  const totArc = (2 * Math.PI * radius) / 4,
+    centerLength = Math.max(side - 2 * radius, 0),
+    halfArc = Math.PI / 4,
+    flat = normal.clone();
+  flat[projectionAxis] = 0;
+  flat.normalize();
+  const arcUv = (0.5 * totArc) / (totArc + centerLength),
+    arcRatio = 1 - flat.angleTo(faceDir) / halfArc;
+  if (Math.sign(flat[uvAxis]) === 1) return arcRatio * arcUv;
+  const lenUv = centerLength / (totArc + centerLength);
+  return lenUv + arcUv + arcUv * (1 - arcRatio);
+}
 export class RoundedBoxGeometry extends BoxGeometry {
   type = "RoundedBoxGeometry";
-  constructor(w, h, d, steps = 1, r = 0.1) {
-    super(w, h, d);
-    this.groups = [];
-    this._shape(2, [w, h, d, Math.min(w / 2, h / 2, d / 2, r), 2 * steps + 1]);
+  constructor(w = 1, h = 1, d = 1, segments = 2, r = 0.1) {
+    const total = segments * 2 + 1;
+    r = Math.min(w / 2, h / 2, d / 2, r);
+    super(1, 1, 1, total, total, total);
+    this.type = "RoundedBoxGeometry";
+    this.parameters = { width: w, height: h, depth: d, segments, radius: r };
+    if (total === 1) return;
     this.attributes = this.toNonIndexed().attributes;
     this.index = null;
+    const box = new Vector3(w, h, d).divideScalar(2).subScalar(r),
+      positions = this.attributes.position.array,
+      normals = this.attributes.normal.array,
+      uvs = this.attributes.uv.array,
+      faceTris = positions.length / 6,
+      half = 0.5 / total,
+      position = new Vector3(),
+      normal = new Vector3(),
+      faceDir = new Vector3();
+    const sign = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
+    for (let i = 0, j = 0; i < positions.length; i += 3, j += 2) {
+      position.fromArray(positions, i);
+      normal.copy(position);
+      normal.x -= sign(normal.x) * half;
+      normal.y -= sign(normal.y) * half;
+      normal.z -= sign(normal.z) * half;
+      normal.normalize();
+      positions[i] = box.x * sign(position.x) + normal.x * r;
+      positions[i + 1] = box.y * sign(position.y) + normal.y * r;
+      positions[i + 2] = box.z * sign(position.z) + normal.z * r;
+      normals[i] = normal.x;
+      normals[i + 1] = normal.y;
+      normals[i + 2] = normal.z;
+      switch (Math.floor(i / faceTris)) {
+        case 0: // right
+          faceDir.set(1, 0, 0);
+          uvs[j] = roundedBoxUv(faceDir, normal, "z", "y", r, d);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "z", r, h);
+          break;
+        case 1: // left
+          faceDir.set(-1, 0, 0);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "z", "y", r, d);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "z", r, h);
+          break;
+        case 2: // top
+          faceDir.set(0, 1, 0);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "x", "z", r, w);
+          uvs[j + 1] = roundedBoxUv(faceDir, normal, "z", "x", r, d);
+          break;
+        case 3: // bottom
+          faceDir.set(0, -1, 0);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "x", "z", r, w);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "z", "x", r, d);
+          break;
+        case 4: // front
+          faceDir.set(0, 0, 1);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "x", "y", r, w);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "x", r, h);
+          break;
+        case 5: // back
+          faceDir.set(0, 0, -1);
+          uvs[j] = roundedBoxUv(faceDir, normal, "x", "y", r, w);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "x", r, h);
+          break;
+      }
+    }
   }
 }
 export class CylinderGeometry extends BufferGeometry {
@@ -938,32 +1098,149 @@ export class TorusKnotGeometry extends BufferGeometry {
     return new TorusKnotGeometry(data.radius, data.tube, data.tubularSegments, data.radialSegments, data.p, data.q);
   }
 }
+// three's own default UVs: whatever ended up in the world-space x/y of the
+// final vertex, unwrapped flat (so a path-extruded shape's lid and sides
+// read the UV of wherever the path put them, not the shape's own 0..1).
+// cpp/shapes.hpp's extrude() already writes exactly this; a geometry only
+// has to redo it when given its own UVGenerator instead.
+export const WorldUVGenerator = {
+  generateTopUV(geometry, vertices, a, b, c) {
+    const at = (i) => new Vector2(vertices[3 * i], vertices[3 * i + 1]);
+    return [at(a), at(b), at(c)];
+  },
+  generateSideWallUV(geometry, vertices, a, b, c, d) {
+    const at = (i) =>
+      new Vector3(vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2]),
+      p = [at(a), at(b), at(c), at(d)];
+    return Math.abs(p[0].y - p[1].y) < Math.abs(p[0].x - p[1].x)
+      ? p.map((v) => new Vector2(v.x, 1 - v.z))
+      : p.map((v) => new Vector2(v.y, 1 - v.z));
+  },
+};
 export class ExtrudeGeometry extends BufferGeometry {
   type = "ExtrudeGeometry";
+  parameters;
   constructor(
-    shape,
-    {
-      depth = 1,
-      bevelEnabled = false,
-      bevelSize = 0,
-      bevelThickness = 0,
-      curveSegments = 12,
-    } = {},
+    shapes = new Shape([
+      new Vector2(0.5, 0.5),
+      new Vector2(-0.5, 0.5),
+      new Vector2(-0.5, -0.5),
+      new Vector2(0.5, -0.5),
+    ]),
+    options = {},
   ) {
     super();
-    const bevel = [bevelEnabled, bevelSize, bevelThickness];
-    this.parameters = {
-      shapes: shape,
-      options: { depth, bevelEnabled, bevelSize, bevelThickness, curveSegments },
-    };
-    this._shape(12, [
+    this.parameters = { shapes, options };
+    const {
+      curveSegments = 12,
+      steps = 1,
+      depth = 1,
+      bevelOffset = 0,
+      extrudePath,
+      UVGenerator = WorldUVGenerator,
+    } = options;
+    let { bevelEnabled = true, bevelThickness = 0.2 } = options;
+    const bevelSize = options.bevelSize ?? bevelThickness - 0.1,
+      bevelSegments = options.bevelSegments ?? 3;
+    // Bevels aren't supported for path extrusion -- matched in C++ too,
+    // but needed here already since it decides whether path data is sent.
+    if (extrudePath) bevelEnabled = false;
+    const header = [
       depth,
-      ...bevel,
-      ...shape.getPoints(curveSegments).flatMap((p) => [p.x, p.y]),
-    ]);
+      steps,
+      bevelEnabled ? 1 : 0,
+      bevelThickness,
+      bevelSize,
+      bevelOffset,
+      bevelSegments,
+      extrudePath ? steps + 1 : 0,
+    ];
+    if (extrudePath) {
+      const points = extrudePath.getSpacedPoints(steps),
+        closed = extrudePath.isCatmullRomCurve3
+          ? extrudePath.closed
+          : false,
+        { normals, binormals } = extrudePath.computeFrenetFrames(
+          steps,
+          closed,
+        );
+      for (let i = 0; i <= steps; i++)
+        header.push(
+          points[i].x,
+          points[i].y,
+          points[i].z,
+          normals[i].x,
+          normals[i].y,
+          normals[i].z,
+          binormals[i].x,
+          binormals[i].y,
+          binormals[i].z,
+        );
+    }
+    const list = Array.isArray(shapes) ? shapes : [shapes],
+      numbers = [...header];
+    for (const shape of list) {
+      const { shape: contour, holes } = shape.extractPoints(curveSegments);
+      numbers.push(contour.length, ...contour.flatMap((p) => [p.x, p.y]));
+      numbers.push(holes.length);
+      for (const hole of holes)
+        numbers.push(hole.length, ...hole.flatMap((p) => [p.x, p.y]));
+    }
+    this._shape(12, numbers, (i) => i % 2);
+    if (UVGenerator !== WorldUVGenerator) {
+      // Lid triangles need no reshuffling; a side's six vertices are two
+      // triangles (a,b,d) and (b,c,d) sharing the same four corners, as
+      // three's own f4 lays them out.
+      const position = this.attributes.position.array,
+        uv = this.attributes.uv.array,
+        setUV = (i, v) => uv.set([v.x, v.y], 2 * i),
+        lid = this.groups.find((g) => g.materialIndex === 0),
+        side = this.groups.find((g) => g.materialIndex === 1);
+      if (lid)
+        for (let i = lid.start; i < lid.start + lid.count; i += 3) {
+          const uvs = UVGenerator.generateTopUV(this, position, i, i + 1, i + 2);
+          setUV(i, uvs[0]);
+          setUV(i + 1, uvs[1]);
+          setUV(i + 2, uvs[2]);
+        }
+      if (side)
+        for (let q = side.start; q < side.start + side.count; q += 6) {
+          const uvs = UVGenerator.generateSideWallUV(
+            this,
+            position,
+            q,
+            q + 3,
+            q + 4,
+            q + 5,
+          );
+          setUV(q, uvs[0]);
+          setUV(q + 1, uvs[1]);
+          setUV(q + 2, uvs[3]);
+          setUV(q + 3, uvs[1]);
+          setUV(q + 4, uvs[2]);
+          setUV(q + 5, uvs[3]);
+        }
+    }
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = Object.assign({}, source.parameters);
+    return this;
   }
   // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
   // builds one (step 4): left for that step, not added here as a stub.
+  // Matches three: the base toJSON()'s generic parameters shortcut would
+  // otherwise put the live Shape(s) themselves into the output. Replace
+  // them with uuid references, the way three's own ExtrudeGeometry.toJSON
+  // does.
+  toJSON() {
+    const data = super.toJSON();
+    const shapes = this.parameters.shapes;
+    data.shapes = Array.isArray(shapes)
+      ? shapes.map((s) => s.uuid)
+      : shapes.uuid;
+    return data;
+  }
 }
 export class InterleavedBuffer extends BufferAttribute {
   isInterleavedBuffer = true;
@@ -974,6 +1251,20 @@ export class InterleavedBuffer extends BufferAttribute {
   get uuid() {
     return (this._uuid ??= MathUtils.generateUUID());
   }
+  set uuid(v) {
+    this._uuid = v;
+  }
+  // BufferAttribute's own copy() doesn't know about stride; three's
+  // InterleavedBuffer.copy() is its own simpler array/count/stride/usage
+  // copy, not a call to super.copy(). itemSize is kept in sync with stride
+  // since 3cpp's base BufferAttribute keys off itemSize internally.
+  copy(source) {
+    this.array = new source.array.constructor(source.array);
+    this.count = source.count;
+    this.stride = this.itemSize = source.stride;
+    this.usage = source.usage;
+    return this;
+  }
 }
 // Three's own InstancedInterleavedBuffer: the same storage, but per-instance
 // (meshPerAttribute controls how many instances share one set of values)
@@ -983,6 +1274,11 @@ export class InstancedInterleavedBuffer extends InterleavedBuffer {
   constructor(array, stride, meshPerAttribute = 1) {
     super(array, stride);
     this.meshPerAttribute = meshPerAttribute;
+  }
+  copy(source) {
+    super.copy(source);
+    this.meshPerAttribute = source.meshPerAttribute;
+    return this;
   }
 }
 export class InterleavedBufferAttribute {
@@ -1049,13 +1345,15 @@ export class InterleavedBufferAttribute {
     this.array.set([x, y, z, w], this.data.stride * i + this.offset);
     return this;
   }
+  // transform() in cpp/maths.hpp (the same entrypoint _move() already uses
+  // for BufferGeometry.applyMatrix4) expects the real 4x4 model matrix and
+  // derives its own inverse-transpose normal matrix *from* it. That matches
+  // applyMatrix4(m)'s own contract (m is that same 4x4), but not
+  // applyNormalMatrix(m)'s: m there is already the computed Matrix3 normal
+  // matrix, not a 4x4 to derive one from, so only applyMatrix4 below can
+  // reuse it; applyNormalMatrix and transformDirection stay JS loops.
   applyMatrix4(m) {
-    const v = new Vector3();
-    for (let i = 0; i < this.count; i++) {
-      v.fromBufferAttribute(this, i).applyMatrix4(m);
-      this.setXYZ(i, v.x, v.y, v.z);
-    }
-    return this;
+    return transformAttribute(this, m);
   }
   applyNormalMatrix(m) {
     const v = new Vector3();
@@ -1149,6 +1447,16 @@ export class ShapeGeometry extends BufferGeometry {
   }
   // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
   // builds one (step 4): left for that step, not added here as a stub.
+  // Matches three: replace the live Shape(s) the parameters shortcut would
+  // otherwise emit with uuid references (three's own ShapeGeometry.toJSON).
+  toJSON() {
+    const data = super.toJSON();
+    const shapes = this.parameters.shapes;
+    data.shapes = Array.isArray(shapes)
+      ? shapes.map((s) => s.uuid)
+      : shapes.uuid;
+    return data;
+  }
 }
 export class CircleGeometry extends BufferGeometry {
   type = "CircleGeometry";

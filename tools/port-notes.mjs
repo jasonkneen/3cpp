@@ -127,6 +127,8 @@ export const caveats = {
 export const partialClasses = {
   ArrayCamera:
     "the class exists, but the renderer does not yet draw its multiple viewports",
+  GLTFLoader:
+    "a .gltf with one external .bin and images, or buffers/images as data: URIs, both load now, as does a texture's sampler (wrapS/wrapT/filters, translated from glTF's raw GL enums); more than one buffer is still rejected. Materials read baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture and the old specular/glossiness maps, each with the right colour space, but every texture samples TEXCOORD_0 regardless of its own texCoord index. All seven primitive modes load now: POINTS becomes a Points object, LINE_LOOP a LineLoop, LINE_STRIP a Line, and TRIANGLE_STRIP/TRIANGLE_FAN are converted to an ordinary triangle list the way three's own toTrianglesDrawMode does. KHR_lights_punctual loads directional/point/spot lights onto their node, matching three's colour space, range-as-distance and inner/outer cone to angle/penumbra conversion. Still missing extensions: KHR_texture_transform, KHR_materials_clearcoat/transmission/volume/ior/sheen/specular/iridescence/anisotropy/dispersion/emissive_strength, KHR_texture_basisu, EXT_texture_avif, EXT_meshopt_compression, EXT_mesh_gpu_instancing, EXT_materials_bump. Still missing: morph targets and TEXCOORD_1 through 3. Not checked against real three for: cameras, asset, parser getDependency(ies)/associations, userData, names, or errors on broken files",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks

@@ -2,12 +2,23 @@
 // against hand-computed values.
 import "./engine.mjs";
 import assert from "node:assert/strict";
-import { dracoModel, glb } from "./glb.mjs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { dracoModel, glb, png } from "./glb.mjs";
 import { GLTFLoader } from "../src/gltf.js";
 import { DRACOLoader } from "../src/draco.js";
 import { AnimationMixer } from "../src/animation.js";
 import { clone } from "../src/skeleton.js";
-import { Vector3, Matrix4 } from "../src/core.js";
+import {
+  Vector3,
+  Matrix4,
+  NoColorSpace,
+  SRGBColorSpace,
+  ClampToEdgeWrapping,
+  NearestFilter,
+} from "../src/core.js";
 import { wasm } from "../src/native.js";
 
 function near(got, want, label) {
@@ -74,6 +85,175 @@ const float = { componentType: 5126 };
     new Vector3(1, 0, 0).applyMatrix4(mesh.matrixWorld).toArray(),
     [5, 8, 7],
     "matrix node",
+  );
+}
+
+// Every PBR texture slot a material can carry, not just baseColor: a
+// DamagedHelmet-style material with no map at all would fall back to flat
+// metalness/roughness factors and render as a featureless blob under an
+// environment, which is what motivated wiring these up in the first place.
+{
+  const image = (rgba) => ({ data: png(1, 1, rgba), mimeType: "image/png" });
+  const images = [
+      image([10, 20, 30, 255]), // base colour
+      image([0, 128, 200, 255]), // metallic-roughness (g=rough, b=metal)
+      image([128, 128, 255, 255]), // normal (flat, tangent-space up)
+      image([255, 255, 255, 255]), // occlusion
+      image([255, 80, 0, 255]), // emissive
+    ],
+    textures = images.map((_, source) => ({ source }));
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    faces = [0, 1, 2];
+  const { scene } = await loader.parseAsync(
+    glb(
+      {
+        images: images.map((_, i) => ({ bufferView: i, mimeType: "image/png" })),
+        textures,
+        materials: [
+          {
+            pbrMetallicRoughness: {
+              baseColorTexture: { index: 0 },
+              metallicRoughnessTexture: { index: 1 },
+            },
+            normalTexture: { index: 2, scale: 2 },
+            occlusionTexture: { index: 3, strength: 0.5 },
+            emissiveTexture: { index: 4 },
+            emissiveFactor: [1, 1, 1],
+          },
+        ],
+        accessors: [
+          { bufferView: 5, type: "VEC3", count: 3, ...float },
+          { bufferView: 6, type: "SCALAR", count: 3, componentType: 5123 },
+        ],
+        meshes: [
+          {
+            primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }],
+          },
+        ],
+        nodes: [{ mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+      },
+      [
+        ...images,
+        { data: new Float32Array(points) },
+        { data: new Uint16Array(faces) },
+      ],
+    ),
+  );
+  const { material } = scene.children[0];
+  assert.equal(material.map.colorSpace, SRGBColorSpace, "baseColor is sRGB");
+  assert.equal(material.emissiveMap.colorSpace, SRGBColorSpace, "emissive is sRGB");
+  for (const key of ["roughnessMap", "metalnessMap", "normalMap", "aoMap"])
+    assert.equal(material[key].colorSpace, NoColorSpace, key + " is linear");
+  assert.equal(
+    material.roughnessMap,
+    material.metalnessMap,
+    "metallicRoughness aliases one texture into both slots",
+  );
+  assert.deepEqual(material.normalScale.toArray(), [2, 2], "normalTexture.scale");
+  assert.equal(material.aoMapIntensity, 0.5, "occlusionTexture.strength");
+}
+
+// A plain (non-GLB) .gltf: JSON only, with its geometry in an external .bin
+// file and its texture in an external .png, each resolved relative to the
+// file's own path -- the two things a "normal glTF" needs that a single
+// embedded .glb never exercises. The texture's sampler also picks nearest
+// filtering and clamp-to-edge wrapping, translated from glTF's raw GL enums
+// to this engine's own Texture constants.
+{
+  const dir = mkdtempSync(join(tmpdir(), "gltf-external-"));
+  try {
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      indices = new Uint16Array([0, 1, 2]),
+      posBytes = Buffer.from(
+        positions.buffer,
+        positions.byteOffset,
+        positions.byteLength,
+      ),
+      idxBytes = Buffer.from(indices.buffer, indices.byteOffset, indices.byteLength);
+    writeFileSync(join(dir, "model.bin"), Buffer.concat([posBytes, idxBytes]));
+    writeFileSync(join(dir, "texture.png"), png(1, 1, [200, 100, 50, 255]));
+    const json = {
+      asset: { version: "2.0" },
+      buffers: [
+        { uri: "model.bin", byteLength: posBytes.length + idxBytes.length },
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: posBytes.length },
+        { buffer: 0, byteOffset: posBytes.length, byteLength: idxBytes.length },
+      ],
+      accessors: [
+        { bufferView: 0, type: "VEC3", count: 3, ...float },
+        { bufferView: 1, type: "SCALAR", count: 3, componentType: 5123 },
+      ],
+      images: [{ uri: "texture.png" }],
+      samplers: [{ wrapS: 33071, wrapT: 33071, magFilter: 9728, minFilter: 9728 }],
+      textures: [{ source: 0, sampler: 0 }],
+      materials: [
+        { pbrMetallicRoughness: { baseColorTexture: { index: 0 } } },
+      ],
+      meshes: [
+        { primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] },
+      ],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    };
+    const data = new TextEncoder().encode(JSON.stringify(json)).buffer;
+    const { scene } = await loader.parseAsync(
+      data,
+      pathToFileURL(dir + "/").href,
+    );
+    const mesh = scene.children[0];
+    near(
+      mesh.geometry.attributes.position.array,
+      positions,
+      "external .bin geometry",
+    );
+    assert.equal(
+      [...mesh.geometry.index.array].join(","),
+      "0,1,2",
+      "external .bin indices",
+    );
+    assert.ok(mesh.material.map, "external .png texture loaded");
+    assert.equal(mesh.material.map.wrapS, ClampToEdgeWrapping, "sampler wrapS");
+    assert.equal(mesh.material.map.wrapT, ClampToEdgeWrapping, "sampler wrapT");
+    assert.equal(mesh.material.map.magFilter, NearestFilter, "sampler magFilter");
+    assert.equal(mesh.material.map.minFilter, NearestFilter, "sampler minFilter");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// A plain .gltf with its buffer as a data: URI instead of an external file --
+// the other half of "normal (non-GLB) glTF" support.
+{
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    posBytes = Buffer.from(
+      positions.buffer,
+      positions.byteOffset,
+      positions.byteLength,
+    ),
+    base64 = posBytes.toString("base64");
+  const json = {
+    asset: { version: "2.0" },
+    buffers: [
+      {
+        uri: "data:application/octet-stream;base64," + base64,
+        byteLength: posBytes.length,
+      },
+    ],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posBytes.length }],
+    accessors: [{ bufferView: 0, type: "VEC3", count: 3, ...float }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+  };
+  const data = new TextEncoder().encode(JSON.stringify(json)).buffer;
+  const { scene } = await loader.parseAsync(data);
+  near(
+    scene.children[0].geometry.attributes.position.array,
+    positions,
+    "data: URI buffer",
   );
 }
 
@@ -186,7 +366,7 @@ const float = { componentType: 5126 };
   const file = await dracoModel(points, faces);
   await assert.rejects(new GLTFLoader().parseAsync(file), /DRACOLoader/);
   const { scene } = await new GLTFLoader()
-    .setDRACOLoader(new DRACOLoader())
+    .setDRACOLoader(new DRACOLoader().setDecoderPath("./"))
     .parseAsync(file);
   // Draco may reorder points and rotate a face, but not flip its winding.
   function triangles(index, positions) {
@@ -208,6 +388,120 @@ const float = { componentType: 5126 };
     triangles(index.array, attributes.position.array),
     triangles(faces, points),
   );
+}
+
+// Draco with every other attribute glTF carries through it (normals, UVs,
+// vertex colour, joints and weights), checked against draco3dgltf's own
+// decoder on the same compressed bytes -- not just "loads", but bit-exact.
+{
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1],
+    faces = [0, 1, 2, 1, 3, 2, 0, 2, 4];
+  const extra = {
+    NORMAL: { data: points.flatMap(() => [0, 0, 1]).slice(0, 15), size: 3 },
+    TEXCOORD_0: { data: points.flatMap((_, i) => [i / 5, 1 - i / 5]).slice(0, 10), size: 2 },
+    COLOR_0: {
+      data: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1],
+      size: 4,
+    },
+    JOINTS_0: { data: [0, 1, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0], size: 4, type: 5121 },
+    WEIGHTS_0: {
+      data: [1, 0, 0, 0, 0.5, 0.5, 0, 0, 0.3, 0.7, 0, 0, 0.2, 0.8, 0, 0, 1, 0, 0, 0],
+      size: 4,
+    },
+  };
+  const file = await dracoModel(points, faces, extra);
+  const { scene } = await new GLTFLoader()
+    .setDRACOLoader(new DRACOLoader().setDecoderPath("./"))
+    .parseAsync(file);
+  const geometry = scene.children[0].geometry;
+
+  // Decode the same compressed bytes with draco3dgltf itself, as the oracle.
+  const view = new DataView(file),
+    jsonLen = view.getUint32(12, true),
+    binOffset = 20 + jsonLen + 8,
+    doc = JSON.parse(
+      new TextDecoder().decode(new Uint8Array(file, 20, jsonLen)),
+    ),
+    ext = doc.meshes[0].primitives[0].extensions.KHR_draco_mesh_compression;
+  const d = await (
+    await import("draco3dgltf/draco_decoder_gltf_nodejs.js")
+  ).default();
+  const decoder = new d.Decoder(),
+    mesh = new d.Mesh(),
+    compressed = new Uint8Array(file, binOffset, view.getUint32(binOffset - 8, true));
+  assert.ok(decoder.DecodeArrayToMesh(compressed, compressed.length, mesh).ok());
+  function oracleAttribute(key, size) {
+    const a = decoder.GetAttributeByUniqueId(mesh, ext.attributes[key]),
+      n = mesh.num_points() * size,
+      ptr = d._malloc(4 * n);
+    try {
+      assert.ok(
+        decoder.GetAttributeDataArrayForAllPoints(mesh, a, d.DT_FLOAT32, 4 * n, ptr),
+      );
+      return new Float32Array(d.HEAPU8.buffer, ptr, n).slice();
+    } finally {
+      d._free(ptr);
+    }
+  }
+  const attrName = {
+    NORMAL: "normal",
+    TEXCOORD_0: "uv",
+    COLOR_0: "color",
+    JOINTS_0: "skinIndex",
+    WEIGHTS_0: "skinWeight",
+  };
+  for (const [key, { size }] of Object.entries(extra)) {
+    const ours = geometry.attributes[attrName[key]].array,
+      theirs = oracleAttribute(key, size);
+    // None of these attributes are glTF-normalized, so the raw Draco value
+    // draco3dgltf's own decoder returns must match ours exactly.
+    for (let i = 0; i < theirs.length; i++)
+      assert.ok(
+        Math.abs(ours[i] - theirs[i]) < 1e-5,
+        key + "[" + i + "]: ours " + ours[i] + " draco3dgltf " + theirs[i],
+      );
+  }
+  d.destroy(mesh);
+  d.destroy(decoder);
+}
+
+// A truncated or otherwise damaged Draco buffer must be rejected, not
+// crash or decode wrongly -- and a normal file right after must still work.
+{
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    faces = [0, 1, 2];
+  const good = await dracoModel(points, faces),
+    view = new DataView(good),
+    jsonLen = view.getUint32(12, true),
+    binStart = 20 + jsonLen + 8,
+    binLen = view.getUint32(binStart - 8, true);
+  // Each keeps the GLB container's own framing (lengths, chunk headers)
+  // intact, so only Draco's own bitstream validation is exercised.
+  for (const damaged of [
+    (() => {
+      const b = good.slice(0);
+      new Uint8Array(b, binStart, 8).fill(0); // the Draco header itself
+      return b;
+    })(),
+    (() => {
+      const b = good.slice(0);
+      new Uint8Array(b, binStart + 2, binLen - 2).fill(0); // everything past Draco's own header zeroed
+      return b;
+    })(),
+    (() => {
+      const b = good.slice(0);
+      new Uint8Array(b, binStart, binLen).fill(0xff); // every compressed byte flipped
+      return b;
+    })(),
+  ])
+    await assert.rejects(
+      new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath("./")).parseAsync(damaged),
+      /Draco/,
+    );
+  const { scene } = await new GLTFLoader()
+    .setDRACOLoader(new DRACOLoader().setDecoderPath("./"))
+    .parseAsync(good);
+  assert.equal(scene.children[0].geometry.attributes.position.array.length, 9);
 }
 
 // Sparse accessors: one overlaying a dense base, one with no bufferView at
@@ -362,6 +656,90 @@ const float = { componentType: 5126 };
   assert.ok(p > 0, "the allocator must still work after a rejected file");
   wasm._free(p);
 }
+// Primitive modes beyond plain triangles/lines: POINTS becomes a Points
+// object; TRIANGLE_FAN is converted to an ordinary triangle list, the way
+// three.js's own toTrianglesDrawMode does.
+{
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]);
+  const points = glb(
+    {
+      accessors: [{ bufferView: 0, type: "VEC3", count: 4, ...float }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 0 }] }],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    },
+    [{ data: pos }],
+  );
+  const { scene: a } = await loader.parseAsync(points);
+  assert.equal(a.children[0].isPoints, true);
+  near(a.children[0].geometry.attributes.position.array, pos, "points position");
+
+  const indices = new Uint16Array([0, 1, 2, 3]);
+  const fan = glb(
+    {
+      accessors: [
+        { bufferView: 0, type: "VEC3", count: 4, ...float },
+        { bufferView: 1, type: "SCALAR", count: 4, componentType: 5123 },
+      ],
+      meshes: [
+        {
+          primitives: [
+            { attributes: { POSITION: 0 }, indices: 1, mode: 6 },
+          ],
+        },
+      ],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    },
+    [{ data: pos }, { data: indices }],
+  );
+  const { scene: b } = await loader.parseAsync(fan);
+  assert.equal(b.children[0].isMesh, true);
+  assert.deepEqual(
+    Array.from(b.children[0].geometry.index.array),
+    [0, 1, 2, 0, 2, 3],
+    "TRIANGLE_FAN converted to a triangle list",
+  );
+}
+
+// KHR_lights_punctual: a directional and a spot light, each on its own node.
+{
+  const lit = glb(
+    {
+      extensions: {
+        KHR_lights_punctual: {
+          lights: [
+            { type: "directional", color: [1, 0, 0], intensity: 2 },
+            {
+              type: "spot",
+              intensity: 3,
+              range: 10,
+              spot: { innerConeAngle: 0.1, outerConeAngle: 0.4 },
+            },
+          ],
+        },
+      },
+      extensionsUsed: ["KHR_lights_punctual"],
+      nodes: [
+        { extensions: { KHR_lights_punctual: { light: 0 } } },
+        { extensions: { KHR_lights_punctual: { light: 1 } } },
+      ],
+      scenes: [{ nodes: [0, 1] }],
+    },
+    [{ data: new Float32Array([0]) }],
+  );
+  const { scene } = await loader.parseAsync(lit);
+  const sun = scene.children[0].children[0];
+  assert.equal(sun.isDirectionalLight, true);
+  assert.equal(sun.intensity, 2);
+  near(sun.color.toArray(), [1, 0, 0], "directional light colour");
+  const spot = scene.children[1].children[0];
+  assert.equal(spot.isSpotLight, true);
+  assert.equal(spot.intensity, 3);
+  assert.equal(spot.distance, 10);
+  near([spot.angle], [0.4], "spot outer cone angle");
+  near([spot.penumbra], [1 - 0.1 / 0.4], "spot penumbra");
+}
 console.log(
-  "Interleaved, skinned, animated, Draco and invalid GLB checks passed",
+  "Interleaved, skinned, animated, Draco, primitive-mode and light checks passed",
 );

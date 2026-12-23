@@ -94,26 +94,33 @@ export class TransformControls extends Events {
       const axis = axes[i],
         name = letters[i],
         color = baseColors[i];
+      // Same sizes as three's real gizmoTranslate/gizmoRotate/gizmoScale:
+      // a thin 0.5-long line/line-equivalent with arrowheads (or scale
+      // boxes) at both +-0.5, not one long stem to a single head.
       const stem = add(
-        new BoxGeometry(0.025, 0.95, 0.025),
+        new BoxGeometry(0.015, 0.5, 0.015),
         name,
         "translate",
         i,
         color,
       );
-      stem.position.copy(axis).multiplyScalar(0.475);
       stem.quaternion.setFromUnitVectors(axes[1], axis);
-      const head = add(
-        new ConeGeometry(0.055, 0.15, 12),
-        name,
-        "translate",
-        i,
-        color,
-      );
-      head.position.copy(axis);
-      head.quaternion.copy(stem.quaternion);
+      for (const sign of [1, -1]) {
+        const head = add(
+          new ConeGeometry(0.04, 0.1, 12),
+          name,
+          "translate",
+          i,
+          color,
+        );
+        head.position.copy(axis).multiplyScalar(0.5 * sign);
+        head.quaternion.setFromUnitVectors(
+          axes[1],
+          sign > 0 ? axis : axis.clone().negate(),
+        );
+      }
       const ring = add(
-        new TorusGeometry(0.75, 0.017, 8, 64),
+        new TorusGeometry(0.5, 0.0075, 8, 64),
         name,
         "rotate",
         i,
@@ -121,24 +128,26 @@ export class TransformControls extends Events {
       );
       ring.quaternion.setFromUnitVectors(axes[2], axis);
       const sStem = add(
-        new BoxGeometry(0.025, 0.7, 0.025),
+        new BoxGeometry(0.015, 0.5, 0.015),
         name,
         "scale",
         i,
         color,
       );
-      sStem.position.copy(axis).multiplyScalar(0.35);
       sStem.quaternion.setFromUnitVectors(axes[1], axis);
-      const sHead = add(
-        new BoxGeometry(0.1, 0.1, 0.1),
-        name,
-        "scale",
-        i,
-        color,
-      );
-      sHead.position.copy(axis).multiplyScalar(0.72);
+      for (const sign of [1, -1]) {
+        const sHead = add(
+          new BoxGeometry(0.08, 0.08, 0.08),
+          name,
+          "scale",
+          i,
+          color,
+        );
+        sHead.position.copy(axis).multiplyScalar(0.5 * sign);
+      }
     }
     // Two-axis plane quads for translate: "XY" drags free in the XY plane.
+    // Same positions/sizes as three's real gizmoTranslate.XY/YZ/XZ.
     for (const [a, b, name] of [
       [0, 1, "XY"],
       [1, 2, "YZ"],
@@ -148,7 +157,7 @@ export class TransformControls extends Events {
       // of the one axis it doesn't contain (XY -> blue, YZ -> red,
       // ZX -> green), not a flat yellow.
       const quad = add(
-        new PlaneGeometry(0.25, 0.25),
+        new PlaneGeometry(0.15, 0.15),
         name,
         "translate",
         [a, b],
@@ -157,16 +166,55 @@ export class TransformControls extends Events {
       );
       quad.position
         .copy(axes[a])
-        .multiplyScalar(0.25)
-        .addScaledVector(axes[b], 0.25);
+        .multiplyScalar(0.15)
+        .addScaledVector(axes[b], 0.15);
       quad.quaternion.setFromUnitVectors(
         new Vector3(0, 0, 1),
         axes[a].clone().cross(axes[b]),
       );
     }
+    // Free 3-axis translate: a small white cube at the origin, same as
+    // three's translate XYZ handle (an octahedron there; 3cpp has no
+    // octahedron geometry primitive, so a cube stands in - same size,
+    // same drag behaviour).
+    add(
+      new BoxGeometry(0.1, 0.1, 0.1),
+      "XYZ",
+      "translate",
+      null,
+      0xffffff,
+      0.25,
+    );
+    // Two-axis plane quads for scale: same positions/colors as three's real
+    // scaleXY/scaleYZ/scaleXZ, half the size of the translate ones.
+    for (const [a, b, name] of [
+      [0, 1, "XY"],
+      [1, 2, "YZ"],
+      [2, 0, "ZX"],
+    ]) {
+      const quad = add(
+        new BoxGeometry(0.15, 0.15, 0.01),
+        name,
+        "scale",
+        [a, b],
+        baseColors[3 - a - b],
+        0.5,
+      );
+      quad.position
+        .copy(axes[a])
+        .multiplyScalar(0.15)
+        .addScaledVector(axes[b], 0.15);
+      quad.quaternion.setFromUnitVectors(
+        new Vector3(0, 0, 1),
+        axes[a].clone().cross(axes[b]),
+      );
+    }
+    // Uniform scale: a small white cube at the origin, same as three's
+    // scaleXYZ handle.
+    add(new BoxGeometry(0.1, 0.1, 0.1), "XYZ", "scale", null, 0xffffff, 0.25);
     // Screen-aligned free rotate: axis is computed from the eye each drag.
     add(
-      new TorusGeometry(0.9, 0.013, 8, 64),
+      new TorusGeometry(0.75, 0.0075, 8, 64),
       "E",
       "rotate",
       null,
@@ -180,13 +228,17 @@ export class TransformControls extends Events {
         const center = this.object.getWorldPosition(new Vector3());
         const eyePos = camera.getWorldPosition(new Vector3());
         const distance = center.distanceTo(eyePos);
-        const height = camera.isPerspectiveCamera
-          ? 2 * distance * Math.tan((camera.fov * Math.PI) / 360)
-          : camera.top - camera.bottom;
+        const zoom = camera.zoom || 1;
+        // Matches three's real TransformControlsGizmo.updateMatrixWorld()
+        // factor exactly: a perspective camera's handles are sized off the
+        // eye distance, capped so they don't blow up close-up; an
+        // orthographic camera's off its frustum height instead.
+        const factor = camera.isPerspectiveCamera
+          ? distance *
+            Math.min((1.9 * Math.tan((camera.fov * Math.PI) / 360)) / zoom, 7)
+          : (camera.top - camera.bottom) / zoom;
         this.helper.position.copy(center);
-        this.helper.scale.setScalar(
-          (height * this.size) / (7 * (camera.zoom || 1)),
-        );
+        this.helper.scale.setScalar((factor * this.size) / 4);
         // Scale is always local - a world-axis stretch can't be expressed by
         // one object's transform. Translate/rotate follow this.space.
         const space = this.mode === "scale" ? "local" : this.space;
@@ -361,7 +413,7 @@ export class TransformControls extends Events {
       .sub(center)
       .normalize();
     let axis, plane;
-    if (handle.name === "E") {
+    if (handle.name === "E" || handle.name === "XYZ") {
       axis = eye.clone();
       plane = new Plane().setFromNormalAndCoplanarPoint(axis, center);
     } else if (Array.isArray(handle.userData.axis)) {
@@ -387,7 +439,9 @@ export class TransformControls extends Events {
       axis,
       twoAxis: Array.isArray(handle.userData.axis)
         ? handle.userData.axis
-        : null,
+        : handle.name === "XYZ" && this.mode === "translate"
+          ? true
+          : null,
       center,
       plane,
       start,
@@ -447,16 +501,34 @@ export class TransformControls extends Events {
         .multiply(d.quaternionStart);
     } else {
       // scale: move the grabbed handle's distance from the center and
-      // scale that axis by the same ratio, same as three.
-      const offset = next.clone().sub(d.start).dot(d.axis);
-      let factor = 1 + offset / d.armLength;
-      if (this.scaleSnap)
-        factor =
-          Math.round(factor / this.scaleSnap) * this.scaleSnap ||
-          this.scaleSnap;
-      const axisIndex = d.handle.userData.axis;
+      // scale that axis (or, for a two-axis quad, each of its two axes
+      // independently, or for the uniform XYZ handle, all three by the
+      // same ratio) by the same ratio, same as three.
       const next_ = d.scaleStart.toArray();
-      next_[axisIndex] *= factor;
+      const snap = (v) =>
+        this.scaleSnap
+          ? Math.round(v / this.scaleSnap) * this.scaleSnap || this.scaleSnap
+          : v;
+      if (d.handle.name === "XYZ") {
+        const startOffset = d.start.clone().sub(d.center);
+        const nextOffset = next.clone().sub(d.center);
+        const startLen = startOffset.length();
+        let factor = startLen < 1e-9 ? 1 : nextOffset.length() / startLen;
+        if (nextOffset.dot(startOffset) < 0) factor *= -1;
+        factor = snap(factor);
+        for (let i = 0; i < 3; i++) next_[i] *= factor;
+      } else if (d.twoAxis) {
+        for (const i of d.twoAxis) {
+          const axisDir = this._axisDir(axes[i]);
+          const s = axisDir.dot(d.start.clone().sub(d.center));
+          const n = axisDir.dot(next.clone().sub(d.center));
+          next_[i] *= snap(Math.abs(s) < 1e-9 ? 1 : n / s);
+        }
+      } else {
+        const offset = next.clone().sub(d.start).dot(d.axis);
+        const factor = snap(1 + offset / d.armLength);
+        next_[d.handle.userData.axis] *= factor;
+      }
       this.object.scale.fromArray(next_);
     }
     this.object.updateMatrixWorld();

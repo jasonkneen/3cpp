@@ -29,10 +29,11 @@ export function build(root) {
   const notHonoured = unhonoured(root);
   const addons = Object.entries(addonMap).map(([path, exportName]) => {
     const names = Array.isArray(exportName) ? exportName : [exportName];
-    const caveat = names.map((n) => caveats[n]).filter(Boolean).join("; ") || undefined;
+    const partial = names.map((n) => partialClasses[n]).find(Boolean);
+    const caveat = partial ?? (names.map((n) => caveats[n]).filter(Boolean).join("; ") || undefined);
     return {
       path,
-      status: names.every((n) => core.includes(n)) ? "supported" : "missing",
+      status: !names.every((n) => core.includes(n)) ? "missing" : partial ? "partial" : "supported",
       exportName,
       caveat,
     };
