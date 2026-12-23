@@ -10,7 +10,7 @@ import { Vector2, Vector3, Matrix3, Matrix4, Quaternion, Color, Plane, MathUtils
 import { Euler } from "./core.js";
 import { Box3, Sphere, Ray, Triangle, Vector4, Spherical } from "./spatial.js";
 import { NAMES as COLOR_NAMES } from "./color-names.js";
-import { ColorManagement } from "./constants.js";
+import { ColorManagement, WebGLCoordinateSystem } from "./constants.js";
 
 const clamp = MathUtils.clamp;
 
@@ -960,4 +960,162 @@ export class Cylindrical {
   setFromCartesianCoords(x, y, z) {
     return this.set(Math.sqrt(x * x + z * z), Math.atan2(x, z), y);
   }
+}
+
+// --- Matrix2: three's full source is this short -- just identity/fromArray/set. ---
+export class Matrix2 {
+  isMatrix2 = true;
+  constructor(n11, n12, n21, n22) {
+    this.elements = [1, 0, 0, 1];
+    if (n11 !== undefined) this.set(n11, n12, n21, n22);
+  }
+  identity() { return this.set(1, 0, 0, 1); }
+  fromArray(array, offset = 0) {
+    for (let i = 0; i < 4; i++) this.elements[i] = array[i + offset];
+    return this;
+  }
+  set(n11, n12, n21, n22) {
+    const te = this.elements;
+    te[0] = n11; te[2] = n12;
+    te[1] = n21; te[3] = n22;
+    return this;
+  }
+}
+
+// --- SphericalHarmonics3: third-order SH used to encode light-probe
+// irradiance/radiance, as nine Vector3 coefficients. ---
+export class SphericalHarmonics3 {
+  isSphericalHarmonics3 = true;
+  constructor() {
+    this.coefficients = Array.from({ length: 9 }, () => new Vector3());
+  }
+  set(coefficients) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].copy(coefficients[i]);
+    return this;
+  }
+  zero() {
+    for (let i = 0; i < 9; i++) this.coefficients[i].set(0, 0, 0);
+    return this;
+  }
+  getAt(normal, target) {
+    const { x, y, z } = normal, coeff = this.coefficients;
+    target.copy(coeff[0]).multiplyScalar(0.282095);
+    target.addScaledVector(coeff[1], 0.488603 * y);
+    target.addScaledVector(coeff[2], 0.488603 * z);
+    target.addScaledVector(coeff[3], 0.488603 * x);
+    target.addScaledVector(coeff[4], 1.092548 * (x * y));
+    target.addScaledVector(coeff[5], 1.092548 * (y * z));
+    target.addScaledVector(coeff[6], 0.315392 * (3 * z * z - 1));
+    target.addScaledVector(coeff[7], 1.092548 * (x * z));
+    target.addScaledVector(coeff[8], 0.546274 * (x * x - y * y));
+    return target;
+  }
+  getIrradianceAt(normal, target) {
+    const { x, y, z } = normal, coeff = this.coefficients;
+    target.copy(coeff[0]).multiplyScalar(0.886227);
+    target.addScaledVector(coeff[1], 2 * 0.511664 * y);
+    target.addScaledVector(coeff[2], 2 * 0.511664 * z);
+    target.addScaledVector(coeff[3], 2 * 0.511664 * x);
+    target.addScaledVector(coeff[4], 2 * 0.429043 * x * y);
+    target.addScaledVector(coeff[5], 2 * 0.429043 * y * z);
+    target.addScaledVector(coeff[6], 0.743125 * z * z - 0.247708);
+    target.addScaledVector(coeff[7], 2 * 0.429043 * x * z);
+    target.addScaledVector(coeff[8], 0.429043 * (x * x - y * y));
+    return target;
+  }
+  add(sh) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].add(sh.coefficients[i]);
+    return this;
+  }
+  addScaledSH(sh, s) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].addScaledVector(sh.coefficients[i], s);
+    return this;
+  }
+  scale(s) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].multiplyScalar(s);
+    return this;
+  }
+  lerp(sh, alpha) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].lerp(sh.coefficients[i], alpha);
+    return this;
+  }
+  equals(sh) {
+    return this.coefficients.every((c, i) => c.equals(sh.coefficients[i]));
+  }
+  copy(sh) { return this.set(sh.coefficients); }
+  clone() { return new this.constructor().copy(this); }
+  fromArray(array, offset = 0) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].fromArray(array, offset + i * 3);
+    return this;
+  }
+  toArray(array = [], offset = 0) {
+    for (let i = 0; i < 9; i++) this.coefficients[i].toArray(array, offset + i * 3);
+    return array;
+  }
+  static getBasisAt(normal, shBasis) {
+    const { x, y, z } = normal;
+    shBasis[0] = 0.282095;
+    shBasis[1] = 0.488603 * y;
+    shBasis[2] = 0.488603 * z;
+    shBasis[3] = 0.488603 * x;
+    shBasis[4] = 1.092548 * x * y;
+    shBasis[5] = 1.092548 * y * z;
+    shBasis[6] = 0.315392 * (3 * z * z - 1);
+    shBasis[7] = 1.092548 * x * z;
+    shBasis[8] = 0.546274 * (x * x - y * y);
+  }
+}
+
+// --- FrustumArray: visibility against the union of several cameras'
+// frustums (multi-view rendering). Built entirely on the Frustum above. ---
+export class FrustumArray {
+  constructor() {
+    this.coordinateSystem = WebGLCoordinateSystem;
+    this._frustums = [];
+    this._count = 0;
+  }
+  setFromArrayCamera(cameraArray) {
+    const cameras = cameraArray.cameras, frustums = this._frustums;
+    const projScreenMatrix = new Matrix4();
+    for (let i = 0; i < cameras.length; i++) {
+      const camera = cameras[i];
+      projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      if (frustums[i] === undefined) frustums[i] = new Frustum();
+      frustums[i].setFromProjectionMatrix(projScreenMatrix, camera.coordinateSystem, camera.reversedDepth);
+    }
+    this._count = cameras.length;
+    return this;
+  }
+  getFrustum(index) { return this._frustums[index]; }
+  intersectsObject(object) {
+    for (let i = 0; i < this._count; i++) if (this._frustums[i].intersectsObject(object)) return true;
+    return false;
+  }
+  intersectsSprite(sprite) {
+    for (let i = 0; i < this._count; i++) if (this._frustums[i].intersectsSprite(sprite)) return true;
+    return false;
+  }
+  intersectsSphere(sphere) {
+    for (let i = 0; i < this._count; i++) if (this._frustums[i].intersectsSphere(sphere)) return true;
+    return false;
+  }
+  intersectsBox(box) {
+    for (let i = 0; i < this._count; i++) if (this._frustums[i].intersectsBox(box)) return true;
+    return false;
+  }
+  containsPoint(point) {
+    for (let i = 0; i < this._count; i++) if (this._frustums[i].containsPoint(point)) return true;
+    return false;
+  }
+  copy(source) {
+    this.coordinateSystem = source.coordinateSystem;
+    const frustums = this._frustums, sourceFrustums = source._frustums;
+    for (let i = 0; i < source._count; i++) {
+      if (frustums[i] === undefined) frustums[i] = new Frustum();
+      frustums[i].copy(sourceFrustums[i]);
+    }
+    this._count = source._count;
+    return this;
+  }
+  clone() { return new FrustumArray().copy(this); }
 }
