@@ -489,38 +489,63 @@ export class BufferGeometry extends Events {
 // Every edge of every triangle, undeduplicated by angle: the plain line
 // drawing of a mesh's wireframe, as opposed to EdgesGeometry's silhouette.
 export class WireframeGeometry extends BufferGeometry {
-  constructor(geometry) {
+  constructor(geometry = null) {
     super();
-    const edges = new Set(),
-      position = [];
-    const index = geometry.index ? geometry.index.array : null,
-      p = geometry.attributes.position,
-      count = index ? index.length : p.count;
-    const at = (i) => (index ? index[i] : i);
-    const key = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
-    for (let i = 0; i < count; i += 3) {
-      const a = at(i),
-        b = at(i + 1),
-        c = at(i + 2);
-      for (const [x, y] of [
-        [a, b],
-        [b, c],
-        [c, a],
-      ]) {
-        const k = key(x, y);
-        if (edges.has(k)) continue;
-        edges.add(k);
-        position.push(
-          p.getX(x),
-          p.getY(x),
-          p.getZ(x),
-          p.getX(y),
-          p.getY(y),
-          p.getZ(y),
-        );
+    this.parameters = { geometry };
+    if (geometry === null) return;
+    const positions = [],
+      edges = new Set();
+    const start = new Vector3(),
+      end = new Vector3();
+    const hashOf = (v) => `${v.x},${v.y},${v.z}`;
+    const isUnique = (a, b) => {
+      const h1 = hashOf(a) + "-" + hashOf(b),
+        h2 = hashOf(b) + "-" + hashOf(a);
+      if (edges.has(h1) || edges.has(h2)) return false;
+      edges.add(h1);
+      edges.add(h2);
+      return true;
+    };
+    const take = (a, b) => {
+      if (isUnique(a, b))
+        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    };
+    if (geometry.index) {
+      const position = geometry.attributes.position,
+        idx = geometry.index;
+      let groups = geometry.groups;
+      if (!groups.length)
+        groups = [{ start: 0, count: idx.count, materialIndex: 0 }];
+      for (const group of groups) {
+        const l = Math.min(idx.count, group.start + group.count);
+        for (let i = group.start; i < l; i += 3) {
+          for (let j = 0; j < 3; j++) {
+            const i1 = idx.getX(i + j),
+              i2 = idx.getX(i + ((j + 1) % 3));
+            start.fromBufferAttribute(position, i1);
+            end.fromBufferAttribute(position, i2);
+            take(start.clone(), end.clone());
+          }
+        }
+      }
+    } else {
+      const position = geometry.attributes.position;
+      for (let i = 0, l = position.count / 3; i < l; i++) {
+        for (let j = 0; j < 3; j++) {
+          const i1 = 3 * i + j,
+            i2 = 3 * i + ((j + 1) % 3);
+          start.fromBufferAttribute(position, i1);
+          end.fromBufferAttribute(position, i2);
+          take(start.clone(), end.clone());
+        }
       }
     }
-    this.setAttribute("position", new Float32BufferAttribute(position, 3));
+    this.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = Object.assign({}, source.parameters);
+    return this;
   }
 }
 export function mergeGeometries(gs, useGroups = false) {

@@ -277,7 +277,10 @@ const SHAPES = {
   bevel: [108, 0, 2, 18, 90, 1, 4.36269787, 0.26702693, 4.79629624],
   tube: [70, 324, 0, 205.83641975, 5.67807136, -0.01424697, 2.9384921],
   loop: [54, 240, 0, 159.25, 4.04575823, 0.17247893, 2.91435187],
-  edges: [72, 0, 0, 0.02653727],
+  // Was 0.02653727 before EdgesGeometry matched three's own edge-matching
+  // and emission order exactly (cpp/shapes.hpp `edges`); checked against
+  // real three r185 (-0.05125831895404392), not regenerated blind.
+  edges: [72, 0, 0, -0.05125831895404392],
 };
 // What each shape comes to: its vertices, indices and groups counted, then a
 // weighted mean of every attribute, which moves if any value or its place does.

@@ -3,6 +3,8 @@
 #include "maths.hpp"
 #include <algorithm>
 #include <array>
+#include <string>
+#include <unordered_map>
 // The ready-made shapes. Every one lists its vertices row by row.
 namespace cpp3 {
 constexpr double pi = 3.14159265358979323846, tau = 2 * pi;
@@ -553,46 +555,67 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
 // for `takeShape`. Returns how many points they have.
 inline unsigned edges(const double *p, unsigned n, const unsigned *index,
                       unsigned count, double threshold) {
-  struct Edge {
-    V3 a, b, normal;
-    bool keep;
+  struct Pending {
+    unsigned a, b;
+    V3 normal;
   };
-  using Key = std::array<double, 3>;
-  std::map<std::pair<Key, Key>, size_t> known;
-  std::vector<Edge> all;
-  const auto key = [](V3 v) {
-    return Key{std::floor(v.x * 1e4 + .5), std::floor(v.y * 1e4 + .5),
-               std::floor(v.z * 1e4 + .5)};
+  std::vector<Pending> pending;
+  std::vector<std::string> order;
+  std::unordered_map<std::string, long> edgeData;
+  std::vector<float> out;
+  const auto hashOf = [](V3 v) {
+    const auto r = [](double x) { return std::llround(x * 1e4); };
+    return std::to_string(r(v.x)) + "," + std::to_string(r(v.y)) + "," +
+           std::to_string(r(v.z));
   };
   for (unsigned i = 0; i + 2 < count; i += 3) {
+    unsigned idx[3];
     V3 at[3];
     bool inside = true;
     for (unsigned j = 0; j < 3; ++j) {
       const unsigned k = index ? index[i + j] : i + j;
+      idx[j] = k;
       if ((inside &= k < n))
         at[j] = {p[3 * k], p[3 * k + 1], p[3 * k + 2]};
     }
-    const V3 normal = unit(cross(at[1] - at[0], at[2] - at[0]));
-    if (!inside || !dot(normal, normal))
+    if (!inside)
       continue;
+    const V3 normal = unit(cross(at[1] - at[0], at[2] - at[0]));
+    const std::string h0 = hashOf(at[0]), h1 = hashOf(at[1]),
+                      h2 = hashOf(at[2]);
+    if (h0 == h1 || h1 == h2 || h2 == h0)
+      continue;
+    const std::string hashes[3] = {h0, h1, h2};
     for (unsigned j = 0; j < 3; ++j) {
-      const V3 a = at[j], b = at[(j + 1) % 3];
-      const auto [spot, fresh] =
-          known.try_emplace(std::minmax(key(a), key(b)), all.size());
-      if (fresh)
-        all.push_back({a, b, normal, true});
-      else {
-        auto &edge = all[spot->second];
-        edge.keep = dot(edge.normal, normal) <= threshold;
+      const unsigned jn = (j + 1) % 3;
+      const std::string hash = hashes[j] + "_" + hashes[jn],
+                        reverseHash = hashes[jn] + "_" + hashes[j];
+      const auto sibling = edgeData.find(reverseHash);
+      if (sibling != edgeData.end() && sibling->second >= 0) {
+        const auto &pe = pending[(size_t)sibling->second];
+        if (dot(normal, pe.normal) <= threshold)
+          for (V3 v : {at[j], at[jn]})
+            for (double x : {v.x, v.y, v.z})
+              out.push_back(float(x));
+        edgeData[reverseHash] = -1;
+      } else if (edgeData.find(hash) == edgeData.end()) {
+        edgeData[hash] = long(pending.size());
+        pending.push_back({idx[j], idx[jn], normal});
+        order.push_back(hash);
       }
     }
   }
   shape = {};
-  for (const auto &edge : all)
-    if (edge.keep)
-      for (V3 v : {edge.a, edge.b})
-        for (double x : {v.x, v.y, v.z})
-          shape.position.push_back(x);
+  for (const auto &h : order) {
+    const long v = edgeData[h];
+    if (v < 0)
+      continue;
+    const auto &pe = pending[(size_t)v];
+    for (unsigned vert : {pe.a, pe.b})
+      for (double x : {p[3 * vert], p[3 * vert + 1], p[3 * vert + 2]})
+        out.push_back(float(x));
+  }
+  shape.position = out;
   return shape.count();
 }
 inline void takeShape(float *position, float *normal, float *uv,
