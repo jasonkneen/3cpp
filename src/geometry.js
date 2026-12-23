@@ -653,15 +653,34 @@ export class ConeGeometry extends CylinderGeometry {
   }
 }
 export class LatheGeometry extends BufferGeometry {
-  constructor(profile, segments = 12) {
+  constructor(profile, segments = 12, phiStart = 0, phiLength = tau) {
     super();
-    this._shape(4, [segments, ...profile.flatMap(({ x, y }) => [x, y])]);
+    this.parameters = { points: profile, segments, phiStart, phiLength };
+    segments = Math.floor(segments);
+    phiLength = Math.min(Math.max(phiLength, 0), tau);
+    this._shape(4, [
+      segments,
+      phiStart,
+      phiLength,
+      ...profile.flatMap(({ x, y }) => [x, y]),
+    ]);
   }
 }
 export class CapsuleGeometry extends BufferGeometry {
-  constructor(r = 1, h = 1, cap = 4, segments = 8) {
+  constructor(r = 1, h = 1, cap = 4, segments = 8, rows = 1) {
     super();
-    this._shape(5, [r, h, cap, segments]);
+    this.parameters = {
+      radius: r,
+      height: h,
+      capSegments: cap,
+      radialSegments: segments,
+      heightSegments: rows,
+    };
+    h = Math.max(0, h);
+    cap = Math.max(1, Math.floor(cap));
+    segments = Math.max(3, Math.floor(segments));
+    rows = Math.max(1, Math.floor(rows));
+    this._shape(5, [r, h, cap, segments, rows]);
   }
 }
 export class SphereGeometry extends BufferGeometry {

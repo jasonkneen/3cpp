@@ -269,8 +269,18 @@ const SHAPES = {
     23, 30, 2, 15, 15, 2, 71.56666666666666, -0.7351084826649099,
     -0.363120976133623, 3.0530642380371042,
   ],
-  lathe: [40, 162, 0, 116.64197531, 1.33752422, 0.08601266, 2.92916671],
-  capsule: [80, 378, 0, 236.1984127, -0.03397472, -0.10968913, 2.94087307],
+  // Checked against real three r185 directly before writing these; lathe
+  // now carries phiStart/phiLength and a literal face-index order matching
+  // three's, and capsule is a direct port of three's own CapsuleGeometry
+  // (it used to go through lathe(), with a different vertex/UV scheme).
+  lathe: [
+    40, 162, 0, 116.5679012345679, 1.3375242151319982, 0.08601266474773483,
+    2.9291667129844425,
+  ],
+  capsule: [
+    80, 378, 0, 235.9973544973545, -0.09087472856044769,
+    -0.1234161247809728, 2.996723980247043,
+  ],
   sphere: [
     48, 168, 0, 140.41071428571428, -0.3356966839896308, -0.1678483419948154,
     2.895535748374338,

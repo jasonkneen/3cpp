@@ -196,48 +196,80 @@ inline void cylinder(Shape &s, double top, double bottom, double h,
   }
 }
 // Turns a profile, given as x and y pairs, about the y axis.
-inline void lathe(Shape &s, unsigned segments, const double *profile,
-                  unsigned length) {
+inline void lathe(Shape &s, unsigned segments, double phiStart,
+                  double phiLength, const double *profile, unsigned length) {
   const auto slope = [&](unsigned j) {
     const double *a = profile + 2 * j;
     return V3{a[3] - a[1], a[0] - a[2], 0};
   };
   for (unsigned i = 0; i <= segments; ++i)
     for (unsigned j = 0; j < length; ++j) {
-      const double u = double(i) / segments, sine = std::sin(u * tau),
-                   cosine = std::cos(u * tau), x = profile[2 * j],
-                   y = profile[2 * j + 1];
+      const double phi = phiStart + double(i) / segments * phiLength,
+                   sine = std::sin(phi), cosine = std::cos(phi),
+                   x = profile[2 * j], y = profile[2 * j + 1];
       V3 m;
       if (j)
         m = m + slope(j - 1);
       if (j + 1 < length)
         m = m + slope(j);
       m = unit(m);
-      s.add({sine * x, y, cosine * x}, {sine * m.x, m.y, cosine * m.x}, u,
-            double(j) / (length - 1.));
+      s.add({sine * x, y, cosine * x}, {sine * m.x, m.y, cosine * m.x},
+            double(i) / segments, double(j) / (length - 1.));
       const unsigned k = i * length + j;
       if (i < segments && j + 1 < length) {
         s.face(k, k + length, k + 1);
-        s.face(k + length, k + length + 1, k + 1);
+        s.face(k + length + 1, k + 1, k + length);
       }
     }
 }
 inline void capsule(Shape &s, double r, double h, unsigned cap,
-                    unsigned segments) {
-  std::vector<double> profile;
-  for (int way : {-1, 1})
-    for (unsigned i = 0; i <= cap; ++i) {
-      const double a = (double(i) / cap + (way < 0 ? -1 : 0)) * pi / 2;
-      profile.push_back(a == -pi / 2 ? 0 : r * std::cos(a));
-      profile.push_back(way * h / 2 + r * std::sin(a));
+                    unsigned segments, unsigned rows) {
+  const double half = h / 2, capArc = pi / 2 * r, totalArc = 2 * capArc + h;
+  const unsigned rings = cap * 2 + rows;
+  for (unsigned iy = 0; iy <= rings; ++iy) {
+    double y, radius, normalY, arc;
+    if (iy <= cap) {
+      const double t = double(iy) / cap, angle = t * pi / 2;
+      y = -half - r * std::cos(angle);
+      radius = r * std::sin(angle);
+      normalY = -r * std::cos(angle);
+      arc = t * capArc;
+    } else if (iy <= cap + rows) {
+      const double t = double(iy - cap) / rows;
+      y = -half + t * h;
+      radius = r;
+      normalY = 0;
+      arc = capArc + t * h;
+    } else {
+      const double t = double(iy - cap - rows) / cap, angle = t * pi / 2;
+      y = half + r * std::sin(angle);
+      radius = r * std::cos(angle);
+      normalY = r * std::sin(angle);
+      arc = capArc + h + t * capArc;
     }
-  lathe(s, segments, profile.data(), profile.size() / 2);
-  for (auto *values : {&s.position, &s.normal})
-    for (size_t i = 0; i < values->size(); i += 3) {
-      float *v = values->data() + i;
-      std::swap(v[0], v[2]);
-      v[0] = -v[0];
+    const double v = std::max(0., std::min(1., arc / totalArc));
+    double uOffset = 0;
+    if (iy == 0)
+      uOffset = -.5 / segments;
+    else if (iy == rings)
+      uOffset = .5 / segments;
+    for (unsigned ix = 0; ix <= segments; ++ix) {
+      const double u = double(ix) / segments, theta = u * tau,
+                   sine = std::sin(theta), cosine = std::cos(theta);
+      s.add({-radius * cosine, y, radius * sine},
+            unit(V3{-radius * cosine, normalY, radius * sine}), u + uOffset,
+            v);
     }
+    if (iy > 0) {
+      const unsigned prev = (iy - 1) * (segments + 1);
+      for (unsigned ix = 0; ix < segments; ++ix) {
+        const unsigned i1 = prev + ix, i2 = prev + ix + 1,
+                       i3 = iy * (segments + 1) + ix, i4 = i3 + 1;
+        s.face(i1, i2, i3);
+        s.face(i2, i4, i3);
+      }
+    }
+  }
 }
 inline void sphere(Shape &s, double r, unsigned w, unsigned h, double phiStart,
                    double phiLength, double thetaStart, double thetaLength) {
@@ -577,10 +609,10 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
     cylinder(s, v[0], v[1], v[2], whole(v[3]), whole(v[4]), v[5], v[6], v[7]);
     break;
   case Kind::Lathe:
-    lathe(s, whole(v[0]), v + 1, count / 2);
+    lathe(s, whole(v[0]), v[1], v[2], v + 3, (count - 3) / 2);
     break;
   case Kind::Capsule:
-    capsule(s, v[0], v[1], whole(v[2]), whole(v[3]));
+    capsule(s, v[0], v[1], whole(v[2]), whole(v[3]), whole(v[4]));
     break;
   case Kind::Sphere:
     sphere(s, v[0], whole(v[1]), whole(v[2]), v[3], v[4], v[5], v[6]);
