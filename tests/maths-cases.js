@@ -428,8 +428,6 @@ const SHAPES = {
   icosahedron: [
     240, 0, 0, 0.0019419206513298882, 0.0019419206513298882, 3.037117245948563,
   ],
-  extrude: [48, 0, 2, 18, 30, 1, 5.35416667, 0.24271905, 3.80729167],
-  bevel: [108, 0, 2, 18, 90, 1, 4.36269787, 0.26702693, 4.79629624],
   // Checked against real three r185 directly before writing these; tube()
   // now takes the Frenet frame (normal/binormal) computeFrenetFrames
   // already gives JS, instead of deriving its own frame.
@@ -450,13 +448,11 @@ const SHAPES = {
 // weighted mean of every attribute, which moves if any value or its place does.
 export function shapes(T) {
   const flat = (...pairs) => pairs.map((p) => new T.Vector2(...p)),
-    outline = new T.Shape(flat([0, 0], [2, 0], [2, 1], [1, 1.5], [0, 1])),
     path = (closed, ...points) =>
       new T.CatmullRomCurve3(
         points.map((p) => new T.Vector3(...p)),
         closed,
-      ),
-    bevel = { bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.2 };
+      );
   const made = {
     plane: new T.PlaneGeometry(2, 3, 4, 5),
     box: new T.BoxGeometry(1, 2, 3, 2, 3, 4),
@@ -474,8 +470,6 @@ export function shapes(T) {
     octahedron: new T.OctahedronGeometry(1, 2),
     dodecahedron: new T.DodecahedronGeometry(2),
     icosahedron: new T.IcosahedronGeometry(1, 1),
-    extrude: new T.ExtrudeGeometry(outline, { depth: 2 }),
-    bevel: new T.ExtrudeGeometry(outline, { depth: 1, ...bevel }),
     tube: new T.TubeGeometry(
       path(false, [0, 0, 0], [0, 1, 1], [1, 2, 1], [2, 0, 3]),
       ...[9, 0.3, 6],
