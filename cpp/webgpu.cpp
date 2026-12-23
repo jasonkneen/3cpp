@@ -502,10 +502,17 @@ static wgpu::Sampler sampler(unsigned how, bool mips, bool compare = false) {
   d.addressModeW = wrap(RepeatR);
   d.minFilter = filter(NearMin);
   d.magFilter = filter(NearMag);
-  d.mipmapFilter = mips && !(how & NearMin) ? wgpu::MipmapFilterMode::Linear
-                                            : wgpu::MipmapFilterMode::Nearest;
-  // Enough to tell shrinking from growing without reaching a smaller level.
-  if (!mips || how & NearMin)
+  // minFilter's own mipmap half, independent of its base texel choice
+  // above - matches three's Nearest/LinearMipmapNearest/MipmapLinearFilter
+  // distinction. WebGPU has no "unmipmapped" filter mode, so a flat
+  // minFilter (neither bit) is pinned to level 0 with lodMaxClamp instead,
+  // same as when the texture has no chain to read (!mips) - mipmapFilter
+  // must still read Nearest then, or a sampler that is really flat becomes
+  // a filtering one, which a non-filtering binding (depth compare, or an
+  // unfilterable float format) refuses to accept at all.
+  d.mipmapFilter = how & MipLinear ? wgpu::MipmapFilterMode::Linear
+                                   : wgpu::MipmapFilterMode::Nearest;
+  if (!mips || !(how & (MipNearest | MipLinear)))
     d.lodMaxClamp = .25;
   if (compare)
     d.compare = wgpu::CompareFunction::LessEqual;
@@ -709,24 +716,54 @@ API void textureLevel(unsigned id, int level, int w, int h, const void *data,
   submit();
   fillLevel(t, level, w, h, 1, data, 4);
 }
-// One to four channels of bytes, half floats or floats, flat or in layers.
-API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
-                     unsigned kind, const void *data, unsigned how) {
+// Which texture format each channel count and kind uses, shared with
+// dataTextureLevel so the two never drift.
+static wgpu::TextureFormat dataFormat(unsigned channels, unsigned kind) {
   using F = wgpu::TextureFormat;
   static constexpr F formats[][4] = {
       {F::R8Unorm, F::RG8Unorm, F::RGBA8Unorm, F::RGBA8Unorm},
       {F::R16Float, F::RG16Float, F::RGBA16Float, F::RGBA16Float},
       {F::R32Float, F::RG32Float, F::RGBA32Float, F::RGBA32Float}};
+  return formats[kind][channels - 1];
+}
+// One to four channels of bytes, half floats or floats, flat or in layers.
+// The author supplies more levels with dataTextureLevel when how has Mips;
+// GenerateMips asks for them instead. Either way, or if minFilter's own
+// mipmap bits are set, the texture is allocated with its full mip chain up
+// front: WebGPU, like Metal, fixes a texture's level count at creation.
+API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
+                     unsigned kind, const void *data, unsigned how) {
+  const int layers = std::max(1, d);
+  const bool mips = how & (Mips | GenerateMips | MipNearest | MipLinear);
+  const auto format = dataFormat(channels, kind);
+  std::vector<char> four;
+  if (channels == 3)
+    data = pad(data, size_t(w) * h * layers, kind, four);
+  const auto made = image(format, w, h,
+                          readable | writable |
+                              (how & GenerateMips ? drawable
+                                                  : wgpu::TextureUsage::None),
+                          {.layers = layers, .solid = d > 0, .mips = mips});
+  fillLevel(made, 0, w, h, layers, data,
+            (channels == 3 ? 4 : channels) << kind);
+  if (how & GenerateMips)
+    shrink(made, format);
+  keepTexture(current->textures[id], made, how, mips);
+}
+// Replaces one generated or uploaded level of a data texture with one the
+// author supplied, the way textureLevel does for an ordinary texture.
+API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
+                          unsigned channels, unsigned kind,
+                          const void *data) {
+  const auto &t = current->textures.at(id).data;
+  if (level >= int(t.GetMipLevelCount()))
+    return;
   const int layers = std::max(1, d);
   std::vector<char> four;
   if (channels == 3)
     data = pad(data, size_t(w) * h * layers, kind, four);
-  const auto made = image(formats[kind][channels - 1], w, h,
-                          readable | writable,
-                          {.layers = layers, .solid = d > 0});
-  fillLevel(made, 0, w, h, layers, data,
-            (channels == 3 ? 4 : channels) << kind);
-  keepTexture(current->textures[id], made, how, false);
+  submit();
+  fillLevel(t, level, w, h, layers, data, (channels == 3 ? 4 : channels) << kind);
 }
 API void adoptTexture(unsigned id, WGPUTexture foreign) {
   auto &t = current->textures[id];
