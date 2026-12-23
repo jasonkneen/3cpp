@@ -101,8 +101,11 @@ inline bool visible(const Item &item, const double (*planes)[4]) {
     scale = std::max(scale, dot(w + 4 * r, w + 4 * r));
   }
   const double radius = s[3] * std::sqrt(scale);
+  // A far plane 1e27 away rounds to no plane at all, and its distance to
+  // anything isn't a number. It has to hide nothing, so this asks what is
+  // outside rather than what is inside.
   for (int i = 0; i < 6; ++i)
-    if (!(dot(planes[i], centre) + planes[i][3] >= -radius))
+    if (dot(planes[i], centre) + planes[i][3] < -radius)
       return false;
   return true;
 }

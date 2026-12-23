@@ -983,7 +983,7 @@ export class Frustum {
     return true;
   }
   intersectsSphere({ center: p, radius: r }) {
-    return this.planes.every((plane) => plane.distanceToPoint(p) >= -r);
+    return !this.planes.some((plane) => plane.distanceToPoint(p) < -r);
   }
   intersectsObject(o) {
     const obj = o.isInstancedMesh ? o : o.geometry;
@@ -991,7 +991,7 @@ export class Frustum {
     const { center, radius } = obj.boundingSphere;
     const p = center.clone().applyMatrix4(o.matrixWorld),
       r = radius * Math.max(...mat4.getScaling([], o.matrixWorld.elements));
-    return this.planes.every((plane) => plane.distanceToPoint(p) >= -r);
+    return !this.planes.some((plane) => plane.distanceToPoint(p) < -r);
   }
 }
 // Both of ColorManagement's own spaces share these: Rec. 709 to CIE XYZ, and
