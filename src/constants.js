@@ -1,9 +1,10 @@
 // Generated from three@0.188.0 named constants: same names and values
-// three exports (a few — DoubleSide, SRGBColorSpace, RepeatWrapping and
-// similar — already live in core.js and are not repeated here, so a
-// `export *` of both from index.js stays unambiguous). See
-// src/constants-unhonoured.json for names whose value the renderer does
-// not yet act on (the `porting` checker reads that list).
+// three exports (a few - DoubleSide, SRGBColorSpace, RepeatWrapping,
+// NearestFilter, MirroredRepeatWrapping and similar - already live in
+// core.js and are not repeated here, so a `export *` of both from
+// index.js stays unambiguous). See src/constants-unhonoured.json for
+// names whose value the renderer does not yet act on (the `porting`
+// agents checker reads that list).
 export const ACESFilmicToneMapping = 4,
   AddEquation = 100,
   AddOperation = 2,
@@ -70,7 +71,6 @@ export const ACESFilmicToneMapping = 4,
   LessStencilFunc = 513,
   LinearMipMapLinearFilter = 1008,
   LinearMipMapNearestFilter = 1007,
-  LinearMipmapNearestFilter = 1007,
   LinearSRGBColorSpace = "srgb-linear",
   LinearToneMapping = 1,
   LinearTransfer = "linear",
@@ -81,15 +81,11 @@ export const ACESFilmicToneMapping = 4,
   MaterialBlending = 6,
   MaxEquation = 104,
   MinEquation = 103,
-  MirroredRepeatWrapping = 1002,
   MixOperation = 1,
   MultiplyBlending = 4,
   MultiplyOperation = 0,
-  NearestFilter = 1003,
   NearestMipMapLinearFilter = 1005,
   NearestMipMapNearestFilter = 1004,
-  NearestMipmapLinearFilter = 1005,
-  NearestMipmapNearestFilter = 1004,
   NeutralToneMapping = 7,
   NeverCompare = 512,
   NeverDepth = 0,
