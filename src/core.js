@@ -48,6 +48,7 @@ const NODE = (() => {
     world: raw[5] / 8,
     renderOrder: raw[6] / 8,
     flags: raw[8] / 4,
+    parent: raw[10] / 4,
   };
 })();
 // A scalar field of the record this object owns, read and written live.

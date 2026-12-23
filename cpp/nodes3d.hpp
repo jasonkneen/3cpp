@@ -92,8 +92,20 @@ inline void attach(Id parent, Id id) {
     p.first = id;
   p.last = id;
 }
+// A freed slot can be handed straight back out by the next alloc(), so any
+// child still pointing at it as a parent would end up attached to whatever
+// that slot becomes next. Orphan them instead of freeing them: a dropped
+// subtree is usually unreachable together, but the handles collect in an
+// unspecified order, so each one must be safe to free on its own, whichever
+// of parent or child goes first.
 inline void free(Id id) {
   detach(id);
+  Node &n = pool.at(id);
+  for (Id c = n.first, next; c; c = next) {
+    next = pool.at(c).after;
+    pool.at(c).parent = pool.at(c).before = pool.at(c).after = 0;
+  }
+  n.first = n.last = 0;
   pool.free.push_back(id);
 }
 // position, quaternion, scale -> matrix, matching Matrix4.compose.

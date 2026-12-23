@@ -9,6 +9,15 @@ import assert from "node:assert/strict";
 import { Object3D, Group } from "../src/core.js";
 import { native } from "../src/native.js";
 
+// Node::parent's own offset, read independently of core.js's cached copy.
+const parentOffset = (() => {
+  const p = native.wasm._malloc(14 * 4);
+  native.wasm._nodeLayout(p);
+  const off = native.heap().u32[p / 4 + 10] / 4;
+  native.wasm._free(p);
+  return off;
+})();
+
 // Plain-looking field mutation at any time.
 {
   const o = new Object3D();
@@ -142,4 +151,20 @@ import { native } from "../src/native.js";
     Math.max(...reused) <= Math.max(...highWaterIds),
     "every dropped record came back from the free list instead of growing",
   );
+}
+
+// A dropped parent must not leave its (still live) children pointing at
+// whatever the freed slot becomes next: finalizers run in no fixed order.
+{
+  const parent = new Object3D(),
+    child = new Object3D();
+  parent.add(child);
+  const parentId = parent._id,
+    parentLink = () => native.heap().u32[child._pu32 + parentOffset];
+  assert.equal(parentLink(), parentId);
+  native.wasm._nodeFree(parentId); // as if parent's finalizer ran first
+  assert.equal(parentLink(), 0, "child's native parent link was cleared");
+  const reused = native.wasm._nodeAlloc();
+  assert.equal(reused, parentId, "test assumes the slot comes straight back");
+  assert.equal(parentLink(), 0, "still clear once the slot is a new node");
 }
