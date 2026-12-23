@@ -1,12 +1,18 @@
 // Generates a browser import map that sends "three" and every addon path to
 // 3cpp, for projects with no bundler (plain <script type="module">, or an
 // existing import map to merge). There is no build-time guard for this path:
-// run `npx 3cpp check` to confirm nothing still references real three.
+// run `npx --no-install 3cpp check` to confirm nothing still references real
+// three.
 //
 //   node tools/port-importmap.mjs --base /node_modules/3cpp/dist > importmap.json
-//   <script type="importmap" src="importmap.json"></script>  (before any module script)
+//
+// Inline the generated JSON directly in a <script type="importmap"> tag - a
+// browser does not load an import map from an external file via `src=`
+// (confirmed: a real, current Chromium fails every module specifier the map
+// would have covered when loaded that way, with no error naming the map
+// itself as the cause).
 import { readFileSync } from "node:fs";
-import { addonMap, knownMissingAddons } from "./port-notes.mjs";
+import { addonMap, knownMissingAddons, vendorLibs } from "./port-notes.mjs";
 
 export function build(base = "/node_modules/3cpp/dist") {
   const imports = {
@@ -14,7 +20,7 @@ export function build(base = "/node_modules/3cpp/dist") {
     "three/webgpu": `${base}/3cpp.js`,
     "three/tsl": `${base}/3cpp-tsl.js`,
   };
-  for (const path of [...Object.keys(addonMap), ...knownMissingAddons]) {
+  for (const path of [...Object.keys(addonMap), ...Object.keys(vendorLibs), ...knownMissingAddons]) {
     imports[`three/addons/${path}.js`] = `${base}/addons/${path}.js`;
     imports[`three/examples/jsm/${path}.js`] = `${base}/addons/${path}.js`;
   }

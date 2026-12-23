@@ -34,11 +34,13 @@ test("turbopackResolveAlias() targets are bare package specifiers, never absolut
   }
 });
 
-test("turbopackResolveAlias() covers every known addon and vendor lib path", () => {
+test("turbopackResolveAlias() covers every known addon and vendor lib path, with and without .js", () => {
   const alias = turbopackResolveAlias();
   for (const path of [...Object.keys(addonMap), ...Object.keys(vendorLibs), ...knownMissingAddons]) {
     assert.ok(`three/addons/${path}.js` in alias, `missing three/addons/${path}.js`);
+    assert.ok(`three/addons/${path}` in alias, `missing three/addons/${path}`);
     assert.ok(`three/examples/jsm/${path}.js` in alias, `missing three/examples/jsm/${path}.js`);
+    assert.ok(`three/examples/jsm/${path}` in alias, `missing three/examples/jsm/${path}`);
   }
 });
 

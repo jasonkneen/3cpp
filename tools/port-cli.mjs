@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// `3cpp check <project>` / `3cpp importmap [--base x] [--merge file]`
+// `3cpp check <project>` / `3cpp importmap [--base x] [--merge file]` /
+// `3cpp port <project> [--apply|--undo]`
 import { check } from "./port-check.mjs";
 import { build as buildImportmap } from "./port-importmap.mjs";
+import { portCommand } from "./port-apply.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
 
@@ -26,7 +28,15 @@ if (cmd === "check") {
   const baseFlag = rest.indexOf("--base");
   const base = baseFlag >= 0 ? rest[baseFlag + 1] : undefined;
   console.log(JSON.stringify(buildImportmap(base), null, 2));
+} else if (cmd === "port") {
+  const dir = rest.find((a) => !a.startsWith("--"));
+  if (!dir) {
+    console.error("usage: 3cpp port <project-dir> [--apply|--undo]");
+    process.exit(1);
+  }
+  const code = await portCommand(dir, { apply: rest.includes("--apply"), undo: rest.includes("--undo") });
+  process.exit(code);
 } else {
-  console.error("usage: 3cpp check <project-dir>\n       3cpp importmap [--base /path/to/3cpp/dist]");
+  console.error("usage: 3cpp check <project-dir>\n       3cpp importmap [--base /path/to/3cpp/dist]\n       3cpp port <project-dir> [--apply|--undo]");
   process.exit(1);
 }

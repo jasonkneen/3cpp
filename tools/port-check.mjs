@@ -1,4 +1,4 @@
-// `npx 3cpp check <project>`: parses a project (real TS/JS AST, not text
+// `npx --no-install 3cpp check <project>`: parses a project (real TS/JS AST, not text
 // search) and reports every three.js import, class and option use, against
 // the support table generated from 3cpp's own exports. Exit code is nonzero
 // if anything is "missing", so CI can gate on it.
@@ -238,7 +238,7 @@ function checkHtml(file, text, findings) {
 // downleveled copy webpack 4 can read - see "webpack" in
 // skills/port-threejs/references/switch.md for the alias recipe. Detected
 // from the project's own installed webpack, not guessed from a range.
-function webpackMajor(projectDir) {
+export function webpackMajor(projectDir) {
   const pkgPath = join(projectDir, "node_modules/webpack/package.json");
   if (!existsSync(pkgPath)) return null;
   const { version } = JSON.parse(readFileSync(pkgPath, "utf8"));
@@ -295,7 +295,7 @@ export async function check(projectDir) {
   };
 }
 
-function report(result) {
+export function report(result) {
   const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
   for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
   if (result.bundlerNote) console.log(`NOTE: ${result.bundlerNote}\n`);
