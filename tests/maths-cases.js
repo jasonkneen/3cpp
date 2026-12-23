@@ -332,3 +332,16 @@ export const wrong = (T) =>
         got.some((x, i) => !(Math.abs(x - want[i]) < 1e-6)),
     )
     .map(([name, { got, want }]) => `${name}: got ${got}, expected ${want}`);
+// A known answer for cpp/environment.hpp's prefilterEquirect: the output
+// level 0 (no blur) is a fixed, hand-checkable 8x4 source with the source
+// width equal to the output width, so the exact texel mapping
+// floor((2i+1)*W/(2w)) is the identity and the answer is the source itself.
+export function prefilterCase() {
+  const w = 8,
+    h = 4,
+    data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      data.set([x * 30, y * 60 + 10, (x + y) * 5, 255], 4 * (y * w + x));
+  return { w, h, data, level0: data.slice() };
+}

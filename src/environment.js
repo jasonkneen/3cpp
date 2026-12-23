@@ -13,7 +13,6 @@ import {
   MeshStandardMaterial,
   Object3D,
   OrthographicCamera,
-  PerspectiveCamera,
   PointLight,
   RGBAFormat,
   Scene,
@@ -317,41 +316,5 @@ export class RoomEnvironment extends Scene {
         owned.add(child.material);
       }
     for (const resource of owned) resource.dispose();
-  }
-}
-export class CubeCamera extends Object3D {
-  constructor(near, far, target) {
-    super();
-    this.renderTarget = target;
-    const q = Math.PI / 2;
-    for (const [x, y] of [
-      [0, -q],
-      [0, q],
-      [q, 0],
-      [-q, 0],
-      [0, Math.PI],
-      [0, 0],
-    ]) {
-      const camera = new PerspectiveCamera(-90, 1, near, far);
-      camera.layers = this.layers;
-      camera.rotation.set(x, y, 0);
-      this.add(camera);
-    }
-  }
-  update(renderer, scene) {
-    const previous = renderer.getRenderTarget(),
-      face = renderer.getActiveCubeFace();
-    try {
-      this.updateWorldMatrix(true, true);
-      for (let i = 0; i < 6; i++) {
-        renderer.setRenderTarget(this.renderTarget, i);
-        renderer.render(scene, this.children[i]);
-      }
-      if (this.renderTarget.texture.generateMipmaps)
-        renderer.generateCubeMipmaps(this.renderTarget);
-      this.renderTarget.texture.needsPMREMUpdate = true;
-    } finally {
-      renderer.setRenderTarget(previous, face);
-    }
   }
 }
