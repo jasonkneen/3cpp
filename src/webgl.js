@@ -30,6 +30,15 @@ const sampling = (t) =>
   (t?.wrapS === RepeatWrapping ? 4 : 0) |
   (t?.wrapT === RepeatWrapping ? 8 : 0) |
   (t?.wrapR === RepeatWrapping ? 16 : 0);
+// Reverses a data texture's rows so row 0 of the GPU upload is the image's
+// bottom row, the convention flipY: true asks for (see dataTexture() below).
+function flipRows(data, w, h, channels) {
+  const row = w * channels,
+    out = new data.constructor(data.length);
+  for (let y = 0; y < h; y++)
+    out.set(data.subarray(y * row, (y + 1) * row), (h - 1 - y) * row);
+  return out;
+}
 // Writes a uniform's value as floats, whatever kind of object holds it.
 function flatten(v, out, offset, size) {
   if (typeof v === "number" || typeof v === "boolean") {
@@ -298,7 +307,11 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         throw Error("Unsupported channel count " + channels);
       const kind =
         data instanceof Uint16Array ? 1 : data instanceof Float32Array ? 2 : 0;
-      const p = copy(data);
+      // Unlike the RGBA8 path (pixels() in renderer.js), uploading here skips
+      // the canvas, so nothing else has honoured flipY yet - an HDR loader's
+      // row-major decode (RGBELoader, EXRLoader, UltraHDRLoader) relies on it.
+      const src = t.flipY && !layers ? flipRows(data, w, h, channels) : data;
+      const p = copy(src);
       wasm._dataTexture(i, w, h, layers, channels, kind, p, sampling(t));
       wasm._free(p);
     },
