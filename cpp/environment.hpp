@@ -447,28 +447,36 @@ inline void radianceDraw(
 // caller passes both: atlasFrame/scratchFrame to draw into, atlasColor/
 // scratchColor (== _map(t.texture)) to sample from, same distinction
 // _makeTarget() keeps between `frame` and `color`.
-// Stateless and safe to call every time, like filterProbe: the caller
-// (src/environment.js) decides when the source actually changed.
+// The caller (src/environment.js) decides when the source actually changed,
+// and when this context is building its atlas for the first time - only
+// then does this recompile the three passes and reupload the quad, since
+// compileProgram() has no cheap "already this" check of its own and always
+// relinks; a context's programs/meshes otherwise persist across calls (see
+// current, set by use()), so recompiling only on firstUse is sound, not a
+// one-time-only static C++ flag that could straddle more than one context.
 inline bool radianceBuild(unsigned src, unsigned atlasFrame,
                           unsigned atlasColor, unsigned scratchFrame,
-                          unsigned scratchColor, int cube, float *info) {
-  if (!compileProgram(radianceProjectKey, radianceCommonVertex,
-                      radianceProjectFragment().c_str()) ||
-      !compileProgram(radianceFilterKey, radianceCommonVertex,
-                      radianceFilterFragment().c_str()) ||
-      !compileProgram(radianceCopyKey, radianceCommonVertex,
-                      radianceCopyFragment))
+                          unsigned scratchColor, int cube, bool firstUse,
+                          float *info) {
+  if (firstUse && (!compileProgram(radianceProjectKey, radianceCommonVertex,
+                                   radianceProjectFragment().c_str()) ||
+                   !compileProgram(radianceFilterKey, radianceCommonVertex,
+                                   radianceFilterFragment().c_str()) ||
+                   !compileProgram(radianceCopyKey, radianceCommonVertex,
+                                   radianceCopyFragment)))
     return false;
   // A full-screen quad; its geometry carries no meaning beyond covering
   // every fragment of whatever viewport is set once, each draw below.
-  const Vertex quad[4] = {
-      {{-1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 0}},
-      {{1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 0}},
-      {{1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 1}},
-      {{-1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 1}},
-  };
-  const unsigned ix[6] = {0, 1, 2, 0, 2, 3};
-  upload(radianceQuad, quad, 4, ix, 6);
+  if (firstUse) {
+    const Vertex quad[4] = {
+        {{-1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 0}},
+        {{1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 0}},
+        {{1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 1}},
+        {{-1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 1}},
+    };
+    const unsigned ix[6] = {0, 1, 2, 0, 2, 3};
+    upload(radianceQuad, quad, 4, ix, 6);
+  }
 
   // lodMax stays a double, as it does in the JS this replaces: cube need
   // not be a power of two, so log2(cube) need not be a whole number, and
@@ -536,11 +544,14 @@ inline bool radianceBuild(unsigned src, unsigned atlasFrame,
   }
   return true;
 }
+// firstUse comes before info (an output buffer) - native.js's run() treats
+// the last `outs` positional args as copied back out, so info must stay
+// last here and at every call site below.
 API bool radianceFilter(unsigned src, unsigned atlasFrame, unsigned atlasColor,
                         unsigned scratchFrame, unsigned scratchColor, int cube,
-                        float *info) {
+                        bool firstUse, float *info) {
   return radianceBuild(src, atlasFrame, atlasColor, scratchFrame, scratchColor,
-                       cube, info);
+                       cube, firstUse, info);
 }
 
 } // namespace cpp3
