@@ -121,53 +121,61 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       wasm._lights(pass.put(data), data.byteLength);
     },
     uploadPlanes: (...args) => run("uploadPlanes", args),
-    // run()'s own in/outs split is output-only (allocate uninitialized,
-    // copy out): the write/read (frame, texture) pair is read AND written
-    // by composePasses, so it gets its own call that seeds them first.
-    // passes.hpp has no notion of "current context" of its own, so id (this
-    // renderer's own) is passed through as the key it caches its meshes and
-    // programs by; without it, a second renderer's first composePasses call
-    // would find the first renderer's cache already "ready" and skip setup.
-    composePasses(records, count, start, width, height, wf, wt, rf, rt) {
-      use();
-      const recPtr = copy(records),
-        p = wasm._malloc(16);
-      if (!p) throw new RangeError("3cpp is out of memory");
-      try {
-        const at = p >>> 2,
-          seed = heap().u32;
-        seed[at] = wf;
-        seed[at + 1] = wt;
-        seed[at + 2] = rf;
-        seed[at + 3] = rt;
-        const index = wasm._composePasses(
-          id,
-          recPtr,
-          count,
-          start,
-          width,
-          height,
-          p,
-          p + 4,
-          p + 8,
-          p + 12,
-        );
-        const out = heap().u32; // re-read: a malloc above may have grown memory
-        return {
-          index,
-          writeFrame: out[at],
-          writeTexture: out[at + 1],
-          readFrame: out[at + 2],
-          readTexture: out[at + 3],
-        };
-      } finally {
-        wasm._free(recPtr);
-        wasm._free(p);
-      }
-    },
-    createBloom: (w, h) => (use(), wasm._createBloom(w, h)),
-    resizeBloom: (id, w, h) => (use(), wasm._resizeBloom(id, w, h)),
-    dropBloom: (id) => (use(), wasm._dropBloom(id)),
+    // passes.js's EffectComposer checks `if (!backend.composePasses)` to
+    // decide whether to run every pass as JS (its only option on a build
+    // that doesn't bind passes.hpp, like metal.hpp today): that check only
+    // works if this method is missing entirely when wasm._composePasses
+    // is, not merely a wrapper that would throw once called. So these four
+    // are only added to the object below when the engine actually has them.
+    ...(wasm._composePasses && {
+      // run()'s own in/outs split is output-only (allocate uninitialized,
+      // copy out): the write/read (frame, texture) pair is read AND written
+      // by composePasses, so it gets its own call that seeds them first.
+      // passes.hpp has no notion of "current context" of its own, so id (this
+      // renderer's own) is passed through as the key it caches its meshes and
+      // programs by; without it, a second renderer's first composePasses call
+      // would find the first renderer's cache already "ready" and skip setup.
+      composePasses(records, count, start, width, height, wf, wt, rf, rt) {
+        use();
+        const recPtr = copy(records),
+          p = wasm._malloc(16);
+        if (!p) throw new RangeError("3cpp is out of memory");
+        try {
+          const at = p >>> 2,
+            seed = heap().u32;
+          seed[at] = wf;
+          seed[at + 1] = wt;
+          seed[at + 2] = rf;
+          seed[at + 3] = rt;
+          const index = wasm._composePasses(
+            id,
+            recPtr,
+            count,
+            start,
+            width,
+            height,
+            p,
+            p + 4,
+            p + 8,
+            p + 12,
+          );
+          const out = heap().u32; // re-read: a malloc above may have grown memory
+          return {
+            index,
+            writeFrame: out[at],
+            writeTexture: out[at + 1],
+            readFrame: out[at + 2],
+            readTexture: out[at + 3],
+          };
+        } finally {
+          wasm._free(recPtr);
+          wasm._free(p);
+        }
+      },
+      createBloom: (w, h) => (use(), wasm._createBloom(w, h)),
+      resizeBloom: (id, w, h) => (use(), wasm._resizeBloom(id, w, h)),
+      dropBloom: (id) => (use(), wasm._dropBloom(id)),
+    }),
     name: wasm.name ?? "WebAssembly / WebGL 2",
     activate() {
       use();
