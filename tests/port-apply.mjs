@@ -1,0 +1,163 @@
+// `3cpp port`'s core: apply/undo/idempotence/refusal, pure file operations
+// (no bundler, no browser - those legs belong in a build-and-picture test
+// run where a browser is available). A fake, minimally-shaped node_modules/
+// 3cpp stands in for a real install, since detectProject()/installedVersion()
+// only need package.json to resolve.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { portCommand } from "../tools/port-apply.mjs";
+
+function fakeProject(viteConfig) {
+  const dir = mkdtempSync(join(tmpdir(), "3cpp-port-apply-"));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "t", private: true }));
+  mkdirSync(join(dir, "node_modules/3cpp"), { recursive: true });
+  writeFileSync(join(dir, "node_modules/3cpp/package.json"), JSON.stringify({ name: "3cpp", version: "0.1.0" }));
+  writeFileSync(join(dir, "vite.config.ts"), viteConfig);
+  return dir;
+}
+
+const SIMPLE = `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  server: { port: 3000 },\n});\n`;
+const EMPTY_PLUGINS = `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [],\n});\n`;
+const EXISTING_PLUGINS = `import { defineConfig } from "vite";\nimport legacy from "@vitejs/plugin-legacy";\n\nexport default defineConfig({\n  plugins: [legacy()],\n});\n`;
+const BARE_OBJECT = `export default {\n  server: { port: 3000 },\n};\n`;
+const FUNCTION_CONFIG = `import { defineConfig } from "vite";\n\nexport default defineConfig(({ mode }) => ({\n  server: { port: 3000 },\n}));\n`;
+
+async function run(dir, opts) {
+  const lines = [];
+  const orig = console.log;
+  console.log = (...a) => lines.push(a.join(" "));
+  try {
+    const code = await portCommand(dir, opts);
+    return { code, output: lines.join("\n") };
+  } finally {
+    console.log = orig;
+  }
+}
+
+test("--apply inserts the import and threePlugin() into an empty plugins array", async () => {
+  const dir = fakeProject(SIMPLE);
+  const { code } = await run(dir, { apply: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.match(text, /import \{ threePlugin \} from "3cpp\/tools\/port-vite\.mjs";/);
+  assert.match(text, /plugins: \[threePlugin\(\)\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply appends to an existing plugins array without disturbing other plugins", async () => {
+  const dir = fakeProject(EXISTING_PLUGINS);
+  await run(dir, { apply: true });
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.match(text, /plugins: \[legacy\(\), threePlugin\(\)\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply handles an empty plugins array", async () => {
+  const dir = fakeProject(EMPTY_PLUGINS);
+  await run(dir, { apply: true });
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.match(text, /plugins: \[threePlugin\(\)\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply handles a bare `export default {...}` (no defineConfig wrapper)", async () => {
+  const dir = fakeProject(BARE_OBJECT);
+  const { code } = await run(dir, { apply: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.match(text, /plugins: \[threePlugin\(\)\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a second --apply is a no-op and never rewrites the backup", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  const stateAfterFirst = readFileSync(join(dir, ".3cpp-port-state.json"), "utf8");
+  const { output } = await run(dir, { apply: true });
+  assert.match(output, /already has 3cpp's plugin|nothing to do/);
+  const stateAfterSecond = readFileSync(join(dir, ".3cpp-port-state.json"), "utf8");
+  assert.equal(stateAfterFirst, stateAfterSecond, "the backup must not change on a second --apply");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--undo restores the file byte-identical when nothing else changed it", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  const { code } = await run(dir, { undo: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(text, SIMPLE);
+  assert.ok(!existsSync(join(dir, ".3cpp-port-state.json")), "undo must remove its own state file");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--undo removes only 3cpp's own inserted lines when the file changed since --apply, keeping the rest", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  const applied = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  writeFileSync(join(dir, "vite.config.ts"), applied + "// a later edit\n");
+  const { code } = await run(dir, { undo: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.doesNotMatch(text, /threePlugin/);
+  assert.match(text, /a later edit/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--undo refuses, and changes nothing, if its own inserted text no longer matches exactly once", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  const applied = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  // Duplicate the inserted import line - now it occurs twice, not once.
+  writeFileSync(join(dir, "vite.config.ts"), applied.replace(
+    'import { threePlugin } from "3cpp/tools/port-vite.mjs";',
+    'import { threePlugin } from "3cpp/tools/port-vite.mjs";\nimport { threePlugin } from "3cpp/tools/port-vite.mjs";',
+  ));
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { undo: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  const after = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(after, before, "a refused undo must not touch the file");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("refuses a function-returning defineConfig outright, changing nothing", async () => {
+  const dir = fakeProject(FUNCTION_CONFIG);
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /Paste this in by hand/);
+  const after = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(after, before, "a refusal must not touch the file");
+  assert.ok(!existsSync(join(dir, ".3cpp-port-state.json")));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("print mode (no --apply) never writes anything", async () => {
+  const dir = fakeProject(SIMPLE);
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  await run(dir, {});
+  const after = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(after, before);
+  assert.ok(!existsSync(join(dir, ".3cpp-port-state.json")));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("refuses cleanly, with a bare `npx --no-install 3cpp` install message, when 3cpp isn't installed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "3cpp-port-apply-noinstall-"));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "t", private: true }));
+  writeFileSync(join(dir, "vite.config.ts"), SIMPLE);
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /not installed/);
+  assert.match(output, /npx --no-install 3cpp/);
+  assert.doesNotMatch(output, /\bnpx\s+(?!--no-install\b)3cpp\b/, "must never suggest a bare npx 3cpp");
+  const after = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(after, SIMPLE);
+  rmSync(dir, { recursive: true, force: true });
+});

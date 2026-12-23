@@ -295,7 +295,7 @@ export async function check(projectDir) {
   };
 }
 
-function report(result) {
+export function report(result) {
   const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
   for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
   if (result.bundlerNote) console.log(`NOTE: ${result.bundlerNote}\n`);

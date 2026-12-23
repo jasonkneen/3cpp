@@ -54,7 +54,7 @@
     "build:treegen": "bash tools/treegen.sh",
     "test:treegen": "node tests/treegen.mjs",
     "build:port": "node tools/port-addons.mjs && node tools/port-webpack4.mjs && node tools/port-libs.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
-    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-turbopack.mjs tests/port-libs.mjs"
+    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-turbopack.mjs tests/port-apply.mjs tests/port-libs.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
@@ -92,6 +92,7 @@
     "src",
     "tools/port-cli.mjs",
     "tools/port-check.mjs",
+    "tools/port-apply.mjs",
     "tools/port-vite.mjs",
     "tools/port-vite.d.mts",
     "tools/port-esbuild.mjs",
