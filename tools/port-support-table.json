@@ -71,7 +71,8 @@
     },
     {
       "name": "ArrayCamera",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "the class exists, but the renderer does not yet draw its multiple viewports"
     },
     {
       "name": "ArrowHelper",
@@ -1963,6 +1964,10 @@
     }
   ],
   "missingAddons": [
+    {
+      "path": "utils/SkeletonUtils",
+      "status": "missing"
+    },
     {
       "path": "controls/TransformControls",
       "status": "missing"
