@@ -55,3 +55,4 @@ export { toCreasedNormals } from "./buffer-geometry-utils.js";
 export * from "./transform.js";
 export * from "./helpers.js";
 export * from "./cameras.js";
+export * from "./audio.js";
