@@ -332,7 +332,12 @@ export class BufferGeometry extends Events {
     this.setAttribute("normal", new BufferAttribute(normals, 3));
   }
   // Has the engine build a shape: Kind in cpp/shapes.hpp, by position.
-  _shape(kind, numbers) {
+  // `materialIndex` maps a group's own ordinal (0, 1, 2, ...) to the
+  // material index three would give it; ShapeGeometry's own groups (one
+  // per shape in an array) want the ordinal itself, but ExtrudeGeometry's
+  // addGroup calls are hardcoded 0 for every lid and 1 for every side, so
+  // it passes `(i) => i % 2` instead.
+  _shape(kind, numbers, materialIndex = (i) => i) {
     const sizes = new Uint32Array(3);
     engine.makeShape(kind, Float64Array.from(numbers), numbers.length, sizes);
     const [n, count, parts] = sizes,
@@ -347,7 +352,8 @@ export class BufferGeometry extends Events {
     this.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     if (count) this.setIndex(new BufferAttribute(index, 1));
     for (let i = 0; i < parts; i++)
-      if (groups[2 * i + 1]) this.addGroup(groups[2 * i], groups[2 * i + 1], i);
+      if (groups[2 * i + 1])
+        this.addGroup(groups[2 * i], groups[2 * i + 1], materialIndex(i));
   }
   build(p, n, uv, idx) {
     this.setAttribute("position", new Float32BufferAttribute(p, 3));
@@ -603,13 +609,91 @@ export class BoxGeometry extends BufferGeometry {
     this._shape(1, [w, h, d, ws, hs, ds]);
   }
 }
+// How far along one of RoundedBoxGeometry's rounded edges a point sits, as a
+// fraction of that whole face's own UV space -- a straight port of the
+// examples/jsm addon's own getUv, which pre-divides a face's UV strip
+// between its two end arcs (each a quarter-circle) and the flat plane
+// between them, in proportion to their own lengths.
+function roundedBoxUv(faceDir, normal, uvAxis, projectionAxis, radius, side) {
+  const totArc = (2 * Math.PI * radius) / 4,
+    centerLength = Math.max(side - 2 * radius, 0),
+    halfArc = Math.PI / 4,
+    flat = normal.clone();
+  flat[projectionAxis] = 0;
+  flat.normalize();
+  const arcUv = (0.5 * totArc) / (totArc + centerLength),
+    arcRatio = 1 - flat.angleTo(faceDir) / halfArc;
+  if (Math.sign(flat[uvAxis]) === 1) return arcRatio * arcUv;
+  const lenUv = centerLength / (totArc + centerLength);
+  return lenUv + arcUv + arcUv * (1 - arcRatio);
+}
 export class RoundedBoxGeometry extends BoxGeometry {
-  constructor(w, h, d, steps = 1, r = 0.1) {
-    super(w, h, d);
-    this.groups = [];
-    this._shape(2, [w, h, d, Math.min(w / 2, h / 2, d / 2, r), 2 * steps + 1]);
+  type = "RoundedBoxGeometry";
+  constructor(w = 1, h = 1, d = 1, segments = 2, r = 0.1) {
+    const total = segments * 2 + 1;
+    r = Math.min(w / 2, h / 2, d / 2, r);
+    super(1, 1, 1, total, total, total);
+    this.type = "RoundedBoxGeometry";
+    this.parameters = { width: w, height: h, depth: d, segments, radius: r };
+    if (total === 1) return;
     this.attributes = this.toNonIndexed().attributes;
     this.index = null;
+    const box = new Vector3(w, h, d).divideScalar(2).subScalar(r),
+      positions = this.attributes.position.array,
+      normals = this.attributes.normal.array,
+      uvs = this.attributes.uv.array,
+      faceTris = positions.length / 6,
+      half = 0.5 / total,
+      position = new Vector3(),
+      normal = new Vector3(),
+      faceDir = new Vector3();
+    const sign = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
+    for (let i = 0, j = 0; i < positions.length; i += 3, j += 2) {
+      position.fromArray(positions, i);
+      normal.copy(position);
+      normal.x -= sign(normal.x) * half;
+      normal.y -= sign(normal.y) * half;
+      normal.z -= sign(normal.z) * half;
+      normal.normalize();
+      positions[i] = box.x * sign(position.x) + normal.x * r;
+      positions[i + 1] = box.y * sign(position.y) + normal.y * r;
+      positions[i + 2] = box.z * sign(position.z) + normal.z * r;
+      normals[i] = normal.x;
+      normals[i + 1] = normal.y;
+      normals[i + 2] = normal.z;
+      switch (Math.floor(i / faceTris)) {
+        case 0: // right
+          faceDir.set(1, 0, 0);
+          uvs[j] = roundedBoxUv(faceDir, normal, "z", "y", r, d);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "z", r, h);
+          break;
+        case 1: // left
+          faceDir.set(-1, 0, 0);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "z", "y", r, d);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "z", r, h);
+          break;
+        case 2: // top
+          faceDir.set(0, 1, 0);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "x", "z", r, w);
+          uvs[j + 1] = roundedBoxUv(faceDir, normal, "z", "x", r, d);
+          break;
+        case 3: // bottom
+          faceDir.set(0, -1, 0);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "x", "z", r, w);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "z", "x", r, d);
+          break;
+        case 4: // front
+          faceDir.set(0, 0, 1);
+          uvs[j] = 1 - roundedBoxUv(faceDir, normal, "x", "y", r, w);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "x", r, h);
+          break;
+        case 5: // back
+          faceDir.set(0, 0, -1);
+          uvs[j] = roundedBoxUv(faceDir, normal, "x", "y", r, w);
+          uvs[j + 1] = 1 - roundedBoxUv(faceDir, normal, "y", "x", r, h);
+          break;
+      }
+    }
   }
 }
 export class CylinderGeometry extends BufferGeometry {
@@ -747,24 +831,133 @@ export class TorusKnotGeometry extends BufferGeometry {
     this._shape(8, [r, t, cols, rows, p, q]);
   }
 }
+// three's own default UVs: whatever ended up in the world-space x/y of the
+// final vertex, unwrapped flat (so a path-extruded shape's lid and sides
+// read the UV of wherever the path put them, not the shape's own 0..1).
+// cpp/shapes.hpp's extrude() already writes exactly this; a geometry only
+// has to redo it when given its own UVGenerator instead.
+export const WorldUVGenerator = {
+  generateTopUV(geometry, vertices, a, b, c) {
+    const at = (i) => new Vector2(vertices[3 * i], vertices[3 * i + 1]);
+    return [at(a), at(b), at(c)];
+  },
+  generateSideWallUV(geometry, vertices, a, b, c, d) {
+    const at = (i) =>
+      new Vector3(vertices[3 * i], vertices[3 * i + 1], vertices[3 * i + 2]),
+      p = [at(a), at(b), at(c), at(d)];
+    return Math.abs(p[0].y - p[1].y) < Math.abs(p[0].x - p[1].x)
+      ? p.map((v) => new Vector2(v.x, 1 - v.z))
+      : p.map((v) => new Vector2(v.y, 1 - v.z));
+  },
+};
 export class ExtrudeGeometry extends BufferGeometry {
+  parameters;
   constructor(
-    shape,
-    {
-      depth = 1,
-      bevelEnabled = false,
-      bevelSize = 0,
-      bevelThickness = 0,
-      curveSegments = 12,
-    } = {},
+    shapes = new Shape([
+      new Vector2(0.5, 0.5),
+      new Vector2(-0.5, 0.5),
+      new Vector2(-0.5, -0.5),
+      new Vector2(0.5, -0.5),
+    ]),
+    options = {},
   ) {
     super();
-    const bevel = [bevelEnabled, bevelSize, bevelThickness];
-    this._shape(12, [
+    this.parameters = { shapes, options };
+    const {
+      curveSegments = 12,
+      steps = 1,
+      depth = 1,
+      bevelOffset = 0,
+      extrudePath,
+      UVGenerator = WorldUVGenerator,
+    } = options;
+    let { bevelEnabled = true, bevelThickness = 0.2 } = options;
+    const bevelSize = options.bevelSize ?? bevelThickness - 0.1,
+      bevelSegments = options.bevelSegments ?? 3;
+    // Bevels aren't supported for path extrusion -- matched in C++ too,
+    // but needed here already since it decides whether path data is sent.
+    if (extrudePath) bevelEnabled = false;
+    const header = [
       depth,
-      ...bevel,
-      ...shape.getPoints(curveSegments).flatMap((p) => [p.x, p.y]),
-    ]);
+      steps,
+      bevelEnabled ? 1 : 0,
+      bevelThickness,
+      bevelSize,
+      bevelOffset,
+      bevelSegments,
+      extrudePath ? steps + 1 : 0,
+    ];
+    if (extrudePath) {
+      const points = extrudePath.getSpacedPoints(steps),
+        closed = extrudePath.isCatmullRomCurve3
+          ? extrudePath.closed
+          : false,
+        { normals, binormals } = extrudePath.computeFrenetFrames(
+          steps,
+          closed,
+        );
+      for (let i = 0; i <= steps; i++)
+        header.push(
+          points[i].x,
+          points[i].y,
+          points[i].z,
+          normals[i].x,
+          normals[i].y,
+          normals[i].z,
+          binormals[i].x,
+          binormals[i].y,
+          binormals[i].z,
+        );
+    }
+    const list = Array.isArray(shapes) ? shapes : [shapes],
+      numbers = [...header];
+    for (const shape of list) {
+      const { shape: contour, holes } = shape.extractPoints(curveSegments);
+      numbers.push(contour.length, ...contour.flatMap((p) => [p.x, p.y]));
+      numbers.push(holes.length);
+      for (const hole of holes)
+        numbers.push(hole.length, ...hole.flatMap((p) => [p.x, p.y]));
+    }
+    this._shape(12, numbers, (i) => i % 2);
+    if (UVGenerator !== WorldUVGenerator) {
+      // Lid triangles need no reshuffling; a side's six vertices are two
+      // triangles (a,b,d) and (b,c,d) sharing the same four corners, as
+      // three's own f4 lays them out.
+      const position = this.attributes.position.array,
+        uv = this.attributes.uv.array,
+        setUV = (i, v) => uv.set([v.x, v.y], 2 * i),
+        lid = this.groups.find((g) => g.materialIndex === 0),
+        side = this.groups.find((g) => g.materialIndex === 1);
+      if (lid)
+        for (let i = lid.start; i < lid.start + lid.count; i += 3) {
+          const uvs = UVGenerator.generateTopUV(this, position, i, i + 1, i + 2);
+          setUV(i, uvs[0]);
+          setUV(i + 1, uvs[1]);
+          setUV(i + 2, uvs[2]);
+        }
+      if (side)
+        for (let q = side.start; q < side.start + side.count; q += 6) {
+          const uvs = UVGenerator.generateSideWallUV(
+            this,
+            position,
+            q,
+            q + 3,
+            q + 4,
+            q + 5,
+          );
+          setUV(q, uvs[0]);
+          setUV(q + 1, uvs[1]);
+          setUV(q + 2, uvs[3]);
+          setUV(q + 3, uvs[1]);
+          setUV(q + 4, uvs[2]);
+          setUV(q + 5, uvs[3]);
+        }
+    }
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = Object.assign({}, source.parameters);
+    return this;
   }
 }
 export class InterleavedBuffer extends BufferAttribute {

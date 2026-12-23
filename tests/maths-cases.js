@@ -444,7 +444,11 @@ const SHAPES = {
   box: [
     94, 312, 6, 276, 36, 5, 266.29166667, 0.0035461, -0.02836879, 2.9011525,
   ],
-  rounded: [900, 0, 6, 750, 150, 5, 0.01753966, 0.00140203, 2.99233339],
+  // Checked against real three 0.188's own examples/jsm RoundedBoxGeometry.
+  rounded: [
+    900, 0, 6, 750, 150, 5, 0.00790430908953702, 0.005077101468579068,
+    2.996630349278243,
+  ],
   // Cylinder/cone now match three's own one-centre-vertex-per-face caps and
   // x-outer/y-inner torso face order (count moved 42->54, 19->23); sphere,
   // torus and circle now honour phi/theta start/length and three's exact
@@ -499,13 +503,11 @@ const SHAPES = {
   icosahedron: [
     240, 0, 0, 0.0019419206513298882, 0.0019419206513298882, 3.037117245948563,
   ],
-  // Not checked against real three -- ExtrudeGeometry hasn't been rewritten
-  // to match it yet (ShapeGeometry's earcut fix moved these two numbers,
-  // since extrude()'s cap triangulates through the same earcut.hpp); these
-  // only pin today's own output so this file doesn't go stale silently.
-  // Replace both the moment ExtrudeGeometry is checked against three r185.
-  extrude: [48, 0, 2, 18, 30, 1, 5.329861111111111, 0.24271905132465893, 3.921875],
-  bevel: [108, 0, 2, 18, 90, 1, 4.351895400357467, 0.2670269276440879, 4.847222168791901],
+  // Checked against real three 0.188 directly (its own ExtrudeGeometry,
+  // defaults: bevelEnabled true, bevelThickness 0.2, bevelSize
+  // bevelThickness-0.1, bevelOffset 0, bevelSegments 3, steps 1).
+  extrude: [228, 0, 2, 18, 210, 1, 5.38914347213437, 0.2574231576239854, 2.5840902243936923],
+  bevel: [228, 0, 2, 18, 210, 1, 4.387681512761186, 0.25742325099588137, 3.965669212266476],
   // Checked against real three r185 directly before writing these; tube()
   // now takes the Frenet frame (normal/binormal) computeFrenetFrames
   // already gives JS, instead of deriving its own frame.
