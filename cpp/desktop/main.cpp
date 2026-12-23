@@ -36,6 +36,15 @@ static void ensureGL() {
   if (noWindowSystem) {
     loaded = loadGLFunctions(egl::procAddress());
   } else {
+    // A --headless/--test run that gets here fell through because
+    // makeHeadlessContext() itself failed (see its own attempt log above):
+    // without this line, a returned frame.ppm would be ambiguous between
+    // "the headless path drew this" and "the headless path failed and this
+    // is whatever SDL's hidden-window fallback managed instead".
+    if (desktopHeadless)
+      fprintf(stderr,
+              "makeHeadlessContext() failed; falling through to a hidden "
+              "SDL window instead\n");
     check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
     // windows: a real WGL driver that claims WGL_EXT_create_context_es2_profile
     // would otherwise win over ANGLE here, though ANGLE is wanted
