@@ -19,6 +19,15 @@ function fakeProject(viteConfig) {
   return dir;
 }
 
+function fakeWebpackProject(configFile, config, pkgExtra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "3cpp-port-apply-webpack-"));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "t", private: true, ...pkgExtra }));
+  mkdirSync(join(dir, "node_modules/3cpp"), { recursive: true });
+  writeFileSync(join(dir, "node_modules/3cpp/package.json"), JSON.stringify({ name: "3cpp", version: "0.1.0" }));
+  writeFileSync(join(dir, configFile), config);
+  return dir;
+}
+
 const SIMPLE = `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  server: { port: 3000 },\n});\n`;
 const EMPTY_PLUGINS = `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [],\n});\n`;
 const EXISTING_PLUGINS = `import { defineConfig } from "vite";\nimport legacy from "@vitejs/plugin-legacy";\n\nexport default defineConfig({\n  plugins: [legacy()],\n});\n`;
@@ -179,7 +188,7 @@ test("a second --apply is a no-op and never rewrites the backup", async () => {
   await run(dir, { apply: true });
   const stateAfterFirst = readFileSync(join(dir, ".3cpp-port-state.json"), "utf8");
   const { output } = await run(dir, { apply: true });
-  assert.match(output, /already has 3cpp's plugin|nothing to do/);
+  assert.match(output, /already points at 3cpp|nothing to do/);
   const stateAfterSecond = readFileSync(join(dir, ".3cpp-port-state.json"), "utf8");
   assert.equal(stateAfterFirst, stateAfterSecond, "the backup must not change on a second --apply");
   rmSync(dir, { recursive: true, force: true });
@@ -234,7 +243,7 @@ test("print mode (no --apply) on an already-applied config says so, not 'this wa
   await run(dir, { apply: true });
   const { code, output } = await run(dir, {});
   assert.equal(code, 0);
-  assert.match(output, /already has 3cpp's plugin/);
+  assert.match(output, /already points at 3cpp/);
   assert.doesNotMatch(output, /this was a dry run/);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -288,5 +297,106 @@ test("refuses cleanly, with a bare `npx --no-install 3cpp` install message, when
   assert.doesNotMatch(output, /\bnpx\s+(?!--no-install\b)3cpp\b/, "must never suggest a bare npx 3cpp");
   const after = readFileSync(join(dir, "vite.config.ts"), "utf8");
   assert.equal(after, SIMPLE);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// --- webpack ---------------------------------------------------------
+
+const WEBPACK_CJS_SIMPLE = `module.exports = {\n  entry: "./src/index.js",\n  mode: "development",\n};\n`;
+const WEBPACK_CJS_WITH_RESOLVE = `module.exports = {\n  entry: "./src/index.js",\n  resolve: {\n    extensions: [".js"],\n  },\n};\n`;
+const WEBPACK_ESM_SIMPLE = `import path from "node:path";\n\nexport default {\n  entry: "./src/index.js",\n};\n`;
+const WEBPACK_CJS_FUNCTION = `module.exports = (env, argv) => ({\n  entry: "./src/index.js",\n});\n`;
+const WEBPACK_CJS_EXISTING_ALIAS = `module.exports = {\n  resolve: {\n    alias: { three: "./my-three-shim.js" },\n  },\n};\n`;
+const WEBPACK_CJS_SPREAD = `const base = require("./base.webpack.js");\n\nmodule.exports = {\n  ...base,\n  entry: "./src/index.js",\n};\n`;
+
+test("webpack: --apply on a plain CommonJS config wraps it in the async-IIFE dynamic-import recipe", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_SIMPLE);
+  const { code } = await run(dir, { apply: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  assert.equal(
+    text,
+    'module.exports = (async () => {\n  const { threeResolve } = await import("3cpp/tools/port-webpack.mjs");\n  return {\n  resolve: threeResolve(),\n  entry: "./src/index.js",\n  mode: "development",\n};\n})();\n',
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: --undo restores a CommonJS config byte-identical", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_SIMPLE);
+  await run(dir, { apply: true });
+  await run(dir, { undo: true });
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), WEBPACK_CJS_SIMPLE);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: --apply merges alias into an existing resolve object without disturbing other resolve keys", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_WITH_RESOLVE);
+  await run(dir, { apply: true });
+  const text = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  assert.match(text, /alias: threeResolve\(\)\.alias,\s*\n\s*extensions: \[".js"\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: --apply on an ESM config (.mjs) uses a plain top-level import, no IIFE wrapper", async () => {
+  const dir = fakeWebpackProject("webpack.config.mjs", WEBPACK_ESM_SIMPLE);
+  const { code } = await run(dir, { apply: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "webpack.config.mjs"), "utf8");
+  assert.equal(
+    text,
+    'import path from "node:path";\nimport { threeResolve } from "3cpp/tools/port-webpack.mjs";\n\nexport default {\n  resolve: threeResolve(),\n  entry: "./src/index.js",\n};\n',
+  );
+  assert.doesNotMatch(text, /async \(\) =>/, "an ESM config must not get the CommonJS IIFE wrapper");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: --apply on a .js config in a \"type\": \"module\" project is treated as ESM, not CommonJS", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_ESM_SIMPLE, { type: "module" });
+  await run(dir, { apply: true });
+  const text = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  assert.match(text, /^import \{ threeResolve \}/m);
+  assert.doesNotMatch(text, /async \(\) =>/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: refuses a function-returning config outright, changing nothing", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_FUNCTION);
+  const before = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: refuses when resolve.alias already has a \"three\" entry", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_EXISTING_ALIAS);
+  const before = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /resolve\.alias/);
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: refuses a config object containing a spread", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_SPREAD);
+  const before = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /spread/);
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: a second --apply is a no-op and never rewrites the backup", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_SIMPLE);
+  await run(dir, { apply: true });
+  const stateAfterFirst = readFileSync(join(dir, ".3cpp-port-state.json"), "utf8");
+  const { output } = await run(dir, { apply: true });
+  assert.match(output, /already points at 3cpp|nothing to do/);
+  assert.equal(readFileSync(join(dir, ".3cpp-port-state.json"), "utf8"), stateAfterFirst);
   rmSync(dir, { recursive: true, force: true });
 });
