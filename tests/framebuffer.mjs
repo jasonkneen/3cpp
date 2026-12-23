@@ -58,8 +58,10 @@ import { targets, edges } from "./tests/framebuffer-scenes.js";
     const { stepped, smooth, solid, clear } = got.edges;
     assert.deepEqual(stepped, [0, 0], label);
     assert.ok(smooth[0] > 20 && smooth[1] === smooth[0], label + smooth);
-    assert.equal(solid, 255, label);
-    assert.ok(Math.abs(clear - 128) <= 1, label + clear);
+    assert.equal(solid[3], 255, label);
+    // A see-through red holds its colour multiplied by its alpha.
+    for (const i of [0, 3])
+      assert.ok(Math.abs(clear[i] - 128) <= 1, label + clear);
   }
 } finally {
   await browser?.close();

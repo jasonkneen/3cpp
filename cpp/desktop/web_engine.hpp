@@ -11,6 +11,7 @@
 // own create() keeps the selector WebGL needs. This gives JS the Metal-shaped
 // call and passes GLES3 an empty one, same as attachSurface already ignores.
 static int desktopCreate(int aa, int alpha, int preserve) {
+  ensureGL(); // main.cpp: the one real GL context, made on first use.
   return create("", aa, alpha, preserve);
 }
 // clusterTriangles/dropClusters/drawClusters hand JS a real heap pointer, not

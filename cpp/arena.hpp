@@ -8,7 +8,8 @@
 #include <map>
 #include <unordered_map>
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
+// WIN32_LEAN_AND_MEAN is defined for the whole target in cpp/desktop's
+// CMakeLists.txt, not here, so it isn't defined twice differently.
 #include <windows.h>
 #else
 #include <sys/mman.h>

@@ -1,0 +1,106 @@
+#!/bin/sh
+# Cross-compile the shared C++ (and, once desktop's build lands, the whole app)
+# for Windows x64 and arm64, using a pinned llvm-mingw release. No Windows
+# machine is involved: this runs on macOS or aarch64 Linux (the Spark).
+#
+# Toolchain setup (once), with its checksum verified:
+#   mkdir -p .local/win-toolchain && cd .local/win-toolchain
+#   curl -L -o llvm-mingw.tar.xz <macos-universal or linux-*.tar.xz from
+#     https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215>
+#   echo "<sha256 from the release's asset digest>  llvm-mingw.tar.xz" | shasum -a 256 -c -
+#   tar xJf llvm-mingw.tar.xz && mv llvm-mingw-* <name>  # any name under win-toolchain/
+#
+# Prefer the Spark for this (nearly idle; the Mac can be heavily loaded by
+# other agents) -- set WINDOWS_TOOLCHAIN_BIN to point straight at its bin/
+# dir there, e.g. WINDOWS_TOOLCHAIN_BIN=~/3cpp-port/windows/toolchain/bin.
+# Otherwise this looks for the first bin/ it finds under .local/win-toolchain.
+#
+# Pinned so far (all cross-built and checksum- or commit-verified, x64 and
+# arm64, in .local/deps -- not committed, rebuild with this script):
+#   llvm-mingw 20261215 (LLVM 23.1.8)      github.com/mstorsjo/llvm-mingw
+#   SDL3 3.4.22                            github.com/libsdl-org/SDL
+#   quickjs-ng v0.18.0 (d7215b0ad3fc)       github.com/quickjs-ng/quickjs
+#   stb_image, stb@21866938dc82            github.com/nothings/stb
+# GLES: recommend ANGLE (D3D11 backend) over the driver's own ES profile via
+# WGL_EXT_create_context_es2_profile. Native ES on Windows is unreliable on
+# Intel (many Intel Windows drivers never shipped the extension at all), which
+# is why Chrome/Firefox/Flutter/Qt all ship ANGLE for Windows GLES rather than
+# trust the driver. vcpkg has a maintained "angle" port (pinned chromium_7258)
+# that builds it against D3D11; building ANGLE itself needs depot_tools/gn/
+# ninja and is impractical to cross-compile here -- do it on windows-latest
+# in CI (see .github/workflows/windows.yml) or ask desktop for a Windows box.
+#
+# Once cpp/desktop/CMakeLists.txt exists (one build description for Linux
+# and Windows), this also configures and builds the real app with it, static
+# runtime, to dist-windows-<arch>/3cpp.exe -- not just the header-only probe.
+# ANGLE for GLES3 (x64 only; no clangarm64 build exists in MSYS2 as of this
+# writing) and its GCC-runtime DLLs ship beside the exe at runtime, never
+# linked: see cpp/desktop/compat/egl.hpp. Fetch them once into
+# .local/deps/angle-<ver> with:
+#   curl -L -o angle.pkg.tar.zst \
+#     https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-angleproject-<ver>-any.pkg.tar.zst
+#   curl -L -o angle.pkg.tar.zst.sig <same URL>.sig
+#   curl -L -o msys2.gpg https://raw.githubusercontent.com/msys2/MSYS2-keyring/master/msys2.gpg
+#   gpg --homedir <fresh empty dir> --import msys2.gpg
+#   gpg --homedir <that dir> --verify angle.pkg.tar.zst.sig angle.pkg.tar.zst  # expect "Good signature"
+#   tar --zstd -xf angle.pkg.tar.zst -C .local/deps/angle-<ver>
+# then the same for mingw-w64-x86_64-{libgcc,libstdc++,libwinpthread-git,
+# zlib-ng-compat} (same mirror, same keyring) for libgcc_s_seh-1.dll,
+# libstdc++-6.dll, libwinpthread-1.dll, zlib1.dll. ANGLE's own LICENSE
+# (BSD-3-Clause) ships in the package; copy it, and SwiftShader's Apache-2.0
+# LICENSE.txt (github.com/google/swiftshader, not bundled by the ANGLE
+# package), into the dist folder too if libvk_swiftshader.dll ever ships --
+# it doesn't need to for a real GPU (ANGLE's default backend there is D3D11,
+# which needs no Vulkan component at all: confirmed, libGLESv2.dll's own
+# import table names only d3d9.dll/dxgi.dll, no vulkan-1.dll).
+#
+# Usage: tools/windows.sh <x86_64|aarch64> [cmake args...]
+set -e
+ARCH="${1:-x86_64}"
+shift || true
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "$WINDOWS_TOOLCHAIN_BIN" ]; then
+  TCBIN="$WINDOWS_TOOLCHAIN_BIN"
+else
+  TCBIN="$(dirname "$(find "$ROOT/.local/win-toolchain" -maxdepth 2 -type d -name bin 2>/dev/null | head -1)")/bin" 2>/dev/null
+fi
+if [ -z "$TCBIN" ] || [ ! -x "$TCBIN/${ARCH}-w64-mingw32-clang" ]; then
+  echo "llvm-mingw not found for $ARCH; see the header of this script (or set WINDOWS_TOOLCHAIN_BIN)" >&2
+  exit 1
+fi
+export PATH="$TCBIN:$PATH"
+echo "compiler: $("${ARCH}-w64-mingw32-clang++" --version | head -1)"
+
+# Zero-warning probe build of the shared headers alone (-Wall -Wextra),
+# statically linked so it needs no libc++.dll/libunwind.dll from Wine. Run it
+# under Wine+box64 (see the report on engine/windows for how that was set up,
+# no root or system packages) against tools/windows-ci/outlines.txt: expect
+# "1 cases, hash 75d2128f968d93b4".
+"${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
+  -I "$ROOT/cpp" -O2 -static -o /tmp/windows-ci-probe-"$ARCH".exe "$ROOT/tools/windows-ci/probe.cpp"
+echo "built /tmp/windows-ci-probe-$ARCH.exe"
+
+if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
+  BUILD="$ROOT/.local/build-windows-$ARCH"
+  cmake -S "$ROOT/cpp/desktop" -B "$BUILD" -G "Unix Makefiles" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
+    -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
+    -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
+  cmake --build "$BUILD" --target 3cpp -j8
+  mkdir -p "$ROOT/dist-windows-$ARCH"
+  cp "$ROOT/dist/3cpp.exe" "$ROOT/dist-windows-$ARCH/3cpp.exe"
+  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || true
+  if [ "$ARCH" = "x86_64" ] && [ -n "$ANGLE_DIR" ]; then
+    MISSING=0
+    for dll in libEGL.dll libGLESv2.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll zlib1.dll; do
+      cp "$ANGLE_DIR/mingw64/bin/$dll" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || MISSING=1
+    done
+    [ "$MISSING" = 1 ] && \
+      echo "ANGLE_DIR set but not all its DLLs were found there; see this script's header to fetch them" >&2
+  elif [ "$ARCH" = "x86_64" ]; then
+    echo "note: set ANGLE_DIR to a fetched+verified ANGLE unpack to also stage GLES3 DLLs" >&2
+  else
+    echo "note: no ANGLE build exists for $ARCH in MSYS2; $ARCH stays compile-only for GLES3" >&2
+  fi
+  echo "built $ROOT/dist-windows-$ARCH/3cpp.exe"
+fi

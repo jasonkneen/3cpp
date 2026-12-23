@@ -37,7 +37,6 @@ for (const k of [
 ])
   if (!programs[k]?.vs) throw Error("Missing " + k);
 await emit("assets/programs.json", JSON.stringify(programs));
-await emit("assets/engine.wasm", await readFile("dist/engine.wasm"));
 await writeFile(
   root + "receipt.json",
   JSON.stringify({ recipe: "voyage-3cpp@1", inputs, outputs }, null, 2),

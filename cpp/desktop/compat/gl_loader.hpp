@@ -114,17 +114,3 @@ inline bool loadGLFunctions(void *(*getProcAddress)(const char *)) {
 #undef GL_LOAD
   return ok;
 }
-// --no-gpu's diagnostic path (no SDL, no EGL, no real GPU at all) points
-// every entry point here instead of loading real ones, so a scene's GL
-// calls land on a function that swallows whatever arguments it is given
-// and returns zero, instead of crashing through a null pointer. That is
-// enough to prove the runtime, script engine and file loading work on a
-// machine with no display and no GPU (what windows asked for, to verify
-// under Wine); draws are silently lost, by design, since nothing is
-// expected to look right without a real backend.
-inline long glNoGPUStub(...) { return 0; }
-inline void loadGLStubs() {
-#define GL_STUB(name, type) name = reinterpret_cast<type>(&glNoGPUStub);
-  GL_FUNCTION_LOADER_LIST(GL_STUB)
-#undef GL_STUB
-}

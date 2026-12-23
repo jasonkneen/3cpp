@@ -3,6 +3,7 @@
 // define API to export a function in their own way.
 #pragma once
 #include "environment.hpp"
+#include "gltf.hpp"
 #include "shapes.hpp"
 #include <cstddef>
 #include <string>
@@ -172,28 +173,29 @@ API void placeItemCopy(unsigned depth, unsigned item, const double *local) {
 }
 API void sortQueue(RenderKey *items, unsigned count) { sortKeys(items, count); }
 
-API int uploadPlanes(unsigned id, unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones) {
+API int uploadPlanes(unsigned id, unsigned n, const float *position,
+                     const float *normal, const float *color, const float *uv,
+                     const float *distance, const unsigned *index,
+                     unsigned count, bool wire, bool loop,
+                     const unsigned *joints, const float *weights,
+                     const float *palette, unsigned bones) {
   std::vector<Vertex> vertices(n);
   std::vector<unsigned> indices(2 * count + 1);
-  const int size =
-      pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
-           vertices.data(), indices.data());
+  const int size = pack({n, position, normal, color, uv, distance, index, count,
+                         wire, loop, joints, weights, palette, bones},
+                        vertices.data(), indices.data());
   if (size >= 0)
     upload(id, vertices.data(), n, indices.data(), size);
   return size;
 }
 API int packPlanes(unsigned n, const float *position, const float *normal,
-          const float *color, const float *uv, const float *distance,
-          const unsigned *index, unsigned count, bool wire, bool loop,
-          const unsigned *joints, const float *weights, const float *palette,
-          unsigned bones, Vertex *vertices, unsigned *indices) {
+                   const float *color, const float *uv, const float *distance,
+                   const unsigned *index, unsigned count, bool wire, bool loop,
+                   const unsigned *joints, const float *weights,
+                   const float *palette, unsigned bones, Vertex *vertices,
+                   unsigned *indices) {
   return pack({n, position, normal, color, uv, distance, index, count, wire,
-                  loop, joints, weights, palette, bones},
+               loop, joints, weights, palette, bones},
               vertices, indices);
 }
 API void measure(const double *p, unsigned n, double *out) {
@@ -304,6 +306,28 @@ API float fromHalf(unsigned value) {
   return bits.f;
 }
 
+// glTF: JavaScript frames the GLB container and parses its JSON itself;
+// accessor bounds-checking and decoding move to C++ whole.
+// Bounds-only check for a tight accessor or a plain buffer view (numComponents
+// 1, width 1, strideBytes 0 degenerates to offset + length <= regionLength).
+API int gltfBounds(uint32_t width, uint32_t numComponents, uint32_t count,
+                   uint32_t byteOffset, uint32_t strideBytes,
+                   uint32_t regionLength) {
+  return gltf::accessorBounds(width, numComponents, count, byteOffset,
+                              strideBytes, regionLength);
+}
+API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
+                     uint32_t componentType, uint32_t numComponents,
+                     uint32_t count, uint32_t hasBase, uint32_t dataOffset,
+                     uint32_t strideBytes, uint32_t normalized,
+                     uint32_t sparseCount, uint32_t sparseIndexComponentType,
+                     uint32_t sparseIndexOffset, uint32_t sparseValueOffset,
+                     float *out) {
+  return gltf::decodeAccessor(bin, binLength, componentType, numComponents,
+                              count, hasBase, dataOffset, strideBytes,
+                              normalized, sparseCount, sparseIndexComponentType,
+                              sparseIndexOffset, sparseValueOffset, out);
+}
 // CPU fallback for small static probes (PMREMGenerator.fromEquirectangular):
 // plan the mip chain's offsets/sizes, then fill it. `sizes` holds 3 ints per
 // level (byte offset, width, height) and one trailing total-byte-count entry.
