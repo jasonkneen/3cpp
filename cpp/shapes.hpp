@@ -551,7 +551,31 @@ inline void flat(Shape &s, const double *v, const double *end) {
     std::vector<unsigned> ends;
     for (unsigned left = *v++; left--;) {
       const unsigned length = *v++;
+      const size_t from = points.size();
       points.insert(points.end(), v, v + 2 * length);
+      // Three reverses the outer contour if it isn't clockwise, and any
+      // hole that is, before triangulating -- in that order, before the
+      // closing-point trim below, which runs on the now-reversed array
+      // (same object, in three) and so can end up trimming the opposite
+      // end from where the untouched order would have.
+      double area = 0;
+      for (size_t i = from, n = points.size(); i < n; i += 2) {
+        const size_t j = i + 2 < n ? i + 2 : from;
+        area += points[i] * points[j + 1] - points[j] * points[i + 1];
+      }
+      if (ends.empty() ? area >= 0 : area < 0)
+        for (size_t i = from, j = points.size() - 2; i < j; i += 2, j -= 2) {
+          std::swap(points[i], points[j]);
+          std::swap(points[i + 1], points[j + 1]);
+        }
+      // Three's own triangulateShape drops a contour's closing point when
+      // it repeats its first (removeDupEndPts) -- and the shortened array
+      // is what it then also uses for the vertex/uv buffers, not just the
+      // triangulation -- so every contour (the outer shape and each hole)
+      // needs the same trim, independently of the others.
+      if (length > 2 && points[points.size() - 2] == points[from] &&
+          points[points.size() - 1] == points[from + 1])
+        points.resize(points.size() - 2);
       ends.push_back(points.size() / 2);
       v += 2 * length;
     }

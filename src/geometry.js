@@ -841,6 +841,10 @@ export class ShapeGeometry extends BufferGeometry {
       }
     }
     this._shape(14, numbers);
+    // Three groups a multi-material array of shapes by index, but never a
+    // single shape -- the C++ side cannot tell the two apart, so undo its
+    // one group here when there was only ever one shape.
+    if (!Array.isArray(shapes)) this.groups = [];
     // Without an index an outline of no area would draw its corners.
     if (!this.index) this.setIndex([]);
   }
