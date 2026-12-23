@@ -67,3 +67,7 @@ const track = new T.ColorKeyframeTrack(
 mixer.clipAction(new T.AnimationClip("fade", 1, [track])).play();
 mixer.update(0.5);
 near(shared.color.toArray(), [0.5, 0.5, 0.25], "group");
+assert.equal(
+  T.PropertyBinding.sanitizeNodeName("Left arm:hand.01/[a]"),
+  "Left_armhand01a",
+);

@@ -951,6 +951,10 @@ export class PropertyBinding {
       propertyIndex,
     };
   }
+  // A name without the characters that mean something in a track's path.
+  static sanitizeNodeName(name) {
+    return name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
+  }
   static findNode(root, name) {
     if (!name || name === "." || root.name === name || root.uuid === name)
       return root;
