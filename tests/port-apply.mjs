@@ -148,6 +148,21 @@ test("print mode (no --apply) never writes anything", async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("works with a relative project dir, not just an absolute one (createRequire needs absolute)", async () => {
+  const dir = fakeProject(SIMPLE);
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    const { code } = await run(".", { apply: true });
+    assert.equal(code, 0);
+  } finally {
+    process.chdir(cwd);
+  }
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.match(text, /plugins: \[threePlugin\(\)\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("refuses cleanly, with a bare `npx --no-install 3cpp` install message, when 3cpp isn't installed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "3cpp-port-apply-noinstall-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "t", private: true }));

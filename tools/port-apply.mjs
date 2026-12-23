@@ -23,7 +23,7 @@
 // no-op, and never overwrites the state file (so the first backup is never
 // lost to a second run).
 import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -45,7 +45,9 @@ function hash(text) {
 // must be checked against that copy, not this repo's.
 function installedVersion(projectDir) {
   try {
-    const require = createRequire(join(projectDir, "package.json"));
+    // createRequire needs an absolute path - a relative projectDir (e.g. the
+    // "." a user would actually type) throws ERR_INVALID_ARG_VALUE otherwise.
+    const require = createRequire(join(resolve(projectDir), "package.json"));
     const pkg = require("3cpp/package.json");
     return pkg.version;
   } catch {
