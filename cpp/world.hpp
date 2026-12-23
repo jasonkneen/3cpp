@@ -61,7 +61,8 @@ struct Light {
 };
 struct Camera {
   double projection[16], inverseWorld[16];
-  double near, far, fov, aspect;
+  // Named nearest/farthest: see maths.hpp's Aim for why near/far won't do.
+  double nearest, farthest, fov, aspect;
   uint32_t orthographic;
 };
 enum class Shading : uint32_t {
