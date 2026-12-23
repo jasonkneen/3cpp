@@ -489,6 +489,20 @@ API void cubeMipmaps(unsigned id) {
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
 }
+// One face of a loaded CubeTexture (CubeTextureLoader's six separate RGBA8
+// images, not the atlas a render-target probe fills) - three's +X,-X,+Y,
+// -Y,+Z,-Z order. Call once per face, then mipmaps(true) on the sixth.
+API void cubeFace(unsigned id, int face, int w, int h, const void *bytes,
+                  bool srgb, bool mipmaps, unsigned how) {
+  textureAt(id, GL_TEXTURE_CUBE_MAP);
+  glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0,
+               srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, bytes);
+  if (mipmaps) {
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    sample(GL_TEXTURE_CUBE_MAP, how, GL_LINEAR_MIPMAP_LINEAR);
+  }
+}
 // Draws go to this target, or to the canvas if there is no such target.
 API void bindTarget(unsigned id, unsigned face) {
   const auto it = current->targets.find(id);
