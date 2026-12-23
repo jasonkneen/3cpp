@@ -5,6 +5,7 @@
 #define API static
 #include "compile.hpp"
 #include "bind.hpp"
+#include "backend.hpp"
 #import <Metal/Metal.h>
 #include <array>
 #include <map>

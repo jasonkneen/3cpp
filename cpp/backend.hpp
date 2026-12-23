@@ -1,0 +1,54 @@
+// What each engine offers to the C++ that draws with it. cpp/web.cpp,
+// cpp/webgpu.cpp and cpp/metal.hpp all define these, and anything they share
+// that draws includes this and calls nothing else. JavaScript numbers its
+// meshes, textures, targets and programs from one, and textures it adopts from
+// halfway up, so C++ numbers its own from owned. An id has to be uploaded, made
+// or compiled before it is used.
+#pragma once
+#include "api.hpp"
+constexpr unsigned owned = 3u << 30;
+
+// Zero means the program could not be compiled.
+API int compileProgram(unsigned key, const char *vertex, const char *fragment);
+// Its samplers, then its own values and where each goes after a Call.
+API const char *programInputs(unsigned key);
+API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
+                unsigned ni);
+API bool attribute(unsigned id, unsigned slot, unsigned width,
+                   const float *data, unsigned count, unsigned divisor);
+API int uploadCopies(unsigned id, const float *matrices, unsigned count,
+                     const float *colors, unsigned tints);
+API void dropCopies(unsigned id);
+
+// Four bytes a pixel with mips, or one level of those.
+API void texture(unsigned id, int w, int h, const void *data, bool srgb,
+                 unsigned how);
+API void textureLevel(unsigned id, int level, int w, int h, const void *data,
+                      bool srgb);
+API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
+                     unsigned kind, const void *data, unsigned how);
+// A texture to draw into, then a target joining a colour and a depth texture.
+API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
+                    unsigned how);
+API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
+                    bool buffer, bool stencil);
+API void cubeMipmaps(unsigned id);
+API void dropTarget(unsigned id);
+API void release(unsigned id, bool texture);
+
+// Zero is the canvas. Set the area again after changing target.
+API void bindTarget(unsigned id, unsigned face);
+// The viewport, then the scissor box: x, y, width and height of each.
+API void area(const int *box, bool scissor);
+API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
+                    float b, float a);
+API void setEye(const Eye *eye);
+API void setSun(const Sun *sun, unsigned texture);
+API void setLocal(const Local *local, unsigned texture);
+API void lights(const float *data, unsigned bytes);
+API void constant(unsigned slot, float x, float y, float z, float w);
+API void backdrop(bool target, bool alpha);
+// The program's own values follow the Call in memory.
+API void draw(Call *call);
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels);
+API void finish();
