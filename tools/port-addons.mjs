@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addonMap, knownMissingAddons } from "./port-notes.mjs";
+import { addonMap, knownMissingAddons, vendorAddonHints } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const bundlePath = join(root, "dist/3cpp.js");
@@ -53,11 +53,14 @@ export function generate(root) {
   }
   for (const addonPath of knownMissingAddons) {
     const name = addonPath.split("/").pop();
+    const vendorPkg = vendorAddonHints[addonPath];
+    const message = vendorPkg
+      ? `"three/addons/${addonPath}.js" is just three.js's own re-export of the independent "${vendorPkg}" package - there's no three.js API here for 3cpp to implement. Import from "${vendorPkg}" directly instead.`
+      : `3cpp has no ${name} yet (three/addons/${addonPath}.js). See the 3cpp porting skill's support table for what is supported.`;
     writeShim(addonPath, [
       `// Generated from tools/port-notes.mjs. Do not edit by hand.`,
       `throw new Error(`,
-      `  "3cpp has no ${name} yet (three/addons/${addonPath}.js). " +`,
-      `  "See the 3cpp porting skill's support table for what is supported."`,
+      `  ${JSON.stringify(message)}`,
       `);`,
     ]);
   }

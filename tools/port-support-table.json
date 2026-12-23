@@ -2015,6 +2015,14 @@
   ],
   "missingAddons": [
     {
+      "path": "libs/stats.module",
+      "status": "missing"
+    },
+    {
+      "path": "libs/lil-gui.module.min",
+      "status": "missing"
+    },
+    {
       "path": "controls/ArcballControls",
       "status": "missing"
     },

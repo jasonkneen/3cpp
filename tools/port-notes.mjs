@@ -34,7 +34,21 @@ export const addonMap = {
 // all yet. Listed explicitly so the checker and the generated shim can name the
 // addon instead of giving a bare "not found", and so the generated shim throws
 // instead of silently falling through to node_modules/three.
+// A handful of knownMissingAddons entries aren't a 3cpp API gap at all: they
+// are three.js's own convenience re-export of a completely independent
+// third-party library that has no three.js API surface, so there's nothing
+// for 3cpp to implement - a porter who hits one of these should switch the
+// import to the real published npm package instead. Used by
+// tools/port-addons.mjs to give these a more accurate generated error than
+// "3cpp has no X yet".
+export const vendorAddonHints = {
+  "libs/stats.module": "stats.js",
+  "libs/lil-gui.module.min": "lil-gui",
+};
+
 export const knownMissingAddons = [
+  "libs/stats.module",
+  "libs/lil-gui.module.min",
   "controls/ArcballControls",
   "loaders/FBXLoader",
   "loaders/OBJLoader",
