@@ -15,6 +15,17 @@
 # dir there, e.g. WINDOWS_TOOLCHAIN_BIN=~/3cpp-port/windows/toolchain/bin.
 # Otherwise this looks for the first bin/ it finds under .local/win-toolchain.
 #
+# To run an x86_64 build under Wine+box64 (no root or system packages: a
+# WineHQ x86_64 .deb and a box64 built from source, both extracted into
+# your own folder), once WINEPREFIX exists (`wineboot --init` once if not):
+#   WINEPREFIX=<your wineprefix> WINEDEBUG=-all \
+#   WINESERVER=<wine>/bin/wineserver WINELOADER=<wine>/bin/wine64 \
+#   BOX64_LD_LIBRARY_PATH=<box64-x86_64-linux-gnu libs>:<wine>/lib64/wine/x86_64-unix \
+#   <box64> $WINELOADER 3cpp.exe [--headless|--test frame.ppm]
+# BOX64_LD_LIBRARY_PATH is the one env var that's easy to miss: without it,
+# Wine's own ntdll.so fails to even dlopen, with exactly this error:
+#   wine: could not load ntdll.so: Cannot dlopen(".../x86_64-unix/ntdll.so"...
+#
 # Pinned so far (all cross-built and checksum- or commit-verified, x64 and
 # arm64, in .local/deps -- not committed, rebuild with this script):
 #   llvm-mingw 20261215 (LLVM 23.1.8)      github.com/mstorsjo/llvm-mingw
@@ -107,18 +118,8 @@ echo "compiler: $("${ARCH}-w64-mingw32-clang++" --version | head -1)"
 # statically linked so it needs no libc++.dll/libunwind.dll from Wine. Run it
 # under Wine+box64 (set up once, no root or system packages: extract Wine's
 # x86_64 .deb from a WineHQ release and box64 built from source, both into
-# your own folder) against tools/windows-ci/outlines.txt: expect
-# "1 cases, hash 75d2128f968d93b4". The run command that actually works
-# (check `file` on the .exe first: dist/3cpp.exe is silently overwritten by
-# whichever arch was built last, so a stale or wrong-arch .exe gives Wine's
-# own confusing "ShellExecuteEx failed: File not found" instead of a real
-# error) -- once WINEPREFIX exists (run `wineboot --init` once if not):
-#   WINEPREFIX=<your wineprefix> WINEDEBUG=-all \
-#   WINESERVER=<wine>/bin/wineserver WINELOADER=<wine>/bin/wine64 \
-#   BOX64_LD_LIBRARY_PATH=<box64-x86_64-linux-gnu libs>:<wine>/lib64/wine/x86_64-unix \
-#   <box64> $WINELOADER 3cpp.exe [--headless|--test frame.ppm]
-# BOX64_LD_LIBRARY_PATH is the one env var that's easy to miss: without it,
-# Wine's own ntdll.so fails to dlopen under box64 before anything else runs.
+# your own folder; see this file's header for the exact run command) against
+# tools/windows-ci/outlines.txt: expect "1 cases, hash 75d2128f968d93b4".
 "${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
   -I "$ROOT/cpp" -O2 -static -o /tmp/windows-ci-probe-"$ARCH".exe "$ROOT/tools/windows-ci/probe.cpp"
 echo "built /tmp/windows-ci-probe-$ARCH.exe"
