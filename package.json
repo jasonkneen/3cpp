@@ -27,6 +27,10 @@
       "types": "./tools/port-webpack.d.mts",
       "default": "./tools/port-webpack.mjs"
     },
+    "./tools/port-turbopack.mjs": {
+      "types": "./tools/port-turbopack.d.mts",
+      "default": "./tools/port-turbopack.mjs"
+    },
     "./tools/port-importmap.mjs": "./tools/port-importmap.mjs",
     "./tools/port-check.mjs": "./tools/port-check.mjs",
     "./tools/port-notes.mjs": "./tools/port-notes.mjs",
@@ -50,7 +54,7 @@
     "build:treegen": "bash tools/treegen.sh",
     "test:treegen": "node tests/treegen.mjs",
     "build:port": "node tools/port-addons.mjs && node tools/port-webpack4.mjs && node tools/port-libs.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
-    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-libs.mjs"
+    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-turbopack.mjs tests/port-libs.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
@@ -94,6 +98,8 @@
     "tools/port-esbuild.d.mts",
     "tools/port-webpack.mjs",
     "tools/port-webpack.d.mts",
+    "tools/port-turbopack.mjs",
+    "tools/port-turbopack.d.mts",
     "tools/port-importmap.mjs",
     "tools/port-notes.mjs",
     "tools/port-support-table.json",
