@@ -1601,7 +1601,8 @@
     },
     {
       "name": "TransformControls",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "translate and rotate handles with setMode/setSize/setRotationSnap; still missing scale mode, setSpace, translationSnap/scaleSnap, showX/showY/showZ, the plane and E handles, axis/min/max limits, reset, connect/disconnect, getRaycaster, setColors and the change/mouseDown/mouseUp/objectChange/dragging-changed events"
     },
     {
       "name": "Triangle",

@@ -68,12 +68,14 @@ export const knownMissingAddons = [
 export const caveats = {
   ShaderMaterial:
     "cannot declare uniform or varying names the built-in shader block already uses (tint, sun, fog, lights); onBeforeCompile hooks are limited to a fixed set of chunks",
-  MeshPhongMaterial: "lighting response is approximate, not the real Blinn-Phong model",
+  MeshPhongMaterial:
+    "lighting response is approximate, not the real Blinn-Phong model",
   InstancedMesh:
     "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor",
   WebGPURenderer:
     "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session",
-  morphTargets: "morph targets are not implemented; geometries with morph attributes render without them",
+  morphTargets:
+    "morph targets are not implemented; geometries with morph attributes render without them",
   XR: "WebXR sessions are not implemented",
   // Only OrbitControls (tests/controls.mjs) and DragControls
   // (tests/controls2.mjs, exact: an orthographic camera makes the dragged
@@ -82,11 +84,16 @@ export const caveats = {
   // keyboard events too (tests/controls2.mjs), but only checked for
   // correct direction and magnitude, not diffed against three's own class
   // line for line: partly checked, not fully verified.
-  FirstPersonControls: "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  FlyControls: "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  MapControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  PointerLockControls: "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  TrackballControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class",
+  FirstPersonControls:
+    "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  FlyControls:
+    "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  MapControls:
+    "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  PointerLockControls:
+    "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  TrackballControls:
+    "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class",
 };
 
 // partialClasses: real, exported classes whose rendering support is
@@ -94,7 +101,10 @@ export const caveats = {
 // the export itself exists. Unlike constants-unhonoured.json (compat's, for
 // constants), this is this file's own hand-kept list for exported classes.
 export const partialClasses = {
-  ArrayCamera: "the class exists, but the renderer does not yet draw its multiple viewports",
+  ArrayCamera:
+    "the class exists, but the renderer does not yet draw its multiple viewports",
+  TransformControls:
+    "translate and rotate handles with setMode/setSize/setRotationSnap; still missing scale mode, setSpace, translationSnap/scaleSnap, showX/showY/showZ, the plane and E handles, axis/min/max limits, reset, connect/disconnect, getRaycaster, setColors and the change/mouseDown/mouseUp/objectChange/dragging-changed events",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
@@ -139,4 +149,9 @@ export const colorAcceptingConstructors = [
   "RectAreaLight",
   "GridHelper",
 ];
-export const colorAcceptingProperties = ["color", "emissive", "specular", "groundColor"];
+export const colorAcceptingProperties = [
+  "color",
+  "emissive",
+  "specular",
+  "groundColor",
+];
