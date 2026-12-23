@@ -19,6 +19,8 @@ test("classifies supported, missing and partial three.js usage", async () => {
         'import { TransformControls } from "three/addons/controls/TransformControls.js";',
         "const mat = new THREE.ShaderMaterial({ uniforms: { tint: { value: 1 } } });",
         "mat.onBeforeCompile = () => {};",
+        "const light = new THREE.AmbientLight('white', 0.4);",
+        "const ok = new THREE.Color('#ff0000');",
       ].join("\n"),
     );
     const result = await check(dir);
@@ -28,6 +30,9 @@ test("classifies supported, missing and partial three.js usage", async () => {
     assert.ok(byKind("import").some((f) => f.spec === "three/addons/controls/TransformControls" && f.status === "missing"));
     assert.ok(byKind("shader-uniform").some((f) => f.status === "partial"));
     assert.ok(byKind("onBeforeCompile").some((f) => f.status === "partial"));
+    const colorFindings = byKind("css-color-string");
+    assert.ok(colorFindings.some((f) => f.detail.includes('"white"')), "named color string should be flagged");
+    assert.ok(!colorFindings.some((f) => f.detail.includes("#ff0000")), "a real hex color should not be flagged");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

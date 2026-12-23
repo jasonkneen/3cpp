@@ -90,3 +90,30 @@ export const onBeforeCompileChunks = [
 // Reserved identifiers a ShaderMaterial/RawShaderMaterial must not declare,
 // because the built-in shader block already uses them.
 export const reservedShaderNames = ["tint", "sun", "fog", "lights"];
+
+// Behavior gaps the checker can't see from export names alone: the export
+// exists, but a specific input silently misbehaves. Each entry's `status`
+// gates what the checker reports; flip it to "fixed" once the owning agent
+// lands the fix (checked by tests/port-check.mjs, which fails if a gap here
+// is still "missing" with no corresponding finding, or vice versa).
+export const behaviorGaps = {
+  cssColorString: {
+    status: "missing", // compat is fixing this; flip once landed
+    description:
+      "a CSS named color string (e.g. 'white', 'red') passed to Color or a light/material color silently produces NaN/black; only #rgb/#rrggbb and 0xRRGGBB are honoured",
+  },
+};
+
+// Constructors and properties whose string-literal color argument is worth
+// checking against the cssColorString behavior gap.
+export const colorAcceptingConstructors = [
+  "Color",
+  "AmbientLight",
+  "DirectionalLight",
+  "PointLight",
+  "SpotLight",
+  "HemisphereLight",
+  "RectAreaLight",
+  "GridHelper",
+];
+export const colorAcceptingProperties = ["color", "emissive", "specular", "groundColor"];
