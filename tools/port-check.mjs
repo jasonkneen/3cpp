@@ -5,35 +5,27 @@
 import { readFileSync, existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, join, extname, relative } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { execSync } from "node:child_process";
-import { reservedShaderNames, onBeforeCompileChunks } from "./port-notes.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  reservedShaderNames,
+  onBeforeCompileChunks,
+  behaviorGaps,
+  colorAcceptingConstructors,
+  colorAcceptingProperties,
+} from "./port-notes.mjs";
+
+const HEX_COLOR = /^#?[0-9a-fA-F]{3}$|^#?[0-9a-fA-F]{6}$/;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const IGNORE = new Set(["node_modules", "dist", "build", ".git", ".next", "out"]);
 const CODE_EXT = new Set([".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cts"]);
 
+// "typescript" is a declared dependency: anywhere this is actually installed
+// (npm install'd by a user, or this repo's own node_modules) it resolves
+// normally. No fallback search path here on purpose: a package's installed
+// copy should never need to go looking outside its own node_modules.
 async function loadTypescript() {
-  try {
-    return (await import("typescript")).default;
-  } catch {
-    // Fallback for environments without a local install, e.g. this worktree,
-    // where node_modules is a read-only link shared with other agents.
-    for (const candidate of globalCandidates()) {
-      const path = join(candidate, "typescript/lib/typescript.js");
-      if (existsSync(path)) return (await import(pathToFileURL(path).href)).default;
-    }
-    throw new Error("3cpp check needs the 'typescript' package (a declared dependency); install project dependencies first");
-  }
-}
-
-function globalCandidates() {
-  const out = [];
-  try {
-    out.push(execSync("npm root -g").toString().trim());
-  } catch {}
-  out.push(join(process.env.HOME ?? "", ".bun/install/global/node_modules"));
-  return out;
+  return (await import("typescript")).default;
 }
 
 async function walk(dir, out = []) {
@@ -130,8 +122,9 @@ function checkFile(ts, file, table, findings) {
       findings.push({ file, line: line(node.getStart(sf)), kind: "namespace-use", spec: `${info.spec}:${node.name.text}`, ...c });
     }
     // ShaderMaterial / RawShaderMaterial construction with a reserved name,
-    // whether imported by name (`new ShaderMaterial(...)`) or off a namespace
-    // import (`new THREE.ShaderMaterial(...)`).
+    // and any color-accepting constructor given a non-hex string, whether
+    // imported by name (`new ShaderMaterial(...)`) or off a namespace import
+    // (`new THREE.ShaderMaterial(...)`).
     if (ts.isNewExpression(node)) {
       let ctorName = null;
       if (ts.isIdentifier(node.expression)) ctorName = node.expression.text;
@@ -148,14 +141,30 @@ function checkFile(ts, file, table, findings) {
             }
         }
       }
+      if (ctorName && colorAcceptingConstructors.includes(ctorName))
+        for (const arg of node.arguments ?? [])
+          if (ts.isStringLiteral(arg) && !HEX_COLOR.test(arg.text)) colorFindings.push({ line: line(arg.getStart(sf)), value: arg.text });
     }
+    // The checker can't see behavior, only names, so a few known behavior
+    // gaps (not missing exports) are checked by pattern instead: here, a
+    // non-hex string given anywhere three expects a color.
+    if (ts.isPropertyAssignment(node) && node.name && ts.isIdentifier(node.name) && colorAcceptingProperties.includes(node.name.text) && ts.isStringLiteral(node.initializer) && !HEX_COLOR.test(node.initializer.text))
+      colorFindings.push({ line: line(node.initializer.getStart(sf)), value: node.initializer.text });
     // onBeforeCompile hooks: supported only for a fixed set of chunks, which
     // this cannot verify statically, so it is always reported as partial.
     if (ts.isPropertyAccessExpression(node) && node.name.text === "onBeforeCompile")
       findings.push({ file, line: line(node.getStart(sf)), kind: "onBeforeCompile", status: "partial", detail: `only rewrites these chunks: ${onBeforeCompileChunks.join(", ")}` });
     ts.forEachChild(node, visit);
   }
+  const colorFindings = [];
   visit(sf);
+  // Only report these once the file is confirmed to actually reference
+  // three.js, so an unrelated `{ color: 'name' }` elsewhere isn't flagged.
+  if (hasThree) {
+    const gap = behaviorGaps.cssColorString;
+    for (const c of colorFindings)
+      findings.push({ file, line: c.line, kind: "css-color-string", status: gap.status, detail: `"${c.value}": ${gap.description}` });
+  }
   return hasThree;
 }
 
