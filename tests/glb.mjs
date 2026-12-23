@@ -1,7 +1,29 @@
 // Builds small GLB files in memory.
 import assert from "node:assert/strict";
 import draco from "draco3dgltf";
+import { deflateSync, crc32 } from "node:zlib";
 const float = { componentType: 5126 };
+// A minimal RGBA8 PNG, for a texture fixture that needs real image bytes.
+export function png(width, height, rgba) {
+  const chunk = (name, data) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length);
+    out.write(name, 4);
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const header = Buffer.from([0, 0, 0, width, 0, 0, 0, height, 8, 6, 0, 0, 0]);
+  const rows = Array.from({ length: height }, (_, y) =>
+    Buffer.from([0, ...rgba.slice(4 * width * y, 4 * width * (y + 1))]),
+  );
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 export function glb(json, views, editText) {
   let length = 0;
   const bufferViews = views.map(({ data, byteStride }) => {
@@ -38,37 +60,75 @@ export function glb(json, views, editText) {
   );
   return out.buffer;
 }
-// Triangles encoded with Google's Draco encoder.
-export async function dracoModel(points, faces) {
+// Triangles encoded with Google's Draco encoder. `extra` adds more
+// attributes beyond POSITION, each { data, size, type? }: NORMAL, COLOR_0
+// and TEXCOORD_0 use Draco's own named types (so a decoder without the
+// accessor's glTF type can still make sense of them); JOINTS_0 and
+// WEIGHTS_0, like any other app-specific attribute, use GENERIC.
+export async function dracoModel(points, faces, extra = {}) {
   const e = await draco.createEncoderModule({});
   const encoder = new e.Encoder(),
     builder = new e.MeshBuilder(),
     mesh = new e.Mesh(),
-    bytes = new e.DracoInt8Array();
+    bytes = new e.DracoInt8Array(),
+    count = points.length / 3;
   builder.AddFacesToMesh(mesh, faces.length / 3, new Uint32Array(faces));
-  const id = builder.AddFloatAttributeToMesh(
-    mesh,
-    e.POSITION,
-    points.length / 3,
-    3,
-    new Float32Array(points),
-  );
+  const ids = {
+    POSITION: builder.AddFloatAttributeToMesh(
+      mesh,
+      e.POSITION,
+      count,
+      3,
+      new Float32Array(points),
+    ),
+  };
+  const dracoType = { NORMAL: e.NORMAL, COLOR_0: e.COLOR, TEXCOORD_0: e.TEX_COORD };
+  // One accessor per attribute, built up alongside it; the index accessor
+  // is appended last once every attribute has its slot.
+  const accessors = [{ type: "VEC3", count, ...float }];
+  const attributes = { POSITION: 0 };
+  for (const [key, { data, size, type = 5126, normalized }] of Object.entries(
+    extra,
+  )) {
+    ids[key] =
+      type === 5126
+        ? builder.AddFloatAttributeToMesh(
+            mesh,
+            dracoType[key] ?? e.GENERIC,
+            count,
+            size,
+            new Float32Array(data),
+          )
+        : builder.AddInt32AttributeToMesh(
+            mesh,
+            dracoType[key] ?? e.GENERIC,
+            count,
+            size,
+            new Int32Array(data),
+          );
+    attributes[key] = accessors.length;
+    accessors.push({
+      type: size === 1 ? "SCALAR" : "VEC" + size,
+      count,
+      componentType: type,
+      normalized,
+    });
+  }
+  const indices = accessors.length;
+  accessors.push({ type: "SCALAR", count: faces.length, componentType: 5125 });
   const length = encoder.EncodeMeshToDracoBuffer(mesh, bytes);
   assert.ok(length > 0, "Draco encoding failed");
-  const extension = { bufferView: 0, attributes: { POSITION: id } };
+  const extension = { bufferView: 0, attributes: ids };
   return glb(
     {
       extensionsRequired: ["KHR_draco_mesh_compression"],
-      accessors: [
-        { type: "VEC3", count: points.length / 3, ...float },
-        { type: "SCALAR", count: faces.length, componentType: 5125 },
-      ],
+      accessors,
       meshes: [
         {
           primitives: [
             {
-              attributes: { POSITION: 0 },
-              indices: 1,
+              attributes,
+              indices,
               extensions: { KHR_draco_mesh_compression: extension },
             },
           ],

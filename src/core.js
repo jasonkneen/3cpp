@@ -1,4 +1,4 @@
-import { Box3, Sphere, Layers, baseRaycast } from "./spatial.js";
+import { Box3, Sphere, Layers, baseRaycast, meshRaycast } from "./spatial.js";
 import { mat4 } from "gl-matrix";
 import {
   Vector2,
@@ -1582,6 +1582,10 @@ export class Mesh extends Drawable {
   }
   isMesh = true;
 }
+// The field-shadowing trap class fields fall into (see raycast's own
+// comment above Object3D.prototype.raycast = baseRaycast): assigned on the
+// prototype, after the class closes, not as a class field.
+Mesh.prototype.raycast = meshRaycast;
 export class Points extends Drawable {
   type = "Points";
   constructor(

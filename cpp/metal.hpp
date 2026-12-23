@@ -436,9 +436,9 @@ API void textureLevel(unsigned id, int level, int w, int h, const void *data,
   if (level < int(t.mipmapLevelCount))
     fillLevel(t, level, w, h, 1, data, 4);
 }
-// One to four channels of bytes, half floats or floats, flat or in layers.
-API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
-                     unsigned kind, const void *data, unsigned how) {
+// Which pixel format each channel count and kind uses, shared between
+// dataTexture and dataTextureLevel so the two never drift.
+static MTLPixelFormat dataFormat(unsigned channels, unsigned kind) {
   static constexpr MTLPixelFormat formats[][4] = {
       {MTLPixelFormatR8Unorm, MTLPixelFormatRG8Unorm, MTLPixelFormatRGBA8Unorm,
        MTLPixelFormatRGBA8Unorm},
@@ -446,14 +446,40 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
        MTLPixelFormatRGBA16Float, MTLPixelFormatRGBA16Float},
       {MTLPixelFormatR32Float, MTLPixelFormatRG32Float,
        MTLPixelFormatRGBA32Float, MTLPixelFormatRGBA32Float}};
+  return formats[kind][channels - 1];
+}
+// One to four channels of bytes, half floats or floats, flat or in layers.
+// The author supplies more levels with dataTextureLevel when how has Mips;
+// GenerateMips asks for them instead. Either way, or if minFilter's own
+// mipmap bits are set, the texture is allocated with its full mip chain
+// up front: Metal, unlike GL, fixes a texture's level count at creation.
+API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
+                     unsigned kind, const void *data, unsigned how) {
+  const unsigned width = 1u << kind, layers = std::max(1, d);
+  const bool mips = how & (Mips | GenerateMips | MipNearest | MipLinear);
+  std::vector<char> padded;
+  if (channels == 3)
+    data = pad(data, size_t(w) * h * layers, kind, padded);
+  const auto made = image(dataFormat(channels, kind), w, h, mips,
+                          d ? MTLTextureType3D : MTLTextureType2D, layers);
+  fillLevel(made, 0, w, h, layers, data, (channels == 3 ? 4 : channels) * width);
+  if (how & GenerateMips)
+    [uploading() generateMipmapsForTexture:made];
+  current->textures[id] = {made, how, mips};
+}
+// Replaces one generated or uploaded level of a data texture with one the
+// author supplied, the way textureLevel does for an ordinary texture.
+API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
+                          unsigned channels, unsigned kind,
+                          const void *data) {
   const unsigned width = 1u << kind, layers = std::max(1, d);
   std::vector<char> padded;
   if (channels == 3)
     data = pad(data, size_t(w) * h * layers, kind, padded);
-  const auto made = image(formats[kind][channels - 1], w, h, false,
-                          d ? MTLTextureType3D : MTLTextureType2D, layers);
-  fillLevel(made, 0, w, h, layers, data, (channels == 3 ? 4 : channels) * width);
-  current->textures[id] = {made, how, false};
+  const auto t = current->textures.at(id).data;
+  if (level < int(t.mipmapLevelCount))
+    fillLevel(t, level, w, h, layers, data,
+              (channels == 3 ? 4 : channels) * width);
 }
 // Makes an empty texture to draw into. Its format is an entry in this table.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
@@ -595,8 +621,14 @@ static id<MTLSamplerState> sampler(unsigned how, bool mips, bool compare) {
                                 : MTLSamplerMinMagFilterLinear;
     d.magFilter = how & NearMag ? MTLSamplerMinMagFilterNearest
                                 : MTLSamplerMinMagFilterLinear;
-    d.mipFilter = mips && !(how & NearMin) ? MTLSamplerMipFilterLinear
-                                           : MTLSamplerMipFilterNotMipmapped;
+    // minFilter's own mipmap half, independent of minFilter's base texel
+    // choice above - matches three's Nearest/LinearMipmapNearest/
+    // MipmapLinearFilter distinction. Needs levels to actually exist
+    // (mips), same as GL_*_MIPMAP_* filters do.
+    d.mipFilter = !mips                ? MTLSamplerMipFilterNotMipmapped
+                 : how & MipNearest    ? MTLSamplerMipFilterNearest
+                 : how & MipLinear     ? MTLSamplerMipFilterLinear
+                                       : MTLSamplerMipFilterNotMipmapped;
     d.sAddressMode = wrap(RepeatS);
     d.tAddressMode = wrap(RepeatT);
     d.rAddressMode = wrap(RepeatR);
@@ -962,7 +994,7 @@ API void destroy(int id) {
 static JSObjectRef engine(JSContextRef js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  SHARED_BINDINGS(BIND) BIND(create) BIND(resize)
+  SHARED_BINDINGS(BIND) NATIVE_BINDINGS(BIND) BIND(create) BIND(resize)
 #undef BIND
 #define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
   NODE_BINDINGS(BIND)

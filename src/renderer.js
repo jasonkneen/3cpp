@@ -355,7 +355,11 @@ export function makeRenderer(connect) {
         t?.image?.data &&
         (t.isData3DTexture ||
           t.image.data.BYTES_PER_ELEMENT !== 1 ||
-          t.image.data.length !== 4 * t.image.width * t.image.height)
+          t.image.data.length !== 4 * t.image.width * t.image.height ||
+          // A plain byte RGBA DataTexture still needs dataTexture's own
+          // path when it carries its own mip levels: the ordinary texture()
+          // call has no way to take dataTextureLevel's extra ones.
+          t.mipmaps?.length > 1)
       )
         return this._resource(t, "data", t.version, (id) =>
           this.backend.dataTexture(id, t),

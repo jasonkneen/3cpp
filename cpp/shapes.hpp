@@ -486,63 +486,307 @@ inline void solid(Shape &s, unsigned faces, double r, unsigned detail) {
       s.normal[3 * i + 2] = float(n.z);
     }
 }
-// Raises an outline of x and y pairs.
-inline void extrude(Shape &s, double depth, bool bevel, double size,
-                    double thickness, const double *points, unsigned length) {
-  std::vector<double> outline(points, points + 2 * length);
-  double area = 0;
-  for (unsigned i = 0, j = 1; i < length; ++i, j = (i + 1) % length)
-    area += points[2 * i] * points[2 * j + 1] - points[2 * i + 1] * points[2 * j];
-  if (area > 0)
-    for (unsigned i = 0; i < length; ++i)
-      std::copy_n(points + 2 * (length - 1 - i), 2, &outline[2 * i]);
-  std::vector<unsigned> cap;
-  Earcut(cap).cut(outline.data(), {length});
-  const auto at = [&](unsigned i) {
-    return V3{outline[2 * (i % length)], outline[2 * (i % length) + 1], 0};
-  };
-  const auto normal = [&](unsigned i) {
-    const V3 d = at(i + 1) - at(i);
-    const double l = std::hypot(d.x, d.y);
-    return V3{-d.y / l, d.x / l, 0};
-  };
-  const auto ringAt = [&](double z, double grow) {
-    std::vector<V3> out;
-    for (unsigned i = 0; i < length; ++i) {
-      const V3 d = normal(i + length - 1) + normal(i);
-      const double l = std::hypot(d.x, d.y),
-                   f = l ? grow * std::min(std::sqrt(2.), 2 / l) / l : 0;
-      out.push_back(at(i) + d * f + V3{0, 0, z});
-    }
-    return out;
-  };
-  std::vector<std::vector<V3>> rings;
-  if (bevel)
-    rings = {ringAt(-thickness, 0), ringAt(0, size), ringAt(depth, size),
-             ringAt(depth + thickness, 0)};
-  else
-    rings = {ringAt(0, 0), ringAt(depth, 0)};
-  for (unsigned i = cap.size(); i--;) {
-    const V3 p = rings.front()[cap[i]];
-    s.add(p, {}, p.x, p.y);
-  }
-  for (unsigned i : cap) {
-    const V3 p = rings.back()[i];
-    s.add(p, {}, p.x, p.y);
-  }
-  s.group(0, s.count());
-  const unsigned start = s.count();
-  for (unsigned i = 0; i < length; ++i) {
-    const unsigned j = (i + 1) % length;
-    for (unsigned k = 1; k < rings.size(); ++k) {
-      const auto &a = rings[k - 1], &b = rings[k];
-      for (V3 p : {a[j], a[i], b[j], a[i], b[i], b[j]})
-        s.add(p, {}, p.x, 1 - p.z);
-    }
-  }
-  s.group(start, s.count());
-  s.flatten();
+struct V2 {
+  double x = 0, y = 0;
+};
+// A line-for-line port of three's own ExtrudeGeometry (src/geometries/
+// ExtrudeGeometry.js), which is a whole small renderer of its own: bevels,
+// steps, a path to extrude along and holes all combine, so there is no
+// shortcut that stays faithful to three's picture. Normals and UV keep
+// their own fp pragmas below for the same reason earcut.hpp does: the
+// bevel vectors and the caps built from them feed the same earcut, and the
+// winding-area sign they depend on must round the same way everywhere.
+#pragma clang fp contract(off)
+#pragma clang fp reassociate(off)
+namespace extrude_detail {
+inline double area(const std::vector<V2> &p) {
+  double a = 0;
+  for (size_t i = 0, n = p.size(), j = n - 1; i < n; j = i++)
+    a += p[j].x * p[i].y - p[i].x * p[j].y;
+  return a;
 }
+inline bool clockwise(const std::vector<V2> &p) { return area(p) < 0; }
+// Splices out a point that is within a (coordinate-scaled) hair's width of
+// the one before it, wrapping once past the end -- so on a closed contour
+// this can remove point 0, not the last point, exactly as three's own
+// mergeOverlappingPoints does (the wrap-around compares the last surviving
+// point against point 0, and erases whichever one loses the splice).
+inline void mergeOverlapping(std::vector<V2> &points) {
+  if (points.empty())
+    return;
+  constexpr double threshold = 1e-10, thresholdSq = threshold * threshold;
+  V2 prev = points[0];
+  for (size_t i = 1; i <= points.size(); ++i) {
+    const size_t at = i % points.size();
+    const V2 cur = points[at];
+    const double dx = cur.x - prev.x, dy = cur.y - prev.y,
+                 distSq = dx * dx + dy * dy,
+                 scale = std::max({std::abs(cur.x), std::abs(cur.y),
+                                   std::abs(prev.x), std::abs(prev.y)});
+    if (distSq <= thresholdSq * scale * scale) {
+      points.erase(points.begin() + at);
+      --i;
+      continue;
+    }
+    prev = cur;
+  }
+}
+// For inPt, the point on a new contour one unit to the left of both edges
+// meeting at inPt (so, walking the contour clockwise, outside it); the
+// intersection of the two lines parallel to those edges, one unit over.
+inline V2 bevelVec(V2 pt, V2 prev, V2 next) {
+  double transX, transY, shrink;
+  const double prevX = pt.x - prev.x, prevY = pt.y - prev.y,
+               nextX = next.x - pt.x, nextY = next.y - pt.y,
+               prevLenSq = prevX * prevX + prevY * prevY,
+               collinear = prevX * nextY - prevY * nextX;
+  if (std::abs(collinear) > std::numeric_limits<double>::epsilon()) {
+    const double prevLen = std::sqrt(prevLenSq),
+                 nextLen = std::sqrt(nextX * nextX + nextY * nextY),
+                 prevShiftX = prev.x - prevY / prevLen,
+                 prevShiftY = prev.y + prevX / prevLen,
+                 nextShiftX = next.x - nextY / nextLen,
+                 nextShiftY = next.y + nextX / nextLen,
+                 sf = ((nextShiftX - prevShiftX) * nextY -
+                       (nextShiftY - prevShiftY) * nextX) /
+                      (prevX * nextY - prevY * nextX);
+    transX = prevShiftX + prevX * sf - pt.x;
+    transY = prevShiftY + prevY * sf - pt.y;
+    const double transLenSq = transX * transX + transY * transY;
+    if (transLenSq <= 2)
+      return {transX, transY};
+    shrink = std::sqrt(transLenSq / 2);
+  } else {
+    bool sameDir = false;
+    if (prevX > std::numeric_limits<double>::epsilon())
+      sameDir = nextX > std::numeric_limits<double>::epsilon();
+    else if (prevX < -std::numeric_limits<double>::epsilon())
+      sameDir = nextX < -std::numeric_limits<double>::epsilon();
+    else
+      sameDir = (prevY > 0) - (prevY < 0) == (nextY > 0) - (nextY < 0);
+    if (sameDir) {
+      transX = -prevY;
+      transY = prevX;
+      shrink = std::sqrt(prevLenSq);
+    } else {
+      transX = prevX;
+      transY = prevY;
+      shrink = std::sqrt(prevLenSq / 2);
+    }
+  }
+  return {transX / shrink, transY / shrink};
+}
+inline V2 scale(V2 pt, V2 vec, double size) {
+  return {pt.x + vec.x * size, pt.y + vec.y * size};
+}
+inline std::vector<V2> movements(const std::vector<V2> &ring) {
+  std::vector<V2> out(ring.size());
+  for (size_t i = 0, n = ring.size(); i < n; ++i)
+    out[i] = bevelVec(ring[i], ring[(i + n - 1) % n], ring[(i + 1) % n]);
+  return out;
+}
+} // namespace extrude_detail
+// Each shape's own numbers: the outer contour (unreversed) as a count of
+// points then x,y pairs, then a count of holes and each hole the same way.
+// Shared across every shape in the array: depth, steps, the resolved bevel
+// settings (bevelEnabled already folded into bevelSegments/Thickness/Size/
+// Offset all reading 0, as three's own safeguard does), and -- when
+// extruding along a path -- steps+1 rings of point, normal and binormal
+// (9 numbers each), three's own computeFrenetFrames already applied in JS.
+inline void extrude(Shape &s, double depth, double steps_, bool bevelEnabled,
+                    double bevelThickness, double bevelSize,
+                    double bevelOffset, double bevelSegments_,
+                    const double *path, unsigned pathRings,
+                    const double *v, const double *end) {
+  using namespace extrude_detail;
+  const unsigned steps = whole(steps_) ? whole(steps_) : 1;
+  const bool byPath = pathRings > 0;
+  // Three disables bevels whenever there's a path to extrude along --
+  // "bevels not supported for path extrusion" -- before reading any of the
+  // other bevel settings, so this must happen first too.
+  if (byPath)
+    bevelEnabled = false;
+  unsigned bevelSegments = whole(bevelSegments_);
+  if (!bevelEnabled) {
+    bevelSegments = 0;
+    bevelThickness = bevelSize = bevelOffset = 0;
+  }
+  while (v < end) {
+    const unsigned first = s.count();
+    const unsigned contourLen = whole(*v++);
+    std::vector<V2> contour(contourLen);
+    for (auto &p : contour) {
+      p = {v[0], v[1]};
+      v += 2;
+    }
+    const unsigned numHoles = whole(*v++);
+    std::vector<std::vector<V2>> holes(numHoles);
+    for (auto &hole : holes) {
+      const unsigned n = whole(*v++);
+      hole.resize(n);
+      for (auto &p : hole) {
+        p = {v[0], v[1]};
+        v += 2;
+      }
+    }
+    if (!clockwise(contour))
+      std::reverse(contour.begin(), contour.end());
+    for (auto &hole : holes)
+      if (clockwise(hole))
+        std::reverse(hole.begin(), hole.end());
+    mergeOverlapping(contour);
+    for (auto &hole : holes)
+      mergeOverlapping(hole);
+    std::vector<V2> vertices = contour;
+    for (auto &hole : holes)
+      vertices.insert(vertices.end(), hole.begin(), hole.end());
+    const unsigned vlen = vertices.size();
+    const std::vector<V2> contourMoves = movements(contour);
+    std::vector<std::vector<V2>> holeMoves(holes.size());
+    std::vector<V2> allMoves = contourMoves;
+    for (size_t h = 0; h < holes.size(); ++h) {
+      holeMoves[h] = movements(holes[h]);
+      allMoves.insert(allMoves.end(), holeMoves[h].begin(),
+                      holeMoves[h].end());
+    }
+    // Faces, as triangle index triples into `vertices` (contour then
+    // holes), found either directly, or (with bevels) from the one shape
+    // every bevel segment's ring shares: the t=0 contracted/expanded one.
+    std::vector<unsigned> faces;
+    if (bevelSegments == 0) {
+      std::vector<double> flat;
+      std::vector<unsigned> ends;
+      for (const auto &p : contour)
+        flat.insert(flat.end(), {p.x, p.y});
+      ends.push_back(flat.size() / 2);
+      for (const auto &hole : holes) {
+        for (const auto &p : hole)
+          flat.insert(flat.end(), {p.x, p.y});
+        ends.push_back(flat.size() / 2);
+      }
+      Earcut(faces).cut(flat.data(), ends);
+    } else {
+      std::vector<V2> cap = contour;
+      std::vector<std::vector<V2>> capHoles = holes;
+      for (size_t i = 0; i < contour.size(); ++i)
+        cap[i] = scale(contour[i], contourMoves[i], bevelOffset);
+      for (size_t h = 0; h < holes.size(); ++h)
+        for (size_t i = 0; i < holes[h].size(); ++i)
+          capHoles[h][i] = scale(holes[h][i], holeMoves[h][i], bevelOffset);
+      std::vector<double> flat;
+      std::vector<unsigned> ends;
+      for (const auto &p : cap)
+        flat.insert(flat.end(), {p.x, p.y});
+      ends.push_back(flat.size() / 2);
+      for (const auto &hole : capHoles) {
+        for (const auto &p : hole)
+          flat.insert(flat.end(), {p.x, p.y});
+        ends.push_back(flat.size() / 2);
+      }
+      Earcut(faces).cut(flat.data(), ends);
+    }
+    const unsigned flen = faces.size() / 3;
+    const double outerBs = bevelSize + bevelOffset;
+    // One ring (vlen points) per layer, bottom to top, exactly as three's
+    // placeholder fills it: bevelSegments contracting toward z=0, the
+    // depth=0 plane, `steps` planes from there to z=depth (so z=depth is
+    // already included), then bevelSegments expanding away from z=depth.
+    std::vector<std::vector<V3>> rings;
+    const auto atPath = [&](unsigned ring, V2 pt) {
+      const double *r = path + 9 * ring;
+      return V3{r[0] + r[3] * pt.x + r[6] * pt.y,
+                r[1] + r[4] * pt.x + r[7] * pt.y,
+                r[2] + r[5] * pt.x + r[8] * pt.y};
+    };
+    const auto flatRing = [&](double z, double bs) {
+      std::vector<V3> out(vlen);
+      for (unsigned i = 0; i < vlen; ++i) {
+        const V2 moved = bevelEnabled
+                             ? scale(vertices[i], allMoves[i], bs)
+                             : vertices[i];
+        out[i] = byPath ? atPath(std::min<unsigned>(unsigned(z), pathRings - 1),
+                                 moved)
+                        : V3{moved.x, moved.y, z};
+      }
+      return out;
+    };
+    for (unsigned b = 0; b < bevelSegments; ++b) {
+      const double t = double(b) / bevelSegments,
+                   z = bevelThickness * std::cos(t * pi / 2),
+                   bs = bevelSize * std::sin(t * pi / 2) + bevelOffset;
+      std::vector<V3> ring(vlen);
+      for (unsigned i = 0; i < vlen; ++i) {
+        const V2 moved = scale(vertices[i], allMoves[i], bs);
+        ring[i] = {moved.x, moved.y, -z};
+      }
+      rings.push_back(std::move(ring));
+    }
+    rings.push_back(flatRing(0, outerBs));
+    for (unsigned sIdx = 1; sIdx <= steps; ++sIdx)
+      rings.push_back(flatRing(byPath ? sIdx : depth / steps * sIdx, outerBs));
+    for (int b = int(bevelSegments) - 1; b >= 0; --b) {
+      const double t = double(b) / bevelSegments,
+                   z = bevelThickness * std::cos(t * pi / 2),
+                   bs = bevelSize * std::sin(t * pi / 2) + bevelOffset;
+      std::vector<V3> ring(vlen);
+      for (unsigned i = 0; i < vlen; ++i) {
+        const V2 moved = scale(vertices[i], allMoves[i], bs);
+        ring[i] = byPath ? V3{moved.x, moved.y + path[9 * (pathRings - 1) + 1],
+                              path[9 * (pathRings - 1)] + z}
+                        : V3{moved.x, moved.y, depth + z};
+      }
+      rings.push_back(std::move(ring));
+    }
+    const unsigned layers = rings.size();
+    // Lid faces: the bottom-most ring (wound backward) and the top-most.
+    const unsigned lidStart = s.count();
+    for (unsigned i = 0; i < flen; ++i)
+      for (unsigned k : {2u, 1u, 0u}) {
+        const V3 p = rings.front()[faces[3 * i + k]];
+        s.add(p, {}, p.x, p.y);
+      }
+    for (unsigned i = 0; i < flen; ++i)
+      for (unsigned k : {0u, 1u, 2u}) {
+        const V3 p = rings.back()[faces[3 * i + k]];
+        s.add(p, {}, p.x, p.y);
+      }
+    s.group(lidStart, s.count());
+    // Side faces: quads between each consecutive pair of layers, walking
+    // the contour then each hole backwards (three's own `while (--i >= 0)`).
+    const unsigned sideStart = s.count();
+    unsigned offset = 0;
+    const auto sidewalls = [&](const std::vector<V2> &ring) {
+      const unsigned n = ring.size();
+      for (unsigned ii = n; ii-- > 0;) {
+        const unsigned j = ii, k = ii == 0 ? n - 1 : ii - 1;
+        for (unsigned layer = 0; layer + 1 < layers; ++layer) {
+          const V3 &a = rings[layer][offset + j], &b = rings[layer][offset + k],
+                   &c = rings[layer + 1][offset + k],
+                   &d = rings[layer + 1][offset + j];
+          const bool useX = std::abs(a.y - b.y) < std::abs(a.x - b.x);
+          const auto uvOf = [&](const V3 &p) {
+            return useX ? V2{p.x, 1 - p.z} : V2{p.y, 1 - p.z};
+          };
+          for (auto [p, uv] :
+              {std::pair{a, uvOf(a)}, {b, uvOf(b)}, {d, uvOf(d)},
+                std::pair{b, uvOf(b)}, {c, uvOf(c)}, {d, uvOf(d)}})
+            s.add(p, {}, uv.x, uv.y);
+        }
+      }
+      offset += n;
+    };
+    sidewalls(contour);
+    for (const auto &hole : holes)
+      sidewalls(hole);
+    s.group(sideStart, s.count());
+    const std::vector<double> fp(s.position.begin() + 3 * first,
+                                 s.position.end());
+    normals(fp.data(), fp.size() / 3, nullptr, fp.size() / 3,
+           s.normal.data() + 3 * first);
+  }
+}
+#pragma clang fp reassociate(on)
+#pragma clang fp contract(on)
 // Fills outlines. Each comes as a count of contours, itself first and then its
 // holes, and each contour as a count of points followed by x and y pairs.
 // `reverse` matches three's own addShape (ShapeGeometry/ExtrudeGeometry):
@@ -674,9 +918,14 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
   case Kind::Solid:
     solid(s, v[0], v[1], whole(v[2]));
     break;
-  case Kind::Extrude:
-    extrude(s, v[0], v[1], v[2], v[3], v + 4, (count - 4) / 2);
+  case Kind::Extrude: {
+    const unsigned pathRings = whole(v[7]);
+    const double *path = v + 8;
+    extrude(s, v[0], v[1], v[2] != 0, v[3], v[4], v[5], v[6],
+           pathRings ? path : nullptr, pathRings, path + 9 * pathRings,
+           v + count);
     break;
+  }
   case Kind::Tube:
     tube(s, v[0], whole(v[1]), v + 2, (count - 2) / 9);
     break;

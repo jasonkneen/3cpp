@@ -4,7 +4,7 @@
 // engine.wasm sidecar), so no webpack experiments or asset-module config is
 // needed for it.
 //
-//   import { threeResolve } from "3cpp/../tools/port-webpack.mjs";
+//   import { threeResolve } from "3cpp/tools/port-webpack.mjs";
 //   module.exports = { resolve: threeResolve(), ...rest };
 //
 // This is for webpack 5 and later only: this file is ESM, and webpack 4's

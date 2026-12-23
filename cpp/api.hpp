@@ -2,6 +2,10 @@
 // over for drawing. The browser and Mac engines both build this file, and
 // define API to export a function in their own way.
 #pragma once
+#ifndef __EMSCRIPTEN__
+#include "draco.hpp" // native only: the browser gets its own separate,
+                      // lazily-fetched build instead (cpp/draco-web.cpp)
+#endif
 #include "exr.hpp"
 #include "gltf.hpp"
 #include "hdr.hpp"
@@ -35,11 +39,28 @@ struct Local {
   float tile[32], range[32], filter[32], matrix[128], axes[54];
 };
 enum Sampling : unsigned {
+  // The base texel filter within whichever of MipNearest/MipLinear/neither
+  // applies below - matches three's own NearestFilter/LinearFilter choice
+  // independently of its mipmap half.
   NearMin = 1,
   NearMag = 2,
   RepeatS = 4,
   RepeatT = 8,
-  RepeatR = 16
+  RepeatR = 16,
+  // dataTextureLevel is about to overwrite more levels after this one, so
+  // skip generating any (GenerateMips below) and leave MAX_LEVEL as is.
+  Mips = 32,
+  // minFilter's own mipmap half: neither bit set is a flat (non-mipmap)
+  // minFilter (three's LinearFilter/NearestFilter); MipNearest or MipLinear
+  // chooses how levels blend into each other (three's ...MipmapNearest/
+  // ...MipmapLinearFilter). Levels still have to actually exist - from
+  // GenerateMips, Mips, or an ordinary texture's own glGenerateMipmap - or
+  // sampling is undefined, same as in a browser.
+  MipNearest = 64,
+  MipLinear = 128,
+  // Call glGenerateMipmap after upload: generateMipmaps was asked for and
+  // nothing is about to supply its own levels instead (Mips, above).
+  GenerateMips = 256
 };
 // Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
 // order. The engine's own samplers carry a precision, which keeps them out.
@@ -333,6 +354,21 @@ API int gltfAccessor(const uint8_t *bin, uint32_t binLength,
                               normalized, sparseCount, sparseIndexComponentType,
                               sparseIndexOffset, sparseValueOffset, out);
 }
+#ifndef __EMSCRIPTEN__
+// Draco (KHR_draco_mesh_compression), native apps only: one mesh open at a
+// time, matching draco.js's open/read-every-attribute/close call sequence.
+// Not compiled for the browser: cpp/draco-web.cpp gives it its own build
+// instead, fetched only when a file actually uses Draco.
+API uint32_t dracoOpen(const uint8_t *data, uint32_t length) {
+  return cpp3::draco::dracoOpen(data, length);
+}
+API uint32_t dracoFaceCount() { return cpp3::draco::dracoFaceCount(); }
+API int dracoAttribute(uint32_t uniqueId, uint32_t size, float *out) {
+  return cpp3::draco::dracoAttribute(uniqueId, size, out);
+}
+API int dracoIndices(uint32_t *out) { return cpp3::draco::dracoIndices(out); }
+API void dracoClose() { cpp3::draco::dracoClose(); }
+#endif
 // prefilterPlan/prefilterEquirect moved to environment.hpp: that header now
 // needs Call/owned/the API macro from backend.hpp, included at its tail
 // instead of from here, to avoid a circular include.

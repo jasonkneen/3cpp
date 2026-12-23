@@ -6,6 +6,58 @@ const axes = ["x", "y", "z"];
 // exact reference and Raycaster below can detect a real override with a
 // plain `!==`, without importing Object3D and creating a cycle.
 export function baseRaycast(/* raycaster, intersects */) {}
+// Mesh's own real picking, so Mesh.prototype.raycast = meshRaycast below is
+// something a subclass's `super.raycast(raycaster, intersects)` can
+// actually call into (matches three: Mesh.prototype.raycast does the real
+// ray/geometry test, not a no-op left for the renderer alone to consult).
+// Used as a method, so `this` is the mesh; also called directly by
+// Raycaster.intersectObjects below for an object that never overrode
+// raycast at all.
+export function meshRaycast(raycaster, out) {
+  const o = this;
+  const g = o.geometry,
+    { position } = g.attributes;
+  if (!position) return;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const target = new Float64Array(30);
+  raycaster.ray.origin.toArray(target);
+  raycaster.ray.direction.toArray(target, 3);
+  target[6] = raycaster.near;
+  target[7] = raycaster.far;
+  target.set(o.matrixWorld.elements, 8);
+  g.boundingBox.min.toArray(target, 24);
+  g.boundingBox.max.toArray(target, 27);
+  const near = [
+    target,
+    o.isInstancedMesh ? Float64Array.from(o.instanceMatrix.array) : null,
+    o.isInstancedMesh ? o.count : 1,
+  ];
+  if (!engine.reach(...near)) return;
+  const index = indices(g),
+    { start, count } = g.drawRange;
+  const n = engine.strike(
+    ...near,
+    values(position, 3, Float64Array),
+    position.count,
+    index,
+    start,
+    Math.min(index?.length ?? position.count, start + count),
+    o.material.side ?? 0,
+  );
+  const hits = new Float64Array(12 * n);
+  if (n) engine.struck(hits);
+  for (let i = 0; i < hits.length; i += 12) {
+    const [a, b, c, faceIndex, copy] = hits.subarray(i + 7, i + 12);
+    out.push({
+      distance: hits[i],
+      point: new V().fromArray(hits, i + 1),
+      object: o,
+      faceIndex,
+      face: { normal: new V().fromArray(hits, i + 4), a, b, c },
+      instanceId: o.isInstancedMesh ? copy : undefined,
+    });
+  }
+}
 export class Vector4 {
   isVector4 = true;
   constructor(x = 0, y = 0, z = 0, w = 1) {
@@ -502,63 +554,15 @@ export class Raycaster {
     return this.intersectObjects([o], recursive, out);
   }
   intersectObjects(objects, recursive = true, out = []) {
-    // The ray, then a world matrix and box for each object: Target in
-    // cpp/maths.hpp.
-    const target = new Float64Array(30);
-    this.ray.origin.toArray(target);
-    this.ray.direction.toArray(target, 3);
-    target[6] = this.near;
-    target[7] = this.far;
     const visit = (o) => {
       if (o.layers.mask & this.layers.mask) {
-        // A real override (a project's own raycast(), including one that
-        // does nothing to turn picking off for an object) always runs.
-        // Anything still holding the shared default -- or with no raycast
-        // at all, e.g. a bare Object3D used only as a group -- takes the
-        // C++ fast path below instead of paying for a no-op JS call.
-        if (o.raycast && o.raycast !== baseRaycast) o.raycast(this, out);
-        else if (o.isMesh) {
-          const g = o.geometry,
-            { position } = g.attributes;
-          if (!g.boundingBox) g.computeBoundingBox();
-          target.set(o.matrixWorld.elements, 8);
-          g.boundingBox.min.toArray(target, 24);
-          g.boundingBox.max.toArray(target, 27);
-          const near = [
-            target,
-            o.isInstancedMesh
-              ? Float64Array.from(o.instanceMatrix.array)
-              : null,
-            o.isInstancedMesh ? o.count : 1,
-          ];
-          // Only then is it worth handing over the triangles.
-          if (engine.reach(...near)) {
-            const index = indices(g),
-              { start, count } = g.drawRange;
-            const n = engine.strike(
-              ...near,
-              values(position, 3, Float64Array),
-              position.count,
-              index,
-              start,
-              Math.min(index?.length ?? position.count, start + count),
-              o.material.side ?? 0,
-            );
-            const hits = new Float64Array(12 * n);
-            if (n) engine.struck(hits);
-            for (let i = 0; i < hits.length; i += 12) {
-              const [a, b, c, faceIndex, copy] = hits.subarray(i + 7, i + 12);
-              out.push({
-                distance: hits[i],
-                point: new V().fromArray(hits, i + 1),
-                object: o,
-                faceIndex,
-                face: { normal: new V().fromArray(hits, i + 4), a, b, c },
-                instanceId: o.isInstancedMesh ? copy : undefined,
-              });
-            }
-          }
-        }
+        // Mesh.prototype.raycast is meshRaycast (the real ray/geometry
+        // test), so this always reaches real picking for a Mesh, whether
+        // it's the shared default or a subclass's own override calling
+        // super.raycast(). Only a bare Object3D used purely as a group
+        // (isMesh/isPoints/isLine false, no raycast at all) has nothing to
+        // call here.
+        if (o.raycast) o.raycast(this, out);
       }
       if (recursive) for (const c of o.children) visit(c);
     };

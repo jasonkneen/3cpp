@@ -27,6 +27,11 @@ API void textureLevel(unsigned id, int level, int w, int h, const void *data,
                       bool srgb);
 API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                      unsigned kind, const void *data, unsigned how);
+// Replaces one generated or uploaded level with one the author supplied,
+// the way textureLevel does for an ordinary texture.
+API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
+                          unsigned channels, unsigned kind,
+                          const void *data);
 // A texture to draw into, then a target joining a colour and a depth texture.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                     unsigned how);

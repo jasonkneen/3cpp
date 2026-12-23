@@ -141,6 +141,22 @@ new MyDispatcher().addEventListener("z", () => {}); // must not throw
   const out = r.intersectObject(picky);
   assert.equal(called, true, "subclass raycast method is called, not shadowed");
   assert.equal(out[0]?.custom, true);
+  // 4. The common real-world pattern: a subclass's raycast() that calls
+  // super.raycast() to get the real mesh hits, then adds to them.
+  // Object3D.prototype.raycast is a no-op (matches three), but
+  // Mesh.prototype.raycast is the real ray/geometry test, so a Mesh
+  // subclass's super.raycast() must actually find the box, not silently
+  // do nothing.
+  class AugmentedMesh extends Mesh {
+    raycast(raycaster, intersects) {
+      super.raycast(raycaster, intersects);
+      for (const hit of intersects) hit.augmented = true;
+    }
+  }
+  const augmented = new AugmentedMesh(g, mat);
+  const out2 = r.intersectObject(augmented);
+  assert(out2.length > 0, "super.raycast() from a Mesh subclass finds real hits");
+  assert.equal(out2[0].augmented, true);
 }
 
 console.log("object3d-gaps: all checks passed");
