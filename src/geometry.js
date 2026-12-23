@@ -30,6 +30,19 @@ export class Events {
 // class real code attaches methods/fields onto, not a lookalike.
 export { Events as EventDispatcher };
 let bufferAttributeId = 0;
+// Vertex loops go in C++: this reuses the same cpp/maths.hpp transform()
+// entrypoint BufferGeometry.applyMatrix4's own _move() already calls,
+// rather than looping per vertex in JS, for any itemSize-3 attribute
+// (BufferAttribute or InterleavedBufferAttribute, both of which `values()`
+// already knows how to read generically).
+function transformAttribute(a, m) {
+  const n = a.count;
+  const from = values(a, 3, Float64Array);
+  const to = new Float64Array(from.length);
+  engine.transform(from, null, n, Float64Array.from(m.elements), to, null);
+  for (let i = 0; i < n; i++) a.setXYZ(i, to[3 * i], to[3 * i + 1], to[3 * i + 2]);
+  return a;
+}
 // Matches three: extends EventDispatcher (Events here), so dispose() and a
 // project's own addEventListener('dispose', ...) actually work, not just
 // named-but-inert.
@@ -46,6 +59,11 @@ export class BufferAttribute extends Events {
   clearUpdateRanges() {
     this.updateRanges.length = 0;
   }
+  // Matches three: array is allowed to be undefined (count 0 then), not
+  // just the common array+itemSize call shape -- a subclass like
+  // InstancedInterleavedBuffer that forwards `super(array, stride)` must
+  // not crash just because a caller (or this project's own introspection
+  // tooling) constructs one with no args at all.
   constructor(array, itemSize, normalized = false) {
     super();
     Object.defineProperty(this, "id", { value: bufferAttributeId++ });
@@ -53,7 +71,7 @@ export class BufferAttribute extends Events {
       array,
       itemSize,
       normalized,
-      count: array.length / itemSize,
+      count: array !== undefined ? array.length / itemSize : 0,
     });
   }
   // Real three defines this as a plain overridable method, not a setter --
@@ -91,6 +109,10 @@ export class BufferAttribute extends Events {
     this.array.set(array);
     return this;
   }
+  // No matching C++ entrypoint for a plain 3x3 transform yet (unlike
+  // applyMatrix4/applyNormalMatrix below, which reuse transform() from
+  // cpp/maths.hpp): stays a JS loop. Rarer in practice (UV/2D warps) than
+  // the 4x4 position/normal transforms above.
   applyMatrix3(m) {
     if (this.itemSize === 2) {
       const v = new Vector2();
@@ -107,13 +129,15 @@ export class BufferAttribute extends Events {
     }
     return this;
   }
+  // transform() in cpp/maths.hpp (the same entrypoint _move() already uses
+  // for BufferGeometry.applyMatrix4) expects the real 4x4 model matrix and
+  // derives its own inverse-transpose normal matrix *from* it. That matches
+  // applyMatrix4(m)'s own contract (m is that same 4x4), but not
+  // applyNormalMatrix(m)'s: m there is already the computed Matrix3 normal
+  // matrix, not a 4x4 to derive one from, so only applyMatrix4 below can
+  // reuse it; applyNormalMatrix and transformDirection stay JS loops.
   applyMatrix4(m) {
-    const v = new Vector3();
-    for (let i = 0; i < this.count; i++) {
-      v.fromBufferAttribute(this, i).applyMatrix4(m);
-      this.setXYZ(i, v.x, v.y, v.z);
-    }
-    return this;
+    return transformAttribute(this, m);
   }
   applyNormalMatrix(m) {
     const v = new Vector3();
@@ -135,22 +159,39 @@ export class BufferAttribute extends Events {
     this.array.set(value, offset);
     return this;
   }
+  // The scale a normalized integer attribute's values are divided/multiplied
+  // by to map to/from the GLSL [0,1]/[-1,1] float range. undefined for
+  // float arrays (and anything else), which aren't scaled at all.
+  _scale() {
+    switch (this.array.constructor) {
+      case Uint32Array:
+        return 4294967295;
+      case Uint16Array:
+        return 65535;
+      case Uint8Array:
+      case Uint8ClampedArray:
+        return 255;
+      case Int32Array:
+        return 2147483647;
+      case Int16Array:
+        return 32767;
+      case Int8Array:
+        return 127;
+      default:
+        return undefined;
+    }
+  }
+  _denormalize(value) {
+    const scale = this._scale();
+    return scale === undefined ? value : Math.max(value / scale, -1);
+  }
+  _normalize(value) {
+    const scale = this._scale();
+    return scale === undefined ? value : Math.round(value * scale);
+  }
   getComponent(i, j) {
     const value = this.array[i * this.itemSize + j];
-    if (
-      !this.normalized ||
-      this.array instanceof Float32Array ||
-      this.array instanceof Float64Array
-    )
-      return value;
-    const signed =
-      this.array instanceof Int8Array ||
-      this.array instanceof Int16Array ||
-      this.array instanceof Int32Array;
-    return Math.max(
-      -1,
-      value / (2 ** (8 * this.array.BYTES_PER_ELEMENT - Number(signed)) - 1),
-    );
+    return this.normalized ? this._denormalize(value) : value;
   }
   getX(i) {
     return this.getComponent(i, 0);
@@ -164,47 +205,72 @@ export class BufferAttribute extends Events {
   getW(i) {
     return this.getComponent(i, 3);
   }
-  // Matches getComponent/setX/Y/Z's existing style: normalized integer
-  // attributes aren't denormalized on write here, same as those three
-  // (pre-existing, not newly introduced by this method).
   setComponent(i, j, value) {
-    this.array[i * this.itemSize + j] = value;
+    this.array[i * this.itemSize + j] = this.normalized
+      ? this._normalize(value)
+      : value;
     return this;
   }
   setX(i, x) {
-    this.array[i * this.itemSize] = x;
+    this.array[i * this.itemSize] = this.normalized ? this._normalize(x) : x;
     return this;
   }
   setZ(i, z) {
-    this.array[i * this.itemSize + 2] = z;
+    this.array[i * this.itemSize + 2] = this.normalized
+      ? this._normalize(z)
+      : z;
     return this;
   }
   setY(i, y) {
-    this.array[i * this.itemSize + 1] = y;
+    this.array[i * this.itemSize + 1] = this.normalized
+      ? this._normalize(y)
+      : y;
     return this;
   }
   setXY(i, x, y) {
+    if (this.normalized) {
+      x = this._normalize(x);
+      y = this._normalize(y);
+    }
     this.array.set([x, y], i * this.itemSize);
     return this;
   }
   setXYZ(i, x, y, z) {
+    if (this.normalized) {
+      x = this._normalize(x);
+      y = this._normalize(y);
+      z = this._normalize(z);
+    }
     this.array.set([x, y, z], i * this.itemSize);
     return this;
   }
   setXYZW(i, x, y, z, w) {
+    if (this.normalized) {
+      x = this._normalize(x);
+      y = this._normalize(y);
+      z = this._normalize(z);
+      w = this._normalize(w);
+    }
     this.array.set([x, y, z, w], i * this.itemSize);
     return this;
   }
   setW(i, w) {
-    this.array[i * this.itemSize + 3] = w;
+    this.array[i * this.itemSize + 3] = this.normalized
+      ? this._normalize(w)
+      : w;
     return this;
   }
   clone() {
-    return new this.constructor(
+    // this.constructor(array, itemSize, normalized) covers the common case;
+    // copy() on top carries name/usage/gpuType (and meshPerAttribute, for
+    // InstancedBufferAttribute, via its own copy()) the same way three's own
+    // `new this.constructor().copy(this)` does.
+    const c = new this.constructor(
       this.array.slice(),
       this.itemSize,
       this.normalized,
     );
+    return c.copy(this);
   }
   toJSON() {
     const data = {
@@ -252,6 +318,11 @@ export class InstancedBufferAttribute extends BufferAttribute {
   constructor(array, itemSize, normalized, meshPerAttribute = 1) {
     super(array, itemSize, normalized);
     this.meshPerAttribute = meshPerAttribute;
+  }
+  copy(source) {
+    super.copy(source);
+    this.meshPerAttribute = source.meshPerAttribute;
+    return this;
   }
 }
 // A vertex attribute whose buffer the GPU is told to read directly, for
@@ -304,6 +375,9 @@ export class BufferGeometry extends Events {
   }
   get uuid() {
     return (this._uuid ??= MathUtils.generateUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
   }
   applyQuaternion(q) {
     return this.applyMatrix4(
@@ -624,8 +698,11 @@ export class BufferGeometry extends Events {
     if (Object.keys(this.userData).length) data.userData = this.userData;
     // A geometry built by one of this file's named constructors reduces to
     // its constructor arguments, exactly as three.js does for its own
-    // parametric geometries.
-    if (this.parameters) return Object.assign(data, this.parameters);
+    // parametric geometries. _transformed opts a geometry back out of this
+    // (three's own escape hatch), e.g. when a parameter can't be safely
+    // reduced to JSON yet (see TubeGeometry below).
+    if (this.parameters && !this._transformed)
+      return Object.assign(data, this.parameters);
     const d = (data.data = { attributes: {} });
     if (this.morphTargetsRelative) d.morphTargetsRelative = true;
     if (this.index)
@@ -1152,6 +1229,18 @@ export class ExtrudeGeometry extends BufferGeometry {
   }
   // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
   // builds one (step 4): left for that step, not added here as a stub.
+  // Matches three: the base toJSON()'s generic parameters shortcut would
+  // otherwise put the live Shape(s) themselves into the output. Replace
+  // them with uuid references, the way three's own ExtrudeGeometry.toJSON
+  // does.
+  toJSON() {
+    const data = super.toJSON();
+    const shapes = this.parameters.shapes;
+    data.shapes = Array.isArray(shapes)
+      ? shapes.map((s) => s.uuid)
+      : shapes.uuid;
+    return data;
+  }
 }
 export class InterleavedBuffer extends BufferAttribute {
   isInterleavedBuffer = true;
@@ -1162,6 +1251,20 @@ export class InterleavedBuffer extends BufferAttribute {
   get uuid() {
     return (this._uuid ??= MathUtils.generateUUID());
   }
+  set uuid(v) {
+    this._uuid = v;
+  }
+  // BufferAttribute's own copy() doesn't know about stride; three's
+  // InterleavedBuffer.copy() is its own simpler array/count/stride/usage
+  // copy, not a call to super.copy(). itemSize is kept in sync with stride
+  // since 3cpp's base BufferAttribute keys off itemSize internally.
+  copy(source) {
+    this.array = new source.array.constructor(source.array);
+    this.count = source.count;
+    this.stride = this.itemSize = source.stride;
+    this.usage = source.usage;
+    return this;
+  }
 }
 // Three's own InstancedInterleavedBuffer: the same storage, but per-instance
 // (meshPerAttribute controls how many instances share one set of values)
@@ -1171,6 +1274,11 @@ export class InstancedInterleavedBuffer extends InterleavedBuffer {
   constructor(array, stride, meshPerAttribute = 1) {
     super(array, stride);
     this.meshPerAttribute = meshPerAttribute;
+  }
+  copy(source) {
+    super.copy(source);
+    this.meshPerAttribute = source.meshPerAttribute;
+    return this;
   }
 }
 export class InterleavedBufferAttribute {
@@ -1237,13 +1345,15 @@ export class InterleavedBufferAttribute {
     this.array.set([x, y, z, w], this.data.stride * i + this.offset);
     return this;
   }
+  // transform() in cpp/maths.hpp (the same entrypoint _move() already uses
+  // for BufferGeometry.applyMatrix4) expects the real 4x4 model matrix and
+  // derives its own inverse-transpose normal matrix *from* it. That matches
+  // applyMatrix4(m)'s own contract (m is that same 4x4), but not
+  // applyNormalMatrix(m)'s: m there is already the computed Matrix3 normal
+  // matrix, not a 4x4 to derive one from, so only applyMatrix4 below can
+  // reuse it; applyNormalMatrix and transformDirection stay JS loops.
   applyMatrix4(m) {
-    const v = new Vector3();
-    for (let i = 0; i < this.count; i++) {
-      v.fromBufferAttribute(this, i).applyMatrix4(m);
-      this.setXYZ(i, v.x, v.y, v.z);
-    }
-    return this;
+    return transformAttribute(this, m);
   }
   applyNormalMatrix(m) {
     const v = new Vector3();
@@ -1337,6 +1447,16 @@ export class ShapeGeometry extends BufferGeometry {
   }
   // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
   // builds one (step 4): left for that step, not added here as a stub.
+  // Matches three: replace the live Shape(s) the parameters shortcut would
+  // otherwise emit with uuid references (three's own ShapeGeometry.toJSON).
+  toJSON() {
+    const data = super.toJSON();
+    const shapes = this.parameters.shapes;
+    data.shapes = Array.isArray(shapes)
+      ? shapes.map((s) => s.uuid)
+      : shapes.uuid;
+    return data;
+  }
 }
 export class CircleGeometry extends BufferGeometry {
   type = "CircleGeometry";
