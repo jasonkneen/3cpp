@@ -243,9 +243,11 @@ inline void sphere(Shape &s, double r, unsigned w, unsigned h, double phiStart,
                    double phiLength, double thetaStart, double thetaLength) {
   const double thetaEnd = std::min(thetaStart + thetaLength, pi);
   for (unsigned y = 0; y <= h; ++y) {
+    // sin/cos of the same angle are a unit vector by construction, so the
+    // direction below is already unit length -- the normal reuses it
+    // directly instead of normalizing the scaled position back down.
     const double v = double(y) / h, theta = thetaStart + v * thetaLength,
-                 posY = r * std::cos(theta),
-                 ring = std::sqrt(std::max(0., r * r - posY * posY));
+                 cosTheta = std::cos(theta), ring = std::sin(theta);
     double uOffset = 0;
     if (y == 0 && thetaStart == 0)
       uOffset = .5 / w;
@@ -253,8 +255,8 @@ inline void sphere(Shape &s, double r, unsigned w, unsigned h, double phiStart,
       uOffset = -.5 / w;
     for (unsigned x = 0; x <= w; ++x) {
       const double u = double(x) / w, phi = phiStart + u * phiLength;
-      const V3 p{-ring * std::cos(phi), posY, ring * std::sin(phi)};
-      s.add(p, unit(p), u + uOffset, 1 - v);
+      const V3 d{-ring * std::cos(phi), cosTheta, ring * std::sin(phi)};
+      s.add(d * r, d, u + uOffset, 1 - v);
       const unsigned i = y * (w + 1) + x, j = i + w + 1;
       if (x < w && y < h) {
         if (y != 0 || thetaStart > 0)
@@ -271,12 +273,14 @@ inline void torus(Shape &s, double r, double t, unsigned rows, unsigned cols,
     for (unsigned i = 0; i <= cols; ++i) {
       const double u = double(i) / cols * arc,
                    b = thetaStart + double(j) / rows * thetaLength,
-                   sine = std::sin(u), cosine = std::cos(u);
+                   sine = std::sin(u), cosine = std::cos(u),
+                   cosB = std::cos(b), sinB = std::sin(b);
       const unsigned k = j * (cols + 1) + i;
-      const V3 p{cosine * (r + t * std::cos(b)), sine * (r + t * std::cos(b)),
-                t * std::sin(b)};
-      const V3 center{r * cosine, r * sine, 0};
-      s.add(p, unit(p - center), double(i) / cols, double(j) / rows);
+      const V3 p{cosine * (r + t * cosB), sine * (r + t * cosB), t * sinB};
+      // cosine/sine and cosB/sinB are each already unit length, so this
+      // direction is too (see sphere's note above).
+      const V3 d{cosine * cosB, sine * cosB, sinB};
+      s.add(p, d, double(i) / cols, double(j) / rows);
       if (i < cols && j < rows) {
         s.face(k + cols + 1, k, k + cols + 2);
         s.face(k, k + 1, k + cols + 2);
@@ -332,91 +336,122 @@ inline void ring(Shape &s, double inner, double outer, unsigned segments,
       }
     }
 }
-// A regular solid named by its number of faces. Its sides are found from the
-// planes its corners rest on, then divided before being pushed out to a sphere.
+// A regular solid named by its number of faces, with three's own vertex and
+// triangle tables and subdivision algorithm (PolyhedronGeometry), so the
+// vertex order and UVs agree with it exactly, not only the overall shape.
+inline V3 lerp(V3 a, V3 b, double t) { return a + (b - a) * t; }
 inline void solid(Shape &s, unsigned faces, double r, unsigned detail) {
-  const double phi = (1 + std::sqrt(5)) / 2, steps = detail + 1;
-  std::vector<V3> corners;
-  if (faces == 8)
-    for (double x : {1, -1})
-      for (V3 v : {V3{x, 0, 0}, V3{0, x, 0}, V3{0, 0, x}})
-        corners.push_back(v);
-  else
-    for (double x : {-1, 1})
-      for (double y : {-1, 1}) {
-        if (faces == 4) {
-          corners.push_back({x, y, x * y});
-          continue;
-        }
-        const double a = faces == 20 ? x : x / phi, b = y * phi;
-        for (V3 v : {V3{0, a, b}, V3{b, 0, a}, V3{a, b, 0}})
-          corners.push_back(v);
-        if (faces == 12)
-          for (double z : {-1, 1})
-            corners.push_back({x, y, z});
-      }
-  struct Side {
-    std::vector<unsigned> ids;
-    V3 normal;
-  };
-  std::vector<Side> sides;
-  for (unsigned i = 0; i < corners.size(); ++i)
-    for (unsigned j = 0; j < i; ++j)
-      for (unsigned k = 0; k < j; ++k) {
-        const V3 a = corners[i];
-        V3 normal = unit(cross(corners[j] - a, corners[k] - a));
-        if (!dot(normal, normal))
-          continue;
-        if (dot(normal, a) < 0)
-          normal = normal * -1;
-        std::vector<unsigned> ids;
-        bool outside = false;
-        for (unsigned l = 0; l < corners.size(); ++l) {
-          const double d = dot(normal, corners[l]) - dot(normal, a);
-          outside |= d > 1e-6;
-          if (std::abs(d) < 1e-6)
-            ids.push_back(l);
-        }
-        if (!outside && std::none_of(sides.begin(), sides.end(),
-                                     [&](auto &x) { return x.ids == ids; }))
-          sides.push_back({ids, normal});
-      }
-  const auto emit = [&](V3 v) {
-    const V3 u = unit(v);
-    s.add(u * r, u, .5 + std::atan2(u.z, -u.x) / tau, .5 + std::asin(u.y) / pi);
-  };
-  for (const auto &[ids, normal] : sides) {
-    std::vector<V3> around;
-    V3 center;
-    for (unsigned id : ids) {
-      around.push_back(corners[id]);
-      center = center + corners[id];
+  const double phi = (1 + std::sqrt(5)) / 2, t = phi, R = 1 / phi;
+  std::vector<V3> verts;
+  std::vector<unsigned> idx;
+  if (faces == 4) {
+    verts = {{1, 1, 1}, {-1, -1, 1}, {-1, 1, -1}, {1, -1, -1}};
+    idx = {2, 1, 0, 0, 3, 2, 1, 3, 0, 2, 3, 1};
+  } else if (faces == 8) {
+    verts = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    idx = {0, 2, 4, 0, 4, 3, 0, 3, 5, 0, 5, 2,
+           1, 2, 5, 1, 5, 3, 1, 3, 4, 1, 4, 2};
+  } else if (faces == 20) {
+    verts = {{-1, t, 0}, {1, t, 0},   {-1, -t, 0}, {1, -t, 0}, {0, -1, t},
+             {0, 1, t},  {0, -1, -t}, {0, 1, -t},  {t, 0, -1}, {t, 0, 1},
+             {-t, 0, -1}, {-t, 0, 1}};
+    idx = {0, 11, 5, 0, 5, 1,  0, 1, 7,  0, 7, 10, 0, 10, 11, 1, 5, 9,
+           5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4,  3, 4, 2,
+           3, 2, 6,  3, 6, 8,  3, 8, 9,  4, 9, 5,  2, 4, 11, 6, 2, 10,
+           8, 6, 7,  9, 8, 1};
+  } else {
+    verts = {{-1, -1, -1}, {-1, -1, 1}, {-1, 1, -1}, {-1, 1, 1},
+             {1, -1, -1},  {1, -1, 1},  {1, 1, -1},  {1, 1, 1},
+             {0, -R, -t},  {0, -R, t},  {0, R, -t},  {0, R, t},
+             {-R, -t, 0},  {-R, t, 0},  {R, -t, 0},  {R, t, 0},
+             {-t, 0, -R},  {t, 0, -R},  {-t, 0, R},  {t, 0, R}};
+    idx = {3, 11, 7,  3, 7, 15,  3, 15, 13, 7, 19, 17, 7, 17, 6, 7,  6,  15,
+           17, 4, 8,  17, 8, 10, 17, 10, 6, 8, 0, 16, 8, 16, 2, 8,  2,  10,
+           0, 12, 1,  0, 1, 18,  0, 18, 16, 6, 10, 2,  6, 2, 13, 6, 13, 15,
+           2, 16, 18, 2, 18, 3,  2, 3, 13,  18, 1, 9,  18, 9, 11, 18, 11, 3,
+           4, 14, 12, 4, 12, 0,  4, 0, 8,   11, 9, 5,  11, 5, 19, 11, 19, 7,
+           19, 5, 14, 19, 14, 4, 19, 4, 17, 1, 12, 14, 1, 14, 5,  1,  5,  9};
+  }
+  const unsigned cols = detail + 1;
+  for (unsigned i = 0; i + 2 < idx.size(); i += 3) {
+    const V3 a = verts[idx[i]], b = verts[idx[i + 1]], c = verts[idx[i + 2]];
+    // The subdivision lattice: v[i][j] interpolates from the a-c and b-c
+    // edges, then across them, exactly as three's subdivideFace does.
+    std::vector<std::vector<V3>> v(cols + 1);
+    for (unsigned x = 0; x <= cols; ++x) {
+      const V3 aj = lerp(a, c, double(x) / cols), bj = lerp(b, c, double(x) / cols);
+      const unsigned rows = cols - x;
+      v[x].resize(rows + 1);
+      for (unsigned y = 0; y <= rows; ++y)
+        v[x][y] = (y == 0 && x == cols) ? aj : lerp(aj, bj, double(y) / rows);
     }
-    center = center * (1. / ids.size());
-    const V3 u = around[0] - center, v = cross(normal, u);
-    const auto angle = [&](V3 x) { return std::atan2(dot(x, v), dot(x, u)); };
-    std::stable_sort(around.begin(), around.end(),
-                     [&](V3 a, V3 b) { return angle(a) < angle(b); });
-    for (unsigned i = 2; i < around.size(); ++i) {
-      const V3 a = around[0], ab = around[i - 1] - a, ac = around[i] - a;
-      const auto point = [&](unsigned x, unsigned y) {
-        return a + ab * (x / steps) + ac * (y / steps);
-      };
-      for (unsigned x = 0; x <= detail; ++x)
-        for (unsigned y = 0; x + y <= detail; ++y) {
-          emit(point(x, y));
-          emit(point(x + 1, y));
-          emit(point(x, y + 1));
-          if (x + y < detail) {
-            emit(point(x + 1, y));
-            emit(point(x + 1, y + 1));
-            emit(point(x, y + 1));
-          }
+    for (unsigned x = 0; x < cols; ++x)
+      for (unsigned y = 0; y < 2 * (cols - x) - 1; ++y) {
+        const unsigned k = y / 2;
+        if (y % 2 == 0) {
+          s.add(v[x][k + 1], {}, 0, 0);
+          s.add(v[x + 1][k], {}, 0, 0);
+          s.add(v[x][k], {}, 0, 0);
+        } else {
+          s.add(v[x][k + 1], {}, 0, 0);
+          s.add(v[x + 1][k + 1], {}, 0, 0);
+          s.add(v[x + 1][k], {}, 0, 0);
         }
+      }
+  }
+  // Push every vertex out to the sphere of radius r, then derive its UV.
+  const auto azimuth = [](V3 u) { return std::atan2(u.z, -u.x); };
+  const auto inclination = [](V3 u) {
+    return std::atan2(-u.y, std::hypot(u.x, u.z));
+  };
+  for (unsigned i = 0; i < s.count(); ++i) {
+    const V3 u = unit(V3{s.position[3 * i], s.position[3 * i + 1],
+                         s.position[3 * i + 2]});
+    const V3 p = u * r;
+    s.position[3 * i] = float(p.x);
+    s.position[3 * i + 1] = float(p.y);
+    s.position[3 * i + 2] = float(p.z);
+    s.uv[2 * i] = float(azimuth(u) / tau + .5);
+    s.uv[2 * i + 1] = float(1 - (inclination(u) / pi + .5));
+  }
+  // Per face, correct the UV of each corner against the face's own azimuth
+  // (three's correctUVs/correctUV), then fix up a face that straddles the
+  // seam (correctSeam) -- in that order, since correctSeam runs last.
+  for (unsigned i = 0; i + 2 < s.count(); i += 3) {
+    const V3 a{s.position[3 * i], s.position[3 * i + 1], s.position[3 * i + 2]},
+        b{s.position[3 * i + 3], s.position[3 * i + 4], s.position[3 * i + 5]},
+        c{s.position[3 * i + 6], s.position[3 * i + 7], s.position[3 * i + 8]};
+    const V3 centroid = (a + b + c) * (1. / 3);
+    const double azi = azimuth(centroid);
+    for (int j = 0; j < 3; ++j) {
+      const V3 v{s.position[3 * (i + j)], s.position[3 * (i + j) + 1],
+                s.position[3 * (i + j) + 2]};
+      if (azi < 0 && s.uv[2 * (i + j)] == 1)
+        s.uv[2 * (i + j)] -= 1;
+      if (v.x == 0 && v.z == 0)
+        s.uv[2 * (i + j)] = float(azi / tau + .5);
     }
+  }
+  for (unsigned i = 0; i + 2 < s.uv.size() / 2; i += 3) {
+    double x[3] = {s.uv[2 * i], s.uv[2 * (i + 1)], s.uv[2 * (i + 2)]};
+    const double hi = std::max({x[0], x[1], x[2]}), lo = std::min({x[0], x[1], x[2]});
+    if (hi > .9 && lo < .1)
+      for (int j = 0; j < 3; ++j)
+        if (x[j] < .2)
+          s.uv[2 * (i + j)] += 1;
   }
   if (!detail)
     s.flatten();
+  else
+    // Three's normal buffer starts as a copy of the (radius-scaled)
+    // position, then normalizeNormals() makes each unit length again.
+    for (unsigned i = 0; i < s.count(); ++i) {
+      const V3 n = unit(V3{s.position[3 * i], s.position[3 * i + 1],
+                           s.position[3 * i + 2]});
+      s.normal[3 * i] = float(n.x);
+      s.normal[3 * i + 1] = float(n.y);
+      s.normal[3 * i + 2] = float(n.z);
+    }
 }
 // Raises an outline of x and y pairs.
 inline void extrude(Shape &s, double depth, bool bevel, double size,
