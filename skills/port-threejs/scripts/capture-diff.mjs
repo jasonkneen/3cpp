@@ -44,6 +44,8 @@ async function capture(browser, url) {
     window.requestAnimationFrame = (f) => raf(() => f(FROZEN));
     performance.now = () => FROZEN;
     Date.now = () => FROZEN;
+    let seed = 1;
+    Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   });
   await page.goto(url + path);
   // Looks for the project's renderer under a few common globals; projects

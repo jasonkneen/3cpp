@@ -5,7 +5,7 @@
 // runs the checker and one esbuild build from there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -70,6 +70,51 @@ test("the packed tarball works from a clean install: check and one build", { tim
     assert.ok(existsSync(join(installDir, "webgpu.wasm")), "the WebGPU engine was copied next to the bundle");
     const bundle = readFileSync(join(installDir, "out.js"), "utf8");
     assert.doesNotMatch(bundle, /no 3cpp equivalent/, "every import in entry.js should have resolved");
+
+    // Installed under the name "three" (switch.md's first recipe), the same
+    // imports must work in a bundler that has no plugin or alias at all, and a
+    // dependency that insists on a real three.js version must get 3cpp too.
+    const aliasDir = join(installDir, "as-three");
+    mkdirSync(join(aliasDir, "needs-three"), { recursive: true });
+    writeFileSync(
+      join(aliasDir, "needs-three/package.json"),
+      JSON.stringify({ name: "needs-three", version: "1.0.0", main: "index.js", peerDependencies: { three: ">=0.156" } }),
+    );
+    writeFileSync(join(aliasDir, "needs-three/index.js"), "export { Mesh } from 'three';");
+    writeFileSync(
+      join(aliasDir, "package.json"),
+      JSON.stringify({
+        name: "as-three",
+        private: true,
+        type: "module",
+        dependencies: { three: `file:${tarball}`, "needs-three": "file:./needs-three" },
+        overrides: { three: "$three" },
+      }),
+    );
+    execFileSync("npm", ["install", ...npmArgs, "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: aliasDir, stdio: "pipe", env });
+    assert.equal(JSON.parse(readFileSync(join(aliasDir, "node_modules/three/package.json"), "utf8")).name, "3cpp");
+    writeFileSync(
+      join(aliasDir, "entry.js"),
+      [
+        "import { Scene } from 'three';",
+        "import { WebGPURenderer } from 'three/webgpu';",
+        "import { color } from 'three/tsl';",
+        "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
+        "import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';",
+        "import { Mesh } from 'needs-three';",
+        "console.log(Scene, WebGPURenderer, color, OrbitControls, GLTFLoader, Mesh);",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(installDir, "build-as-three.mjs"),
+      [
+        "import * as esbuild from 'esbuild';",
+        "const r = await esbuild.build({ entryPoints: ['as-three/entry.js'], bundle: true, outfile: 'as-three/out.js', format: 'esm', metafile: true });",
+        "console.log(Object.keys(r.metafile.inputs).filter((f) => /3cpp\\.js$/.test(f)).length);",
+      ].join("\n"),
+    );
+    const copies = execFileSync("node", ["build-as-three.mjs"], { cwd: installDir }).toString().trim();
+    assert.equal(copies, "1", "everything shares one copy of 3cpp");
 
     // dist/3cpp-webpack4.js and dist/3cpp-tsl-webpack4.js must actually be in
     // `files` and resolve to real files from a clean install, not just exist

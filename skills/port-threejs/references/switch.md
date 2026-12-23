@@ -7,7 +7,11 @@ tarball or git URL you were given instead of a bare package name, e.g.:
 npm install ./3cpp-0.1.0.tgz
 ```
 
-(Remove `three` once the port is verified — see SKILL.md step 8 — but not yet if
+That gives you both side by side, for the bundler recipes below. For React Three Fiber, or
+any project whose dependencies import `three`, install it under the name `three` instead:
+see the next section.
+
+(Remove `three` once the port is verified — see SKILL.md step 9 — but not yet if
 other tooling in the project still needs it during the port.)
 
 From here on, invoke the CLI as `npx --no-install 3cpp ...`, never a bare `npx 3cpp`:
@@ -16,6 +20,39 @@ until the name is published, nothing stops someone else registering a package ca
 `--no-install` refuses to fetch anything and only runs the copy you just installed.
 Once 3cpp is published to the registry, this paragraph and the install line above are
 the only two places across these docs that change.
+
+## Install it as `three` (any bundler, no config)
+
+Put 3cpp in `node_modules/three`, and every `import "three"` finds it: the project's own,
+and every dependency's. Nothing in the bundler config or the code changes.
+
+```sh
+npm pkg set 'overrides.three=$three'
+npm install three@file:./3cpp-0.1.0.tgz
+npm ls three    # every line should say three@npm:3cpp
+```
+
+`overrides` does two jobs: it stops npm from refusing the install because a package asks
+for `three >= 0.156`, and it replaces copies of three.js that packages bring along.
+
+- **yarn**: set `three` to the same `file:` path in `dependencies` and in `resolutions`.
+- **pnpm**: the same, in `dependencies` and in `pnpm.overrides`.
+
+Use this for React Three Fiber and for any project whose dependencies import `three`
+(see [react.md](react.md)). Checked with a React Three Fiber scene in npm, yarn 1 and
+pnpm 10, and with module resolution in Vite 6 and 8, Next.js 14 (webpack) and Next.js 16
+(Turbopack). The bundle is byte for byte the one that the Vite plugin below gives.
+
+Two things to know:
+
+- Vite 7 and older move dependencies while the dev server runs, which breaks the wasm
+  files for `WebGPURenderer` and Draco: "Incorrect response MIME type". Add
+  `optimizeDeps: { exclude: ["three"] }` to the Vite config. Builds and Vite 8 don't need it.
+- An addon that 3cpp doesn't have gives an error in the browser, not in the build. Run
+  `npx --no-install 3cpp check .` first.
+
+The sections below switch the bundler instead. They keep `three` and `3cpp` side by side,
+which is useful while you compare, and stop the build when real three.js gets in.
 
 ## Vite
 
@@ -33,7 +70,9 @@ export default defineConfig({
 `three/examples/jsm/*` to 3cpp, for the project's own imports and any dependency's. It
 also excludes 3cpp from Vite's dependency pre-bundler, which would otherwise relocate
 the wasm file references and break them, and fails the build if real `three` still
-resolves from inside `node_modules/three`.
+resolves from inside `node_modules/three`. The dev server bundles dependencies ahead of
+time without asking plugins, so the plugin passes the same rule to that step too
+(checked with Vite 6 and 8).
 
 ## esbuild
 
@@ -183,6 +222,23 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+```
+
+Next.js 14 and older use webpack by default and can't read `next.config.ts`. In a
+CommonJS `next.config.js`, export an async function and load the helper with `import()`:
+
+```js
+// next.config.js
+module.exports = async () => {
+  const { threeResolve } = await import("3cpp/tools/port-webpack.mjs");
+  return {
+    // ...your existing config
+    webpack(config) {
+      config.resolve.alias = { ...config.resolve.alias, ...threeResolve().alias };
+      return config;
+    },
+  };
+};
 ```
 
 A plain `webpack(config)` key with no `turbopack` config, on a Next version that

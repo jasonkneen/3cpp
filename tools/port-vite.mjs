@@ -32,6 +32,32 @@ function resolveTarget(id) {
   return null;
 }
 
+// Leaves "three" as an import in pre-bundled dependencies, so that Vite asks
+// resolveId below for it, as it does for the project's own files, and both get
+// the same copy of 3cpp. A require() can't stay in browser code, so that goes
+// through a small module that imports it.
+const THREE = /^three(\/|$)/;
+const facade = (id) => `import * as three from ${JSON.stringify(id)}; module.exports = { ...three };`;
+const keepThreeOutside = {
+  name: "3cpp-three-deps",
+  resolveId(id, importer, { kind } = {}) {
+    if (!THREE.test(id) || !importer) return null;
+    return kind === "require-call" ? "\0require:" + id : { id, external: true };
+  },
+  load(id) {
+    return id.startsWith("\0require:") ? facade(id.slice(9)) : null;
+  },
+};
+const keepThreeOutsideEsbuild = {
+  name: "3cpp-three-deps",
+  setup(build) {
+    build.onResolve({ filter: THREE }, ({ path, kind }) =>
+      kind === "require-call" ? { path, namespace: "3cpp-require" } : kind === "entry-point" ? null : { path, external: true },
+    );
+    build.onLoad({ filter: /./, namespace: "3cpp-require" }, ({ path }) => ({ contents: facade(path), resolveDir: process.cwd() }));
+  },
+};
+
 export function threePlugin() {
   return {
     name: "3cpp-three",
@@ -49,8 +75,15 @@ export function threePlugin() {
     // Vite already serves/copies any `new URL("x.wasm", import.meta.url)`
     // reference as a plain asset; this just stops Vite's asset inliner from
     // base64-ing 3cpp's wasm files, which would break Emscripten's loader.
+    // The dev server bundles dependencies ahead of time without calling this
+    // plugin's resolveId, so real three would end up inside every one that
+    // imports it (@react-three/fiber, drei, ...): the bundler for those gets
+    // its own copy of the rule, for whichever bundler this Vite has.
     config() {
-      return { assetsInclude: ["**/*.wasm"], optimizeDeps: { exclude: ["3cpp"] } };
+      const optimizeDeps = { exclude: ["3cpp"] };
+      if (this?.meta?.rolldownVersion) optimizeDeps.rolldownOptions = { plugins: [keepThreeOutside] };
+      else optimizeDeps.esbuildOptions = { plugins: [keepThreeOutsideEsbuild] };
+      return { assetsInclude: ["**/*.wasm"], optimizeDeps };
     },
   };
 }

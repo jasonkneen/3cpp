@@ -27,7 +27,7 @@ import { join, dirname, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { check, report } from "./port-check.mjs";
+import { check, report, webpackMajor } from "./port-check.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const STATE_FILE = ".3cpp-port-state.json";
@@ -82,19 +82,35 @@ function namedProperty(ts, objectLit, name) {
   return objectLit.properties.find((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === name);
 }
 
-// True if *any* property looks like it's named `name`, in any form -
-// identifier, quoted string, computed (`["plugins"]: ...`), or shorthand.
-// Used to catch a form namedProperty() can't see, rather than silently
-// treating it as absent and inserting a second, competing property.
+// A property's key as plain text, in any form - identifier, quoted string,
+// computed (`["plugins"]: ...`), or shorthand - or null for a spread.
+function keyText(ts, p) {
+  if (ts.isShorthandPropertyAssignment(p)) return p.name.text;
+  if (!p.name) return null;
+  if ("text" in p.name) return p.name.text;
+  if (ts.isComputedPropertyName(p.name) && p.name.expression && "text" in p.name.expression) return p.name.expression.text;
+  return null;
+}
+
+// True if *any* property looks like it's named `name`, in any form. Used to
+// catch a form namedProperty() can't see, rather than silently treating it
+// as absent and inserting a second, competing property.
 function anyKeyNamed(ts, objectLit, name) {
+  return objectLit.properties.some((p) => keyText(ts, p) === name);
+}
+
+// True if any property's key matches `regex` - used for the "does this
+// already alias three.js" check, which has to catch webpack's exact-match
+// suffix form ("three$") and subpath form ("three/addons") too, not just a
+// plain "three" key.
+function anyKeyMatching(ts, objectLit, regex) {
   return objectLit.properties.some((p) => {
-    if (ts.isShorthandPropertyAssignment(p)) return p.name.text === name;
-    if (!p.name) return false; // a spread - handled separately
-    if ("text" in p.name) return p.name.text === name;
-    if (ts.isComputedPropertyName(p.name) && p.name.expression && "text" in p.name.expression) return p.name.expression.text === name;
-    return false;
+    const t = keyText(ts, p);
+    return t != null && regex.test(t);
   });
 }
+
+const THREE_ALIAS_KEY = /^three(\$|\/|$)/;
 
 // Returns one of:
 //   { ok: true, edits: [{ at, insert }] }  - a concrete set of insertions
@@ -157,11 +173,23 @@ function planVite(ts, text, file) {
   // An existing alias for "three" (hand-rolled, or from an earlier port
   // attempt using a different recipe) means this project already decided
   // where "three" resolves - don't silently add a second plugin on top.
+  // Vite's alias keys can use the same "three$"/"three/..." forms webpack
+  // does, so this has to catch those too, not just an exact "three" key -
+  // and refuse, rather than silently ignore, a resolve/alias that exists
+  // but isn't a plain object this tool can actually read.
   const resolveProp = namedProperty(ts, objectLit, "resolve");
-  if (resolveProp && ts.isObjectLiteralExpression(resolveProp.initializer)) {
+  if (resolveProp) {
+    if (!ts.isObjectLiteralExpression(resolveProp.initializer)) {
+      return { ok: false, reason: '"resolve" exists but isn\'t a plain object literal', paste: PASTE_HINT };
+    }
     const aliasProp = namedProperty(ts, resolveProp.initializer, "alias");
-    if (aliasProp && ts.isObjectLiteralExpression(aliasProp.initializer) && namedProperty(ts, aliasProp.initializer, "three")) {
-      return { ok: false, reason: '"resolve.alias" already has a "three" entry - this project already redirects three.js by hand', paste: PASTE_HINT };
+    if (aliasProp) {
+      if (!ts.isObjectLiteralExpression(aliasProp.initializer)) {
+        return { ok: false, reason: '"resolve.alias" exists but isn\'t a plain object literal', paste: PASTE_HINT };
+      }
+      if (anyKeyMatching(ts, aliasProp.initializer, THREE_ALIAS_KEY)) {
+        return { ok: false, reason: '"resolve.alias" already has a "three" entry - this project already redirects three.js by hand', paste: PASTE_HINT };
+      }
     }
   }
 
@@ -182,8 +210,42 @@ function planVite(ts, text, file) {
   return { ok: true, edits };
 }
 
-const WEBPACK_PASTE_HINT =
-  'import { threeResolve } from "3cpp/tools/port-webpack.mjs";\n// merge threeResolve() into your config\'s resolve.alias - see "webpack" in\n// skills/port-threejs/references/switch.md for the exact recipe (CommonJS\n// needs an async-IIFE wrapper with a dynamic import; webpack 4 needs the\n// plain require() form there instead, aliasing to dist/3cpp-webpack4.js)';
+// The exact recipe depends on webpack's major version and module kind -
+// different enough (webpack 4 can't even load the ESM helper at all, so it
+// gets a completely different plain-require() recipe) that a single hint
+// string would mislead someone trying to paste it in.
+function webpackPasteHint(esm, major) {
+  if (major !== null && major < 5) {
+    return [
+      'const { dirname, join } = require("path");',
+      'const distDir = dirname(require.resolve("3cpp"));',
+      "module.exports = {",
+      "  // ...your existing config",
+      "  resolve: {",
+      "    alias: {",
+      '      "three/webgpu$": join(distDir, "3cpp-webpack4.js"),',
+      '      "three/tsl$": join(distDir, "3cpp-tsl-webpack4.js"),',
+      '      "three$": join(distDir, "3cpp-webpack4.js"),',
+      '      "three/addons": join(distDir, "addons"),',
+      '      "three/examples/jsm": join(distDir, "addons"),',
+      "    },",
+      "  },",
+      "};",
+    ].join("\n");
+  }
+  if (esm) {
+    return 'import { threeResolve } from "3cpp/tools/port-webpack.mjs";\n// merge threeResolve() into your config\'s resolve.alias';
+  }
+  return [
+    "module.exports = (async () => {",
+    '  const { threeResolve } = await import("3cpp/tools/port-webpack.mjs");',
+    "  return {",
+    "    // ...your existing config",
+    "    resolve: threeResolve(),",
+    "  };",
+    "})();",
+  ].join("\n");
+}
 
 function isESMFile(file, dir) {
   if (file.endsWith(".mjs")) return true;
@@ -211,6 +273,22 @@ function findCjsExports(ts, sf) {
   return null;
 }
 
+// Counts every top-level-reachable `module.exports` reference, not just the
+// one being edited - a later `module.exports.devServer = ...` would land on
+// the Promise this wraps the config in, silently breaking the build. Refuse
+// rather than only handle the single-assignment case and miss that.
+function countModuleExportsRefs(ts, sf) {
+  let count = 0;
+  const visit = (node) => {
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "module" && node.name.text === "exports") {
+      count++;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return count;
+}
+
 // Same shape as planVite - never guesses, only ever inserts. Unlike Vite's
 // plugin, webpack's recipe (switch.md's "webpack" section) is a resolve.alias
 // merge, so the edit targets resolve.alias instead of a plugins array. A
@@ -219,62 +297,75 @@ function findCjsExports(ts, sf) {
 // own require(esm) would) - switch.md's own recipe wraps the whole config in
 // an async IIFE with a dynamic import instead, which this mirrors exactly as
 // a pair of insertions around the existing object literal, changing nothing
-// inside it.
+// inside it. webpack 4 can't load that recipe at all (its own config loader
+// doesn't accept a promise, and webpack-cli's require shim can't load the
+// ESM helper either) - switch.md's webpack 4 section has a completely
+// different plain-require() recipe instead, which this refuses to and
+// prints rather than try to write.
 function planWebpack(ts, text, file, dir) {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const nl = text.includes("\r\n") ? "\r\n" : "\n";
   const esm = isESMFile(file, dir);
+  const major = webpackMajor(dir);
+  const pasteHint = webpackPasteHint(esm, major);
 
   if (text.includes("3cpp/tools/port-webpack.mjs")) return { ok: "noop" };
+
+  if (major !== null && major < 5) {
+    return { ok: false, reason: `installed webpack is version ${major}: it can't load the async-IIFE/dynamic-import recipe this tool writes for webpack 5+ at all - see the plain require() recipe for webpack 4 instead`, paste: pasteHint };
+  }
 
   let objectLit;
   if (esm) {
     let defaultExport = null;
     for (const stmt of sf.statements) if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) defaultExport = stmt.expression;
-    if (!defaultExport) return { ok: false, reason: "no `export default` found in this ESM webpack config", paste: WEBPACK_PASTE_HINT };
+    if (!defaultExport) return { ok: false, reason: "no `export default` found in this ESM webpack config", paste: pasteHint };
     if (!ts.isObjectLiteralExpression(defaultExport)) {
-      return { ok: false, reason: "default export isn't a plain object literal (a function, array, or promise-returning config isn't handled)", paste: WEBPACK_PASTE_HINT };
+      return { ok: false, reason: "default export isn't a plain object literal (a function, array, or promise-returning config isn't handled)", paste: pasteHint };
     }
     objectLit = defaultExport;
   } else {
+    if (countModuleExportsRefs(ts, sf) > 1) {
+      return { ok: false, reason: "`module.exports` is referenced more than once (e.g. a later `module.exports.devServer = ...`) - wrapping the single assignment in a promise would break those", paste: pasteHint };
+    }
     const exportsValue = findCjsExports(ts, sf);
-    if (!exportsValue) return { ok: false, reason: "no `module.exports = {...}` assignment found in this CommonJS config", paste: WEBPACK_PASTE_HINT };
+    if (!exportsValue) return { ok: false, reason: "no `module.exports = {...}` assignment found in this CommonJS config", paste: pasteHint };
     if (!ts.isObjectLiteralExpression(exportsValue)) {
-      return { ok: false, reason: "module.exports isn't a plain object literal (a function, array, or promise-returning config isn't handled)", paste: WEBPACK_PASTE_HINT };
+      return { ok: false, reason: "module.exports isn't a plain object literal (a function, array, or promise-returning config isn't handled)", paste: pasteHint };
     }
     objectLit = exportsValue;
   }
 
   if (objectLit.properties.some((p) => ts.isSpreadAssignment(p))) {
-    return { ok: false, reason: "the config object contains a spread (`...x`) - can't tell whether it already defines resolve/alias without evaluating it", paste: WEBPACK_PASTE_HINT };
+    return { ok: false, reason: "the config object contains a spread (`...x`) - can't tell whether it already defines resolve/alias without evaluating it", paste: pasteHint };
   }
 
   const edits = [];
   const resolveProp = namedProperty(ts, objectLit, "resolve");
   if (!resolveProp && anyKeyNamed(ts, objectLit, "resolve")) {
-    return { ok: false, reason: '"resolve" is written in a form this tool doesn\'t edit (quoted key, computed key, or shorthand)', paste: WEBPACK_PASTE_HINT };
+    return { ok: false, reason: '"resolve" is written in a form this tool doesn\'t edit (quoted key, computed key, or shorthand)', paste: pasteHint };
   }
 
   if (!resolveProp) {
     edits.push({ at: objectLit.getStart() + 1, insert: `${nl}  resolve: threeResolve(),` });
   } else {
     if (!ts.isObjectLiteralExpression(resolveProp.initializer)) {
-      return { ok: false, reason: '"resolve" exists but isn\'t a plain object literal', paste: WEBPACK_PASTE_HINT };
+      return { ok: false, reason: '"resolve" exists but isn\'t a plain object literal', paste: pasteHint };
     }
     const resolveObj = resolveProp.initializer;
     const aliasProp = namedProperty(ts, resolveObj, "alias");
     if (!aliasProp && anyKeyNamed(ts, resolveObj, "alias")) {
-      return { ok: false, reason: '"resolve.alias" is written in a form this tool doesn\'t edit (quoted key, computed key, or shorthand)', paste: WEBPACK_PASTE_HINT };
+      return { ok: false, reason: '"resolve.alias" is written in a form this tool doesn\'t edit (quoted key, computed key, or shorthand)', paste: pasteHint };
     }
     if (!aliasProp) {
       edits.push({ at: resolveObj.getStart() + 1, insert: `${nl}    alias: threeResolve().alias,` });
     } else {
       if (!ts.isObjectLiteralExpression(aliasProp.initializer)) {
-        return { ok: false, reason: '"resolve.alias" exists but isn\'t a plain object literal', paste: WEBPACK_PASTE_HINT };
+        return { ok: false, reason: '"resolve.alias" exists but isn\'t a plain object literal', paste: pasteHint };
       }
       const aliasObj = aliasProp.initializer;
-      if (anyKeyNamed(ts, aliasObj, "three") || aliasObj.properties.some((p) => ts.isSpreadAssignment(p))) {
-        return { ok: false, reason: '"resolve.alias" already has a "three" entry (or a spread that might) - this project already redirects three.js by hand', paste: WEBPACK_PASTE_HINT };
+      if (anyKeyMatching(ts, aliasObj, THREE_ALIAS_KEY) || aliasObj.properties.some((p) => ts.isSpreadAssignment(p))) {
+        return { ok: false, reason: '"resolve.alias" already has a "three" entry (or a spread that might) - this project already redirects three.js by hand', paste: pasteHint };
       }
       edits.push(
         aliasObj.properties.length === 0
@@ -346,7 +437,16 @@ export async function portApply(dir) {
     if (result.text === state.before) {
       rmSync(statePath);
     } else {
-      return { ok: "noop", project: result.project, message: `${STATE_FILE} already exists - already applied, run --undo first to reapply (the first backup is never overwritten)` };
+      // The plan found no 3cpp marker (so apply hasn't actually happened),
+      // but the file also isn't back to the exact pre-apply backup either -
+      // something else changed it into a third state this can't reconcile.
+      // Refuse rather than guess "already applied" (false) or silently
+      // apply on top of an unknown edit.
+      return {
+        ok: false,
+        project: result.project,
+        reason: `${statePath} exists from an earlier --apply, but ${result.project.configPath} now matches neither the applied version nor the original backup - delete ${STATE_FILE} by hand once you've confirmed the config is what you want, then try again`,
+      };
     }
   } else if (result.ok === "noop") {
     return { ok: "noop", project: result.project, message: `${result.project.configPath} already points at 3cpp - nothing to do` };

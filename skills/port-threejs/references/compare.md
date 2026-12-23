@@ -32,7 +32,9 @@ Time is frozen for both captures (`requestAnimationFrame`'s timestamp, `performa
 and `Date.now()` all pinned to the same instant), so a project that rotates or bounces an
 object by elapsed time — whether via the rAF timestamp directly or via `THREE.Clock`,
 which reads `performance.now()` internally — lands on the same frame in both builds
-instead of two different points of the same animation.
+instead of two different points of the same animation. `Math.random()` gives the same
+sequence in both, so randomly placed objects match as long as both builds call it the same
+number of times.
 
 The script waits for a frame counter rather than a fixed delay, to stay deterministic. It
 looks for `renderer.info.render.frame` on a few common globals
