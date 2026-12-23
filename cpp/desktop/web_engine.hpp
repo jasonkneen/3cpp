@@ -21,23 +21,10 @@ static int desktopCreate(int aa, int alpha, int preserve) {
 static JSValue webEngine(JSContext *js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  BIND(forget) BIND(activate) BIND(attachSurface) BIND(lights)
+  SHARED_ENGINE_BINDINGS(BIND)
   shared::bind<desktopCreate>(js, object, "_create");
-  BIND(compileProgram) BIND(programName) BIND(programInputs) BIND(upload)
-  BIND(texture) BIND(textureLevel) BIND(dataTexture) BIND(textureName)
-  BIND(attachment) BIND(cubeMipmaps) BIND(bindTarget) BIND(dropTarget)
-  BIND(makeTarget) BIND(area) BIND(clearFrame) BIND(reset) BIND(adoptTexture)
-  BIND(attribute) BIND(uploadCopies) BIND(dropCopies) BIND(constant)
-  BIND(setEye) BIND(setSun) BIND(setLocal) BIND(draw) BIND(finish)
-  BIND(backdrop) BIND(readPixels) BIND(release) BIND(destroy)
-  BIND(compileProbe) BIND(filterProbe) BIND(stageSource) BIND(linkStages)
-  BIND(submitBound) BIND(runFeedback)
-  BIND(arrangeItems) BIND(replaceItem) BIND(placeItemCopy) BIND(sortQueue)
-  BIND(uploadPlanes) BIND(packPlanes) BIND(measure) BIND(findNormals)
-  BIND(movePoints) BIND(findPalette) BIND(rayReach) BIND(rayStrike)
-  BIND(rayStruck) BIND(clipKeep) BIND(clipSample) BIND(clipDrop)
-  BIND(shapeMake) BIND(shapeEdges) BIND(shapeTake) BIND(weld) BIND(toHalf)
-  BIND(fromHalf) BIND(prefilterPlan) BIND(prefilterEquirect)
+  BIND(attachSurface) BIND(programName) BIND(textureName) BIND(adoptTexture)
+  BIND(stageSource) BIND(linkStages) BIND(submitBound) BIND(runFeedback)
 #undef BIND
   return object;
 }
