@@ -20,10 +20,12 @@ function nativeBackend() {
     close: () => wasm._dracoClose(),
   };
 }
-async function webBackend(path) {
-  const url = path
-    ? new URL(path + "draco_decoder_gltf.wasm", document.baseURI)
-    : new URL("./draco_decoder_gltf.wasm", import.meta.url);
+async function webBackend() {
+  // Real-world pages call setDecoderPath() with a CDN copy of three's own
+  // decoder (or three's DRACO_GLTF_CONFIG, an object naming its .js/.wasm
+  // URLs) - neither applies here, since the decoder is already built and
+  // shipped as part of this engine's own dist/, so the path is ignored.
+  const url = new URL("./draco_decoder_gltf.wasm", import.meta.url);
   const response = await fetch(url);
   if (!response.ok) throw Error("Draco decoder HTTP " + response.status);
   const { instance } = await WebAssembly.instantiate(
@@ -44,9 +46,14 @@ async function webBackend(path) {
   };
 }
 
+// Real projects pass this to setDecoderPath(DRACO_GLTF_CONFIG). It's a
+// placeholder here - the decoder is already bundled, so any path given is
+// ignored either way - kept only so that import doesn't fail.
+export const DRACO_GLTF_CONFIG = { js: "", wasm: "" };
+
 export class DRACOLoader {
   setDecoderPath(path) {
-    this.path = path;
+    this.path = path; // kept for API compatibility; never read
     return this;
   }
   async backend() {
@@ -55,7 +62,7 @@ export class DRACOLoader {
     // Node build of the same WebGL engine) never has it there and needs
     // the separate module fetched instead.
     if (wasm._dracoOpen) return nativeBackend();
-    return (this.pending ??= webBackend(this.path));
+    return (this.pending ??= webBackend());
   }
   dispose() {
     this.pending = null;

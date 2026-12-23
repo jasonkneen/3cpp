@@ -193,6 +193,8 @@ async function unpack(data, fileLoader) {
         "KHR_mesh_quantization",
         "KHR_materials_unlit",
         "KHR_materials_pbrSpecularGlossiness",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
       ].includes(ext)
     )
       throw Error("Unsupported GLB extension " + ext);
@@ -555,7 +557,6 @@ export class GLTFLoader extends Loader {
           ] ?? "triangles";
           if (
             ![0, 1, 2, 3, 4, 5, 6].includes(mode) ||
-            p.targets ||
             p.attributes.POSITION == null
           )
             throw Error("Expected static GLB triangles");
@@ -568,6 +569,33 @@ export class GLTFLoader extends Loader {
               );
           if (compressed.has(p)) g.setIndex(compressed.get(p).index);
           else if (p.indices != null) g.setIndex(attribute(p.indices));
+          // Morph targets are always displacements in glTF, never absolute
+          // positions - three's GLTFLoader hardcodes morphTargetsRelative
+          // for exactly this reason, so this does too.
+          if (p.targets) {
+            const targetNames = m.extras?.targetNames;
+            g.morphTargetsRelative = true;
+            for (const key of ["POSITION", "NORMAL", "COLOR_0"]) {
+              if (
+                !p.targets.some((t) => t[key] != null) ||
+                !g.attributes[names[key]]
+              )
+                continue;
+              const attrName = names[key];
+              g.morphAttributes[attrName] = p.targets.map((t, ti) => {
+                const base = g.attributes[attrName],
+                  a =
+                    t[key] != null
+                      ? attribute(t[key])
+                      : new BufferAttribute(
+                          new Float32Array(base.array.length),
+                          base.itemSize,
+                        );
+                a.name = targetNames?.[ti] ?? String(ti);
+                return a;
+              });
+            }
+          }
           if (mode === 5 || mode === 6) {
             const count = g.index ? g.index.count : g.attributes.position.count,
               src = (i) => (g.index ? g.index.array[i] : i),
@@ -665,6 +693,15 @@ export class GLTFLoader extends Loader {
               if (kind === "triangles" && n.skin != null)
                 bindings.push([part, json.skins[n.skin]]);
               associations.set(part, { meshes: n.mesh, primitives: j });
+              // Node-level weights override the mesh's own defaults (glTF
+              // 2.0, "weights" §5.26.2); updateMorphTargets builds
+              // morphTargetDictionary/Influences from morphAttributes, same
+              // as three's GLTFLoader - a no-op until that method lands.
+              const weights = n.weights ?? json.meshes[n.mesh].weights;
+              part.updateMorphTargets?.();
+              weights?.forEach((w, wi) => {
+                if (part.morphTargetInfluences) part.morphTargetInfluences[wi] = w;
+              });
               return part;
             }) ?? [];
         const obj = joints.has(i)
@@ -724,26 +761,49 @@ export class GLTFLoader extends Loader {
             new AnimationClip(
               a.name ?? "clip_" + i,
               -1,
-              a.channels.map((channel) => {
+              a.channels.flatMap((channel) => {
                 const sampler = a.samplers[channel.sampler];
+                if (
+                  !["LINEAR", "STEP"].includes(sampler.interpolation ?? "LINEAR")
+                )
+                  throw Error("Unsupported GLB animation channel");
+                const times = attribute(sampler.input).array;
+                // "weights" interleaves every morph target's weight per
+                // keyframe in one accessor - three's GLTFLoader splits that
+                // into one scalar track per target, named the same way
+                // updateMorphTargets() names morphTargetDictionary's own
+                // entries, so PropertyBinding resolves either by name or by
+                // index the same way for both the static and animated case.
+                if (channel.target.path === "weights") {
+                  const meshDef = json.meshes[json.nodes[channel.target.node].mesh],
+                    targetNames = meshDef.extras?.targetNames,
+                    count = meshDef.primitives[0].targets.length,
+                    values = attribute(sampler.output).array;
+                  return Array.from({ length: count }, (_, ti) => ({
+                    name:
+                      nodeName(channel.target.node) +
+                      ".morphTargetInfluences[" +
+                      (targetNames?.[ti] ?? ti) +
+                      "]",
+                    times,
+                    values: values.filter((_, k) => k % count === ti),
+                    interpolation: sampler.interpolation,
+                  }));
+                }
                 const property = {
                   translation: "position",
                   rotation: "quaternion",
                   scale: "scale",
                 }[channel.target.path];
-                if (
-                  !property ||
-                  !["LINEAR", "STEP"].includes(
-                    sampler.interpolation ?? "LINEAR",
-                  )
-                )
-                  throw Error("Unsupported GLB animation channel");
-                return {
-                  name: nodeName(channel.target.node) + "." + property,
-                  times: attribute(sampler.input).array,
-                  values: attribute(sampler.output).array,
-                  interpolation: sampler.interpolation,
-                };
+                if (!property) throw Error("Unsupported GLB animation channel");
+                return [
+                  {
+                    name: nodeName(channel.target.node) + "." + property,
+                    times,
+                    values: attribute(sampler.output).array,
+                    interpolation: sampler.interpolation,
+                  },
+                ];
               }),
             ),
         ),
