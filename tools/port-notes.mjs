@@ -1,0 +1,128 @@
+// Hand-kept notes the support table and checker cannot derive from 3cpp's own
+// exports. Keep this file small: every entry here is something a human had to
+// decide (an addon path to map, or a caveat about a real export). Everything
+// that CAN be read from the built bundle (export names, class names) is read
+// from dist/3cpp.js and dist/3cpp-tsl.js instead, by tools/port-support-table.mjs.
+//
+// addonMap: three addon import path -> the 3cpp export it becomes. The path is
+// matched after stripping a "three/addons/" or "three/examples/jsm/" prefix and
+// the ".js" suffix.
+export const addonMap = {
+  "controls/OrbitControls": "OrbitControls",
+  "loaders/GLTFLoader": "GLTFLoader",
+  "loaders/DRACOLoader": "DRACOLoader",
+  "postprocessing/EffectComposer": "EffectComposer",
+  "postprocessing/RenderPass": "RenderPass",
+  "postprocessing/ShaderPass": "ShaderPass",
+  "postprocessing/OutputPass": "OutputPass",
+  "postprocessing/UnrealBloomPass": "UnrealBloomPass",
+  "postprocessing/SMAAPass": "SMAAPass",
+  "postprocessing/BokehPass": "BokehPass",
+  "shaders/FXAAShader": "FXAAShader",
+  "environments/RoomEnvironment": "RoomEnvironment",
+};
+
+// knownMissingAddons: paths people commonly import that have no 3cpp export at
+// all yet. Listed explicitly so the checker and the generated shim can name the
+// addon instead of giving a bare "not found", and so the generated shim throws
+// instead of silently falling through to node_modules/three.
+export const knownMissingAddons = [
+  "utils/SkeletonUtils",
+  "controls/TransformControls",
+  "controls/DragControls",
+  "controls/ArcballControls",
+  "controls/FlyControls",
+  "controls/FirstPersonControls",
+  "controls/PointerLockControls",
+  "loaders/FBXLoader",
+  "loaders/OBJLoader",
+  "loaders/MTLLoader",
+  "loaders/RGBELoader",
+  "loaders/KTX2Loader",
+  "loaders/SVGLoader",
+  "loaders/TTFLoader",
+  "loaders/FontLoader",
+  "exporters/GLTFExporter",
+  "renderers/CSS2DRenderer",
+  "renderers/CSS3DRenderer",
+  "postprocessing/SSAOPass",
+  "postprocessing/SAOPass",
+  "postprocessing/OutlinePass",
+  "postprocessing/AfterimagePass",
+  "lines/Line2",
+  "lines/LineGeometry",
+  "lines/LineMaterial",
+  "geometries/TextGeometry",
+  "helpers/VertexNormalsHelper",
+  "math/MeshSurfaceSampler",
+  "misc/GPUComputationRenderer",
+  "webxr/VRButton",
+  "webxr/ARButton",
+  "webxr/XRControllerModelFactory",
+];
+
+// Caveats attached to a real export name or feature, shown by both the support
+// table and the checker when a project uses that name.
+export const caveats = {
+  ShaderMaterial:
+    "cannot declare uniform or varying names the built-in shader block already uses (tint, sun, fog, lights); onBeforeCompile hooks are limited to a fixed set of chunks",
+  MeshPhongMaterial: "lighting response is approximate, not the real Blinn-Phong model",
+  InstancedMesh:
+    "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor",
+  WebGPURenderer:
+    "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session",
+  morphTargets: "morph targets are not implemented; geometries with morph attributes render without them",
+  XR: "WebXR sessions are not implemented",
+};
+
+// partialClasses: real, exported classes whose rendering support is
+// incomplete, so the table must say "partial", not "supported", even though
+// the export itself exists. Unlike constants-unhonoured.json (compat's, for
+// constants), this is this file's own hand-kept list for exported classes.
+export const partialClasses = {
+  ArrayCamera: "the class exists, but the renderer does not yet draw its multiple viewports",
+};
+
+// onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
+// may rewrite. Anything else found in a hook body is "partial" at best.
+export const onBeforeCompileChunks = [
+  "begin_vertex",
+  "project_vertex",
+  "uv_vertex",
+  "color_vertex",
+  "normal_vertex",
+  "roughnessmap_fragment",
+  "metalnessmap_fragment",
+  "emissivemap_fragment",
+];
+
+// Reserved identifiers a ShaderMaterial/RawShaderMaterial must not declare,
+// because the built-in shader block already uses them.
+export const reservedShaderNames = ["tint", "sun", "fog", "lights"];
+
+// Behavior gaps the checker can't see from export names alone: the export
+// exists, but a specific input silently misbehaves. Each entry's `status`
+// gates what the checker reports; flip it to "fixed" once the owning agent
+// lands the fix (checked by tests/port-check.mjs, which fails if a gap here
+// is still "missing" with no corresponding finding, or vice versa).
+export const behaviorGaps = {
+  cssColorString: {
+    status: "missing", // compat is fixing this; flip once landed
+    description:
+      "a CSS named color string (e.g. 'white', 'red') passed to Color or a light/material color silently produces NaN/black; only #rgb/#rrggbb and 0xRRGGBB are honoured",
+  },
+};
+
+// Constructors and properties whose string-literal color argument is worth
+// checking against the cssColorString behavior gap.
+export const colorAcceptingConstructors = [
+  "Color",
+  "AmbientLight",
+  "DirectionalLight",
+  "PointLight",
+  "SpotLight",
+  "HemisphereLight",
+  "RectAreaLight",
+  "GridHelper",
+];
+export const colorAcceptingProperties = ["color", "emissive", "specular", "groundColor"];

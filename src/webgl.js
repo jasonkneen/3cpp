@@ -247,7 +247,7 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         color,
         depth,
         stencil,
-        ...renderer._clearValue(renderer.clearColor).toArray(),
+        ...renderer._clearValue(renderer.clearColor, renderer.alpha).toArray(),
         renderer.alpha,
       );
       wasm._finish();

@@ -1,0 +1,52 @@
+---
+name: port-threejs
+description: Port an existing Three.js project (Vite, webpack, esbuild, or plain import-map) to 3cpp, a C++/WASM-backed drop-in replacement, with minimal build-config changes. Use when a project imports from "three" and the goal is to run it on 3cpp instead, or to find out what won't work before starting.
+---
+
+# Port a Three.js project to 3cpp
+
+3cpp is a drop-in replacement for `three`: same `Scene`/`Mesh`/`Vector3`-style API, but the
+frame is rendered by a C++/WASM engine instead of JavaScript. Porting a project means
+pointing the bundler's `three` resolution at 3cpp, not rewriting the project's own code.
+
+## Order of operations
+
+1. **Check first.** Run the checker before changing anything, so you know what you're
+   dealing with: `npx 3cpp check <project-dir>`. It parses the project's real AST (not a
+   text search) and reports every `three` import, `ShaderMaterial`/`onBeforeCompile` use,
+   and addon, each as supported, partial, or missing, with file and line. Read
+   [references/support-table.md](references/support-table.md) for the full, generated list —
+   it is produced straight from 3cpp's own exports and cannot go stale.
+2. **Tell the person up front what won't work**, from the checker's MISSING and PARTIAL
+   output, before doing anything else. Don't discover it halfway through.
+3. **Switch the build.** See [references/switch.md](references/switch.md) for the exact
+   change per bundler (Vite, esbuild, webpack, or a plain import map). It is a few lines,
+   not a rewrite: install the `3cpp` package, add one plugin or alias block, done.
+4. **Run it.** See [references/run.md](references/run.md) — install, build, serve, and the
+   two most common first-run failures (wasm MIME type, dependency pre-bundling).
+5. **Compare pictures.** Before touching any project code, capture the same frame from the
+   original `three` build and the ported 3cpp build and diff them — see
+   [references/compare.md](references/compare.md) and `scripts/capture-diff.mjs`. A close
+   match means the switch alone worked; a bad diff narrows down what to fix next.
+6. **Fix the known differences.** [references/fix.md](references/fix.md) lists the specific
+   patterns the checker flags as partial (reserved shader uniform names, limited
+   `onBeforeCompile` chunks, approximate Phong, no morph targets) and what to change in the
+   project, not in 3cpp.
+7. **Optional: desktop build.** If the project should also run natively (Mac today), see
+   the main README's desktop section; out of scope for this skill beyond noting it exists.
+8. **Remove real three.js at the end.** Once pictures match, delete the `three` dependency
+   from `package.json` and run the checker again — a clean "MISSING (0)" with zero files
+   still importing bare `three` is the exit criterion. A port that still ships real three.js
+   alongside 3cpp is not finished.
+
+## Hard rules
+
+- Never let real `three` keep resolving anywhere in the final build, including through a
+  third-party dependency's own copy. The switch configs in `references/switch.md` fail the
+  build if that happens; don't work around that failure, fix the import.
+- Don't guess what's supported from memory or three.js docs. Use the checker and the
+  generated support table — they read 3cpp's real exports.
+- 3cpp's wasm files (`engine.wasm`, `webgpu.wasm`, `naga.wasm`,
+  `draco_decoder_gltf.wasm`) must ship as siblings of the JS that loads them, with their
+  exact filenames, in both dev and production. `references/run.md` explains why and how
+  each bundler handles it.

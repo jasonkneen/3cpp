@@ -203,8 +203,11 @@ inline int pack(const Planes &g, Vertex *vertices, unsigned *indices) {
   return size;
 }
 
+// Named nearest/farthest, not near/far: those are legacy macros windows.h
+// defines (pulled in transitively by EGL's eglplatform.h on that target),
+// which would otherwise clobber these field names at the preprocessor level.
 struct Aim {
-  double origin[3], direction[3], near, far;
+  double origin[3], direction[3], nearest, farthest;
 };
 struct Hit {
   double distance, point[3], normal[3], a, b, c, face, copy;
@@ -303,7 +306,7 @@ inline unsigned strike(const Target &target, const double *copies,
       movePoint(hit.point, m, hit.point);
       subtract(s, hit.point, aim.origin);
       hit.distance = std::hypot(s[0], s[1], s[2]);
-      if (!(hit.distance >= aim.near && hit.distance <= aim.far))
+      if (!(hit.distance >= aim.nearest && hit.distance <= aim.farthest))
         continue;
       // The way the triangle was wound, whichever side was struck.
       cross(hit.normal, side == 1 ? f : e, side == 1 ? e : f);

@@ -4,10 +4,24 @@
   "private": true,
   "type": "module",
   "description": "Three.js scene compatibility with C++ WebGL 2, WebGPU and native Metal backends",
+  "bin": {
+    "3cpp": "./tools/port-cli.mjs"
+  },
   "exports": {
-    ".": "./src/index.js",
+    ".": "./dist/3cpp.js",
+    "./webgpu": "./dist/3cpp.js",
+    "./tsl": "./dist/3cpp-tsl.js",
+    "./addons/*": "./dist/addons/*.js",
+    "./examples/jsm/*": "./dist/addons/*.js",
     "./core": "./src/renderer.js",
-    "./treegen": "./src/treegen.js"
+    "./treegen": "./src/treegen.js",
+    "./tools/port-vite.mjs": "./tools/port-vite.mjs",
+    "./tools/port-esbuild.mjs": "./tools/port-esbuild.mjs",
+    "./tools/port-webpack.mjs": "./tools/port-webpack.mjs",
+    "./tools/port-importmap.mjs": "./tools/port-importmap.mjs",
+    "./tools/port-check.mjs": "./tools/port-check.mjs",
+    "./tools/port-notes.mjs": "./tools/port-notes.mjs",
+    "./package.json": "./package.json"
   },
   "imports": {
     "#engine": {
@@ -23,17 +37,44 @@
     "build": "node tools/build.mjs",
     "start": "node tools/serve.mjs",
     "desktop": "./dist/3cpp",
-    "test": "node --test --test-concurrency=4 tests/parity.mjs tests/api.mjs tests/backends.mjs tests/instancing.mjs tests/gltf.mjs tests/controls.mjs tests/framebuffer.mjs tests/pbr.mjs tests/static-glb.mjs tests/math.mjs tests/demos.mjs tests/host.mjs",
+    "test": "node --test --test-concurrency=4 tests/parity.mjs tests/api.mjs tests/backends.mjs tests/instancing.mjs tests/gltf.mjs tests/controls.mjs tests/framebuffer.mjs tests/pbr.mjs tests/static-glb.mjs tests/math.mjs tests/demos.mjs tests/host.mjs tests/curves.mjs tests/helpers-cameras.mjs tests/constants-bundle.mjs tests/loaders.mjs",
     "build:treegen": "bash tools/treegen.sh",
-    "test:treegen": "node tests/treegen.mjs"
+    "test:treegen": "node tests/treegen.mjs",
+    "build:port": "node tools/port-addons.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
+    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
-    "gl-matrix": "^3.4.4"
+    "gl-matrix": "^3.4.4",
+    "typescript": "^5.7.0"
   },
   "devDependencies": {
     "earcut": "^3.2.5",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0"
-  }
+  },
+  "files": [
+    "dist/3cpp.js",
+    "dist/3cpp-tsl.js",
+    "dist/webgpu.mjs",
+    "dist/webgpu.wasm",
+    "dist/naga.wasm",
+    "dist/draco_decoder_gltf.wasm",
+    "dist/addons",
+    "dist/THREE-LICENSE",
+    "dist/gl-matrix.LICENSE",
+    "dist/earcut.LICENSE",
+    "dist/draco3dgltf.LICENSE",
+    "dist/naga.LICENSE",
+    "src",
+    "tools/port-cli.mjs",
+    "tools/port-check.mjs",
+    "tools/port-vite.mjs",
+    "tools/port-esbuild.mjs",
+    "tools/port-webpack.mjs",
+    "tools/port-importmap.mjs",
+    "tools/port-notes.mjs",
+    "tools/port-support-table.json",
+    "skills/port-threejs"
+  ]
 }

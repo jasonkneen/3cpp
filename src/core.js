@@ -318,6 +318,8 @@ export class Camera extends Object3D {
       "far",
       "zoom",
       "filmOffset",
+      "focus",
+      "filmGauge",
       "coordinateSystem",
       "left",
       "right",
@@ -336,7 +338,27 @@ export class PerspectiveCamera extends Camera {
   zoom = 1;
   coordinateSystem = 2000;
   filmOffset = 0;
+  focus = 10;
+  filmGauge = 35;
   view = null;
+  // A 35mm-equivalent focal length, for code that thinks in camera lenses
+  // instead of field of view.
+  getFocalLength() {
+    return (
+      (0.5 * this.getFilmHeight()) / Math.tan((Math.PI / 180) * 0.5 * this.fov)
+    );
+  }
+  setFocalLength(focalLength) {
+    const slope = (0.5 * this.getFilmHeight()) / focalLength;
+    this.fov = (180 / Math.PI) * 2 * Math.atan(slope);
+    this.updateProjectionMatrix();
+  }
+  getFilmWidth() {
+    return this.filmGauge * Math.min(this.aspect, 1);
+  }
+  getFilmHeight() {
+    return this.filmGauge / Math.max(this.aspect, 1);
+  }
   getEffectiveFOV() {
     return (
       (360 / Math.PI) *
@@ -395,6 +417,8 @@ export class PerspectiveCamera extends Camera {
 }
 export class OrthographicCamera extends Camera {
   isOrthographicCamera = true;
+  zoom = 1;
+  view = null;
   constructor(
     left = -1,
     right = 1,
@@ -407,13 +431,48 @@ export class OrthographicCamera extends Camera {
     Object.assign(this, { left, right, top, bottom, near, far });
     this.updateProjectionMatrix();
   }
+  clearViewOffset() {
+    if (this.view) this.view.enabled = false;
+    this.updateProjectionMatrix();
+  }
+  // Ties this camera to a tile of a larger virtual frame: the owner of a
+  // tiled render, or a view that must land at an exact pixel rect.
+  setViewOffset(fullWidth, fullHeight, offsetX, offsetY, width, height) {
+    this.view = {
+      enabled: true,
+      fullWidth,
+      fullHeight,
+      offsetX,
+      offsetY,
+      width,
+      height,
+    };
+    this.updateProjectionMatrix();
+  }
   updateProjectionMatrix() {
+    const dx = (this.right - this.left) / (2 * this.zoom),
+      dy = (this.top - this.bottom) / (2 * this.zoom),
+      cx = (this.right + this.left) / 2,
+      cy = (this.top + this.bottom) / 2;
+    let left = cx - dx,
+      right = cx + dx,
+      top = cy + dy,
+      bottom = cy - dy;
+    const v = this.view;
+    if (v?.enabled) {
+      const scaleW = (this.right - this.left) / v.fullWidth / this.zoom,
+        scaleH = (this.top - this.bottom) / v.fullHeight / this.zoom;
+      left += scaleW * v.offsetX;
+      right = left + scaleW * v.width;
+      top -= scaleH * v.offsetY;
+      bottom = top - scaleH * v.height;
+    }
     mat4.ortho(
       this.projectionMatrix.elements,
-      this.left,
-      this.right,
-      this.bottom,
-      this.top,
+      left,
+      right,
+      bottom,
+      top,
       this.near,
       this.far,
     );
@@ -792,54 +851,6 @@ export class Fog {
     this.far = far;
   }
 }
-export class ImageLoader {
-  constructor(manager = DefaultLoadingManager) {
-    this.manager = manager;
-  }
-  load(url, onLoad, onProgress, onError) {
-    if (typeof Image === "undefined")
-      throw Error("Native image loading unavailable");
-    const img = new Image();
-    url = this.manager.resolveURL(url);
-    this.manager.itemStart(url);
-    img.onload = () => {
-      try {
-        onLoad?.(img);
-      } finally {
-        this.manager.itemEnd(url);
-      }
-    };
-    img.onerror = (e) => {
-      try {
-        this.manager.itemError(url);
-        onError?.(e);
-      } finally {
-        this.manager.itemEnd(url);
-      }
-    };
-    img.src = url;
-    return img;
-  }
-  loadAsync(url) {
-    return new Promise((ok, fail) => this.load(url, ok, null, fail));
-  }
-}
-export class TextureLoader extends ImageLoader {
-  load(url, onLoad, onProgress, onError) {
-    const t = new Texture();
-    super.load(
-      url,
-      (img) => {
-        t.image = img;
-        t.needsUpdate = true;
-        onLoad?.(t);
-      },
-      onProgress,
-      onError,
-    );
-    return t;
-  }
-}
 export const REVISION = "3cpp-0.1",
   MirroredRepeatWrapping = 1002,
   NearestFilter = 1003,
@@ -931,28 +942,3 @@ export class FogExp2 {
     return new FogExp2(this.color, this.density);
   }
 }
-class LoadingManager {
-  loaded = 0;
-  total = 0;
-  itemStart(url) {
-    if (this.total === this.loaded)
-      this.onStart?.(url, this.loaded, this.total + 1);
-    this.total++;
-  }
-  itemEnd(url) {
-    this.loaded++;
-    this.onProgress?.(url, this.loaded, this.total);
-    if (this.loaded === this.total) this.onLoad?.();
-  }
-  itemError(url) {
-    this.onError?.(url);
-  }
-  setURLModifier(fn) {
-    this.modifier = fn;
-    return this;
-  }
-  resolveURL(url) {
-    return this.modifier?.(url) ?? url;
-  }
-}
-export const DefaultLoadingManager = new LoadingManager();
