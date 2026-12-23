@@ -61,6 +61,43 @@
 # concatenate those two into one file first) to stage all six licence texts
 # beside the DLLs they cover, in dist-windows-<arch>/ itself.
 #
+# Usage: tools/windows.sh <x86_64|aarch64> [cmake args...]
+set -e
+ARCH="${1:-x86_64}"
+shift || true
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "$WINDOWS_TOOLCHAIN_BIN" ]; then
+  TCBIN="$WINDOWS_TOOLCHAIN_BIN"
+else
+  TCBIN="$(dirname "$(find "$ROOT/.local/win-toolchain" -maxdepth 2 -type d -name bin 2>/dev/null | head -1)")/bin" 2>/dev/null
+fi
+if [ -z "$TCBIN" ] || [ ! -x "$TCBIN/${ARCH}-w64-mingw32-clang" ]; then
+  echo "llvm-mingw not found for $ARCH; see the header of this script (or set WINDOWS_TOOLCHAIN_BIN)" >&2
+  exit 1
+fi
+export PATH="$TCBIN:$PATH"
+echo "compiler: $("${ARCH}-w64-mingw32-clang++" --version | head -1)"
+
+# Zero-warning probe build of the shared headers alone (-Wall -Wextra),
+# statically linked so it needs no libc++.dll/libunwind.dll from Wine. Run it
+# under Wine+box64 (see the report on engine/windows for how that was set up,
+# no root or system packages) against tools/windows-ci/outlines.txt: expect
+# "1 cases, hash 75d2128f968d93b4".
+"${ARCH}-w64-mingw32-clang++" -std=c++20 -Wall -Wextra -ffp-contract=off \
+  -I "$ROOT/cpp" -O2 -static -o /tmp/windows-ci-probe-"$ARCH".exe "$ROOT/tools/windows-ci/probe.cpp"
+echo "built /tmp/windows-ci-probe-$ARCH.exe"
+
+if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
+  BUILD="$ROOT/.local/build-windows-$ARCH"
+  cmake -S "$ROOT/cpp/desktop" -B "$BUILD" -G "Unix Makefiles" \
+    -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
+    -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
+    -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
+  cmake --build "$BUILD" --target 3cpp -j8
+  mkdir -p "$ROOT/dist-windows-$ARCH"
+  cp "$ROOT/dist/3cpp.exe" "$ROOT/dist-windows-$ARCH/3cpp.exe"
+  cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || true
+  [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$ROOT/dist-windows-$ARCH/"
   if [ "$ARCH" = "x86_64" ] && [ -n "$ANGLE_DIR" ]; then
     MISSING=0
     for dll in libEGL.dll libGLESv2.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll zlib1.dll; do
