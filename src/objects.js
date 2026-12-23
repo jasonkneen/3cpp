@@ -1,3 +1,9 @@
+// Side effect only: patches three's missing default property values onto
+// core.js's/resources.js's material/light/texture/scene classes (see
+// defaults.js). LineDashedMaterial/SpriteMaterial below inherit these
+// through their prototype chain (LineBasicMaterial/MeshBasicMaterial), so
+// defaults.js never needs to import from this file - no import cycle.
+import "./defaults.js";
 import {
   Object3D,
   Group,
