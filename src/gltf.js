@@ -5,11 +5,18 @@ import {
   BufferGeometry,
   Mesh,
   LineSegments,
+  LineLoop,
+  Line,
+  Points,
   LineBasicMaterial,
+  PointsMaterial,
   MeshStandardMaterial,
   MeshBasicMaterial,
   Group,
   Texture,
+  DirectionalLight,
+  PointLight,
+  SpotLight,
   DoubleSide,
   SRGBColorSpace,
   NoColorSpace,
@@ -512,8 +519,17 @@ export class GLTFLoader extends Loader {
         }
       const meshes = (json.meshes ?? []).map((m) =>
         m.primitives.map((p) => {
+          const mode = p.mode ?? 4;
+          // kind: this engine's own draw-mode selector (see node() below),
+          // not glTF's mode number. 5 (TRIANGLE_STRIP) and 6 (TRIANGLE_FAN)
+          // have no three-style class of their own - three converts both to
+          // a plain triangle list (toTrianglesDrawMode), which this engine's
+          // draw path already handles as any other indexed mesh.
+          const kind = { 0: "points", 1: "lines", 2: "lineloop", 3: "linestrip" }[
+            mode
+          ] ?? "triangles";
           if (
-            ![1, 4].includes(p.mode ?? 4) ||
+            ![0, 1, 2, 3, 4, 5, 6].includes(mode) ||
             p.targets ||
             p.attributes.POSITION == null
           )
@@ -527,23 +543,42 @@ export class GLTFLoader extends Loader {
               );
           if (compressed.has(p)) g.setIndex(compressed.get(p).index);
           else if (p.indices != null) g.setIndex(attribute(p.indices));
-          if (p.mode !== 1 && !g.attributes.normal) g.computeVertexNormals();
+          if (mode === 5 || mode === 6) {
+            const count = g.index ? g.index.count : g.attributes.position.count,
+              src = (i) => (g.index ? g.index.array[i] : i),
+              out = [];
+            for (let i = 0; i + 2 < count; i++)
+              if (mode === 5)
+                out.push(
+                  ...(i % 2 ? [src(i + 1), src(i), src(i + 2)] : [src(i), src(i + 1), src(i + 2)]),
+                );
+              else out.push(src(0), src(i + 1), src(i + 2));
+            g.setIndex(out);
+          }
+          if (kind === "triangles" && !g.attributes.normal)
+            g.computeVertexNormals();
           const mat = materials[p.material] ?? new MeshStandardMaterial();
-          if (p.mode === 1)
+          if (kind === "points")
+            return [
+              g,
+              new PointsMaterial({ ...mat, vertexColors: !!g.attributes.color }),
+              kind,
+            ];
+          if (kind !== "triangles")
             return [
               g,
               new LineBasicMaterial({
                 ...mat,
                 vertexColors: !!g.attributes.color,
               }),
-              1,
+              kind,
             ];
           if (g.attributes.color) {
             const copy = mat.clone();
             copy.vertexColors = true;
-            return [g, copy];
+            return [g, copy, kind];
           }
-          return [g, mat];
+          return [g, mat, kind];
         }),
       );
       const seen = new Set(),
@@ -555,20 +590,55 @@ export class GLTFLoader extends Loader {
       );
       const nodeName = (i) =>
         json.nodes[i].name || (targets.has(i) ? "node_" + i : "");
+      // KHR_lights_punctual: colour is linear (not sRGB, unlike every map
+      // above), and a light's own position/rotation come from its node, so
+      // the Light itself stays at the origin and is just added as a child.
+      const lightDefs = json.extensions?.KHR_lights_punctual?.lights ?? [];
+      function light(index) {
+        const def = lightDefs[index],
+          color = new Color(1, 1, 1);
+        if (def.color) color.setRGB(...def.color);
+        const intensity = def.intensity ?? 1,
+          distance = def.range ?? 0;
+        let l;
+        if (def.type === "directional") {
+          l = new DirectionalLight(color, intensity);
+          l.target.position.set(0, 0, -1);
+          l.add(l.target);
+        } else if (def.type === "point") {
+          l = new PointLight(color, intensity, distance);
+        } else if (def.type === "spot") {
+          const inner = def.spot?.innerConeAngle ?? 0,
+            outer = def.spot?.outerConeAngle ?? Math.PI / 4;
+          l = new SpotLight(color, intensity, distance, outer, 1 - inner / outer);
+          l.target.position.set(0, 0, -1);
+          l.add(l.target);
+        } else throw Error("Unknown KHR_lights_punctual type: " + def.type);
+        l.position.set(0, 0, 0);
+        l.name = def.name ?? "";
+        return l;
+      }
 
       function node(i) {
         if (seen.has(i)) throw Error("Repeated GLB child");
         seen.add(i);
         const n = json.nodes[i],
           parts =
-            meshes[n.mesh]?.map(([geometry, material, mode], j) => {
+            meshes[n.mesh]?.map(([geometry, material, kind], j) => {
               const part =
-                mode === 1
-                  ? new LineSegments(geometry, material)
-                  : n.skin == null
-                    ? new Mesh(geometry, material)
-                    : new SkinnedMesh(geometry, material);
-              if (n.skin != null) bindings.push([part, json.skins[n.skin]]);
+                kind === "points"
+                  ? new Points(geometry, material)
+                  : kind === "lines"
+                    ? new LineSegments(geometry, material)
+                    : kind === "lineloop"
+                      ? new LineLoop(geometry, material)
+                      : kind === "linestrip"
+                        ? new Line(geometry, material)
+                        : n.skin == null
+                          ? new Mesh(geometry, material)
+                          : new SkinnedMesh(geometry, material);
+              if (kind === "triangles" && n.skin != null)
+                bindings.push([part, json.skins[n.skin]]);
               associations.set(part, { meshes: n.mesh, primitives: j });
               return part;
             }) ?? [];
@@ -590,6 +660,8 @@ export class GLTFLoader extends Loader {
           if (n.scale) obj.scale.fromArray(n.scale);
         }
         for (const id of n.children ?? []) obj.add(node(id));
+        const lightIndex = n.extensions?.KHR_lights_punctual?.light;
+        if (lightIndex != null) obj.add(light(lightIndex));
         return obj;
       }
       const scenes = json.scenes.map((s) => {

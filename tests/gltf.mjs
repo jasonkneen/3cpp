@@ -650,6 +650,90 @@ const float = { componentType: 5126 };
   assert.ok(p > 0, "the allocator must still work after a rejected file");
   wasm._free(p);
 }
+// Primitive modes beyond plain triangles/lines: POINTS becomes a Points
+// object; TRIANGLE_FAN is converted to an ordinary triangle list, the way
+// three.js's own toTrianglesDrawMode does.
+{
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]);
+  const points = glb(
+    {
+      accessors: [{ bufferView: 0, type: "VEC3", count: 4, ...float }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 0 }] }],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    },
+    [{ data: pos }],
+  );
+  const { scene: a } = await loader.parseAsync(points);
+  assert.equal(a.children[0].isPoints, true);
+  near(a.children[0].geometry.attributes.position.array, pos, "points position");
+
+  const indices = new Uint16Array([0, 1, 2, 3]);
+  const fan = glb(
+    {
+      accessors: [
+        { bufferView: 0, type: "VEC3", count: 4, ...float },
+        { bufferView: 1, type: "SCALAR", count: 4, componentType: 5123 },
+      ],
+      meshes: [
+        {
+          primitives: [
+            { attributes: { POSITION: 0 }, indices: 1, mode: 6 },
+          ],
+        },
+      ],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    },
+    [{ data: pos }, { data: indices }],
+  );
+  const { scene: b } = await loader.parseAsync(fan);
+  assert.equal(b.children[0].isMesh, true);
+  assert.deepEqual(
+    Array.from(b.children[0].geometry.index.array),
+    [0, 1, 2, 0, 2, 3],
+    "TRIANGLE_FAN converted to a triangle list",
+  );
+}
+
+// KHR_lights_punctual: a directional and a spot light, each on its own node.
+{
+  const lit = glb(
+    {
+      extensions: {
+        KHR_lights_punctual: {
+          lights: [
+            { type: "directional", color: [1, 0, 0], intensity: 2 },
+            {
+              type: "spot",
+              intensity: 3,
+              range: 10,
+              spot: { innerConeAngle: 0.1, outerConeAngle: 0.4 },
+            },
+          ],
+        },
+      },
+      extensionsUsed: ["KHR_lights_punctual"],
+      nodes: [
+        { extensions: { KHR_lights_punctual: { light: 0 } } },
+        { extensions: { KHR_lights_punctual: { light: 1 } } },
+      ],
+      scenes: [{ nodes: [0, 1] }],
+    },
+    [{ data: new Float32Array([0]) }],
+  );
+  const { scene } = await loader.parseAsync(lit);
+  const sun = scene.children[0].children[0];
+  assert.equal(sun.isDirectionalLight, true);
+  assert.equal(sun.intensity, 2);
+  near(sun.color.toArray(), [1, 0, 0], "directional light colour");
+  const spot = scene.children[1].children[0];
+  assert.equal(spot.isSpotLight, true);
+  assert.equal(spot.intensity, 3);
+  assert.equal(spot.distance, 10);
+  near([spot.angle], [0.4], "spot outer cone angle");
+  near([spot.penumbra], [1 - 0.1 / 0.4], "spot penumbra");
+}
 console.log(
-  "Interleaved, skinned, animated, Draco and invalid GLB checks passed",
+  "Interleaved, skinned, animated, Draco, primitive-mode and light checks passed",
 );
