@@ -7,14 +7,337 @@ import {
   Matrix4,
   Matrix3,
   Quaternion,
+  MathUtils,
 } from "./math.js";
 import {
   BufferAttribute,
   InstancedBufferAttribute,
   Events,
 } from "./geometry.js";
+import { native } from "./native.js";
 export * from "./math.js";
 export * from "./geometry.js";
+
+// Object3D's own transform and placement live in a cpp3::Node record (see
+// cpp/nodes3d.hpp), not in plain fields: C++ walks parent/child links it
+// already has and writes every matrixWorld in one call, so no JavaScript
+// loop ever copies objects to the renderer. Standalone Vector3/Quaternion/
+// Matrix4 (temporaries used for maths, "new Vector3()" and the like) are
+// untouched -- only the ones an Object3D owns are backed.
+const heap = native.heap;
+const NodeFlag = {
+  Shown: 1,
+  Culled: 2,
+  CastsShadow: 4,
+  TakesShadow: 8,
+  OwnMatrix: 16,
+  WorldUpdates: 32,
+  HookMatrix: 256,
+  HookCompose: 1024,
+  QuatStale: 2048,
+};
+// world.hpp's field order, read once so this file never hardcodes it.
+const NODE = (() => {
+  const words = 18,
+    p = native.wasm._malloc(words * 4);
+  native.wasm._nodeLayout(p);
+  const raw = Array.from(heap().u32.subarray(p / 4, p / 4 + words));
+  native.wasm._free(p);
+  return {
+    position: raw[1] / 8,
+    quaternion: raw[2] / 8,
+    scale: raw[3] / 8,
+    matrix: raw[4] / 8,
+    world: raw[5] / 8,
+    renderOrder: raw[6] / 8,
+    flags: raw[8] / 4,
+    parent: raw[10] / 4,
+    first: raw[14] / 4,
+    after: raw[15] / 4,
+    euler: raw[16] / 8,
+    order: raw[17] / 4,
+  };
+})();
+// Euler.set's six accepted orders, matching cpp/world.hpp's EulerOrder.
+const EULER_ORDERS = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"];
+// x/y/z(/w) over three or four doubles, in place of a Vector3/Quaternion's
+// own plain fields: assigning x/y/z still goes through set(), since neither
+// class declares them as its own fields. These live on the PROTOTYPE of a
+// small subclass, not installed per instance with Object.defineProperties:
+// an accessor added to one instance at a time gives every instance its own
+// hidden class (confirmed slower by measurement, see bench5-compare.mjs in
+// scratch) -- a shared prototype accessor over a per-instance `_p3` index
+// keeps every backed vector on the same shape, the way a plain field would.
+// `_p3` isn't set until after the base constructor's default `set(0,0,0)`
+// runs, so these have to tolerate reading/writing before it exists.
+function vecGetX() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3];
+}
+function vecSetX(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3] = v;
+}
+function vecGetY() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3 + 1];
+}
+function vecSetY(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3 + 1] = v;
+}
+function vecGetZ() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3 + 2];
+}
+function vecSetZ(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3 + 2] = v;
+}
+function vecGetW() {
+  return this._p3 === undefined ? 0 : heap().f64[this._p3 + 3];
+}
+function vecSetW(v) {
+  if (this._p3 !== undefined) heap().f64[this._p3 + 3] = v;
+}
+class NodeVector3 extends Vector3 {}
+Object.defineProperties(NodeVector3.prototype, {
+  x: { configurable: true, get: vecGetX, set: vecSetX },
+  y: { configurable: true, get: vecGetY, set: vecSetY },
+  z: { configurable: true, get: vecGetZ, set: vecSetZ },
+});
+// JSON.stringify() only sees OWN properties, and x/y/z live on the
+// prototype now (see above) -- toJSON() is the one hook JSON.stringify
+// respects for exactly this case, so a plain Vector3's output shape is
+// restored there. Plain object spread ({...v}) has no such hook and still
+// won't see x/y/z; nothing outside this file spreads a position/scale/
+// quaternion directly today, and reintroducing per-instance accessors to
+// cover that would undo the whole speed fix above for a case that isn't
+// actually used.
+NodeVector3.prototype.toJSON = function () {
+  return { isVector3: true, x: this.x, y: this.y, z: this.z };
+};
+class NodeQuaternion extends Quaternion {}
+Object.defineProperties(NodeQuaternion.prototype, {
+  x: { configurable: true, get: vecGetX, set: vecSetX },
+  y: { configurable: true, get: vecGetY, set: vecSetY },
+  z: { configurable: true, get: vecGetZ, set: vecSetZ },
+  w: { configurable: true, get: vecGetW, set: vecSetW },
+});
+// Quaternion's own set()/toArray()/identity() touch x/y/z/w one at a time
+// (Object.assign, an array literal...), which setFromEuler alone calls
+// around two dozen times for one rotation.y write -- fine at native field
+// speed, not fine at one heap() round trip per field. These collapse each
+// call back down to a single heap() touch, matching how they're used.
+function quatSet(x, y, z, w) {
+  if (this._p3 === undefined)
+    return Quaternion.prototype.set.call(this, x, y, z, w);
+  const f = heap().f64,
+    p = this._p3;
+  f[p] = x;
+  f[p + 1] = y;
+  f[p + 2] = z;
+  f[p + 3] = w;
+  // Written directly (not through rotation.x/y/z, which never reaches
+  // here): this quaternion is now the fresh one, so the record no longer
+  // needs place() to derive it from euler, and the euler side -- if
+  // anyone set up the cross-link below -- is the one left stale now,
+  // resolved lazily the next time rotation is actually read.
+  if (this._flagsIdx !== undefined) {
+    heap().u32[this._flagsIdx] &= ~NodeFlag.QuatStale;
+    if (this._ownerEuler) this._ownerEuler._stale = true;
+  }
+  return this;
+}
+function quatToArray() {
+  if (this._p3 === undefined) return [this.x, this.y, this.z, this.w];
+  const f = heap().f64,
+    p = this._p3;
+  return [f[p], f[p + 1], f[p + 2], f[p + 3]];
+}
+function quatIdentity() {
+  return quatSet.call(this, 0, 0, 0, 1);
+}
+NodeQuaternion.prototype.set = quatSet;
+NodeQuaternion.prototype.toArray = quatToArray;
+NodeQuaternion.prototype.identity = quatIdentity;
+// Same reasoning as NodeVector3.prototype.toJSON above.
+NodeQuaternion.prototype.toJSON = function () {
+  return { isQuaternion: true, x: this.x, y: this.y, z: this.z, w: this.w };
+};
+function backVector(isQuat, p3) {
+  const v = isQuat ? new NodeQuaternion() : new NodeVector3();
+  v._p3 = p3;
+  return v;
+}
+// `elements`, cached until the heap grows out from under it: callers that
+// write it index by index (compose, copy, fromArray...) then see the same
+// live array every time instead of a fresh subarray per write. Same reasons
+// as above for keeping the accessor functions shared, not per-instance.
+function matGetElements() {
+  const h = heap();
+  if (this._matBuf !== h.buffer) {
+    this._matCache = h.f64.subarray(this._matP3, this._matP3 + 16);
+    this._matBuf = h.buffer;
+  }
+  return this._matCache;
+}
+function matSetElements(a) {
+  heap().f64.set(a, this._matP3);
+  this._matBuf = undefined;
+}
+function backMatrix(p3) {
+  const m = new Matrix4();
+  m._matP3 = p3;
+  return Object.defineProperty(m, "elements", {
+    configurable: true,
+    get: matGetElements,
+    set: matSetElements,
+  });
+}
+function backFlag(bit) {
+  return {
+    get() {
+      return !!(heap().u32[this._pu32 + NODE.flags] & bit);
+    },
+    set(v) {
+      const u = heap().u32,
+        i = this._pu32 + NODE.flags;
+      u[i] = v ? u[i] | bit : u[i] & ~bit;
+    },
+  };
+}
+// Freed when the handle is collected: scenes drop objects without disposing
+// them, and C++ would otherwise leak the record forever.
+const nodes = new FinalizationRegistry((id) => native.wasm._nodeFree(id));
+// A simple counter, unique for the life of the process, unlike a freed and
+// reused node id. A uuid is made only when first read -- building thousands
+// of objects a frame shouldn't pay for a string nobody asked for.
+let nextObjectId = 0;
+// Objects with their own updateWorldMatrix (a subclass method, or one
+// assigned on the instance, as src/transform.js does): C++ stops its native
+// walk at one of these and leaves its subtree for JavaScript to drive, the
+// way an override already works today. Kept by WeakRef so marking one hooked
+// never keeps it alive.
+const hookedObjects = new Set();
+function markHooked(obj) {
+  const u = heap().u32,
+    i = obj._pu32 + NODE.flags;
+  u[i] |= NodeFlag.HookMatrix;
+  hookedObjects.add(new WeakRef(obj));
+}
+function hooksUnder(root) {
+  const found = [];
+  for (const ref of hookedObjects) {
+    const obj = ref.deref();
+    if (!obj) {
+      hookedObjects.delete(ref);
+      continue;
+    }
+    if (obj === root) continue;
+    for (let p = obj.parent; p; p = p.parent)
+      if (p === root) {
+        found.push(obj);
+        break;
+      }
+  }
+  return found;
+}
+// Overridable the same way updateWorldMatrix is (see below): a node with its
+// own updateMatrix must run that instead of C++'s compose(), while still
+// reporting matrixAutoUpdate as whatever the user actually set it to.
+function baseUpdateMatrix() {
+  native.wasm._nodeCompose(this._id);
+}
+const matrixHookedObjects = new Set();
+function markMatrixHooked(obj) {
+  const u = heap().u32,
+    i = obj._pu32 + NODE.flags;
+  u[i] |= NodeFlag.HookCompose;
+  matrixHookedObjects.add(new WeakRef(obj));
+}
+// Includes root itself, unlike hooksUnder: there's no separate dispatch
+// point that already reaches a hooked root's own updateMatrix.
+function hooksMatrixUnder(root) {
+  const found = [];
+  for (const ref of matrixHookedObjects) {
+    const obj = ref.deref();
+    if (!obj) {
+      matrixHookedObjects.delete(ref);
+      continue;
+    }
+    if (obj === root) {
+      found.push(obj);
+      continue;
+    }
+    for (let p = obj.parent; p; p = p.parent)
+      if (p === root) {
+        found.push(obj);
+        break;
+      }
+  }
+  return found;
+}
+// Every live camera, so matrixWorldInverse can be refreshed after a walk
+// composes matrixWorld for the whole tree in C++: Node has no camera-aware
+// inverse of its own yet (Camera isn't backed onto world.hpp's Camera
+// record), so this is done here, once per walk, not once per camera found.
+const cameraObjects = new Set();
+function markCamera(obj) {
+  cameraObjects.add(new WeakRef(obj));
+}
+function refreshCameraInverses(root) {
+  for (const ref of cameraObjects) {
+    const obj = ref.deref();
+    if (!obj) {
+      cameraObjects.delete(ref);
+      continue;
+    }
+    for (let p = obj; p; p = p.parent)
+      if (p === root) {
+        obj.matrixWorldInverse.copy(obj.matrixWorld).invert();
+        break;
+      }
+  }
+}
+// The default placement step, reachable through the accessor below so a
+// hook can still call its original behaviour after overriding it.
+// Direct children mutation (push, splice, sort, a swap by index...) bypasses
+// add()/remove(), so C++'s own sibling list can drift from this array; three
+// honours it anyway, so it's reconciled here, right before a walk needs the
+// native order, rather than on every mutation -- most scenes never bypass
+// add()/remove(), so that path has to stay the cheap one.
+function reconcileChildren(obj) {
+  const u = heap().u32,
+    kids = obj.children;
+  let nativeId = u[obj._pu32 + NODE.first],
+    i = 0;
+  for (; i < kids.length; i++) {
+    if (kids[i]._id !== nativeId) break;
+    nativeId = u[kids[i]._pu32 + NODE.after];
+  }
+  if (i === kids.length && nativeId === 0) return; // already matches in order
+  let c = u[obj._pu32 + NODE.first];
+  while (c) {
+    const next = u[native.wasm._nodeAddress(c) / 4 + NODE.after];
+    native.wasm._nodeDetach(c);
+    c = next;
+  }
+  for (const child of kids) native.wasm._nodeAttach(obj._id, child._id);
+}
+function reconcileSubtree(obj) {
+  reconcileChildren(obj);
+  for (const child of obj.children) reconcileSubtree(child);
+}
+function baseUpdateWorldMatrix(up, down) {
+  if (up) this.parent?.updateWorldMatrix(true, false);
+  if (down) {
+    reconcileSubtree(this);
+    for (const hook of hooksMatrixUnder(this)) hook.updateMatrix();
+    native.wasm._worldUpdate(this._id);
+    for (const hook of hooksUnder(this)) hook.updateWorldMatrix(false, true);
+    refreshCameraInverses(this);
+  } else {
+    if (heap().u32[this._pu32 + NODE.flags] & NodeFlag.HookCompose)
+      this.updateMatrix();
+    native.wasm._nodePlace(this._id);
+  }
+  if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
+}
 export const DoubleSide = 2,
   BackSide = 1,
   FrontSide = 0,
@@ -42,13 +365,14 @@ reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapInt
 `,
 };
 export class Euler {
-  setFromQuaternion(q, order = this.order) {
+  setFromQuaternion(q, order = this.order, update = true) {
     return this.setFromRotationMatrix(
       new Matrix4().makeRotationFromQuaternion(q),
       order,
+      update,
     );
   }
-  setFromRotationMatrix(m, order = this.order) {
+  setFromRotationMatrix(m, order = this.order, update = true) {
     const [i, j, k] = [...order].map((axis) => "XYZ".indexOf(axis));
     if (new Set([i, j, k]).size !== 3 || ![i, j, k].every((v) => v >= 0))
       throw RangeError("Invalid Euler order");
@@ -60,7 +384,7 @@ export class Euler {
       angles[i] = Math.atan2(-sign * at(j, k), at(k, k));
       angles[k] = Math.atan2(-sign * at(i, j), at(i, i));
     } else angles[i] = Math.atan2(sign * at(k, j), at(j, j));
-    return this.set(...angles, order);
+    return this.set(...angles, order, update);
   }
   constructor(x = 0, y = 0, z = 0, order = "XYZ", q = new Quaternion()) {
     this.q = q;
@@ -90,12 +414,17 @@ export class Euler {
       e.order === this.order
     );
   }
-  set(x, y, z, order = this.order ?? "XYZ") {
+  set(x, y, z, order = this.order ?? "XYZ", update = true) {
     this._x = x;
     this._y = y;
     this._z = z;
     this._order = order;
-    this.q.setFromEuler(this);
+    if (update) this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return this;
+  }
+  onChange(fn) {
+    this._onChangeCallback = fn;
     return this;
   }
 }
@@ -107,8 +436,134 @@ for (const k of ["x", "y", "z", "order"])
     set(v) {
       this["_" + k] = v;
       this.q.setFromEuler(this);
+      this._onChangeCallback?.();
     },
   });
+// Object3D's own rotation: x/y/z/order write straight into euler/order in
+// the native record and flag the quaternion stale, with no trigonometry
+// and no call across to C++ at all -- place() (nodes3d.hpp) is the only
+// thing that ever turns that into a quaternion, and only once, the next
+// time something actually reads or writes quaternion. The other
+// direction (quaternion written directly) leaves this._stale for the
+// getters below to catch and resolve through the existing, unhurried
+// setFromQuaternion path -- rotation is read far less often than it's
+// written in a moving scene, so it can afford to be the slow side.
+class NodeEuler extends Euler {}
+function eulerStale(euler) {
+  if (!euler._stale) return;
+  euler._stale = false;
+  euler.setFromQuaternion(euler.q, eulerGetOrder.call(euler), false);
+}
+function eulerMarkFresh(euler) {
+  euler._stale = false;
+  heap().u32[euler._flagsIdx] |= NodeFlag.QuatStale;
+}
+function eulerGetX() {
+  if (this._p3 === undefined) return this._x ?? 0;
+  eulerStale(this);
+  return heap().f64[this._p3];
+}
+function eulerSetX(v) {
+  if (this._p3 === undefined) {
+    this._x = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().f64[this._p3] = v;
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+function eulerGetY() {
+  if (this._p3 === undefined) return this._y ?? 0;
+  eulerStale(this);
+  return heap().f64[this._p3 + 1];
+}
+function eulerSetY(v) {
+  if (this._p3 === undefined) {
+    this._y = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().f64[this._p3 + 1] = v;
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+function eulerGetZ() {
+  if (this._p3 === undefined) return this._z ?? 0;
+  eulerStale(this);
+  return heap().f64[this._p3 + 2];
+}
+function eulerSetZ(v) {
+  if (this._p3 === undefined) {
+    this._z = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().f64[this._p3 + 2] = v;
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+function eulerGetOrder() {
+  if (this._pu32order === undefined) return this._order ?? "XYZ";
+  return EULER_ORDERS[heap().u32[this._pu32order]];
+}
+function eulerSetOrder(v) {
+  if (this._pu32order === undefined) {
+    this._order = v;
+    this.q.setFromEuler(this);
+    this._onChangeCallback?.();
+    return;
+  }
+  heap().u32[this._pu32order] = EULER_ORDERS.indexOf(v);
+  eulerMarkFresh(this);
+  this._onChangeCallback?.();
+}
+Object.defineProperties(NodeEuler.prototype, {
+  x: { configurable: true, get: eulerGetX, set: eulerSetX },
+  y: { configurable: true, get: eulerGetY, set: eulerSetY },
+  z: { configurable: true, get: eulerGetZ, set: eulerSetZ },
+  order: { configurable: true, get: eulerGetOrder, set: eulerSetOrder },
+});
+NodeEuler.prototype.set = function (
+  x,
+  y,
+  z,
+  order = this.order ?? "XYZ",
+  update = true,
+) {
+  if (this._p3 === undefined)
+    return Euler.prototype.set.call(this, x, y, z, order, update);
+  const f = heap().f64,
+    p = this._p3;
+  f[p] = x;
+  f[p + 1] = y;
+  f[p + 2] = z;
+  heap().u32[this._pu32order] = EULER_ORDERS.indexOf(order);
+  eulerMarkFresh(this);
+  if (update) this._onChangeCallback?.();
+  return this;
+};
+// position.euler/order plus quaternion's reverse link, both addressed off
+// the owning Object3D's own node base (baseP3/basePu32) so writing either
+// side can reach the other's staleness flag without walking back through
+// the object.
+function backEuler(baseP3, basePu32, q) {
+  const e = new NodeEuler(0, 0, 0, "XYZ", q);
+  e._p3 = baseP3 + NODE.euler;
+  e._pu32order = basePu32 + NODE.order;
+  e._flagsIdx = basePu32 + NODE.flags;
+  q._flagsIdx = basePu32 + NODE.flags;
+  q._ownerEuler = e;
+  // Whatever quaternion already holds (identity on a fresh node, or
+  // something written directly before rotation was ever touched) is the
+  // truth until the first real read, which resolves it the normal way
+  // instead of assuming a brand new record always starts at (0,0,0).
+  e._stale = true;
+  return e;
+}
 export class Object3D extends Events {
   localToWorld(v) {
     this.updateWorldMatrix(true, false);
@@ -164,6 +619,18 @@ export class Object3D extends Events {
   rotateZ(angle) {
     return this.rotateOnAxis(new Vector3(0, 0, 1), angle);
   }
+  // Allocated first: everything below addresses into this record.
+  _id = native.wasm._nodeAlloc();
+  _addr = native.wasm._nodeAddress(this._id);
+  _p3 = this._addr / 8;
+  _pu32 = this._addr / 4;
+  id = nextObjectId++;
+  get uuid() {
+    return (this._uuid ??= MathUtils.generateUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
+  }
   isObject3D = true;
   type = this.constructor.name;
   name = "";
@@ -171,22 +638,21 @@ export class Object3D extends Events {
   parent = null;
   userData = {};
   layers = new Layers();
-  visible = true;
-  renderOrder = 0;
-  frustumCulled = true;
-  castShadow = false;
-  receiveShadow = false;
   up = new Vector3(0, 1, 0);
-  position = new Vector3();
-  scale = new Vector3(1, 1, 1);
-  quaternion = new Quaternion();
-  rotation = new Euler(0, 0, 0, "XYZ", this.quaternion);
-  matrix = new Matrix4();
-  matrixWorld = new Matrix4();
-  normalMatrix = new Matrix3();
-  modelViewMatrix = new Matrix4();
-  matrixAutoUpdate = true;
-  matrixWorldAutoUpdate = true;
+  // position/scale/quaternion/rotation, like matrix/matrixWorld below, are
+  // built only the first time something actually reads them: creating
+  // thousands of objects a frame (the _create benchmark never touches any
+  // of these) shouldn't pay for four sub-objects nobody asked for, and
+  // nothing here needs them constructed any earlier -- the native record
+  // backing them already exists the moment _addr does.
+  // Freed when this handle is collected, however the scene dropped it.
+  _registered = nodes.register(this, this._id, this);
+  // Marks this one hooked (see hookedObjects above) if its own prototype, or
+  // an instance assignment below, already gave it an updateWorldMatrix.
+  _hooked =
+    this.updateWorldMatrix !== baseUpdateWorldMatrix && markHooked(this);
+  _matrixHooked =
+    this.updateMatrix !== baseUpdateMatrix && markMatrixHooked(this);
   clone(recursive = true) {
     const copy = this.isInstancedMesh
       ? new this.constructor(this.geometry, this.material, this.count)
@@ -219,6 +685,9 @@ export class Object3D extends Events {
       node.removeFromParent();
       node.parent = this;
       this.children.push(node);
+      native.wasm._nodeAttach(this._id, node._id);
+      node.dispatchEvent({ type: "added" });
+      this.dispatchEvent({ type: "childadded", child: node });
     }
     return this;
   }
@@ -227,6 +696,9 @@ export class Object3D extends Events {
     if (i >= 0) {
       this.children.splice(i, 1);
       node.parent = null;
+      native.wasm._nodeDetach(node._id);
+      node.dispatchEvent({ type: "removed" });
+      this.dispatchEvent({ type: "childremoved", child: node });
     }
     return this;
   }
@@ -249,11 +721,23 @@ export class Object3D extends Events {
     }
   }
   getObjectByName(name) {
-    if (name === this.name) return this;
+    return this.getObjectByProperty("name", name);
+  }
+  getObjectById(id) {
+    return this.getObjectByProperty("id", id);
+  }
+  getObjectByProperty(name, value) {
+    if (this[name] === value) return this;
     for (const c of this.children) {
-      const n = c.getObjectByName(name);
-      if (n) return n;
+      const found = c.getObjectByProperty(name, value);
+      if (found !== undefined) return found;
     }
+    return undefined;
+  }
+  getObjectsByProperty(name, value, result = []) {
+    if (this[name] === value) result.push(this);
+    for (const c of this.children) c.getObjectsByProperty(name, value, result);
+    return result;
   }
   applyMatrix4(m) {
     if (this.matrixAutoUpdate) this.updateMatrix();
@@ -267,34 +751,228 @@ export class Object3D extends Events {
   updateMatrixWorld() {
     this.updateWorldMatrix(false, true);
   }
-  updateWorldMatrix(up, down) {
-    if (up) this.parent?.updateWorldMatrix(true, false);
-    if (this.matrixAutoUpdate) this.updateMatrix();
-    if (this.parent)
-      this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
-    else this.matrixWorld.copy(this.matrix);
-    if (this.isCamera) this.matrixWorldInverse.copy(this.matrixWorld).invert();
-    if (down) for (const c of this.children) c.updateWorldMatrix(false, true);
-  }
   getWorldPosition(out) {
     this.updateWorldMatrix(true, false);
     return out.setFromMatrixPosition(this.matrixWorld);
   }
+  // Matches three.js exactly: world-space eye/target (not local position,
+  // so a parented object still looks the right way), cameras and lights
+  // facing -Z at the target the way their view/shadow matrices need, every
+  // other kind of object facing +Z at it instead, and -- since the result
+  // above is a world-space orientation but quaternion is local -- the
+  // parent's own world rotation divided back out before it's stored.
   lookAt(...args) {
     const target = args[0]?.isVector3 ? args[0] : new Vector3(...args);
+    const parent = this.parent;
+    this.updateWorldMatrix(true, false);
+    const position = new Vector3().setFromMatrixPosition(this.matrixWorld);
     const m = new Matrix4();
-    mat4.targetTo(
-      m.elements,
-      this.position.toArray(),
-      target.toArray(),
-      this.up.toArray(),
-    );
-    m.decompose(new Vector3(), this.quaternion, new Vector3());
+    if (this.isCamera || this.isLight) m.lookAt(position, target, this.up);
+    else m.lookAt(target, position, this.up);
+    this.quaternion.setFromRotationMatrix(m);
+    if (parent) {
+      const parentQuat = new Quaternion();
+      parent.matrixWorld.decompose(new Vector3(), parentQuat, new Vector3());
+      this.quaternion.premultiply(parentQuat.invert());
+    }
     return this;
+  }
+  applyQuaternion(q) {
+    this.quaternion.premultiply(q);
+    return this;
+  }
+  rotateOnWorldAxis(axis, angle) {
+    this.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis, angle));
+    return this;
+  }
+  // Reparents object while preserving its world transform, exactly as
+  // three.js's own attach does: undo this object's world matrix, redo the
+  // child's old parent's, so the net transform the child ends up with
+  // (relative to its new parent, me) looks the same from outside as before.
+  attach(object) {
+    this.updateWorldMatrix(true, false);
+    const m = this.matrixWorld.clone().invert();
+    if (object.parent !== null) {
+      object.parent.updateWorldMatrix(true, false);
+      m.multiply(object.parent.matrixWorld);
+    }
+    object.applyMatrix4(m);
+    object.removeFromParent();
+    this.add(object);
+    object.updateWorldMatrix(false, true);
+    return this;
+  }
+  traverseAncestors(f) {
+    const parent = this.parent;
+    if (parent !== null) {
+      f(parent);
+      parent.traverseAncestors(f);
+    }
   }
   onBeforeRender() {}
   onAfterRender() {}
+  // frustumCulled, up and the two derived matrices above stay plain: nothing
+  // in world.hpp's Node backs them yet.
+  frustumCulled = true;
+  // Geometries and materials are left to their own toJSON (if they have
+  // one) and referenced by uuid, the way ObjectLoader expects; this file
+  // doesn't own those classes, so it doesn't assume more than that.
+  toJSON(meta = { geometries: {}, materials: {} }) {
+    const isRoot = !meta.root;
+    meta.root = true;
+    const object = { uuid: this.uuid, type: this.type };
+    if (this.name) object.name = this.name;
+    if (Object.keys(this.userData).length) object.userData = this.userData;
+    object.layers = this.layers.mask;
+    object.matrix = Array.from(this.matrix.elements);
+    if (!this.visible) object.visible = false;
+    if (!this.frustumCulled) object.frustumCulled = false;
+    if (!this.matrixAutoUpdate) object.matrixAutoUpdate = false;
+    if (this.renderOrder) object.renderOrder = this.renderOrder;
+    if (this.castShadow) object.castShadow = true;
+    if (this.receiveShadow) object.receiveShadow = true;
+    if (this.geometry) {
+      const g = this.geometry;
+      meta.geometries[g.uuid] ??= g.toJSON?.(meta) ?? { uuid: g.uuid };
+      object.geometry = g.uuid;
+    }
+    if (this.material) {
+      for (const m of [].concat(this.material))
+        meta.materials[m.uuid] ??= m.toJSON(meta);
+      object.material = Array.isArray(this.material)
+        ? this.material.map((m) => m.uuid)
+        : this.material.uuid;
+    }
+    if (this.children.length)
+      object.children = this.children.map((c) => c.toJSON(meta).object);
+    return isRoot
+      ? {
+          metadata: { version: 4.6, type: "Object", generator: "3cpp" },
+          geometries: Object.values(meta.geometries),
+          materials: Object.values(meta.materials),
+          object,
+        }
+      : { object };
+  }
 }
+Object.defineProperties(Object3D.prototype, {
+  visible: backFlag(NodeFlag.Shown),
+  castShadow: backFlag(NodeFlag.CastsShadow),
+  receiveShadow: backFlag(NodeFlag.TakesShadow),
+  matrixAutoUpdate: backFlag(NodeFlag.OwnMatrix),
+  matrixWorldAutoUpdate: backFlag(NodeFlag.WorldUpdates),
+  renderOrder: {
+    configurable: true,
+    get() {
+      return heap().f64[this._p3 + NODE.renderOrder];
+    },
+    set(v) {
+      heap().f64[this._p3 + NODE.renderOrder] = v;
+    },
+  },
+  position: {
+    configurable: true,
+    get() {
+      return (this._position ??= backVector(false, this._p3 + NODE.position));
+    },
+  },
+  scale: {
+    configurable: true,
+    get() {
+      return (this._scale ??= backVector(false, this._p3 + NODE.scale));
+    },
+  },
+  // Resolved first every time, in the one call nodeResolveQuaternion makes
+  // cheap once rotation.x/y/z hasn't touched euler since: a no-op read of
+  // the flag in C++ when nothing is stale, and the trig conversion
+  // (nodes3d.hpp's resolveQuaternion, the same one place() already uses)
+  // only when it is.
+  quaternion: {
+    configurable: true,
+    get() {
+      native.wasm._nodeResolveQuaternion(this._id);
+      if (this._quaternion === undefined) {
+        this._quaternion = backVector(true, this._p3 + NODE.quaternion);
+        this._quaternion._flagsIdx = this._pu32 + NODE.flags;
+      }
+      return this._quaternion;
+    },
+  },
+  // Built from (and cross-linked to) whichever quaternion already exists,
+  // lazily getting one if this is the first of the pair anyone's touched.
+  rotation: {
+    configurable: true,
+    get() {
+      return (this._rotation ??= backEuler(
+        this._p3,
+        this._pu32,
+        this.quaternion,
+      ));
+    },
+  },
+  normalMatrix: {
+    configurable: true,
+    get() {
+      return (this._normalMatrix ??= new Matrix3());
+    },
+  },
+  modelViewMatrix: {
+    configurable: true,
+    get() {
+      return (this._modelViewMatrix ??= new Matrix4());
+    },
+  },
+  // Some helpers (CameraHelper, the *LightHelpers) deliberately alias this
+  // to another object's matrixWorld, with matrixAutoUpdate turned off, so
+  // their own world transform tracks that object's live current value.
+  // Reads give back the exact object assigned, same as a plain field would;
+  // keeping the native record in step with it reuses the updateMatrix hook
+  // below, since the same "run instead of compose()" need is just a copy
+  // this time, not a C++ callback -- recognisable here because it's set
+  // through this setter, not landed yet because something else wrote it.
+  matrix: {
+    configurable: true,
+    get() {
+      return "_matrixAlias" in this
+        ? this._matrixAlias
+        : (this._matrix ??= backMatrix(this._p3 + NODE.matrix));
+    },
+    set(m) {
+      this._matrixAlias = m;
+      this.updateMatrix = function () {
+        heap().f64.set(m.elements, this._p3 + NODE.matrix);
+      };
+    },
+  },
+  matrixWorld: {
+    configurable: true,
+    get() {
+      return (this._matrixWorld ??= backMatrix(this._p3 + NODE.world));
+    },
+  },
+  // Reachable through the getter so an instance override (as
+  // src/transform.js assigns on a helper) can still call the original.
+  updateWorldMatrix: {
+    configurable: true,
+    get() {
+      return this._uwm ?? baseUpdateWorldMatrix;
+    },
+    set(fn) {
+      this._uwm = fn;
+      markHooked(this);
+    },
+  },
+  updateMatrix: {
+    configurable: true,
+    get() {
+      return this._um ?? baseUpdateMatrix;
+    },
+    set(fn) {
+      this._um = fn;
+      markMatrixHooked(this);
+    },
+  },
+});
 export class Scene extends Object3D {
   isScene = true;
   backgroundRotation = new Euler();
@@ -333,6 +1011,7 @@ export class Camera extends Object3D {
   projectionMatrix = new Matrix4();
   projectionMatrixInverse = new Matrix4();
   matrixWorldInverse = new Matrix4();
+  _camera = markCamera(this);
 }
 export class PerspectiveCamera extends Camera {
   zoom = 1;
@@ -514,6 +1193,13 @@ export class DirectionalLight extends Light {
   }
 }
 export class Material extends Events {
+  id = nextObjectId++;
+  get uuid() {
+    return (this._uuid ??= MathUtils.generateUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
+  }
   isMaterial = true;
   visible = true;
   version = 0;
@@ -546,6 +1232,28 @@ export class Material extends Events {
   }
   set needsUpdate(v) {
     if (v) this.version++;
+  }
+  // Common fields every material carries; a subclass's own (roughness,
+  // clearcoat, node slots...) ride along as own enumerable properties, since
+  // ObjectLoader only needs enough to round-trip what a scene actually set.
+  toJSON() {
+    const data = { uuid: this.uuid, type: this.type };
+    if (this.name) data.name = this.name;
+    for (const [key, value] of Object.entries(this))
+      if (
+        !(key in data) &&
+        key !== "userData" &&
+        typeof value !== "function" &&
+        !key.startsWith("_") &&
+        !key.startsWith("is")
+      )
+        data[key] = value?.isColor
+          ? value.getHex()
+          : value?.isTexture
+            ? value.uuid
+            : value;
+    if (Object.keys(this.userData).length) data.userData = this.userData;
+    return data;
   }
 }
 export class MeshBasicMaterial extends Material {
@@ -764,6 +1472,13 @@ export class InstancedMesh extends Mesh {
   }
 }
 export class Texture extends Events {
+  id = nextObjectId++;
+  get uuid() {
+    return (this._uuid ??= MathUtils.generateUUID());
+  }
+  set uuid(v) {
+    this._uuid = v;
+  }
   source = { data: null, version: 0 };
   get image() {
     return this.source.data;
