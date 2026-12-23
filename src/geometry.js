@@ -1521,6 +1521,108 @@ export class EdgesGeometry extends BufferGeometry {
   }
 }
 
+// Takes an arbitrary vertex/index table (unlike Octahedron/Icosahedron/
+// Dodecahedron/Tetrahedron below, which pass a known table name into the
+// engine's own matching tables), so it's built in JS from three's own
+// subdivide/applyRadius/generateUVs algorithm instead: a one-time geometry
+// build, not a per-frame cost, so there is nothing for a wasm round trip
+// to make faster.
+export class PolyhedronGeometry extends BufferGeometry {
+  type = "PolyhedronGeometry";
+  constructor(vertices = [], indices = [], radius = 1, detail = 0) {
+    super();
+    this.parameters = { vertices, indices, radius, detail };
+    const vertexBuffer = [], uvBuffer = [];
+    const getVertexByIndex = (index, v) => {
+      const stride = index * 3;
+      v.set(vertices[stride], vertices[stride + 1], vertices[stride + 2]);
+    };
+    const pushVertex = (v) => vertexBuffer.push(v.x, v.y, v.z);
+    const subdivideFace = (a, b, c, detail) => {
+      const cols = detail + 1, v = [];
+      for (let i = 0; i <= cols; i++) {
+        v[i] = [];
+        const aj = a.clone().lerp(c, i / cols), bj = b.clone().lerp(c, i / cols);
+        const rows = cols - i;
+        for (let j = 0; j <= rows; j++)
+          v[i][j] = j === 0 && i === cols ? aj : aj.clone().lerp(bj, j / rows);
+      }
+      for (let i = 0; i < cols; i++)
+        for (let j = 0; j < 2 * (cols - i) - 1; j++) {
+          const k = Math.floor(j / 2);
+          if (j % 2 === 0) {
+            pushVertex(v[i][k + 1]); pushVertex(v[i + 1][k]); pushVertex(v[i][k]);
+          } else {
+            pushVertex(v[i][k + 1]); pushVertex(v[i + 1][k + 1]); pushVertex(v[i + 1][k]);
+          }
+        }
+    };
+    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    for (let i = 0; i < indices.length; i += 3) {
+      getVertexByIndex(indices[i], a);
+      getVertexByIndex(indices[i + 1], b);
+      getVertexByIndex(indices[i + 2], c);
+      subdivideFace(a, b, c, detail);
+    }
+    const vertex = new Vector3();
+    for (let i = 0; i < vertexBuffer.length; i += 3) {
+      vertex.set(vertexBuffer[i], vertexBuffer[i + 1], vertexBuffer[i + 2])
+        .normalize().multiplyScalar(radius);
+      vertexBuffer[i] = vertex.x; vertexBuffer[i + 1] = vertex.y; vertexBuffer[i + 2] = vertex.z;
+    }
+    // Angle around the Y axis, counter-clockwise when looking from above.
+    const azimuth = (v) => Math.atan2(v.z, -v.x);
+    // Angle above the XZ plane.
+    const inclination = (v) => Math.atan2(-v.y, Math.sqrt(v.x * v.x + v.z * v.z));
+    for (let i = 0; i < vertexBuffer.length; i += 3) {
+      vertex.set(vertexBuffer[i], vertexBuffer[i + 1], vertexBuffer[i + 2]);
+      const u = azimuth(vertex) / 2 / Math.PI + 0.5, v = inclination(vertex) / Math.PI + 0.5;
+      uvBuffer.push(u, 1 - v);
+    }
+    const correctUV = (uv, stride, v, azi) => {
+      if (azi < 0 && uv.x === 1) uvBuffer[stride] = uv.x - 1;
+      if (v.x === 0 && v.z === 0) uvBuffer[stride] = azi / 2 / Math.PI + 0.5;
+    };
+    const centroid = new Vector3(), uvA = new Vector2(), uvB = new Vector2(), uvC = new Vector2();
+    for (let i = 0, j = 0; i < vertexBuffer.length; i += 9, j += 6) {
+      a.set(vertexBuffer[i], vertexBuffer[i + 1], vertexBuffer[i + 2]);
+      b.set(vertexBuffer[i + 3], vertexBuffer[i + 4], vertexBuffer[i + 5]);
+      c.set(vertexBuffer[i + 6], vertexBuffer[i + 7], vertexBuffer[i + 8]);
+      uvA.set(uvBuffer[j], uvBuffer[j + 1]);
+      uvB.set(uvBuffer[j + 2], uvBuffer[j + 3]);
+      uvC.set(uvBuffer[j + 4], uvBuffer[j + 5]);
+      centroid.copy(a).add(b).add(c).divideScalar(3);
+      const azi = azimuth(centroid);
+      correctUV(uvA, j, a, azi);
+      correctUV(uvB, j + 2, b, azi);
+      correctUV(uvC, j + 4, c, azi);
+    }
+    // Handle the case when a face straddles the seam (0.9 is somewhat arbitrary).
+    for (let i = 0; i < uvBuffer.length; i += 6) {
+      const x0 = uvBuffer[i], x1 = uvBuffer[i + 2], x2 = uvBuffer[i + 4];
+      const max = Math.max(x0, x1, x2), min = Math.min(x0, x1, x2);
+      if (max > 0.9 && min < 0.1) {
+        if (x0 < 0.2) uvBuffer[i] += 1;
+        if (x1 < 0.2) uvBuffer[i + 2] += 1;
+        if (x2 < 0.2) uvBuffer[i + 4] += 1;
+      }
+    }
+    this.setAttribute("position", new Float32BufferAttribute(vertexBuffer, 3));
+    this.setAttribute("normal", new Float32BufferAttribute(vertexBuffer.slice(), 3));
+    this.setAttribute("uv", new Float32BufferAttribute(uvBuffer, 2));
+    if (detail === 0) this.computeVertexNormals();
+    else this.normalizeNormals();
+  }
+  copy(source) {
+    super.copy(source);
+    this.parameters = { ...source.parameters };
+    return this;
+  }
+  static fromJSON(data) {
+    return new PolyhedronGeometry(data.vertices, data.indices, data.radius, data.detail);
+  }
+}
+
 export class OctahedronGeometry extends BufferGeometry {
   type = "OctahedronGeometry";
   constructor(r = 1, detail = 0) {
