@@ -84,24 +84,29 @@ file(DOWNLOAD
   ${CMAKE_BINARY_DIR}/_deps/stb-src/stb_image.h
   EXPECTED_HASH SHA256=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 
-# Google's Draco decoder (cpp/draco/, see cpp/draco.LICENSE), linked straight
-# into the native apps per cpp/api.hpp's native-only dracoOpen etc. -- the
-# single source of truth for its sources and licence file is here and in
-# tools/metal.sh, which glob the same cpp/draco/*/*.cc tree; -w keeps its own
-# warnings from burying 3cpp's.
-file(GLOB_RECURSE DRACO_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*.cc)
-add_library(draco_lib STATIC ${DRACO_SOURCES})
-target_include_directories(draco_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_compile_options(draco_lib PRIVATE -w)
+# cpp/draco/ is Google's decoder source, vendored whole (see
+# cpp/draco.LICENSE), already linked into api.hpp's own build on native
+# (draco.hpp, included from there) - tools/wasm.sh and tools/metal.sh glob
+# the same three directory depths for their own targets.
+file(GLOB DRACO_SOURCES
+  ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*/*.cc
+  ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*/*/*.cc
+  ${CMAKE_CURRENT_SOURCE_DIR}/../draco/*/*/*/*.cc)
+# Dequantizing math must not get fused-multiply-add, or results drift from
+# the web and Mac builds, which both turn this off for Draco too; unlike
+# earcut.hpp (above), this isn't GCC-only, so it is not gated on compiler ID.
+# -w keeps Google's own warnings from burying 3cpp's.
+set_source_files_properties(${DRACO_SOURCES} PROPERTIES
+  COMPILE_OPTIONS "-ffp-contract=off;-w")
 
-add_executable(3cpp main.cpp)
+add_executable(3cpp main.cpp ${DRACO_SOURCES})
 target_include_directories(3cpp PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/compat
   ${KHRONOS_DIR}
   ${CMAKE_BINARY_DIR}/_deps/stb-src
   ${CMAKE_CURRENT_SOURCE_DIR}/..
   ${quickjs_SOURCE_DIR})
-target_link_libraries(3cpp PRIVATE SDL3::SDL3 ${QUICKJS_LIB} draco_lib m)
+target_link_libraries(3cpp PRIVATE SDL3::SDL3 ${QUICKJS_LIB} m)
 if(UNIX AND NOT APPLE)
   target_link_libraries(3cpp PRIVATE pthread dl)
 endif()

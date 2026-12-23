@@ -9,7 +9,9 @@ cp src/host.js dist/
 # time in parallel, and with -w: Google's code prints pages of warnings
 # that would otherwise bury 3cpp's own.
 draco=$(echo cpp/draco/*/*.cc cpp/draco/*/*/*.cc cpp/draco/*/*/*/*.cc)
-objdir=.local/draco-obj
+# Native .o objects, kept apart from wasm.sh's own .o of the same source
+# files, so one tree building both in a row never mixes the two up.
+objdir=.local/draco-obj/metal
 objs=""
 pids=""
 for f in $draco; do

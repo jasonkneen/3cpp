@@ -23,10 +23,12 @@ gpu=$!
 # changed, one object file at a time in parallel, and with -w: Google's code
 # prints pages of warnings that would otherwise bury 3cpp's own.
 draco=(cpp/draco/*/*.cc cpp/draco/*/*/*.cc cpp/draco/*/*/*/*.cc)
-objdir=.local/draco-obj
+# .wasm objects, kept apart from metal.sh's native .o of the same source
+# files, so one tree building both in a row never mixes the two up.
+objdir=.local/draco-obj/wasm
 stale=1
 if [ -f dist/draco_decoder_gltf.wasm ] &&
-  [ -z "$(find cpp/draco-web.cpp "${draco[@]}" -newer dist/draco_decoder_gltf.wasm 2>/dev/null)" ]; then
+  [ -z "$(find cpp/draco cpp/draco.hpp cpp/draco-web.cpp -type f -newer dist/draco_decoder_gltf.wasm 2>/dev/null)" ]; then
   stale=0
 fi
 if [ "$stale" = 1 ]; then
@@ -41,7 +43,7 @@ if [ "$stale" = 1 ]; then
       pids+=($!)
     fi
   done
-  for p in "${pids[@]}"; do wait "$p"; done
+  if [ "${#pids[@]}" -gt 0 ]; then for p in "${pids[@]}"; do wait "$p"; done; fi
   em++ cpp/draco-web.cpp "${objs[@]}" -std=c++20 -O3 -ffp-contract=off -Icpp \
     -sSTANDALONE_WASM --no-entry \
     -sEXPORTED_FUNCTIONS=_malloc,_free,_dracoOpen,_dracoFaceCount,_dracoAttribute,_dracoIndices,_dracoClose \
