@@ -917,14 +917,27 @@ export class TetrahedronGeometry extends BufferGeometry {
 export class TubeGeometry extends BufferGeometry {
   constructor(path, segments = 64, radius = 1, sides = 8, closed = false) {
     super();
+    this.parameters = {
+      path,
+      tubularSegments: segments,
+      radius,
+      radialSegments: sides,
+      closed,
+    };
+    const { tangents, normals, binormals } = path.computeFrenetFrames(
+      segments,
+      closed,
+    );
+    this.tangents = tangents;
+    this.normals = normals;
+    this.binormals = binormals;
     const rings = [];
-    for (let i = 0; i <= segments; i++) {
-      const t = closed && i === segments ? 0 : i / segments;
+    for (let i = 0; i <= segments; i++)
       rings.push(
-        ...path.getPoint(t).toArray(),
-        ...path.getTangent(t).toArray(),
+        ...path.getPointAt(i / segments).toArray(),
+        ...normals[i].toArray(),
+        ...binormals[i].toArray(),
       );
-    }
-    this._shape(13, [radius, sides, closed, ...rings]);
+    this._shape(13, [radius, sides, ...rings]);
   }
 }

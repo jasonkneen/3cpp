@@ -564,30 +564,30 @@ inline void flat(Shape &s, const double *v, const double *end) {
   }
 }
 // Follows a path given as a point and a direction for each ring.
-inline void tube(Shape &s, double radius, unsigned sides, bool closed,
-                 const double *path, unsigned rings) {
-  V3 axis, first;
-  for (unsigned i = 0; i < rings; ++i, path += 6) {
-    const V3 center{path[0], path[1], path[2]}, along{path[3], path[4], path[5]};
-    if (!i)
-      axis = std::abs(along.y) < .9 ? V3{0, 1, 0} : V3{1, 0, 0};
-    axis = unit(axis - along * dot(axis, along));
-    if (!i)
-      first = axis;
-    if (i + 1 == rings && closed)
-      axis = first;
-    const V3 side = cross(along, axis);
+// Each ring carries the point three's own computeFrenetFrames already gave
+// JS (curves.js), as position + normal + binormal; three builds the tube's
+// cross-section from those directly, rather than deriving a frame here.
+inline void tube(Shape &s, double radius, unsigned sides,
+                 const double *rings, unsigned ringCount) {
+  for (unsigned i = 0; i < ringCount; ++i, rings += 9) {
+    const V3 p{rings[0], rings[1], rings[2]}, n{rings[3], rings[4], rings[5]},
+        b{rings[6], rings[7], rings[8]};
     for (unsigned j = 0; j <= sides; ++j) {
-      const double angle = j * tau / sides;
-      const V3 out = axis * std::cos(angle) + side * std::sin(angle);
-      const unsigned a = s.count(), b = a + sides + 1;
-      s.add(center + out * radius, out, i / (rings - 1.), double(j) / sides);
-      if (j < sides && i + 1 < rings) {
-        s.face(a, a + 1, b);
-        s.face(b, a + 1, b + 1);
-      }
+      const double v = double(j) / sides * tau, sine = std::sin(v),
+                   cosine = -std::cos(v);
+      const V3 normal = unit(n * cosine + b * sine);
+      s.add(p + normal * radius, normal, double(i) / (ringCount - 1),
+            double(j) / sides);
     }
   }
+  for (unsigned j = 1; j < ringCount; ++j)
+    for (unsigned i = 1; i <= sides; ++i) {
+      const unsigned a = (sides + 1) * (j - 1) + (i - 1),
+                     b2 = (sides + 1) * j + (i - 1),
+                     c = (sides + 1) * j + i, d = (sides + 1) * (j - 1) + i;
+      s.face(a, b2, d);
+      s.face(b2, c, d);
+    }
 }
 inline Shape shape;
 // Builds a shape from its numbers and keeps it for `takeShape`. Reports how
@@ -636,7 +636,7 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
     extrude(s, v[0], v[1], v[2], v[3], v + 4, (count - 4) / 2);
     break;
   case Kind::Tube:
-    tube(s, v[0], whole(v[1]), v[2], v + 3, (count - 3) / 6);
+    tube(s, v[0], whole(v[1]), v + 2, (count - 2) / 9);
     break;
   case Kind::Flat:
     flat(s, v, v + count);
