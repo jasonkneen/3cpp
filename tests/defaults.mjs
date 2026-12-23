@@ -44,6 +44,13 @@ assert.deepEqual(
   const white = new Color("not-a-real-colour-name");
   assert.deepEqual(white.toArray(), [1, 1, 1]); // unparseable: leaves the field defaults untouched
 }
+{
+  // Malformed numbers (two decimal points) must be rejected, not loosely
+  // accepted - three's own rgb()/hsl() regexes use \d+(?:\.\d+)?|\.\d+ for
+  // each number, not a bare [\d.]+ that would also match "1.2.3".
+  const bad = new Color("rgb(1.2.3, 0, 0)");
+  assert.deepEqual(bad.toArray(), [1, 1, 1]);
+}
 
 // --- defaults.js: per-class material defaults (not just MeshStandardMaterial) ---
 for (const M of [MeshStandardMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshToonMaterial]) {
