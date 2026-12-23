@@ -16,6 +16,7 @@ import {
   UnsignedIntType,
 } from "./constants.js";
 import { native } from "./native.js";
+import { radianceFromCube } from "./environment.js";
 
 export class DepthTexture extends Texture {
   isDepthTexture = true;
@@ -188,34 +189,18 @@ export class PMREMGenerator {
   compileCubemapShader() {
     this.renderer.backend.compileProbe();
   }
-  fromCubemap(texture, target) {
+  // Builds (or returns the cached) filtered atlas for a captured cube
+  // texture, the same one radianceFromCube() builds for a live
+  // scene.environment/envMap that is a plain CubeTexture - one reflection
+  // path for both, as three has. The result is cached per texture+version
+  // (see src/environment.js buildAtlas), so calling this again with the
+  // same source, even via a different `target` (kept as a parameter only
+  // for call-site compatibility; there is no longer a cube-shaped
+  // destination to fill), returns the same entry, not a rebuilt one.
+  fromCubemap(texture) {
     if (!texture?.isCubeTexture || !texture.isRenderTargetTexture)
       throw Error("Expected a captured cube map");
-    const size = texture.image[0].width,
-      r = this.renderer;
-    target ??= new WebGLCubeRenderTarget(size, {
-      type: texture.type,
-      depthBuffer: false,
-    });
-    if (
-      !target.isWebGLCubeRenderTarget ||
-      target.texture === texture ||
-      target.width !== size
-    )
-      throw Error("Incompatible reflection target");
-    const previous = r.getRenderTarget(),
-      face = r.getActiveCubeFace();
-    const levels = Math.floor(Math.log2(size));
-    const src = r._map(texture);
-    try {
-      r.setRenderTarget(target);
-      r.setRenderTarget(null);
-      r.backend.filterProbe(src, r._map(target.texture), size, levels);
-      target.texture.probeLevels = levels;
-      return target;
-    } finally {
-      r.setRenderTarget(previous, face);
-    }
+    return radianceFromCube(this.renderer, texture);
   }
   // Convolved in C++ (cpp/environment.hpp prefilterEquirect): a direction
   // looks one texel up in the source with no filtering, same as the loop
@@ -242,15 +227,16 @@ export class PMREMGenerator {
     return targetFromLevels(levels);
   }
   // Captures the scene with a CubeCamera, then reuses fromCubemap's GPU
-  // filter (filterProbe) instead of the single-ray-per-texel CPU estimate
-  // this replaced - the quality RoomEnvironment needs as a real light probe.
-  // `sigma` (background blur) isn't applied here: it's the renderer's job
-  // once it reads backgroundBlurriness against this result's probeLevels.
+  // filter (the atlas path, radianceFromCube) instead of the single-
+  // ray-per-texel CPU estimate this replaced - the quality RoomEnvironment
+  // needs as a real light probe. `sigma` (background blur) is applied to
+  // the captured mip 0 before the roughness filter runs, same as three's
+  // PMREMGenerator - see cpp/environment.hpp radianceBuild's `blur`.
   fromScene(
     scene,
     sigma = 0,
     near = 0.1,
-    far = 1000,
+    far = 100,
     { position = new Vector3(), size = 256 } = {},
   ) {
     const capture = new WebGLCubeRenderTarget(size, {
@@ -260,7 +246,7 @@ export class PMREMGenerator {
       camera = new CubeCamera(near, far, capture);
     camera.position.copy(position);
     camera.update(this.renderer, scene);
-    const result = this.fromCubemap(capture.texture);
+    const result = radianceFromCube(this.renderer, capture.texture, sigma);
     capture.dispose();
     return result;
   }
