@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-compile the shared C++ (and, once desktop's build lands, the whole app)
+# Cross-compile the shared C++, and the whole app via cpp/desktop/CMakeLists.txt,
 # for Windows x64 and arm64, using a pinned llvm-mingw release. No Windows
 # machine is involved: this runs on macOS or aarch64 Linux (the Spark).
 #
