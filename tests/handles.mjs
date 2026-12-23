@@ -20,6 +20,7 @@ import {
 } from "../src/core.js";
 import { native } from "../src/native.js";
 import { PropertyBinding } from "../src/animation.js";
+import { onMac } from "./mac.mjs";
 
 // Node::parent's own offset, read independently of core.js's cached copy.
 const parentOffset = (() => {
@@ -432,4 +433,37 @@ const parentOffset = (() => {
   parent.add(child);
   parent.remove(child);
   assert.deepEqual(seen, ["added", "childadded", "removed", "childremoved"]);
+}
+
+// The same through the app, where an address has to be an offset into the
+// memory it shares with JavaScript, not a real pointer.
+{
+  const mac = await onMac(
+    "handles",
+    `import * as T from "three";
+const scene = new T.Scene(), o = new T.Object3D();
+o.position.set(1, 2, 3);
+o.rotation.set(0.1, 0.2, 0.3);
+scene.add(o);
+scene.updateMatrixWorld();
+report({
+  position: o.position.toArray(),
+  world: Array.from(o.matrixWorld.elements),
+});`,
+  );
+  if (mac) {
+    assert.deepEqual(mac.position, [1, 2, 3]);
+    assert.ok(
+      Math.abs(mac.world[12] - 1) < 1e-6,
+      "world[12]: " + mac.world[12],
+    );
+    assert.ok(
+      Math.abs(mac.world[13] - 2) < 1e-6,
+      "world[13]: " + mac.world[13],
+    );
+    assert.ok(
+      Math.abs(mac.world[14] - 3) < 1e-6,
+      "world[14]: " + mac.world[14],
+    );
+  }
 }
