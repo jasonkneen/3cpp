@@ -190,52 +190,12 @@ function backMatrix(p3) {
     set: matSetElements,
   });
 }
-// Shared pattern for any field that lives in a C++ record (world.hpp),
-// for frame and shaders to back Camera/Light/Scene/Material fields the
-// same way position/rotation/renderOrder already are, with the speed
-// lessons rotation learned the hard way built in:
-//   - each of these returns a property DESCRIPTOR, meant for
-//     Object.defineProperties(SomeClass.prototype, { name: backedScalar(...) }).
-//     Defined once, on the prototype, for every instance of that class --
-//     never per instance (Object.defineProperty with a closure made fresh
-//     per call gives every instance its own V8 hidden class, which was
-//     the single costliest mistake here, and the one to never repeat).
-//   - `baseField` is the name (a string) of whatever per-instance field
-//     already holds that record's own base address, in the matching
-//     unit -- f64 index for backedScalar/backedVector, u32 index for
-//     backedFlag. Object3D's is "_p3"/"_pu32", set once when nodeAlloc()
-//     gives it an id (see Object3D's constructor below); a Camera/Light/
-//     Material/Scene record would set up its own equivalent field the
-//     same way, the moment it resolves its own id to an address -- the
-//     getter/setter below just reads whatever name you give it, so one
-//     function serves every record kind without caring which.
-//   - heap() is called fresh inside the getter/setter, every time, never
-//     cached across calls: wasm memory can grow and detach the old
-//     ArrayBuffer, so the one call it costs here is required, not an
-//     oversight -- what to avoid is calling it more than once for one
-//     logical read or write (quaternion's own set()/toArray() overrides,
-//     above, exist entirely because setFromEuler called it ~24 times for
-//     one rotation write before that was fixed).
-// A field that needs more than a straight read/write -- quaternion's
-// resolveQuaternion() call before every access, because rotation.x/y/z
-// can leave it stale -- needs its own getter built by hand, the same
-// shape as quaternion's below, not these.
-//
-// Worked example for a new record kind, once it has its own pool and a
-// CAMERA-style layout object (built the same way NODE above is, from a
-// cameraLayout() export): a Camera backed the way Object3D's position
-// is would allocate its own id, read its own address once into a field
-// (say _camP3, in f64 units, and _camPu32 in u32 units for any flags),
-// then:
-//   Object.defineProperties(Camera.prototype, {
-//     fov: backedScalar("_camP3", CAMERA.fov),
-//     orthographic: backedFlag("_camPu32", CAMERA.flags, CameraFlag.Ortho),
-//     matrixWorldInverse: backedVector("_inverse", "_camP3", CAMERA.inverseWorld),
-//   });
-// -- and _camP3/_camPu32 get set once, wherever the Camera resolves its
-// own address (its own nodeAddress()-equivalent, or Node.detail pointing
-// at it -- that part is cpp/world.hpp and nodes3d.hpp's shape to settle,
-// not this file's).
+// Property descriptors for fields that live in a C++ record (world.hpp). Put
+// them on a class's prototype, never on an instance: accessors made for each
+// object give each its own hidden class, which is very slow. `baseField` names
+// the field that holds the record's address, in f64 units for a scalar or a
+// vector and in u32 units for a flag. heap() is read each time because the
+// memory can move when it grows.
 function backedScalar(baseField, offset) {
   return {
     configurable: true,
