@@ -428,7 +428,11 @@ export class GLTFLoader extends Loader {
                   : n.skin == null
                     ? new Mesh(geometry, material)
                     : new SkinnedMesh(geometry, material);
-              if (n.skin != null) bindings.push([part, json.skins[n.skin]]);
+              if (n.skin != null) {
+                // Exporters leave weights that don't add up to one.
+                part.normalizeSkinWeights();
+                bindings.push([part, json.skins[n.skin]]);
+              }
               associations.set(part, { meshes: n.mesh, primitives: j });
               return part;
             }) ?? [];
