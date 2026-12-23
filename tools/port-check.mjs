@@ -238,7 +238,7 @@ function checkHtml(file, text, findings) {
 // downleveled copy webpack 4 can read - see "webpack" in
 // skills/port-threejs/references/switch.md for the alias recipe. Detected
 // from the project's own installed webpack, not guessed from a range.
-function webpackMajor(projectDir) {
+export function webpackMajor(projectDir) {
   const pkgPath = join(projectDir, "node_modules/webpack/package.json");
   if (!existsSync(pkgPath)) return null;
   const { version } = JSON.parse(readFileSync(pkgPath, "utf8"));

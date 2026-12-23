@@ -400,3 +400,76 @@ test("webpack: a second --apply is a no-op and never rewrites the backup", async
   assert.equal(readFileSync(join(dir, ".3cpp-port-state.json"), "utf8"), stateAfterFirst);
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("webpack: refuses outright on webpack 4, which can't load the async-IIFE/dynamic-import recipe at all", async () => {
+  const dir = fakeWebpackProject("webpack.config.js", WEBPACK_CJS_SIMPLE);
+  mkdirSync(join(dir, "node_modules/webpack"), { recursive: true });
+  writeFileSync(join(dir, "node_modules/webpack/package.json"), JSON.stringify({ name: "webpack", version: "4.46.0" }));
+  const before = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /webpack is version 4/);
+  // The webpack 4 recipe is plain require(), not the async-IIFE this tool
+  // writes for webpack 5+ - the paste text must match what webpack 4 can
+  // actually load, not the unusable one.
+  assert.match(output, /require\.resolve\("3cpp"\)/);
+  assert.doesNotMatch(output, /await import/);
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: refuses when module.exports is referenced more than once", async () => {
+  const dir = fakeWebpackProject(
+    "webpack.config.js",
+    `module.exports = {\n  entry: "./src/index.js",\n};\nmodule.exports.devServer = { port: 3000 };\n`,
+  );
+  const before = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /module\.exports/);
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("webpack: refuses an alias keyed with webpack's exact-match suffix (\"three$\"), not just a plain \"three\" key", async () => {
+  const dir = fakeWebpackProject(
+    "webpack.config.js",
+    `module.exports = {\n  resolve: {\n    alias: { "three$": "./my-three-shim.js" },\n  },\n};\n`,
+  );
+  const before = readFileSync(join(dir, "webpack.config.js"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.equal(readFileSync(join(dir, "webpack.config.js"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("vite: refuses an alias keyed with the exact-match suffix (\"three$\"), not just a plain \"three\" key", async () => {
+  const dir = fakeProject(
+    `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  resolve: { alias: { "three$": "./my-three-shim.js" } },\n});\n`,
+  );
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply refuses, changing nothing, when a stale state file exists but the config matches neither the applied version nor the backup", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  // Neither the applied text nor the original SIMPLE text - some third edit.
+  const thirdState = SIMPLE.replace("server: { port: 3000 }", "server: { port: 4000 }");
+  writeFileSync(join(dir, "vite.config.ts"), thirdState);
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /\.3cpp-port-state\.json/);
+  // Must not touch the file, and must not claim it's already applied.
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), thirdState);
+  assert.doesNotMatch(output, /already points at 3cpp/);
+  rmSync(dir, { recursive: true, force: true });
+});
