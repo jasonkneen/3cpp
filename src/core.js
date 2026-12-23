@@ -1299,7 +1299,7 @@ export class LightShadow {
     this.map?.dispose();
   }
 }
-class Light extends Object3D {
+export class Light extends Object3D {
   type = "Light";
   isLight = true;
   constructor(color, intensity = 1) {
@@ -1367,6 +1367,21 @@ export class Material extends Events {
     const m = new this.constructor(this);
     m.userData = { ...this.userData };
     return m;
+  }
+  // Colours and vectors keep their own object, and take the new value.
+  setValues(values = {}) {
+    for (const [key, value] of Object.entries(values)) {
+      const now = this[key];
+      if (value === undefined)
+        console.warn(`3cpp: no value was given for the material's ${key}`);
+      else if (now?.isColor) now.set(value);
+      else if (
+        value?.constructor === now?.constructor &&
+        (now?.isVector2 || now?.isVector3 || now?.isEuler)
+      )
+        now.copy(value);
+      else this[key] = value;
+    }
   }
   onBeforeCompile() {}
   onBeforeRender() {}
