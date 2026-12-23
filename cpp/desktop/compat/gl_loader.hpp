@@ -4,6 +4,7 @@
 // so the same code finds Mesa/NVIDIA's EGL library on Linux and ANGLE's on
 // Windows. Define GL_FUNCTION_LOADER_LIST before #include to use elsewhere.
 #pragma once
+#include <cstdio>
 #define GL_FUNCTION_LOADER_LIST(F) \
   F(glGetString, PFNGLGETSTRINGPROC)\
   F(glActiveTexture, PFNGLACTIVETEXTUREPROC)\
@@ -96,9 +97,20 @@
 GL_FUNCTION_LOADER_LIST(GL_DECLARE)
 #undef GL_DECLARE
 
-// Call once a GL context is current, before any gl* call.
-inline void loadGLFunctions(void *(*getProcAddress)(const char *)) {
-#define GL_LOAD(name, type) name = (type)getProcAddress(#name);
+// Call once a GL context is current, before any gl* call. A null pointer
+// here calls through nothing and crashes with no message, so a missing entry
+// point is named loudly instead: ANGLE's libGLESv2.dll is expected to export
+// all of these by name like Mesa/NVIDIA's libGLESv2.so does, but that is not
+// yet proven on Windows.
+inline bool loadGLFunctions(void *(*getProcAddress)(const char *)) {
+  bool ok = true;
+#define GL_LOAD(name, type)                                                  \
+  name = (type)getProcAddress(#name);                                       \
+  if (!name) {                                                               \
+    fprintf(stderr, "GLES3 entry point missing: " #name "\n");              \
+    ok = false;                                                              \
+  }
   GL_FUNCTION_LOADER_LIST(GL_LOAD)
 #undef GL_LOAD
+  return ok;
 }

@@ -72,8 +72,9 @@ int main(int argc, char **argv) {
   // project's Spark) can still run --headless and --test, over a surfaceless
   // EGL context gotten the way cpp/desktop/compat/egl.hpp explains.
   const bool noWindowSystem = headless && egl::makeHeadlessContext();
+  bool loaded;
   if (noWindowSystem) {
-    loadGLFunctions(egl::procAddress());
+    loaded = loadGLFunctions(egl::procAddress());
   } else {
     check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -86,9 +87,9 @@ int main(int argc, char **argv) {
     check(window, SDL_GetError());
     gl = SDL_GL_CreateContext(window);
     check(gl, SDL_GetError());
-    loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
+    loaded = loadGLFunctions((void *(*)(const char *))SDL_GL_GetProcAddress);
   }
-  check(glClear != nullptr, "GLES3 functions did not resolve");
+  check(loaded, "GLES3 functions did not all resolve, see stderr above");
   const auto folder = folderOf(argv[0]);
   JSRuntime *rt = JS_NewRuntime();
   JSContext *js = JS_NewContext(rt);
