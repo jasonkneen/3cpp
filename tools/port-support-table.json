@@ -311,8 +311,7 @@
     },
     {
       "name": "DRACOLoader",
-      "status": "supported",
-      "caveat": "its decoder always imports draco3dgltf's Node-targeted glue (draco_decoder_gltf_nodejs.js) for the factory, even on the browser path; that glue references __filename at module scope, which webpack 5 statically bundles and throws on at runtime (\"__filename is not defined\") - confirmed broken under webpack, confirmed working under Vite"
+      "status": "supported"
     },
     {
       "name": "Data3DTexture",
@@ -1841,6 +1840,10 @@
       "status": "supported"
     },
     {
+      "name": "WorldUVGenerator",
+      "status": "supported"
+    },
+    {
       "name": "WrapAroundEnding",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1879,6 +1882,10 @@
     },
     {
       "name": "mergeVertices",
+      "status": "supported"
+    },
+    {
+      "name": "meshRaycast",
       "status": "supported"
     },
     {
@@ -2085,8 +2092,7 @@
     {
       "path": "loaders/DRACOLoader",
       "status": "supported",
-      "exportName": "DRACOLoader",
-      "caveat": "its decoder always imports draco3dgltf's Node-targeted glue (draco_decoder_gltf_nodejs.js) for the factory, even on the browser path; that glue references __filename at module scope, which webpack 5 statically bundles and throws on at runtime (\"__filename is not defined\") - confirmed broken under webpack, confirmed working under Vite"
+      "exportName": "DRACOLoader"
     },
     {
       "path": "loaders/HDRLoader",
