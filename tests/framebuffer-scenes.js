@@ -679,3 +679,33 @@ export async function disposeThenRecreate(T, backend) {
   const second = await once();
   return { first, second };
 }
+// The brief requires speed not to drop: times a Bloom+FXAA+Output chain
+// through the engine against the same chain with backend.composePasses
+// removed (the pure-JS loop it replaces), at a size big enough that a
+// render actually takes measurable time. Returns the ratio (engine time /
+// JS time) rather than asserting a hard bound itself - wall-clock timing on
+// a shared machine is noisy enough that the caller should judge it with a
+// generous margin, not this function.
+export async function timeEngineVsJS(T, backend) {
+  async function run(useEngine, iterations) {
+    const r = new T[backend]();
+    await r.init?.();
+    r.setSize(128, 128);
+    if (!useEngine) r.backend.composePasses = undefined;
+    const composer = new T.EffectComposer(r);
+    composer.addPass(diagonalSource(T));
+    composer.addPass(new T.UnrealBloomPass(new T.Vector2(128, 128), 1, 0.5, 0.8));
+    composer.addPass(new T.FXAAPass());
+    composer.addPass(new T.OutputPass());
+    composer.render(); // warm up: first-use shader compiles shouldn't count
+    const start = performance.now();
+    for (let i = 0; i < iterations; i++) composer.render();
+    const elapsed = performance.now() - start;
+    r.dispose();
+    return elapsed;
+  }
+  const iterations = 20;
+  const engineTime = await run(true, iterations);
+  const jsTime = await run(false, iterations);
+  return { engineTime, jsTime, ratio: engineTime / jsTime };
+}

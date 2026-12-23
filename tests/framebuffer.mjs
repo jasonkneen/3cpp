@@ -40,6 +40,7 @@ try {
     compareInterleaved: "interleaved",
     effectsChangePixels: "effects",
     disposeThenRecreate: "disposeThenRecreate",
+    timeEngineVsJS: "timeEngineVsJS",
   };
   const compareAB = async (backend) => {
     const out = {};
@@ -149,6 +150,21 @@ import { ${Object.keys(names).join(", ")} } from "./tests/framebuffer-scenes.js"
         [128, 64, 32],
         label + " dispose-then-recreate (" + which + "): " + out,
       );
+    // Speed must not drop: logged for visibility, and checked against a
+    // generous bound rather than a tight one, since wall-clock timing on a
+    // shared machine is inherently noisy - this is a smoke test for "the
+    // engine path got dramatically slower", not a benchmark.
+    const { engineTime, jsTime, ratio } = ab.timeEngineVsJS;
+    console.log(
+      label,
+      "Bloom+FXAA+Output engine",
+      engineTime.toFixed(1) + "ms vs JS",
+      jsTime.toFixed(1) + "ms (ratio " + ratio.toFixed(2) + ")",
+    );
+    assert.ok(
+      ratio <= 3,
+      label + " engine path is " + ratio.toFixed(2) + "x the JS path's time: " + JSON.stringify(ab.timeEngineVsJS),
+    );
   }
 } finally {
   await browser?.close();
