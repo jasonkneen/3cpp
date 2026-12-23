@@ -71,6 +71,7 @@ inline void *(*eglCreateContext)(void *, void *, void *,
 inline void *(*eglCreatePbufferSurface)(void *, void *,
                                         const int *) = nullptr;
 inline unsigned (*eglDestroySurface)(void *, void *) = nullptr;
+inline unsigned (*eglDestroyContext)(void *, void *) = nullptr;
 inline unsigned (*eglMakeCurrent)(void *, void *, void *, void *) = nullptr;
 // A real context plus the one pbuffer surface it draws into: both are
 // needed again every time make_context_current switches back to it.
@@ -116,6 +117,7 @@ inline bool makeHeadlessContext() {
   LOAD(void *(*)(void *, void *, void *, const int *), eglCreateContext);
   LOAD(void *(*)(void *, void *, const int *), eglCreatePbufferSurface);
   LOAD(unsigned (*)(void *, void *), eglDestroySurface);
+  LOAD(unsigned (*)(void *, void *), eglDestroyContext);
   LOAD(unsigned (*)(void *, void *, void *, void *), eglMakeCurrent);
 #undef LOAD
   if (!eglGetProcAddress || !eglInitialize)
