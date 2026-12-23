@@ -5,7 +5,7 @@
 // runs the checker and one esbuild build from there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -84,6 +84,27 @@ test("the packed tarball works from a clean install: check and one build", { tim
     const installedDistDir = dirname(distDirOut);
     assert.ok(existsSync(join(installedDistDir, "3cpp-webpack4.js")), "the webpack4 bundle actually shipped in the tarball");
     assert.ok(existsSync(join(installedDistDir, "3cpp-tsl-webpack4.js")), "the webpack4 tsl bundle actually shipped in the tarball");
+
+    // 3cpp isn't on the public npm registry yet, so a bare `npx 3cpp` would
+    // let anyone who registers that name first run arbitrary code against
+    // whoever follows a doc that says it - every shipped file must say
+    // `npx --no-install 3cpp` instead.
+    const pkgRoot = join(installDir, "node_modules/3cpp");
+    const shipped = execFileSync("find", [pkgRoot, "-type", "f", "-name", "*.md", "-o", "-name", "*.mjs"]).toString().trim().split("\n");
+    const bareNpx = /\bnpx\s+(?!--no-install\b)3cpp\b/;
+    for (const file of shipped) {
+      if (!file) continue;
+      const text = readFileSync(file, "utf8");
+      const lines = text.split("\n");
+      lines.forEach((line, i) => {
+        if (/\bbare\b/.test(line)) return; // explanatory prose naming the bare form as what *not* to run
+        assert.doesNotMatch(
+          line,
+          bareNpx,
+          `${file.slice(pkgRoot.length)}:${i + 1} has a bare "npx 3cpp" - use "npx --no-install 3cpp" instead`,
+        );
+      });
+    }
   } finally {
     rmSync(packDir, { recursive: true, force: true });
     rmSync(installDir, { recursive: true, force: true });

@@ -107,6 +107,8 @@ export const caveats = {
   MapControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
   PointerLockControls: "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
   TrackballControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class",
+  DRACOLoader:
+    "its decoder always imports draco3dgltf's Node-targeted glue (draco_decoder_gltf_nodejs.js) for the factory, even on the browser path; that glue references __filename at module scope, which webpack 5 statically bundles and throws on at runtime (\"__filename is not defined\") - confirmed broken under webpack, confirmed working under Vite",
 };
 
 // partialClasses: real, exported classes whose rendering support is
