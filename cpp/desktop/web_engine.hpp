@@ -15,6 +15,26 @@ static int desktopCreate(int aa, int alpha, int preserve) {
   ensureGL(); // main.cpp: the one real GL context, made on first use.
   return create("", aa, alpha, preserve);
 }
+// Called with the canvas's size before anything is drawn, as on the Mac. A
+// window has its own size.
+static void resize(int w, int h) {
+  if (!egl::display)
+    return;
+  auto &s = desktopContexts().at(current->ctx);
+  w = std::max(1, w);
+  h = std::max(1, h);
+  if (s.width == w && s.height == h)
+    return;
+  GLint target = 0;
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &target);
+  if (!egl::resize(s, w, h))
+    throw std::runtime_error("The canvas is too large");
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  clearFrame(true, true, true, 0, 0, 0, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, target);
+}
 // clusterTriangles/dropClusters/drawClusters hand JS a real heap pointer, not
 // an offset into the shared arena (cpp/arena.hpp): wasm32 can treat any
 // pointer as a HEAPU8 offset, a 64-bit native build cannot. Left unbound here
@@ -24,6 +44,7 @@ static JSValue webEngine(JSContext *js) {
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
   SHARED_BINDINGS(BIND)
   shared::bind<desktopCreate>(js, object, "_create");
+  BIND(resize)
   BIND(attachSurface) BIND(programName) BIND(textureName) BIND(adoptTexture)
   BIND(stageSource) BIND(linkStages) BIND(submitBound) BIND(runFeedback)
 #undef BIND
