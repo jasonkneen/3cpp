@@ -24,6 +24,11 @@ const EMPTY_PLUGINS = `import { defineConfig } from "vite";\n\nexport default de
 const EXISTING_PLUGINS = `import { defineConfig } from "vite";\nimport legacy from "@vitejs/plugin-legacy";\n\nexport default defineConfig({\n  plugins: [legacy()],\n});\n`;
 const BARE_OBJECT = `export default {\n  server: { port: 3000 },\n};\n`;
 const FUNCTION_CONFIG = `import { defineConfig } from "vite";\n\nexport default defineConfig(({ mode }) => ({\n  server: { port: 3000 },\n}));\n`;
+const SPREAD_CONFIG = `import { defineConfig } from "vite";\nimport base from "./base.config.js";\n\nexport default defineConfig({\n  ...base,\n  server: { port: 3000 },\n});\n`;
+const QUOTED_PLUGINS = `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  "plugins": [],\n});\n`;
+const SHORTHAND_PLUGINS = `import { defineConfig } from "vite";\n\nconst plugins = [];\n\nexport default defineConfig({\n  plugins,\n});\n`;
+const EXISTING_THREE_ALIAS = `import { defineConfig } from "vite";\n\nexport default defineConfig({\n  resolve: { alias: { three: "./my-three-shim.js" } },\n});\n`;
+const CRLF = `import { defineConfig } from "vite";\r\n\r\nexport default defineConfig({\r\n  server: { port: 3000 },\r\n});\r\n`;
 
 async function run(dir, opts) {
   const lines = [];
@@ -63,12 +68,109 @@ test("--apply handles an empty plugins array", async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("--apply handles a bare `export default {...}` (no defineConfig wrapper)", async () => {
+test("--apply handles a bare `export default {...}` (no defineConfig wrapper), with no leading blank line", async () => {
   const dir = fakeProject(BARE_OBJECT);
   const { code } = await run(dir, { apply: true });
   assert.equal(code, 0);
   const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(
+    text,
+    'import { threePlugin } from "3cpp/tools/port-vite.mjs";\nexport default {\n  plugins: [threePlugin()],\n  server: { port: 3000 },\n};\n',
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply preserves CRLF line endings, and --undo restores byte-identical", async () => {
+  const dir = fakeProject(CRLF);
+  await run(dir, { apply: true });
+  const applied = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.doesNotMatch(applied, /[^\r]\n/, "every newline in a CRLF file must stay \\r\\n, including the one 3cpp inserts");
+  await run(dir, { undo: true });
+  const restored = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  assert.equal(restored, CRLF);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("refuses a config object containing a spread, since a spread could hide a plugins/resolve key", async () => {
+  const dir = fakeProject(SPREAD_CONFIG);
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /spread/);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("refuses a quoted \"plugins\" key rather than inserting a second, competing plugins property", async () => {
+  const dir = fakeProject(QUOTED_PLUGINS);
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("refuses a shorthand `plugins,` property rather than inserting a second, competing plugins property", async () => {
+  const dir = fakeProject(SHORTHAND_PLUGINS);
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("refuses when resolve.alias already has a \"three\" entry", async () => {
+  const dir = fakeProject(EXISTING_THREE_ALIAS);
+  const before = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const { code, output } = await run(dir, { apply: true });
+  assert.equal(code, 1);
+  assert.match(output, /refused/);
+  assert.match(output, /resolve\.alias/);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), before);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply recovers from a stale state file left by an external revert (e.g. git checkout) instead of refusing forever", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  // Simulate `git checkout` reverting the config but leaving the state file.
+  writeFileSync(join(dir, "vite.config.ts"), SIMPLE);
+  const { code } = await run(dir, { apply: true });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, "vite.config.ts"), "utf8");
   assert.match(text, /plugins: \[threePlugin\(\)\]/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--undo cleans up a stale state file when the config already matches the pre-apply version", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  // Simulate `git checkout` reverting the config but leaving the state file.
+  writeFileSync(join(dir, "vite.config.ts"), SIMPLE);
+  const { code } = await run(dir, { undo: true });
+  assert.equal(code, 0);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), SIMPLE);
+  assert.ok(!existsSync(join(dir, ".3cpp-port-state.json")));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("--apply then --undo works when invoked from a different relative path than --apply used", async () => {
+  const dir = fakeProject(SIMPLE);
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    await run(".", { apply: true });
+  } finally {
+    process.chdir(cwd);
+  }
+  // Undo from the absolute path this time - the state file must not have
+  // locked in a path that only resolves from the directory --apply ran in.
+  const { code } = await run(dir, { undo: true });
+  assert.equal(code, 0);
+  assert.equal(readFileSync(join(dir, "vite.config.ts"), "utf8"), SIMPLE);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -120,8 +222,20 @@ test("--undo refuses, and changes nothing, if its own inserted text no longer ma
   const { code, output } = await run(dir, { undo: true });
   assert.equal(code, 1);
   assert.match(output, /refused/);
+  // The refusal must actually show the lines it couldn't remove, not just say "refused".
+  assert.match(output, /threePlugin/);
   const after = readFileSync(join(dir, "vite.config.ts"), "utf8");
   assert.equal(after, before, "a refused undo must not touch the file");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("print mode (no --apply) on an already-applied config says so, not 'this was a dry run'", async () => {
+  const dir = fakeProject(SIMPLE);
+  await run(dir, { apply: true });
+  const { code, output } = await run(dir, {});
+  assert.equal(code, 0);
+  assert.match(output, /already has 3cpp's plugin/);
+  assert.doesNotMatch(output, /this was a dry run/);
   rmSync(dir, { recursive: true, force: true });
 });
 
