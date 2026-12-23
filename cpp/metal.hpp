@@ -5,8 +5,10 @@
 #define API static
 #include "compile.hpp"
 #include "bind.hpp"
+#include "bindings.hpp"
 #include "backend.hpp"
 #include "passes.hpp"
+#include "nodes3d.hpp"
 #import <Metal/Metal.h>
 #include <array>
 #include <map>
@@ -161,6 +163,8 @@ static void blank(id<MTLTexture> t) {
       d.colorAttachments[0].texture = t;
       d.colorAttachments[0].slice = i;
       d.colorAttachments[0].loadAction = MTLLoadActionClear;
+      // Metal would make it opaque; a browser starts with nothing.
+      d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
       d.colorAttachments[0].storeAction = MTLStoreActionStore;
     }
     [[working() renderCommandEncoderWithDescriptor:d] endEncoding];
@@ -936,32 +940,17 @@ API void destroy(int id) {
 static JSObjectRef engine(JSContextRef js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  BIND(activate) BIND(create) BIND(resize) BIND(forget) BIND(reset)
-  BIND(lights) BIND(compileProgram) BIND(programInputs) BIND(upload)
-  BIND(texture) BIND(textureLevel) BIND(dataTexture) BIND(attachment)
-  BIND(cubeMipmaps) BIND(bindTarget) BIND(dropTarget) BIND(makeTarget)
-  BIND(area) BIND(clearFrame) BIND(attribute) BIND(uploadCopies)
-  BIND(dropCopies) BIND(constant) BIND(setEye) BIND(setSun) BIND(setLocal)
-  BIND(draw) BIND(finish) BIND(backdrop) BIND(compileProbe) BIND(filterProbe)
-  BIND(readPixels) BIND(release) BIND(destroy)
-  BIND(arrangeItems) BIND(replaceItem) BIND(placeItemCopy) BIND(sortQueue)
-  BIND(uploadPlanes) BIND(packPlanes) BIND(measure) BIND(findNormals)
-  BIND(movePoints) BIND(findPalette) BIND(rayReach) BIND(rayStrike)
-  BIND(rayStruck) BIND(clipKeep) BIND(clipSample) BIND(clipDrop)
-  BIND(shapeMake) BIND(shapeEdges) BIND(shapeTake) BIND(weld) BIND(toHalf)
-  BIND(fromHalf)
+  SHARED_BINDINGS(BIND) BIND(create) BIND(resize)
+#undef BIND
+#define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
+  NODE_BINDINGS(BIND)
+#undef BIND
   // passes.hpp is already #included above (so these compile into this file
   // already), but unlike web.cpp/webgpu.cpp's emscripten exports, nothing
   // here reaches JS without an explicit BIND: these were missing, leaving
   // src/webgl.js's wrapper methods present but unusable on Metal.
-  // Pulled unqualified so BIND's #name stringizes to the plain JS name,
-  // the same way the other BIND lines above resolve without cpp3::passes::.
-  using cpp3::passes::composePasses, cpp3::passes::createBloom,
-      cpp3::passes::resizeBloom, cpp3::passes::dropBloom,
-      cpp3::passes::createSmaa, cpp3::passes::resizeSmaa,
-      cpp3::passes::dropSmaa;
-  BIND(composePasses) BIND(createBloom) BIND(resizeBloom) BIND(dropBloom)
-  BIND(createSmaa) BIND(resizeSmaa) BIND(dropSmaa)
+#define BIND(name) shared::bind<cpp3::passes::name>(js, object, "_" #name);
+  PASS_BINDINGS(BIND)
 #undef BIND
   return object;
 }

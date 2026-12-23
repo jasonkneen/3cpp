@@ -210,18 +210,6 @@ export class EffectComposer {
     delta ??= (now - (this.previous ?? now)) / 1000;
     this.previous = now;
     try {
-      if (!backend.composePasses) {
-        // A backend without the engine chain (not yet wired, e.g. a native
-        // build before it lands) runs every pass as JS, exactly as before.
-        for (const [i, pass] of this.passes.entries()) {
-          if (!pass.enabled) continue;
-          pass.renderToScreen =
-            this.renderToScreen && this.isLastEnabledPass(i);
-          pass.render(r, this.writeBuffer, this.readBuffer, delta, false);
-          if (pass.needsSwap) this.swapBuffers();
-        }
-        return;
-      }
       const ids1 = r.targetIds(this.renderTarget1),
         ids2 = r.targetIds(this.renderTarget2),
         recs = this.passes.map((pass, i) =>

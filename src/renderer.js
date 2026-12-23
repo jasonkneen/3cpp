@@ -354,9 +354,12 @@ export function makeRenderer(connect) {
       );
     }
     // A clear bypasses the shaders, so it is encoded here instead.
-    _clearValue(color) {
+    // Multiplied by its alpha, as every see-through pixel in the canvas is.
+    _clearValue(color, alpha) {
       const c = color.clone();
-      return this._linear() ? c : c.convertLinearToSRGB();
+      return (this._linear() ? c : c.convertLinearToSRGB()).multiplyScalar(
+        alpha,
+      );
     }
     clear(color = true, depth = true, stencil = true) {
       this.backend.clear(color, depth, this, stencil);
@@ -976,9 +979,11 @@ export function makeRenderer(connect) {
           .clone()
           .multiplyScalar(sun.intensity / Math.PI)
           .toArray(d, 60);
-      const bg = this._clearValue(
-        scene.background?.isColor ? scene.background : this.clearColor,
-      );
+      const alpha = scene.background ? 1 : this.alpha,
+        bg = this._clearValue(
+          scene.background?.isColor ? scene.background : this.clearColor,
+          alpha,
+        );
       const backend = this.backend;
       this._background = !!scene.background;
       // Set here because the shadow passes above are renders of their own.
@@ -989,7 +994,7 @@ export function makeRenderer(connect) {
         bg.r,
         bg.g,
         bg.b,
-        scene.background ? 1 : this.alpha,
+        alpha,
         this,
       );
       depth++;
