@@ -14,12 +14,12 @@ try {
     channel: process.env.CHROME_CHANNEL || "chrome",
   });
   const run = async (backend) => {
-    const [targets, edges] = await Promise.all(
-      ["targets", "edges"].map((name) =>
+    const [targets, edges, oneCall] = await Promise.all(
+      ["targets", "edges", "oneCall"].map((name) =>
         inPage(browser, server, failures, "framebuffer-scenes", name, backend),
       ),
     );
-    return { targets, edges };
+    return { targets, edges, oneCall };
   };
   const [webgl, webgpu, mac] = await Promise.all([
     run("WebGLRenderer"),
@@ -27,10 +27,10 @@ try {
     onMac(
       "framebuffer",
       `import * as T from "three";
-import { targets, edges } from "./tests/framebuffer-scenes.js";
+import { targets, edges, oneCall } from "./tests/framebuffer-scenes.js";
 (async () => {
   const out = {};
-  for (const [name, run] of Object.entries({ targets, edges }))
+  for (const [name, run] of Object.entries({ targets, edges, oneCall }))
     out[name] = await run(T, "WebGLRenderer").catch((e) => String(e) + "\\n" + e.stack);
   report(out);
 })();`,
@@ -60,6 +60,7 @@ import { targets, edges } from "./tests/framebuffer-scenes.js";
     assert.ok(smooth[0] > 20 && smooth[1] === smooth[0], label + smooth);
     assert.equal(solid, 255, label);
     assert.ok(Math.abs(clear - 128) <= 1, label + clear);
+    assert.equal(got.oneCall, 1, label + " composePasses calls: " + got.oneCall);
   }
 } finally {
   await browser?.close();

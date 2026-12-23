@@ -321,3 +321,27 @@ export async function edges(T, backend) {
   }
   return out;
 }
+// A chain made only of built-in passes (no scene's own Pass/ShaderPass, and
+// for now no RenderPass, which still has no frame.hpp scene-render entry to
+// call into and so still runs as JS) must cost one call into the engine,
+// however many built-in passes it chains: counts backend.composePasses
+// invocations across one composer.render() of Bloom then OutputPass.
+export async function oneCall(T, backend) {
+  const r = new T[backend]();
+  await r.init?.();
+  r.setSize(8, 8);
+  const composer = new T.EffectComposer(r);
+  composer.addPass(new T.UnrealBloomPass(new T.Vector2(8, 8), 1, 0.5, 0.8));
+  composer.addPass(new T.OutputPass());
+  let calls = 0;
+  if (typeof r.backend.composePasses !== "function")
+    throw Error("No engine-driven composePasses on this backend");
+  const real = r.backend.composePasses.bind(r.backend);
+  r.backend.composePasses = (...args) => {
+    calls++;
+    return real(...args);
+  };
+  composer.render();
+  r.dispose();
+  return calls;
+}
