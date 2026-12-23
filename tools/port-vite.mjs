@@ -9,11 +9,21 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
+// Returns a resolved file path, or a string starting with "!" carrying a
+// build-error message: an addon path with no shim file at all (never added
+// to addonMap or knownMissingAddons) must fail with this plugin's own clear
+// message, not Node's raw "Cannot find module" stack trace from inside it.
 function resolveTarget(id) {
   if (id === "three" || id === "three/webgpu") return require.resolve("3cpp");
   if (id === "three/tsl") return require.resolve("3cpp/tsl");
   const addon = id.match(/^three\/(?:addons|examples\/jsm)\/(.+?)(?:\.js)?$/);
-  if (addon) return require.resolve(`3cpp/addons/${addon[1]}`);
+  if (addon) {
+    try {
+      return require.resolve(`3cpp/addons/${addon[1]}`);
+    } catch {
+      return `!3cpp-three: no 3cpp equivalent for "${id}" yet (not in the support table at all). See skills/port-threejs/references/support-table.md.`;
+    }
+  }
   return null;
 }
 
@@ -23,6 +33,7 @@ export function threePlugin() {
     enforce: "pre",
     async resolveId(id, importer, options) {
       const target = resolveTarget(id);
+      if (target?.startsWith("!")) this.error(target.slice(1));
       if (target) return this.resolve(target, importer, { ...options, skipSelf: true });
       // Guard: nothing may import real three, including through a
       // dependency's own node_modules copy.

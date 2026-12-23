@@ -953,6 +953,10 @@
   ],
   "missingAddons": [
     {
+      "path": "utils/SkeletonUtils",
+      "status": "missing"
+    },
+    {
       "path": "controls/TransformControls",
       "status": "missing"
     },

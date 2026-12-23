@@ -27,6 +27,7 @@ export const addonMap = {
 // addon instead of giving a bare "not found", and so the generated shim throws
 // instead of silently falling through to node_modules/three.
 export const knownMissingAddons = [
+  "utils/SkeletonUtils",
   "controls/TransformControls",
   "controls/DragControls",
   "controls/ArcballControls",
