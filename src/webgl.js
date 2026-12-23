@@ -301,11 +301,20 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       )
         throw Error("Floating point attachments unavailable");
     },
-    makeTarget(i, color, depth, { width, height, depthBuffer, stencilBuffer }) {
+    makeTarget(i, color, depth, target) {
       use();
-      const sizes = [width, height];
+      const { width, height, depthBuffer, stencilBuffer, samples } = target;
       if (
-        !wasm._makeTarget(i, color, depth, ...sizes, depthBuffer, stencilBuffer)
+        !wasm._makeTarget(
+          i,
+          color,
+          depth,
+          width,
+          height,
+          depthBuffer,
+          stencilBuffer,
+          samples,
+        )
       )
         throw Error("Incomplete framebuffer");
     },

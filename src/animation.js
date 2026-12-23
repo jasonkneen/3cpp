@@ -1499,7 +1499,9 @@ export class AnimationMixer extends Events {
     let b = forRoot.get(path);
     if (!b) {
       const binding = new PropertyBinding(root, path),
-        v = binding.target?.[binding.key],
+        // Every member of a group has the same kind of value, so ask the first.
+        one = binding.isGroup ? root._bindingsFor(path)[0] : binding,
+        v = one?.target?.[one.key],
         typeName = v?.isQuaternion
           ? "quaternion"
           : typeof v === "boolean" || typeof v === "string"

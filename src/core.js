@@ -1264,13 +1264,61 @@ export class OrthographicCamera extends Camera {
     this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
 }
-class Light extends Object3D {
+// What a light's shadow is drawn with. The renderer fills in map and matrix.
+export class LightShadow {
+  map = null;
+  matrix = new Matrix4();
+  mapSize = new Vector2(512, 512);
+  intensity = 1;
+  bias = 0;
+  normalBias = 0;
+  radius = 1;
+  autoUpdate = true;
+  needsUpdate = false;
+  constructor(camera) {
+    this.camera = camera;
+  }
+  copy(source) {
+    const { intensity, bias, normalBias, radius, autoUpdate, needsUpdate } =
+      source;
+    this.camera = source.camera.clone();
+    this.mapSize.copy(source.mapSize);
+    return Object.assign(this, {
+      intensity,
+      bias,
+      normalBias,
+      radius,
+      autoUpdate,
+      needsUpdate,
+    });
+  }
+  clone() {
+    return new this.constructor().copy(this);
+  }
+  dispose() {
+    this.map?.dispose();
+  }
+}
+export class Light extends Object3D {
   type = "Light";
   isLight = true;
   constructor(color, intensity = 1) {
     super();
     this.color = new Color(color);
     this.intensity = intensity;
+  }
+  copy(source, recursive) {
+    super.copy(source, recursive);
+    this.color.copy(source.color);
+    this.intensity = source.intensity;
+    // Its own target, as Three does: whoever clones a light places both.
+    if (source.target) this.target = source.target.clone();
+    if (source.shadow) this.shadow = source.shadow.clone();
+    return this;
+  }
+  dispose() {
+    this.shadow?.dispose();
+    this.dispatchEvent({ type: "dispose" });
   }
 }
 export class AmbientLight extends Light {
@@ -1280,21 +1328,7 @@ export class AmbientLight extends Light {
 export class DirectionalLight extends Light {
   type = "DirectionalLight";
   isDirectionalLight = true;
-  shadow = {
-    mapSize: new Vector2(512, 512),
-    camera: new OrthographicCamera(-5, 5, 5, -5, 0.5, 500),
-    matrix: new Matrix4(),
-    bias: 0,
-    normalBias: 0,
-    radius: 1,
-    intensity: 1,
-    autoUpdate: true,
-    needsUpdate: false,
-    map: null,
-    dispose() {
-      this.map?.dispose();
-    },
-  };
+  shadow = new LightShadow(new OrthographicCamera(-5, 5, 5, -5, 0.5, 500));
   target = new Object3D();
   constructor(...args) {
     super(...args);
@@ -1333,6 +1367,21 @@ export class Material extends Events {
     const m = new this.constructor(this);
     m.userData = { ...this.userData };
     return m;
+  }
+  // Colours and vectors keep their own object, and take the new value.
+  setValues(values = {}) {
+    for (const [key, value] of Object.entries(values)) {
+      const now = this[key];
+      if (value === undefined)
+        console.warn(`3cpp: no value was given for the material's ${key}`);
+      else if (now?.isColor) now.set(value);
+      else if (
+        value?.constructor === now?.constructor &&
+        (now?.isVector2 || now?.isVector3 || now?.isEuler)
+      )
+        now.copy(value);
+      else this[key] = value;
+    }
   }
   onBeforeCompile() {}
   onBeforeRender() {}
@@ -1877,18 +1926,14 @@ export class HemisphereLight extends Light {
     this.groundColor = new Color(ground);
     this.position.y = 1;
   }
+  copy(source, recursive) {
+    super.copy(source, recursive);
+    this.groundColor.copy(source.groundColor);
+    return this;
+  }
 }
-const localShadow = (fov) => ({
-  mapSize: new Vector2(512, 512),
-  camera: new PerspectiveCamera(fov, 1, 0.5, 500),
-  matrix: new Matrix4(),
-  bias: 0,
-  normalBias: 0,
-  radius: 1,
-  intensity: 1,
-  autoUpdate: true,
-  needsUpdate: false,
-});
+const localShadow = (fov) =>
+  new LightShadow(new PerspectiveCamera(fov, 1, 0.5, 500));
 export class PointLight extends Light {
   type = "PointLight";
   isPointLight = true;
@@ -1896,6 +1941,18 @@ export class PointLight extends Light {
   constructor(color, intensity = 1, distance = 0, decay = 2) {
     super(color, intensity);
     Object.assign(this, { distance, decay });
+  }
+  copy(source, recursive) {
+    super.copy(source, recursive);
+    const { distance, decay } = source;
+    return Object.assign(this, { distance, decay });
+  }
+  // In lumens.
+  get power() {
+    return this.intensity * 4 * Math.PI;
+  }
+  set power(power) {
+    this.intensity = power / (4 * Math.PI);
   }
 }
 export class SpotLight extends PointLight {
@@ -1915,6 +1972,17 @@ export class SpotLight extends PointLight {
     super(color, intensity, distance, decay);
     this.position.y = 1;
     Object.assign(this, { angle, penumbra });
+  }
+  copy(source, recursive) {
+    super.copy(source, recursive);
+    const { angle, penumbra } = source;
+    return Object.assign(this, { angle, penumbra });
+  }
+  get power() {
+    return this.intensity * Math.PI;
+  }
+  set power(power) {
+    this.intensity = power / Math.PI;
   }
 }
 export class FogExp2 {

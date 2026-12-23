@@ -23,7 +23,20 @@ import {
   materialPrograms,
 } from "./materials.js";
 import { radiance, radianceFromCube } from "./environment.js";
-import { BufferAttribute } from "./geometry.js";
+import { BufferAttribute, Events } from "./geometry.js";
+
+// There is no headset support yet. Addons ask whether one is in use, and an
+// app that tries to start a session is told.
+class NoHeadset extends Events {
+  enabled = false;
+  isPresenting = false;
+  getSession() {
+    return null;
+  }
+  async setSession(session) {
+    if (session) throw Error("3cpp can't draw to a headset yet");
+  }
+}
 
 // Objects on their way to the engine, 24 numbers each: a world matrix, a
 // bounding sphere and how a sprite faces the camera. See Item in cpp/scene.hpp.
@@ -212,8 +225,21 @@ export function makeRenderer(connect) {
       this.serial = 1;
       this.state = {
         useProgram: (program) => this.getContext().useProgram(program),
+        // In pixels, until the viewport is next set.
+        viewport: (view) => this._applyViewport(view),
+        buffers: {
+          depth: {
+            // For code that makes its own GL calls. Draws and clears here set
+            // what they need, so the engine must not trust what it last set.
+            setMask: (write) => {
+              this.getContext()?.depthMask(write);
+              this.backend.forget?.();
+            },
+          },
+        },
       };
-      this.shadowMap = { enabled: false };
+      this.xr = new NoHeadset();
+      this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
       this.uniform = new Float32Array(128 + 4096);
       this.program = materialPrograms(this.backend);
       this._white = false;
@@ -253,8 +279,7 @@ export function makeRenderer(connect) {
     // does, not the probeMap path this replaces.
     _envLighting(env) {
       if (!this.backend.radiance) return null;
-      if (env?.isRadianceAtlas)
-        return { texture: env, info: env.radianceInfo };
+      if (env?.isRadianceAtlas) return { texture: env, info: env.radianceInfo };
       if (env?.mapping === EquirectangularReflectionMapping)
         return env.isRenderTargetTexture ? null : radiance(this, env);
       if (env?.isCubeTexture) return radianceFromCube(this, env);
@@ -379,13 +404,14 @@ export function makeRenderer(connect) {
     getScissorTest() {
       return this.scissorTest;
     }
-    _applyViewport() {
+    _applyViewport(view) {
       const { target } = this;
       const pixels = (v) => v.toArray().map((n) => Math.floor(n * this.ratio));
+      const [seen, box] = target
+        ? [target.viewport.toArray(), target.scissor.toArray()]
+        : [pixels(this.viewport), pixels(this.scissor)];
       this.backend.area?.(
-        target
-          ? [...target.viewport.toArray(), ...target.scissor.toArray()]
-          : [...pixels(this.viewport), ...pixels(this.scissor)],
+        [...(view ? view.toArray().map(Math.floor) : seen), ...box],
         target ? target.scissorTest : this.scissorTest,
       );
     }
@@ -450,7 +476,6 @@ export function makeRenderer(connect) {
         texture.type === UnsignedInt101111Type;
       if (
         !t.isWebGLRenderTarget ||
-        t.samples ||
         (dt &&
           (cube ||
             t.stencilBuffer ||
@@ -459,9 +484,7 @@ export function makeRenderer(connect) {
           (texture.format !== RGBAFormat ||
             ![UnsignedByteType, HalfFloatType].includes(texture.type)))
       )
-        throw Error(
-          "Expected single-sample RGBA target with optional depth renderbuffer",
-        );
+        throw Error("Expected RGBA target with optional depth renderbuffer");
       const frame = this.serial++;
       const free = () => {
         if (this.target === t) this.setRenderTarget(null);
@@ -1194,9 +1217,7 @@ export function makeRenderer(connect) {
           // (the same one scene-wide lighting uses - see _envLighting),
           // not a separate cube path, so it gets its own cache entry and
           // intensity rather than reusing this._radiance's.
-          const lit = m.envMap
-            ? this._envLighting(m.envMap)
-            : this._radiance;
+          const lit = m.envMap ? this._envLighting(m.envMap) : this._radiance;
           if (lit && m.isMeshStandardMaterial)
             backend.radiance(program, this._map(lit.texture), [
               lit.info[0],

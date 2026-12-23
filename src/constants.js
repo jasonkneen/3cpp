@@ -77,7 +77,7 @@ export const ACESFilmicToneMapping = 4,
   LoopOnce = 2200,
   LoopPingPong = 2202,
   LoopRepeat = 2201,
-  MOUSE = {"LEFT":0,"MIDDLE":1,"RIGHT":2,"ROTATE":0,"DOLLY":1,"PAN":2},
+  MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 },
   MaterialBlending = 6,
   MaxEquation = 104,
   MinEquation = 103,
@@ -172,7 +172,7 @@ export const ACESFilmicToneMapping = 4,
   StreamReadUsage = 35041,
   SubtractEquation = 101,
   SubtractiveBlending = 3,
-  TOUCH = {"ROTATE":0,"PAN":1,"DOLLY_PAN":2,"DOLLY_ROTATE":3},
+  TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 },
   TangentSpaceNormalMap = 0,
   TriangleFanDrawMode = 2,
   TriangleStripDrawMode = 1,
@@ -213,6 +213,16 @@ export const ColorManagement = {
   },
   define(spaces) {
     Object.assign(this.spaces, spaces);
+  },
+  // How much of each linear channel the eye sees as brightness (Rec. 709).
+  getLuminanceCoefficients(target) {
+    return target.fromArray([0.2126, 0.7152, 0.0722]);
+  },
+  colorSpaceToWorking(color, space) {
+    return this.convert(color, space, this.workingColorSpace);
+  },
+  workingToColorSpace(color, space) {
+    return this.convert(color, this.workingColorSpace, space);
   },
   convert(c, src, dst) {
     if (!this.enabled || src === dst || !src || !dst) return c;
