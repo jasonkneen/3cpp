@@ -8,7 +8,9 @@ import {
   Frustum,
   Quaternion,
   CylinderGeometry,
+  PerspectiveCamera,
 } from "../src/core.js";
+import { native } from "../src/native.js";
 const plate = new CylinderGeometry(2, 2, 0.05, 96);
 assert.equal(plate.parameters.height, 0.05);
 assert.equal(plate.parameters.radialSegments, 96);
@@ -50,6 +52,37 @@ for (const axis of ["x", "y", "z"]) {
   assert(!clip.intersectsBox({ min, max }));
 }
 
+// A far plane this distant rounds to no plane at all, and must hide nothing.
+// Drawing culls in C++, so both are asked. The second sphere is behind the
+// camera and the third far off to one side.
+{
+  const camera = new PerspectiveCamera(50, 1.5, 1e-6, 1e27),
+    spheres = [
+      [0, 0, -5, 1],
+      [0, 0, 5, 1],
+      [90, 0, -5, 1],
+    ],
+    items = new Float64Array(24 * 3),
+    order = new Float64Array(2 * 3);
+  camera.updateProjectionMatrix();
+  spheres.forEach((s, i) => {
+    items.set(new Matrix4().elements, 24 * i);
+    items.set(s, 24 * i + 16);
+  });
+  const eye = new Float64Array(32);
+  eye.set(camera.projectionMatrix.elements);
+  eye.set(new Matrix4().elements, 16);
+  native.scene.arrange(0, items, 3, eye, order);
+  assert.deepEqual([order[1], order[3], order[5]], [1, 0, 0]);
+  const wide = new Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  assert.deepEqual(
+    spheres.map(([x, y, z, r]) =>
+      wide.intersectsSphere(new Sphere(new Vector3(x, y, z), r)),
+    ),
+    [true, false, false],
+  );
+}
+
 const copied = new Frustum().copy(clip);
 copied.planes[0].normal.setScalar(0);
 assert.equal(clip.planes[0].normal.length(), 1);
@@ -70,16 +103,25 @@ assert.deepEqual(new Vector2(3, 4).setX(1).toArray(), [1, 4]);
 assert.equal(new Vector2(1, 0).cross(new Vector2(0, 1)), 1);
 assert.equal(new Vector2(-3, 4).manhattanLength(), 7);
 assert.deepEqual(
-  new Vector2(1, 0).rotateAround(new Vector2(0, 0), Math.PI / 2).toArray().map((n) => Math.round(n)),
+  new Vector2(1, 0)
+    .rotateAround(new Vector2(0, 0), Math.PI / 2)
+    .toArray()
+    .map((n) => Math.round(n)),
   [0, 1],
 );
 const sized = new Vector2(0, 0);
 sized.width = 5;
 assert.equal(sized.x, 5);
 
-assert.deepEqual(new Vector3(1, 0, 0).reflect(new Vector3(1, 0, 0)).toArray(), [-1, 0, 0]);
 assert.deepEqual(
-  new Vector3().setFromSphericalCoords(1, Math.PI / 2, 0).toArray().map((n) => Math.round(n * 1e6) / 1e6),
+  new Vector3(1, 0, 0).reflect(new Vector3(1, 0, 0)).toArray(),
+  [-1, 0, 0],
+);
+assert.deepEqual(
+  new Vector3()
+    .setFromSphericalCoords(1, Math.PI / 2, 0)
+    .toArray()
+    .map((n) => Math.round(n * 1e6) / 1e6),
   [0, 0, 1],
 );
 assert.equal(new Vector3(-1, -2, -3).manhattanLength(), 6);
@@ -103,8 +145,16 @@ assert.equal(box2.containsPoint(new Vector2(-1, 5)), false);
 assert.deepEqual(box2.getCenter(new Vector2()).toArray(), [5, 5]);
 
 const box3 = new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1));
-assert.equal(box3.containsBox(new Box3(new Vector3(0.2, 0.2, 0.2), new Vector3(0.8, 0.8, 0.8))), true);
-assert.equal(box3.containsBox(new Box3(new Vector3(-1, 0, 0), new Vector3(1, 1, 1))), false);
+assert.equal(
+  box3.containsBox(
+    new Box3(new Vector3(0.2, 0.2, 0.2), new Vector3(0.8, 0.8, 0.8)),
+  ),
+  true,
+);
+assert.equal(
+  box3.containsBox(new Box3(new Vector3(-1, 0, 0), new Vector3(1, 1, 1))),
+  false,
+);
 
 const line = new Line3(new Vector3(0, 0, 0), new Vector3(10, 0, 0));
 assert.deepEqual(line.at(0.5, new Vector3()).toArray(), [5, 0, 0]);
@@ -114,7 +164,11 @@ const ray = new Ray(new Vector3(0, 0, 0), new Vector3(1, 0, 0));
 assert.equal(ray.distanceToPoint(new Vector3(5, 3, 0)), 3);
 assert.equal(ray.intersectsBox(box3), true);
 
-const tri = new Triangle(new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0));
+const tri = new Triangle(
+  new Vector3(0, 0, 0),
+  new Vector3(1, 0, 0),
+  new Vector3(0, 1, 0),
+);
 assert.equal(tri.getArea(), 0.5);
 assert.equal(tri.containsPoint(new Vector3(0.1, 0.1, 0)), true);
 assert.equal(tri.containsPoint(new Vector3(2, 2, 0)), false);
@@ -123,7 +177,11 @@ const cyl = new Cylindrical().setFromVector3(new Vector3(0, 5, 1));
 assert.equal(Math.round(cyl.radius), 1);
 assert.equal(cyl.y, 5);
 
-assert.deepEqual(new Spherical(1, 2, 3).clone().copy(new Spherical(4, 5, 6)) instanceof Spherical, true);
+assert.deepEqual(
+  new Spherical(1, 2, 3).clone().copy(new Spherical(4, 5, 6)) instanceof
+    Spherical,
+  true,
+);
 
 const plane = new Plane(new Vector3(0, 1, 0), -2);
 const twin = plane.clone();
