@@ -14,6 +14,7 @@ import {
   EquirectangularReflectionMapping,
   UnsignedIntType,
 } from "./constants.js";
+import { native } from "./native.js";
 
 export class DepthTexture extends Texture {
   isDepthTexture = true;
@@ -122,6 +123,16 @@ const direction = (x, y, w, h) => {
     Math.sin(a) * Math.cos(b),
   );
 };
+function targetFromLevels(levels) {
+  const first = levels[0],
+    target = new WebGLRenderTarget(first.width, first.height);
+  target.texture = new DataTexture(first.data, first.width, first.height);
+  target.textures = [target.texture];
+  target.texture.mapping = EquirectangularReflectionMapping;
+  target.texture.mipmaps = levels;
+  target.texture.needsUpdate = true;
+  return target;
+}
 function prefilter(w, h, sample) {
   const levels = [];
   while (true) {
@@ -160,15 +171,11 @@ function prefilter(w, h, sample) {
     w = Math.max(1, w >> 1);
     h = Math.max(1, h >> 1);
   }
-  const first = levels[0],
-    target = new WebGLRenderTarget(first.width, first.height);
-  target.texture = new DataTexture(first.data, first.width, first.height);
-  target.textures = [target.texture];
-  target.texture.mapping = EquirectangularReflectionMapping;
-  target.texture.mipmaps = levels;
-  target.texture.needsUpdate = true;
-  return target;
+  return targetFromLevels(levels);
 }
+// Enough triples (offset, width, height) for the 8-level chain a 128x64 top
+// level produces, plus the trailing total-byte-count entry prefilterPlan writes.
+const PLAN_SIZE = 30;
 export class WebGLCubeRenderTarget extends WebGLRenderTarget {
   isWebGLCubeRenderTarget = true;
   constructor(size = 1, options = {}) {
@@ -221,19 +228,29 @@ export class PMREMGenerator {
       r.setRenderTarget(previous, face);
     }
   }
+  // Convolved in C++ (cpp/environment.hpp prefilterEquirect): a direction
+  // looks one texel up in the source with no filtering, same as the loop
+  // this replaced, then the GGX cone integration below.
   fromEquirectangular(texture) {
     const { data, width: w, height: h } = texture.image;
     if (!data || data.length !== 4 * w * h)
       throw Error("Expected RGBA environment pixels");
-    return prefilter(Math.min(128, w), Math.min(64, h), (d) => {
-      const x =
-          Math.floor((Math.atan2(d.z, d.x) / (2 * Math.PI) + 0.5) * w) % w,
-        y = Math.min(h - 1, Math.floor((Math.asin(d.y) / Math.PI + 0.5) * h));
-      const c = new Color()
-        .fromArray(data, 4 * (x + y * w))
-        .multiplyScalar(data instanceof Float32Array ? 1 : 1 / 255);
-      return texture.colorSpace === "srgb" ? c.convertSRGBToLinear() : c;
-    });
+    const isFloat = data instanceof Float32Array,
+      srgb = texture.colorSpace === "srgb",
+      sizes = new Int32Array(PLAN_SIZE),
+      count = native.run("prefilterPlan", [w, h, sizes], 1),
+      out = new Uint8Array(sizes[3 * count]);
+    native.run("prefilterEquirect", [data, w, h, isFloat, srgb, out], 1);
+    const levels = [];
+    for (let i = 0; i < count; i++) {
+      const [offset, lw, lh] = sizes.slice(3 * i, 3 * i + 3);
+      levels.push({
+        data: out.subarray(offset, offset + lw * lh * 4),
+        width: lw,
+        height: lh,
+      });
+    }
+    return targetFromLevels(levels);
   }
   fromScene(
     scene,
