@@ -21,6 +21,8 @@ export const thirdPartyFiles = {
   "dist/earcut.LICENSE": null,
   "dist/gl-matrix.LICENSE": null,
   "dist/THREE-LICENSE": null,
+  "dist/addons/libs/stats.module.js": "dist/stats.js.LICENSE",
+  "dist/addons/libs/lil-gui.module.min.js": "dist/lil-gui.LICENSE",
 };
 
 export function audit(root) {
