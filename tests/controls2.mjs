@@ -37,6 +37,10 @@ try {
       new T.BoxGeometry(2, 2, 2),
       new T.MeshBasicMaterial(),
     );
+    // Real three's DragControls.PAN reads _selected.parent.matrixWorld
+    // unconditionally, same as 3cpp's now does - needs a parent, same as
+    // any mesh a real scene graph would drag.
+    new T.Scene().add(mesh);
     const controls = new T.DragControls(
       [mesh],
       camera,
@@ -108,8 +112,10 @@ try {
   const fly = await page.evaluate(() => fly.camera.position.toArray());
   near(fly[2], -1, 0.001, "FlyControls forward (movementSpeed 2 * dt 0.5)");
 
-  // --- FirstPersonControls: a real mousemove away from the element's
-  // centre must turn the camera (lon/lat), not just leave it facing -Z. ---
+  // --- FirstPersonControls: three's real class only turns the camera
+  // while the pointer is held down (mouseDragOn), by its drag distance
+  // from where the drag started - a bare mousemove with no button down
+  // does nothing. ---
   await page.evaluate(async () => {
     const T = await import("/3cpp.js");
     const camera = new T.PerspectiveCamera(50, 1, 0.1, 100);
@@ -119,13 +125,16 @@ try {
     );
     globalThis.fpc = { camera, controls };
   });
-  await page.mouse.move(150, 100); // right of the 200px canvas's centre
+  await page.mouse.move(100, 100);
+  await page.mouse.down();
+  await page.mouse.move(150, 100, { steps: 4 }); // drag right of the canvas's centre
   await page.evaluate(() => fpc.controls.update(0.1));
   const fpcQuat = await page.evaluate(() => fpc.camera.quaternion.toArray());
+  await page.mouse.up();
   assert.notDeepEqual(
     fpcQuat,
     [0, 0, 0, 1],
-    "FirstPersonControls: looking away from centre should turn the camera",
+    "FirstPersonControls: dragging away from centre should turn the camera",
   );
 
   // --- PointerLockControls: its _onMove math only needs isLocked and a
