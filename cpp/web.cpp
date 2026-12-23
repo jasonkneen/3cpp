@@ -776,8 +776,21 @@ API void backdrop(bool target, bool alpha) {
     glGenTextures(1, &c.backdrop);
   bindUnit(12, GL_TEXTURE_2D, c.backdrop);
   useUnit(12);
+  // glCopyTexImage2D requires its destination's component type to match the
+  // bound framebuffer's: WebGL lets a float destination copy from an
+  // unsigned-normalized target anyway, GLES3 (Mesa/NVIDIA) does not, and
+  // fails with GL_INVALID_OPERATION that the next unrelated glGetError()
+  // call - typically a user's readRenderTargetPixels - would otherwise
+  // inherit and misreport. A plain, non-float target copies into RGBA8,
+  // matching the canvas case below it.
+  GLint componentType = GL_UNSIGNED_NORMALIZED;
+  if (target)
+    glGetFramebufferAttachmentParameteriv(
+        GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &componentType);
   glCopyTexImage2D(GL_TEXTURE_2D, 0,
-                   target  ? GL_RGBA16F
+                   target
+                       ? (componentType == GL_FLOAT ? GL_RGBA16F : GL_RGBA8)
                    : alpha ? GL_RGBA8
                            : GL_RGB8,
                    view[0], view[1], view[2], view[3], 0);
