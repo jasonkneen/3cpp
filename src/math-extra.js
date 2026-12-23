@@ -19,7 +19,9 @@ Object.defineProperties(Vector2.prototype, {
   height: { get() { return this.y; }, set(v) { this.y = v; } },
 });
 Object.assign(Vector2.prototype, {
-  isVector2: true,
+  // isVector2, subVectors, distanceTo and distanceToSquared now live on the
+  // Vector2 class itself (added by parts in cpp-engine); don't redefine
+  // them here, or this silently shadows them again.
   setX(x) { this.x = x; return this; },
   setY(y) { this.y = y; return this; },
   setComponent(i, v) {
@@ -34,7 +36,6 @@ Object.assign(Vector2.prototype, {
   addScalar(s) { return this.set(this.x + s, this.y + s); },
   addVectors(a, b) { return this.set(a.x + b.x, a.y + b.y); },
   subScalar(s) { return this.set(this.x - s, this.y - s); },
-  subVectors(a, b) { return this.set(a.x - b.x, a.y - b.y); },
   multiply(v) { return this.set(this.x * v.x, this.y * v.y); },
   divide(v) { return this.set(this.x / v.x, this.y / v.y); },
   min(v) { return this.set(Math.min(this.x, v.x), Math.min(this.y, v.y)); },
@@ -65,11 +66,6 @@ Object.assign(Vector2.prototype, {
     const denom = Math.sqrt(this.lengthSq() * v.lengthSq());
     if (denom === 0) return Math.PI / 2;
     return Math.acos(clamp(this.dot(v) / denom, -1, 1));
-  },
-  distanceTo(v) { return Math.sqrt(this.distanceToSquared(v)); },
-  distanceToSquared(v) {
-    const dx = this.x - v.x, dy = this.y - v.y;
-    return dx * dx + dy * dy;
   },
   manhattanDistanceTo(v) {
     return Math.abs(this.x - v.x) + Math.abs(this.y - v.y);
@@ -477,32 +473,10 @@ Object.assign(Euler.prototype, {
 // --- Color ---
 Color.NAMES = COLOR_NAMES;
 Object.assign(Color.prototype, {
-  setStyle(style) {
-    let m;
-    if ((m = /^((?:rgb|hsl)a?)\(([^)]*)\)/.exec(style))) {
-      const color = m[1], parts = m[2].trim().split(/\s*[,/]\s*|\s+/);
-      const nums = parts.map((p) =>
-        p.endsWith("%") ? parseFloat(p) / (color === "rgb" || color === "rgba" ? 100 / 255 : 100) : parseFloat(p),
-      );
-      if (color === "rgb" || color === "rgba")
-        return this.setRGB(...nums.slice(0, 3).map((n) => lin255(n)));
-      return this.setHSL(nums[0] / 360, nums[1] / 100, nums[2] / 100);
-    }
-    if ((m = /^\#([A-Fa-f\d]+)$/.exec(style))) {
-      const hex = m[1], size = hex.length;
-      if (size === 3)
-        return this.setRGB(
-          ...[0, 1, 2].map((i) => linByte(parseInt(hex[i] + hex[i], 16))),
-        );
-      if (size === 6) return this.set("#" + hex);
-    }
-    return this.setColorName(style);
-  },
-  setColorName(style) {
-    const hex = COLOR_NAMES[style.toLowerCase()];
-    if (hex === undefined) throw Error("Unknown color " + style);
-    return this.set(hex);
-  },
+  // setStyle/setColorName now live on the Color class itself in math.js,
+  // which three's own Color.setStyle/setColorName are matched against; do
+  // not redefine them here; patching them again on the prototype would
+  // silently shadow the correct implementation.
   copySRGBToLinear(color) { return this.setRGB(...color.toArray().map(linFn)); },
   copyLinearToSRGB(color) { return this.setRGB(...color.toArray().map(gammaFn)); },
   getHSL(target) {
@@ -562,8 +536,6 @@ Object.assign(Color.prototype, {
 const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const gammaFn = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
 const linFn = lin;
-const linByte = (b) => lin(b / 255);
-const lin255 = (n) => lin(n / 255);
 
 // --- Box3 ---
 Object.assign(Box3.prototype, {

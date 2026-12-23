@@ -6,6 +6,7 @@
 #include "compile.hpp"
 #include "bind.hpp"
 #include "backend.hpp"
+#include "nodes3d.hpp"
 #import <Metal/Metal.h>
 #include <array>
 #include <map>
@@ -948,7 +949,14 @@ static JSObjectRef engine(JSContextRef js) {
   BIND(movePoints) BIND(findPalette) BIND(rayReach) BIND(rayStrike)
   BIND(rayStruck) BIND(clipKeep) BIND(clipSample) BIND(clipDrop)
   BIND(shapeMake) BIND(shapeEdges) BIND(shapeTake) BIND(weld) BIND(toHalf)
-  BIND(fromHalf) BIND(prefilterPlan) BIND(prefilterEquirect)
+  BIND(fromHalf) BIND(gltfBounds) BIND(gltfAccessor)
+  BIND(prefilterPlan) BIND(prefilterEquirect) BIND(radianceFilter)
+#define BINDNODE(name) shared::bind<nodes3d::name>(js, object, "_" #name);
+  BINDNODE(nodeAlloc) BINDNODE(nodeFree) BINDNODE(nodeAttach)
+  BINDNODE(nodeDetach) BINDNODE(nodeAddress) BINDNODE(nodePlace)
+  BINDNODE(nodeCompose) BINDNODE(nodeResolveQuaternion) BINDNODE(worldUpdate)
+  BINDNODE(nodeLayout)
+#undef BINDNODE
 #undef BIND
   return object;
 }

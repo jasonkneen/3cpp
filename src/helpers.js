@@ -175,10 +175,7 @@ export class PlaneHelper extends Line {
     if (Math.abs(scale) < 1e-8) scale = 1e-8;
     this.scale.set(0.5 * this.size, 0.5 * this.size, scale);
     this.children[0].material.side = scale < 0 ? 1 : 0;
-    // This engine's lookAt is eye-looking-at-target (local -Z -> target);
-    // three.js's non-camera branch swaps eye/center, so its local +Z
-    // points at the target instead. Negating the target matches that.
-    this.lookAt(this.plane.normal.clone().negate());
+    this.lookAt(this.plane.normal);
     super.updateMatrixWorld(force);
   }
 }
@@ -330,8 +327,8 @@ export class DirectionalLightHelper extends Object3D {
     v1.setFromMatrixPosition(this.light.matrixWorld);
     v2.setFromMatrixPosition(this.light.target.matrixWorld);
     v3.subVectors(v2, v1);
-    this.lightPlane.lookAt(v2.clone().negate());
-    this.targetLine.lookAt(v2.clone().negate());
+    this.lightPlane.lookAt(v2);
+    this.targetLine.lookAt(v2);
     if (this.color !== undefined) {
       this.lightPlane.material.color.set(this.color);
       this.targetLine.material.color.set(this.color);
@@ -470,7 +467,7 @@ export class SpotLightHelper extends Object3D {
       coneLength = r,
       coneWidth = r * Math.tan(this.light.angle);
     this.cone.scale.set(coneWidth, coneWidth, coneLength);
-    this.cone.lookAt(vector2.clone().negate());
+    this.cone.lookAt(vector2);
     if (this.color !== undefined) this.cone.material.color.set(this.color);
     else this.cone.material.color.copy(this.light.color);
   }

@@ -24,7 +24,11 @@ export function reader(r) {
         const { height } = r.domElement;
         copy.clearRect(0, 0, 1, 1);
         copy.drawImage(r.domElement, x, height - 1 - y, 1, 1, 0, 0, 1, 1);
-        return Array.from(copy.getImageData(0, 0, 1, 1).data);
+        const [red, green, blue, alpha] = copy.getImageData(0, 0, 1, 1).data;
+        // Undoes the division by alpha that reading a 2D canvas does.
+        return [red, green, blue]
+          .map((v) => Math.round((v * alpha) / 255))
+          .concat(alpha);
       },
     };
   }
@@ -316,7 +320,7 @@ export async function edges(T, backend) {
     r.setSize(8, 8);
     r.setClearColor(0xff0000, 0.5);
     r.clear();
-    out[alpha ? "clear" : "solid"] = (await reader(r).pixel(4, 4))[3];
+    out[alpha ? "clear" : "solid"] = await reader(r).pixel(4, 4);
     r.dispose();
   }
   return out;

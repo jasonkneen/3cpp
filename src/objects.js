@@ -1,3 +1,6 @@
+// Side effect only: patches three's missing default property values onto
+// core.js's material/light/texture/scene classes (see defaults.js).
+import "./defaults.js";
 import {
   Object3D,
   Group,

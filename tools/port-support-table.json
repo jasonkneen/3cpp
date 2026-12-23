@@ -58,6 +58,10 @@
       "status": "supported"
     },
     {
+      "name": "AnimationLoader",
+      "status": "supported"
+    },
+    {
       "name": "AnimationMixer",
       "status": "supported"
     },
@@ -67,7 +71,8 @@
     },
     {
       "name": "ArrayCamera",
-      "status": "supported"
+      "status": "partial",
+      "caveat": "the class exists, but the renderer does not yet draw its multiple viewports"
     },
     {
       "name": "ArrowHelper",
@@ -140,6 +145,10 @@
       "name": "ByteType",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "Cache",
+      "status": "supported"
     },
     {
       "name": "Camera",
@@ -424,6 +433,10 @@
       "status": "supported"
     },
     {
+      "name": "FileLoader",
+      "status": "supported"
+    },
+    {
       "name": "FirstPersonControls",
       "status": "supported"
     },
@@ -533,6 +546,10 @@
     },
     {
       "name": "IcosahedronGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "ImageBitmapLoader",
       "status": "supported"
     },
     {
@@ -738,6 +755,14 @@
       "name": "LinearTransfer",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "Loader",
+      "status": "supported"
+    },
+    {
+      "name": "LoadingManager",
+      "status": "supported"
     },
     {
       "name": "LoopOnce",
@@ -1939,6 +1964,10 @@
     }
   ],
   "missingAddons": [
+    {
+      "path": "utils/SkeletonUtils",
+      "status": "missing"
+    },
     {
       "path": "controls/TransformControls",
       "status": "missing"

@@ -8,6 +8,7 @@ import { DRACOLoader } from "../src/draco.js";
 import { AnimationMixer } from "../src/animation.js";
 import { clone } from "../src/skeleton.js";
 import { Vector3, Matrix4 } from "../src/core.js";
+import { wasm } from "../src/native.js";
 
 function near(got, want, label) {
   assert.equal(got.length, want.length, label);
@@ -203,6 +204,63 @@ const float = { componentType: 5126 };
   );
 }
 
+// Sparse accessors: one overlaying a dense base, one with no bufferView at
+// all (the common morph-target-delta shape), with out-of-order indices.
+{
+  const { scene } = await loader.parseAsync(
+    glb(
+      {
+        accessors: [
+          {
+            bufferView: 0,
+            type: "VEC3",
+            count: 3,
+            ...float,
+            sparse: {
+              count: 1,
+              indices: { bufferView: 1, componentType: 5121 },
+              values: { bufferView: 2 },
+            },
+          },
+          {
+            type: "VEC3",
+            count: 2,
+            ...float,
+            sparse: {
+              count: 2,
+              indices: { bufferView: 3, componentType: 5123 },
+              values: { bufferView: 4 },
+            },
+          },
+        ],
+        meshes: [
+          { primitives: [{ attributes: { POSITION: 0 } }] },
+          { primitives: [{ attributes: { POSITION: 1 } }] },
+        ],
+        nodes: [{ mesh: 0 }, { mesh: 1 }],
+        scenes: [{ nodes: [0, 1] }],
+      },
+      [
+        { data: new Float32Array([1, 1, 1, 2, 2, 2, 3, 3, 3]) },
+        { data: new Uint8Array([1]) },
+        { data: new Float32Array([9, 9, 9]) },
+        { data: new Uint16Array([1, 0]) },
+        { data: new Float32Array([5, 5, 5, 7, 7, 7]) },
+      ],
+    ),
+  );
+  near(
+    scene.children[0].geometry.attributes.position.array,
+    [1, 1, 1, 9, 9, 9, 3, 3, 3],
+    "sparse overlay on a dense base",
+  );
+  near(
+    scene.children[1].geometry.attributes.position.array,
+    [7, 7, 7, 5, 5, 5],
+    "sparse accessor with no base, indices out of order",
+  );
+}
+
 // Files the loader cannot honour must fail rather than load wrongly.
 {
   const file = (accessor, more) =>
@@ -225,6 +283,78 @@ const float = { componentType: 5126 };
     [{}, { extensionsRequired: ["KHR_unknown"] }, /KHR_unknown/],
   ])
     await assert.rejects(loader.parseAsync(file(accessor, more)), message);
+}
+
+// A plain file's JSON goes through the engine's own JSON.parse, which must
+// accept everything real JSON.parse does, including values a hand-written
+// parser is tempted to reject: a number far wider than any double needs,
+// and a name with a lone UTF-16 surrogate (valid in a JS string, so valid
+// once JSON.stringify has escaped it).
+{
+  const geometry = {
+    accessors: [{ bufferView: 0, type: "VEC3", count: 3, ...float }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    scenes: [{ nodes: [0] }],
+  };
+  const longNumber = glb(
+    { ...geometry, nodes: [{ mesh: 0, translation: [0, 0, 0] }] },
+    [{ data: new Float32Array(9) }],
+    (text) => text.replace('"translation":[0,', '"translation":[0.' + "1".repeat(70) + ","),
+  );
+  const { scene: a } = await loader.parseAsync(longNumber);
+  assert.ok(Number.isFinite(a.children[0].position.x));
+
+  const loneSurrogate = glb(
+    { ...geometry, nodes: [{ mesh: 0, name: "placeholder" }] },
+    [{ data: new Float32Array(9) }],
+    (text) => text.replace('"placeholder"', '"a\\ud800b"'),
+  );
+  const { scene: b } = await loader.parseAsync(loneSurrogate);
+  assert.equal(b.children[0].name.length, 3);
+}
+
+// A base-less accessor has no bufferView to bound its count against the
+// file's own size, so an absurd one must be refused before anything tries
+// to allocate room for it -- and the engine's allocator must still work
+// normally right afterward, on a perfectly ordinary file.
+{
+  const sparseOnly = (count) =>
+    glb(
+      {
+        accessors: [
+          {
+            type: "VEC3",
+            count,
+            ...float,
+            sparse: {
+              count: 1,
+              indices: { bufferView: 1, componentType: 5121 },
+              values: { bufferView: 0 },
+            },
+          },
+        ],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        nodes: [{ mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+      },
+      [{ data: new Float32Array(9) }, { data: new Uint8Array([0]) }],
+    );
+  for (const count of [1 << 25, 1 << 27, 170_000_000])
+    await assert.rejects(loader.parseAsync(sparseOnly(count)), /Invalid GLB accessor/);
+  const plain = glb(
+    {
+      accessors: [{ bufferView: 0, type: "VEC3", count: 3, ...float }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    },
+    [{ data: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]) }],
+  );
+  const { scene } = await loader.parseAsync(plain);
+  assert.equal(scene.children[0].geometry.attributes.position.array[0], 1);
+  const p = wasm._malloc(64);
+  assert.ok(p > 0, "the allocator must still work after a rejected file");
+  wasm._free(p);
 }
 console.log(
   "Interleaved, skinned, animated, Draco and invalid GLB checks passed",

@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
   // scene is loading, then stop: --no-gpu never called SDL_Init, so it must
   // return before anything below touches SDL.
   do
-    host::turn(rt);
+    host::turn(rt, headless);
   while ((test || noGPU) && host::waiting);
   if (noGPU)
     return 0;
@@ -169,7 +169,7 @@ int main(int argc, char **argv) {
         running = false;
       else
         host::input(js, event, window);
-    host::turn(rt);
+    host::turn(rt, headless);
     JSValueConst tick[] = {JS_NewFloat64(js, test ? 0 : SDL_GetTicks() - start)};
     host::call(js, "__tick", 1, tick);
     if (test)

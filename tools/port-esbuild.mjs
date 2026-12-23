@@ -15,11 +15,21 @@ import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
 
+// Returns a resolved file path, or a string starting with "!" carrying a
+// build-error message: an addon path with no shim file at all (never added
+// to addonMap or knownMissingAddons) must fail with this plugin's own clear
+// message, not esbuild's raw module-not-found error.
 function resolveTarget(id) {
   if (id === "three" || id === "three/webgpu") return require.resolve("3cpp");
   if (id === "three/tsl") return require.resolve("3cpp/tsl");
   const addon = id.match(/^three\/(?:addons|examples\/jsm)\/(.+?)(?:\.js)?$/);
-  if (addon) return require.resolve(`3cpp/addons/${addon[1]}`);
+  if (addon) {
+    try {
+      return require.resolve(`3cpp/addons/${addon[1]}`);
+    } catch {
+      return `!3cpp-three: no 3cpp equivalent for "${id}" yet (not in the support table at all). See skills/port-threejs/references/support-table.md.`;
+    }
+  }
   return null;
 }
 
@@ -28,7 +38,7 @@ function resolveTarget(id) {
 // plugin no longer depends on it. Real copying happens in the onEnd hook.
 export const threeLoaders = {};
 
-const SIDECARS = ["engine.wasm", "webgpu.wasm", "naga.wasm", "webgpu.mjs", "draco_decoder_gltf.wasm"];
+const SIDECARS = ["webgpu.wasm", "naga.wasm", "webgpu.mjs", "draco_decoder_gltf.wasm"];
 
 export function threePlugin() {
   return {
@@ -40,6 +50,7 @@ export function threePlugin() {
       // build error, not a silent pass-through to a real three.js copy.
       build.onResolve({ filter: /^three(\/|$)/ }, (args) => {
         const target = resolveTarget(args.path);
+        if (target?.startsWith("!")) return { errors: [{ text: target.slice(1) }] };
         if (target) return { path: target };
         return {
           errors: [

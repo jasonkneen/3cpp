@@ -1,6 +1,9 @@
 // The engine as a browser runs it, compiled to WebAssembly.
 import createEngine from "../dist/engine.mjs";
-export const wasm = await createEngine();
+// Filled in by the time this returns. Its promise is of no use: waiting for it
+// would delay every script that imports this one past the page's "load" event.
+export const wasm = {};
+createEngine(wasm);
 export function open(canvas, opts) {
   const key = "!3cpp",
     ptr = wasm.stringToNewUTF8(key);

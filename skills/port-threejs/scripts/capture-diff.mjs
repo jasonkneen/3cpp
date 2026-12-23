@@ -33,6 +33,18 @@ async function capture(browser, url) {
   const pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
   page.on("console", (m) => m.type() === "error" && pageErrors.push(m.text()));
+  // Freeze time before the page's own scripts run: a project animating by
+  // the rAF timestamp, by THREE.Clock (which reads performance.now()
+  // internally), or by Date.now() all land on the same frozen frame, so a
+  // comparison isn't confounded by the two builds reaching different points
+  // of a rotation/bounce at capture time.
+  await page.addInitScript(() => {
+    const FROZEN = 2000;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => raf(() => f(FROZEN));
+    performance.now = () => FROZEN;
+    Date.now = () => FROZEN;
+  });
   await page.goto(url + path);
   // Looks for the project's renderer under a few common globals; projects
   // without one of these should expose window.__3cppFrame = () => count for
@@ -79,17 +91,47 @@ try {
       const [ia, ib] = await Promise.all([toImageData(aBytes), toImageData(bBytes)]);
       if (ia.width !== ib.width || ia.height !== ib.height)
         return { error: `size mismatch: ${ia.width}x${ia.height} vs ${ib.width}x${ib.height}` };
+      // Background = the median corner color of the "before" image. A
+      // whole-frame mean is misleading whenever most of the frame is empty
+      // background (a small, real difference on the object itself reads as
+      // a tiny number); object-only pixels are the ones that actually matter.
+      function sampleBackground(data, w, h) {
+        const samples = [];
+        for (const [x0, y0] of [
+          [0, 0],
+          [w - 5, 0],
+          [0, h - 5],
+          [w - 5, h - 5],
+        ])
+          for (let y = y0; y < y0 + 5; y++) for (let x = x0; x < x0 + 5; x++) samples.push(4 * (y * w + x));
+        const channel = (c) => samples.map((i) => data[i + c]).sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+        return [channel(0), channel(1), channel(2)];
+      }
+      const bg = sampleBackground(ia.data, ia.width, ia.height);
       let sum = 0,
-        large = 0;
+        large = 0,
+        objSum = 0,
+        objLarge = 0,
+        objPixels = 0;
       const diffData = new Uint8ClampedArray(ia.data.length);
       for (let i = 0; i < ia.data.length; i += 4) {
-        let pixelMax = 0;
+        let pixelMax = 0,
+          bgDistA = 0,
+          bgDistB = 0;
         for (let c = 0; c < 3; c++) {
           const d = Math.abs(ia.data[i + c] - ib.data[i + c]);
           sum += d;
           pixelMax = Math.max(pixelMax, d);
+          bgDistA = Math.max(bgDistA, Math.abs(ia.data[i + c] - bg[c]));
+          bgDistB = Math.max(bgDistB, Math.abs(ib.data[i + c] - bg[c]));
         }
         if (pixelMax > 12) large++;
+        const isObject = bgDistA > 12 || bgDistB > 12;
+        if (isObject) {
+          objPixels++;
+          objSum += (Math.abs(ia.data[i] - ib.data[i]) + Math.abs(ia.data[i + 1] - ib.data[i + 1]) + Math.abs(ia.data[i + 2] - ib.data[i + 2]));
+          if (pixelMax > 12) objLarge++;
+        }
         const amplified = Math.min(255, pixelMax * 4);
         diffData[i] = diffData[i + 1] = diffData[i + 2] = amplified;
         diffData[i + 3] = 255;
@@ -101,6 +143,10 @@ try {
       return {
         meanAbsoluteError: sum / (pixels * 3),
         percentLargeDiff: (100 * large) / pixels,
+        objectPixels: objPixels,
+        objectPercentOfFrame: (100 * objPixels) / pixels,
+        objectMeanAbsoluteError: objPixels ? objSum / (objPixels * 3) : null,
+        objectPercentLargeDiff: objPixels ? (100 * objLarge) / objPixels : null,
         diffPng: [...new Uint8Array(await diffBlob.arrayBuffer())],
       };
     },
@@ -113,9 +159,19 @@ try {
     process.exit(1);
   }
   console.log(
-    `mean absolute RGB error ${result.meanAbsoluteError.toFixed(2)} of 255, ` +
+    `whole-frame: mean absolute RGB error ${result.meanAbsoluteError.toFixed(2)} of 255, ` +
       `${result.percentLargeDiff.toFixed(2)}% of pixels differ by >12`,
   );
+  if (result.objectPixels) {
+    console.log(
+      `object only (${result.objectPercentOfFrame.toFixed(1)}% of the frame): ` +
+        `mean absolute RGB error ${result.objectMeanAbsoluteError.toFixed(2)} of 255, ` +
+        `${result.objectPercentLargeDiff.toFixed(2)}% of object pixels differ by >12 — ` +
+        `this is the number that matters when the object is a small part of the frame`,
+    );
+  } else {
+    console.log("no object pixels detected against the sampled background — check the --path/viewport, or that both pages actually rendered something");
+  }
   if (out) writeFileSync(out, Buffer.from(result.diffPng));
   // A small amount of difference is expected (anti-aliasing, approximate
   // Phong, no morph targets); this is a number to look at, not a pass/fail.
