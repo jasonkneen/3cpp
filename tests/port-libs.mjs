@@ -46,7 +46,7 @@ const server = createServer(async (req, res) => {
       const gui = new GUI();
       gui.add({ x: 1 }, "x");
       const tweenTarget = { x: 0 };
-      const tween = new Tween(tweenTarget).to({ x: 100 }, 100).start();
+      const tween = new Tween(tweenTarget).to({ x: 100 }, 100).start(0);
       tween.update(50);
       await MeshoptDecoder.ready;
       window.__result = {
