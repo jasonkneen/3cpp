@@ -95,6 +95,26 @@
       "status": "supported"
     },
     {
+      "name": "Audio",
+      "status": "supported"
+    },
+    {
+      "name": "AudioAnalyser",
+      "status": "supported"
+    },
+    {
+      "name": "AudioContext",
+      "status": "supported"
+    },
+    {
+      "name": "AudioListener",
+      "status": "supported"
+    },
+    {
+      "name": "AudioLoader",
+      "status": "supported"
+    },
+    {
       "name": "AxesHelper",
       "status": "supported"
     },
@@ -114,6 +134,10 @@
     },
     {
       "name": "BatchedMesh",
+      "status": "supported"
+    },
+    {
+      "name": "BezierInterpolant",
       "status": "supported"
     },
     {
@@ -468,6 +492,10 @@
       "status": "supported"
     },
     {
+      "name": "FXAAPass",
+      "status": "supported"
+    },
+    {
       "name": "FXAAShader",
       "status": "supported"
     },
@@ -515,6 +543,10 @@
     },
     {
       "name": "Frustum",
+      "status": "supported"
+    },
+    {
+      "name": "FrustumArray",
       "status": "supported"
     },
     {
@@ -881,6 +913,10 @@
       "status": "supported"
     },
     {
+      "name": "Matrix2",
+      "status": "supported"
+    },
+    {
       "name": "Matrix3",
       "status": "supported"
     },
@@ -1179,6 +1215,10 @@
     },
     {
       "name": "PolarGridHelper",
+      "status": "supported"
+    },
+    {
+      "name": "PositionalAudio",
       "status": "supported"
     },
     {
@@ -1574,6 +1614,10 @@
     },
     {
       "name": "Spherical",
+      "status": "supported"
+    },
+    {
+      "name": "SphericalHarmonics3",
       "status": "supported"
     },
     {
