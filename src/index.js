@@ -21,6 +21,9 @@ export { PointerLockControls } from "./pointer-lock-controls.js";
 export { DragControls } from "./drag-controls.js";
 export { GLTFLoader } from "./gltf.js";
 export { DRACOLoader } from "./draco.js";
+export * from "./textures.js";
+export { HDRLoader, RGBELoader } from "./hdr.js";
+export { EXRLoader } from "./exr.js";
 // Named exports take precedence over core.js's own (older, narrower)
 // ImageLoader/TextureLoader/LoadingManager/DefaultLoadingManager from its
 // `export *` above, with no edit to core.js itself.
@@ -47,6 +50,8 @@ export * from "./skeleton.js";
 export * from "./lines.js";
 export * from "./environment.js";
 export * from "./effects.js";
+export * from "./legacy.js";
+export { toCreasedNormals } from "./buffer-geometry-utils.js";
 export * from "./transform.js";
 export * from "./helpers.js";
 export * from "./cameras.js";

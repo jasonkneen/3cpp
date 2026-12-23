@@ -1,8 +1,21 @@
 # Switching the build
 
-Install 3cpp first: `npm install 3cpp` (and remove `three` once the port is verified —
-see SKILL.md step 8). Do not remove `three` yet if other tooling in the project still
-needs it during the port.
+Install 3cpp first. It isn't on the public npm registry yet, so install from the
+tarball or git URL you were given instead of a bare package name, e.g.:
+
+```sh
+npm install ./3cpp-0.1.0.tgz
+```
+
+(Remove `three` once the port is verified — see SKILL.md step 8 — but not yet if
+other tooling in the project still needs it during the port.)
+
+From here on, invoke the CLI as `npx --no-install 3cpp ...`, never a bare `npx 3cpp`:
+until the name is published, nothing stops someone else registering a package called
+`3cpp`, and a bare `npx` would fetch and run whatever that turns out to be.
+`--no-install` refuses to fetch anything and only runs the copy you just installed.
+Once 3cpp is published to the registry, this paragraph and the install line above are
+the only two places across these docs that change.
 
 ## Vite
 
@@ -95,19 +108,91 @@ the real build+render proof this is based on. On Node 17 and later, also set
 `NODE_OPTIONS=--openssl-legacy-provider` (webpack 4's own MD4-based hashing breaks under
 OpenSSL 3, unrelated to 3cpp).
 
+## Next.js
+
+Next.js 15+ defaults to Turbopack, which has its own alias config - use it directly
+rather than forcing webpack:
+
+```ts
+// next.config.ts
+import type { NextConfig } from "next";
+import { turbopackResolveAlias } from "3cpp/tools/port-turbopack.mjs";
+
+const nextConfig: NextConfig = {
+  turbopack: {
+    resolveAlias: turbopackResolveAlias(),
+  },
+};
+
+export default nextConfig;
+```
+
+Use `tools/port-turbopack.mjs`, not a hand-rolled `resolveAlias` object - Turbopack's
+production builds (confirmed on Next.js 16.5.3) reject two shapes that look reasonable
+but silently never work:
+
+- Aliasing to an absolute filesystem path (e.g. `require.resolve("3cpp")`) fails the
+  build with "Module not found", even though the path is real and `require.resolve`
+  finds it fine outside Turbopack. Only a bare package-specifier string (`"3cpp"`,
+  `"3cpp/tsl"`) works as a `resolveAlias` target.
+- A wildcard entry (`"three/addons/*": "3cpp/addons/*"`) re-resolves the substituted
+  value through 3cpp's own `exports` map. Every real three.js addon import already
+  ends in `.js`, and 3cpp's `"./addons/*": "./dist/addons/*.js"` pattern appends
+  another `.js` on top - so the wildcard form doubles the extension and the file is
+  never found.
+
+`turbopackResolveAlias()` lists one exact (non-wildcard) alias per known addon, with
+the target's `.js` dropped so 3cpp's own export pattern supplies it exactly once - and
+uses bare package-specifier targets throughout, not resolved paths. Verified end to end
+on real builds: a Draco-compressed glTF model (`GLTFLoader` + `DRACOLoader`) and
+`WebGPURenderer` both load and render correctly, including under a non-root `basePath`.
+
+If the project pins webpack explicitly (`next build --webpack` / `next dev --webpack`),
+use the webpack recipe above instead, inside Next's own `webpack(config)` config
+function:
+
+```ts
+// next.config.ts
+import type { NextConfig } from "next";
+import { threeResolve } from "3cpp/tools/port-webpack.mjs";
+
+const nextConfig: NextConfig = {
+  webpack(config) {
+    config.resolve.alias = { ...config.resolve.alias, ...threeResolve().alias };
+    return config;
+  },
+};
+
+export default nextConfig;
+```
+
+A plain `webpack(config)` key with no `turbopack` config, on a Next version that
+defaults to Turbopack, fails the build outright telling you to migrate or pass
+`--webpack`/`--turbopack` explicitly - the `turbopack.resolveAlias` recipe above avoids
+that entirely, so prefer it unless something else in the project already forces
+webpack.
+
 ## Plain import map (no bundler)
 
 ```sh
 node node_modules/3cpp/tools/port-importmap.mjs --base /node_modules/3cpp/dist > importmap.json
 ```
 
-Then serve it before any module script:
+Inline the generated JSON directly into the page, inside the `<script type="importmap">`
+tag itself, before any module script - do not reference it with a `src` attribute.
+Browser support for `<script type="importmap" src="...">` is inconsistent (confirmed:
+a real, current Chromium build silently fails to apply an external import map loaded
+this way, with no console error beyond the resulting "failed to resolve module
+specifier"), while an inline import map has worked everywhere import maps exist at all:
 
 ```html
-<script type="importmap" src="/importmap.json"></script>
+<script type="importmap">
+  PASTE THE GENERATED JSON HERE
+</script>
 <script type="module" src="/main.js"></script>
 ```
 
 Use `--merge existing-importmap.json` to add 3cpp's entries to one you already have. There
 is no build-time guard on this path (there's no build step to hook): run
-`npx 3cpp check .` after switching to confirm nothing still points at a real `three` URL.
+`npx --no-install 3cpp check .` after switching to confirm nothing still points at a real
+`three` URL.

@@ -1,4 +1,4 @@
-import { Box3, Sphere, Layers } from "./spatial.js";
+import { Box3, Sphere, Layers, baseRaycast } from "./spatial.js";
 import { mat4 } from "gl-matrix";
 import {
   Vector2,
@@ -16,6 +16,7 @@ import {
   Events,
 } from "./geometry.js";
 import { native } from "./native.js";
+import { RedFormat, FloatType } from "./constants.js";
 export * from "./math.js";
 export * from "./geometry.js";
 
@@ -279,6 +280,7 @@ function hooksUnder(root) {
 // reporting matrixAutoUpdate as whatever the user actually set it to.
 function baseUpdateMatrix() {
   native.wasm._nodeCompose(this._id);
+  this.matrixWorldNeedsUpdate = true;
 }
 const matrixHookedObjects = new Set();
 function markMatrixHooked(obj) {
@@ -402,6 +404,7 @@ reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapInt
 `,
 };
 export class Euler {
+  isEuler = true;
   setFromQuaternion(q, order = this.order, update = true) {
     return this.setFromRotationMatrix(
       new Matrix4().makeRotationFromQuaternion(q),
@@ -610,6 +613,18 @@ export class Object3D extends Events {
     this.updateWorldMatrix(true, false);
     return v.applyMatrix4(this.matrixWorld.clone().invert());
   }
+  setRotationFromAxisAngle(axis, angle) {
+    this.quaternion.setFromAxisAngle(axis, angle);
+  }
+  setRotationFromEuler(euler) {
+    this.quaternion.setFromEuler(euler);
+  }
+  setRotationFromMatrix(m) {
+    this.quaternion.setFromRotationMatrix(m);
+  }
+  setRotationFromQuaternion(q) {
+    this.quaternion.copy(q);
+  }
   getWorldQuaternion(q) {
     this.updateWorldMatrix(true, false);
     this.matrixWorld.decompose(new Vector3(), q, new Vector3());
@@ -669,13 +684,20 @@ export class Object3D extends Events {
     this._uuid = v;
   }
   isObject3D = true;
-  type = this.constructor.name;
+  type = "Object3D";
   name = "";
   children = [];
   parent = null;
   userData = {};
   layers = new Layers();
-  up = new Vector3(0, 1, 0);
+  up = Object3D.DEFAULT_UP.clone();
+  animations = [];
+  // false by default, like three: it's set true by updateMatrix() (below and
+  // in the pivot hook) and only read back, never consumed to skip work here
+  // -- the native walk always recomposes every matrix every frame, with or
+  // without this flag, so leaving it unread costs nothing real.
+  matrixWorldNeedsUpdate = false;
+  static = false;
   // position/scale/quaternion/rotation, like matrix/matrixWorld below, are
   // built only the first time something actually reads them: creating
   // thousands of objects a frame (the _create benchmark never touches any
@@ -703,15 +725,19 @@ export class Object3D extends Events {
     this.rotation.copy(source.rotation);
     this.quaternion.copy(source.quaternion);
     this.scale.copy(source.scale);
+    this.pivot = source.pivot !== null ? source.pivot.clone() : null;
     this.matrix.copy(source.matrix);
     this.matrixWorld.copy(source.matrixWorld);
     this.matrixAutoUpdate = source.matrixAutoUpdate;
     this.matrixWorldAutoUpdate = source.matrixWorldAutoUpdate;
+    this.matrixWorldNeedsUpdate = source.matrixWorldNeedsUpdate;
     this.visible = source.visible;
     this.renderOrder = source.renderOrder;
     this.frustumCulled = source.frustumCulled;
     this.castShadow = source.castShadow;
     this.receiveShadow = source.receiveShadow;
+    this.static = source.static;
+    this.animations = source.animations.slice();
     this.layers.mask = source.layers.mask;
     this.userData = JSON.parse(JSON.stringify(source.userData));
     if (recursive) for (const child of source.children) this.add(child.clone());
@@ -780,10 +806,15 @@ export class Object3D extends Events {
     if (this.matrixAutoUpdate) this.updateMatrix();
     this.matrix.premultiply(m);
     this.matrix.decompose(this.position, this.quaternion, this.scale);
+    if (this.pivot !== null) {
+      // the matrix maps the pivot to position + pivot, see updateMatrix()
+      this.position.copy(this.pivot).applyMatrix4(this.matrix).sub(this.pivot);
+    }
     return this;
   }
   updateMatrix() {
     this.matrix.compose(this.position, this.quaternion, this.scale);
+    this.matrixWorldNeedsUpdate = true;
   }
   updateMatrixWorld() {
     this.updateWorldMatrix(false, true);
@@ -865,6 +896,7 @@ export class Object3D extends Events {
     if (!this.visible) object.visible = false;
     if (!this.frustumCulled) object.frustumCulled = false;
     if (!this.matrixAutoUpdate) object.matrixAutoUpdate = false;
+    if (this.pivot !== null) object.pivot = this.pivot.toArray();
     if (this.renderOrder) object.renderOrder = this.renderOrder;
     if (this.castShadow) object.castShadow = true;
     if (this.receiveShadow) object.receiveShadow = true;
@@ -891,7 +923,28 @@ export class Object3D extends Events {
         }
       : { object };
   }
+  // Every new object's own `up` starts as a clone of this (see the field
+  // above) -- projects set it once, globally, before creating objects.
+  static DEFAULT_UP = new Vector3(0, 1, 0);
+  // Deprecated in three itself (r188): reading/writing these warns there but
+  // no longer changes anything, even in real three -- matrixAutoUpdate and
+  // matrixWorldAutoUpdate are per-object flags now. Accepted here too, so a
+  // project that still touches them doesn't throw; not worth a warning for
+  // a three.js-side deprecation that has no effect on this engine either.
+  static DEFAULT_MATRIX_AUTO_UPDATE = true;
+  static DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 }
+// Matches three: a no-op by default, left for Mesh/Points/Line to override
+// with the real geometric test. Set on the prototype, not as a class field:
+// a class field would become an own property on every instance (set during
+// Object3D's share of the constructor chain), which would shadow any
+// subclass's own `raycast()` method -- exactly the override this exists to
+// detect. On the prototype, every untouched instance still resolves to this
+// exact `baseRaycast` reference, so Raycaster can tell "really overridden"
+// from "inherited default" with one `!==` and keep its C++ fast path for
+// ordinary meshes, while a subclass method (or an instance assignment like
+// `mesh.raycast = () => {}`) correctly takes priority over it.
+Object3D.prototype.raycast = baseRaycast;
 Object.defineProperties(Object3D.prototype, {
   visible: backFlag(NodeFlag.Shown),
   castShadow: backFlag(NodeFlag.CastsShadow),
@@ -969,6 +1022,35 @@ Object.defineProperties(Object3D.prototype, {
       return (this._matrixWorld ??= backMatrix(this._p3 + NODE.world));
     },
   },
+  // null by default (no offset); setting one installs a JS updateMatrix
+  // that composes exactly like three's, then re-centres the translation on
+  // the pivot (matches Object3D.js's own formula). That's a per-instance
+  // updateMatrix assignment, so it goes through the existing hook below and
+  // only this object pays for leaving C++'s fast compose() -- every object
+  // that never touches .pivot is untouched.
+  pivot: {
+    configurable: true,
+    get() {
+      return this._pivot ?? null;
+    },
+    set(p) {
+      this._pivot = p;
+      if (p !== null && !this._pivotHooked) {
+        this._pivotHooked = true;
+        this.updateMatrix = function () {
+          this.matrix.compose(this.position, this.quaternion, this.scale);
+          const pv = this._pivot;
+          if (pv !== null) {
+            const te = this.matrix.elements;
+            te[12] += pv.x - te[0] * pv.x - te[4] * pv.y - te[8] * pv.z;
+            te[13] += pv.y - te[1] * pv.x - te[5] * pv.y - te[9] * pv.z;
+            te[14] += pv.z - te[2] * pv.x - te[6] * pv.y - te[10] * pv.z;
+          }
+          this.matrixWorldNeedsUpdate = true;
+        };
+      }
+    },
+  },
   // Reachable through the getter so an instance override (as
   // src/transform.js assigns on a helper) can still call the original.
   updateWorldMatrix: {
@@ -993,15 +1075,18 @@ Object.defineProperties(Object3D.prototype, {
   },
 });
 export class Scene extends Object3D {
+  type = "Scene";
   isScene = true;
   backgroundRotation = new Euler();
   backgroundIntensity = 1;
   backgroundBlurriness = 0;
 }
 export class Group extends Object3D {
+  type = "Group";
   isGroup = true;
 }
 export class Camera extends Object3D {
+  type = "Camera";
   isCamera = true;
   copy(source, recursive = true) {
     super.copy(source, recursive);
@@ -1033,6 +1118,7 @@ export class Camera extends Object3D {
   _camera = markCamera(this);
 }
 export class PerspectiveCamera extends Camera {
+  type = "PerspectiveCamera";
   zoom = 1;
   coordinateSystem = 2000;
   filmOffset = 0;
@@ -1114,6 +1200,7 @@ export class PerspectiveCamera extends Camera {
   }
 }
 export class OrthographicCamera extends Camera {
+  type = "OrthographicCamera";
   isOrthographicCamera = true;
   zoom = 1;
   view = null;
@@ -1178,6 +1265,7 @@ export class OrthographicCamera extends Camera {
   }
 }
 class Light extends Object3D {
+  type = "Light";
   isLight = true;
   constructor(color, intensity = 1) {
     super();
@@ -1186,9 +1274,11 @@ class Light extends Object3D {
   }
 }
 export class AmbientLight extends Light {
+  type = "AmbientLight";
   isAmbientLight = true;
 }
 export class DirectionalLight extends Light {
+  type = "DirectionalLight";
   isDirectionalLight = true;
   shadow = {
     mapSize: new Vector2(512, 512),
@@ -1231,7 +1321,7 @@ export class Material extends Events {
   vertexColors = false;
   userData = {};
   name = "";
-  type = this.constructor.name;
+  type = "Material";
   constructor({ color, emissive = 0, ...opts } = {}) {
     super();
     this.color = new Color(color);
@@ -1276,6 +1366,7 @@ export class Material extends Events {
   }
 }
 export class MeshBasicMaterial extends Material {
+  type = "MeshBasicMaterial";
   isMeshBasicMaterial = true;
   constructor({ envMapRotation, ...opts } = {}) {
     super(opts);
@@ -1283,12 +1374,14 @@ export class MeshBasicMaterial extends Material {
   }
 }
 export class MeshStandardMaterial extends Material {
+  type = "MeshStandardMaterial";
   isMeshStandardMaterial = true;
   constructor(opts) {
     super({ roughness: 1, metalness: 0, ...opts });
   }
 }
 export class MeshPhysicalMaterial extends MeshStandardMaterial {
+  type = "MeshPhysicalMaterial";
   isMeshPhysicalMaterial = true;
   constructor({ sheenColor, specularColor, attenuationColor, ...opts } = {}) {
     super({
@@ -1314,6 +1407,7 @@ export class MeshPhysicalMaterial extends MeshStandardMaterial {
   }
 }
 export class MeshToonMaterial extends Material {
+  type = "MeshToonMaterial";
   isMeshToonMaterial = true;
 }
 // Node materials shade from graphs built with the TSL functions. A slot left
@@ -1354,15 +1448,19 @@ export class MeshStandardNodeMaterial extends withNodes(MeshStandardMaterial) {}
 export class MeshPhysicalNodeMaterial extends withNodes(MeshPhysicalMaterial) {}
 export class MeshToonNodeMaterial extends withNodes(MeshToonMaterial) {}
 export class MeshLambertMaterial extends Material {
+  type = "MeshLambertMaterial";
   isMeshLambertMaterial = true;
 }
 export class MeshPhongMaterial extends Material {
+  type = "MeshPhongMaterial";
   isMeshPhongMaterial = true;
 }
 export class LineBasicMaterial extends Material {
+  type = "LineBasicMaterial";
   isLineBasicMaterial = true;
 }
 export class PointsMaterial extends Material {
+  type = "PointsMaterial";
   isPointsMaterial = true;
 }
 class Drawable extends Object3D {
@@ -1381,25 +1479,76 @@ class Drawable extends Object3D {
   }
 }
 export class Mesh extends Drawable {
+  type = "Mesh";
   // Matches three.js: a geometry- or material-less Mesh is still usable
   // (raycast, render, clone...) instead of throwing the moment something
   // reads a property of an undefined material.
-  constructor(geometry = new BufferGeometry(), material = new MeshBasicMaterial()) {
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new MeshBasicMaterial(),
+  ) {
     super(geometry, material);
+    this.updateMorphTargets();
+  }
+  // Fills morphTargetDictionary/morphTargetInfluences from the geometry's
+  // morphAttributes, so a loader's morph tracks (named ".morphTargetInfluences[x]")
+  // have something to bind to. Safe to call again if morphAttributes changes.
+  updateMorphTargets() {
+    const keys = Object.keys(this.geometry.morphAttributes);
+    if (!keys.length) return;
+    const first = this.geometry.morphAttributes[keys[0]];
+    if (!first) return;
+    this.morphTargetInfluences = [];
+    this.morphTargetDictionary = {};
+    first.forEach((attr, i) => {
+      this.morphTargetInfluences.push(0);
+      this.morphTargetDictionary[attr.name || String(i)] = i;
+    });
+  }
+  // CPU-side vertex read with the current morph (but not skin) state baked
+  // in -- used for raycasting and bounding volumes, not for rendering
+  // (which blends morphs on the GPU instead). SkinnedMesh adds skinning
+  // in its own override, same as three's.
+  getVertexAttribute(name, i, out) {
+    const g = this.geometry,
+      morph = g.morphAttributes[name],
+      influences = this.morphTargetInfluences;
+    out.fromBufferAttribute(g.attributes[name], i);
+    if (!morph || !influences) return out;
+    const sum = new out.constructor().setScalar(0),
+      next = new out.constructor();
+    morph.forEach((attr, m) => {
+      const influence = influences[m];
+      if (!influence) return;
+      next.fromBufferAttribute(attr, i);
+      sum.addScaledVector(
+        g.morphTargetsRelative ? next : next.sub(out),
+        influence,
+      );
+    });
+    return out.add(sum);
   }
   getVertexPosition(i, out) {
-    return out.fromBufferAttribute(this.geometry.attributes.position, i);
+    return this.getVertexAttribute("position", i, out);
   }
   isMesh = true;
 }
 export class Points extends Drawable {
-  constructor(geometry = new BufferGeometry(), material = new PointsMaterial()) {
+  type = "Points";
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new PointsMaterial(),
+  ) {
     super(geometry, material);
   }
   isPoints = true;
 }
 export class Line extends Drawable {
-  constructor(geometry = new BufferGeometry(), material = new LineBasicMaterial()) {
+  type = "Line";
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new LineBasicMaterial(),
+  ) {
     super(geometry, material);
   }
   computeLineDistances() {
@@ -1423,9 +1572,11 @@ export class Line extends Drawable {
   isLine = true;
 }
 export class LineLoop extends Line {
+  type = "LineLoop";
   isLineLoop = true;
 }
 export class LineSegments extends Line {
+  type = "LineSegments";
   isLineSegments = true;
 }
 export class InstancedMesh extends Mesh {
@@ -1463,6 +1614,34 @@ export class InstancedMesh extends Mesh {
   }
   getColorAt(i, c) {
     c.fromArray(this.instanceColor.array, i * 3);
+  }
+  // Unlike a plain Mesh, each instance can have its own morph weights, so
+  // there's no single shared morphTargetInfluences to fill in here - the
+  // weights live per-instance in morphTexture instead (set via setMorphAt).
+  updateMorphTargets() {}
+  setMorphAt(i, object) {
+    const influences = object.morphTargetInfluences,
+      stride = influences.length + 1; // the base influence, then every weight
+    this.morphTexture ??= new DataTexture(
+      new Float32Array(stride * this.count),
+      stride,
+      this.count,
+      RedFormat,
+      FloatType,
+    );
+    const sum = influences.reduce((a, b) => a + b, 0),
+      base = this.geometry.morphTargetsRelative ? 1 : 1 - sum,
+      at = stride * i;
+    this.morphTexture.image.data[at] = base;
+    this.morphTexture.image.data.set(influences, at + 1);
+    return this;
+  }
+  getMorphAt(i, object) {
+    const influences = object.morphTargetInfluences,
+      stride = influences.length + 1,
+      at = stride * i + 1; // skip the base influence this method doesn't report
+    for (let j = 0; j < influences.length; j++)
+      influences[j] = this.morphTexture.image.data[at + j];
   }
   computeBoundingBox() {
     const g = this.geometry;
@@ -1611,6 +1790,7 @@ export class ExternalTexture extends Texture {
   }
 }
 export class LOD extends Object3D {
+  type = "LOD";
   isLOD = true;
   levels = [];
   autoUpdate = true;
@@ -1634,6 +1814,7 @@ export class LOD extends Object3D {
   }
 }
 export class HemisphereLight extends Light {
+  type = "HemisphereLight";
   isHemisphereLight = true;
   constructor(sky, ground, intensity) {
     super(sky, intensity);
@@ -1653,6 +1834,7 @@ const localShadow = (fov) => ({
   needsUpdate: false,
 });
 export class PointLight extends Light {
+  type = "PointLight";
   isPointLight = true;
   shadow = localShadow(90);
   constructor(color, intensity = 1, distance = 0, decay = 2) {
@@ -1661,6 +1843,7 @@ export class PointLight extends Light {
   }
 }
 export class SpotLight extends PointLight {
+  type = "SpotLight";
   isSpotLight = true;
   isPointLight = false;
   shadow = localShadow(50);

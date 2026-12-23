@@ -33,18 +33,21 @@ const lines = (p, color) =>
     new LineBasicMaterial({ color }),
   );
 export class LineDashedMaterial extends LineBasicMaterial {
+  type = "LineDashedMaterial";
   isLineDashedMaterial = true;
   constructor(opts = {}) {
     super({ dashSize: 3, gapSize: 1, scale: 1, ...opts });
   }
 }
 export class SpriteMaterial extends MeshBasicMaterial {
+  type = "SpriteMaterial";
   isSpriteMaterial = true;
   constructor(opts = {}) {
     super({ transparent: true, rotation: 0, sizeAttenuation: true, ...opts });
   }
 }
 export class Sprite extends Mesh {
+  type = "Sprite";
   isSprite = true;
   center = new Vector2(0.5, 0.5);
   constructor(material = new SpriteMaterial()) {
@@ -52,6 +55,7 @@ export class Sprite extends Mesh {
   }
 }
 export class GridHelper extends LineSegments {
+  type = "GridHelper";
   constructor(size = 10, divisions = 10, center = 0x444444, other = 0x888888) {
     const p = [],
       colors = [],
@@ -71,6 +75,7 @@ export class GridHelper extends LineSegments {
   }
 }
 export class Box3Helper extends LineSegments {
+  type = "Box3Helper";
   constructor(box, color = 0xffff00) {
     super(
       new EdgesGeometry(new BoxGeometry()),
@@ -85,6 +90,7 @@ export class Box3Helper extends LineSegments {
   }
 }
 export class SkeletonHelper extends LineSegments {
+  type = "SkeletonHelper";
   constructor(root) {
     const bones = [];
     root.traverse((n) => {
@@ -116,6 +122,7 @@ export class SkeletonHelper extends LineSegments {
   }
 }
 export class ArrowHelper extends Group {
+  type = "ArrowHelper";
   constructor(
     dir = new Vector3(0, 0, 1),
     origin = new Vector3(),
@@ -157,6 +164,7 @@ export class ArrowHelper extends Group {
 }
 // Child meshes provide the same placement API while hardware multi-draw is pending.
 export class BatchedMesh extends Group {
+  type = "Mesh";
   isBatchedMesh = true;
   geometries = [];
   instances = [];

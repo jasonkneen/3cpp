@@ -181,7 +181,22 @@ API int activate(int id) {
     return 0;
   current = &it->second;
   forget();
-  return emscripten_webgl_make_context_current(id) == EMSCRIPTEN_RESULT_SUCCESS;
+  if (!(emscripten_webgl_make_context_current(id) == EMSCRIPTEN_RESULT_SUCCESS))
+    return 0;
+  // GL_UNIFORM_BUFFER's indexed binding points 0 (Draw) and 1 (lights) are
+  // global state, not part of a context - a real browser's separate context
+  // per canvas, and this project's own separate EGL context per headless
+  // canvas, both isolate it anyway, but the one real context every canvas
+  // shares on the windowed desktop path does not: create() bound these once
+  // per canvas, so a second canvas's own create() silently stole both
+  // points from the first, and nothing gave them back on activate. Redoing
+  // it here is a no-op everywhere that already isolates it, and correct
+  // where it doesn't; current->ubo/lights are still 0 the first time this
+  // runs, from inside create() itself, which binds the real ones right
+  // after.
+  glBindBufferBase(GL_UNIFORM_BUFFER, 0, current->ubo);
+  glBindBufferBase(GL_UNIFORM_BUFFER, 1, current->lights);
+  return 1;
 }
 API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
   EmscriptenWebGLContextAttributes attrs;
@@ -488,6 +503,20 @@ API void cubeMipmaps(unsigned id) {
   glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
+}
+// One face of a loaded CubeTexture (CubeTextureLoader's six separate RGBA8
+// images, not the atlas a render-target probe fills) - three's +X,-X,+Y,
+// -Y,+Z,-Z order. Call once per face, then mipmaps(true) on the sixth.
+API void cubeFace(unsigned id, int face, int w, int h, const void *bytes,
+                  bool srgb, bool mipmaps, unsigned how) {
+  textureAt(id, GL_TEXTURE_CUBE_MAP);
+  glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0,
+               srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, bytes);
+  if (mipmaps) {
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    sample(GL_TEXTURE_CUBE_MAP, how, GL_LINEAR_MIPMAP_LINEAR);
+  }
 }
 // Draws go to this target, or to the canvas if there is no such target.
 API void bindTarget(unsigned id, unsigned face) {

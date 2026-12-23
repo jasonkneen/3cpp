@@ -1,7 +1,9 @@
 import { Object3D, Mesh, Matrix4 } from "./core.js";
 import { engine } from "./engine.js";
+import { Vector4 } from "./spatial.js";
 
 export class Bone extends Object3D {
+  type = "Bone";
   isBone = true;
 }
 export class Skeleton {
@@ -22,6 +24,7 @@ export class Skeleton {
 }
 
 export class SkinnedMesh extends Mesh {
+  type = "SkinnedMesh";
   isSkinnedMesh = true;
   bindMatrix = new Matrix4();
   bindMatrixInverse = new Matrix4();
@@ -55,6 +58,46 @@ export class SkinnedMesh extends Mesh {
     }
     engine.palette(given, n, matrices);
     return matrices;
+  }
+  // CPU-side position (bind-pose -> skinned), on top of Mesh's own morph
+  // blending: used for raycasting and bounding volumes, not rendering (the
+  // GPU does both, from the palette() matrices above, each frame).
+  getVertexAttribute(name, i, out) {
+    super.getVertexAttribute(name, i, out);
+    if (name !== "position" && name !== "normal" && name !== "tangent")
+      return out;
+    // A direction (normal/tangent) must skip the bind matrix's translation,
+    // same as three's own _direction.set(x, y, z, 0).
+    const asDirection = name !== "position",
+      v4 = new Vector4(out.x, out.y, out.z, asDirection ? 0 : 1);
+    this.applyBoneTransform(i, v4);
+    return out.set(v4.x, v4.y, v4.z);
+  }
+  applyBoneTransform(i, target) {
+    const g = this.geometry,
+      skinIndex = new Vector4().fromBufferAttribute(g.attributes.skinIndex, i),
+      skinWeight = new Vector4().fromBufferAttribute(
+        g.attributes.skinWeight,
+        i,
+      ),
+      base = target.clone().applyMatrix4(this.bindMatrix),
+      sum = new Vector4().setScalar(0);
+    for (let j = 0; j < 4; j++) {
+      const weight = skinWeight.getComponent(j);
+      if (!weight) continue;
+      const bone = skinIndex.getComponent(j);
+      sum.addScaledVector(
+        base
+          .clone()
+          .applyMatrix4(this.skeleton.boneInverses[bone])
+          .applyMatrix4(this.skeleton.bones[bone].matrixWorld),
+        weight,
+      );
+    }
+    sum.w = base.w; // the homogeneous coordinate must survive the blend unchanged
+    return target
+      .set(sum.x, sum.y, sum.z, sum.w)
+      .applyMatrix4(this.bindMatrixInverse);
   }
 }
 

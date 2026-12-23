@@ -15,6 +15,7 @@ import {
 import { Box3 } from "./spatial.js";
 
 export class AxesHelper extends LineSegments {
+  type = "AxesHelper";
   constructor(size = 1) {
     const position = [
       0,
@@ -92,6 +93,7 @@ export class PolarGridHelper extends LineSegments {
 }
 
 export class BoxHelper extends LineSegments {
+  type = "BoxHelper";
   constructor(object, color = 0xffff00) {
     super(
       new BufferGeometry().setAttribute(
@@ -273,6 +275,7 @@ export class CameraHelper extends LineSegments {
 }
 
 export class DirectionalLightHelper extends Object3D {
+  type = "DirectionalLightHelper";
   constructor(light, size = 1, color) {
     super();
     this.light = light;
@@ -340,6 +343,7 @@ export class DirectionalLightHelper extends Object3D {
 }
 
 export class HemisphereLightHelper extends Object3D {
+  type = "HemisphereLightHelper";
   constructor(light, size, color) {
     super();
     this.light = light;
@@ -401,6 +405,7 @@ function octahedron(size = 1) {
 }
 
 export class PointLightHelper extends Mesh {
+  type = "PointLightHelper";
   constructor(light, sphereSize = 1, color) {
     super(
       octahedron(sphereSize),
@@ -423,6 +428,7 @@ export class PointLightHelper extends Mesh {
 }
 
 export class SpotLightHelper extends Object3D {
+  type = "SpotLightHelper";
   constructor(light, color) {
     super();
     this.light = light;
