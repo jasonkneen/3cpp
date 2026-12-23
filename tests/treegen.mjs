@@ -71,7 +71,7 @@ try {
         contentType: "text/javascript",
         body: outputFiles[0].text,
       });
-    if (["/treegen.wasm", "/engine.wasm"].includes(path))
+    if (path === "/treegen.wasm")
       return r.fulfill({
         contentType: "application/wasm",
         path: "dist" + path,

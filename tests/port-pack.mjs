@@ -48,12 +48,12 @@ test("the packed tarball works from a clean install: check and one build", { tim
       [
         "import * as esbuild from 'esbuild';",
         "import { threePlugin } from '3cpp/tools/port-esbuild.mjs';",
-        "await esbuild.build({ entryPoints: ['entry.js'], bundle: true, outfile: 'out.js', format: 'esm', plugins: [threePlugin()] });",
+        "await esbuild.build({ entryPoints: ['entry.js'], bundle: true, outfile: 'out.js', format: 'iife', plugins: [threePlugin()] });",
       ].join("\n"),
     );
     execFileSync("node", ["build.mjs"], { cwd: installDir });
     assert.ok(existsSync(join(installDir, "out.js")), "esbuild wrote the bundle");
-    assert.ok(existsSync(join(installDir, "engine.wasm")), "the .wasm: copy loader copied 3cpp's engine.wasm next to the bundle");
+    assert.ok(existsSync(join(installDir, "webgpu.wasm")), "the WebGPU engine was copied next to the bundle");
     const bundle = execFileSync("cat", [join(installDir, "out.js")]).toString();
     assert.doesNotMatch(bundle, /no 3cpp equivalent/, "every import in entry.js should have resolved");
   } finally {

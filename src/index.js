@@ -6,13 +6,35 @@ export * as TSL from "./tsl.js";
 export const WebGLRenderer = makeRenderer(connect);
 export { WebGPURenderer } from "#webgpu";
 export * from "./constants.js";
+export * from "./math-extra.js";
 export * from "./spatial.js";
 export * from "./animation.js";
 export * from "./objects.js";
 export * from "./resources.js";
+export { Controls } from "./controls.js";
 export { OrbitControls } from "./orbit.js";
+export { MapControls } from "./map-controls.js";
+export { TrackballControls } from "./trackball-controls.js";
+export { FlyControls } from "./fly-controls.js";
+export { FirstPersonControls } from "./first-person-controls.js";
+export { PointerLockControls } from "./pointer-lock-controls.js";
+export { DragControls } from "./drag-controls.js";
 export { GLTFLoader } from "./gltf.js";
 export { DRACOLoader } from "./draco.js";
+// Named exports take precedence over core.js's own (older, narrower)
+// ImageLoader/TextureLoader/LoadingManager/DefaultLoadingManager from its
+// `export *` above, with no edit to core.js itself.
+export {
+  Cache,
+  Loader,
+  LoadingManager,
+  DefaultLoadingManager,
+  FileLoader,
+  ImageLoader,
+  ImageBitmapLoader,
+  TextureLoader,
+  AnimationLoader,
+} from "./loaders.js";
 import { mergeWith } from "./weld.js";
 export const mergeVertices = (geometry, tolerance = 1e-4) =>
   mergeWith(wasm, geometry, Math.max(Number.EPSILON, tolerance));

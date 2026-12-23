@@ -244,7 +244,10 @@ export async function compare(T, backend, grab) {
   mesh.dispose?.();
   life.afterDispose = differ(red, shoot(r, scene));
   mesh.count = 0;
-  life.none = Math.max(...shoot(r, scene).filter((_, i) => i % 4 < 3));
+  life.none = shoot(r, scene).reduce(
+    (most, v, i) => (i % 4 < 3 ? Math.max(most, v) : most),
+    0,
+  );
   life.gl = r.getContext?.()?.getError?.() ?? 0;
   r.dispose();
   return { out, life };
