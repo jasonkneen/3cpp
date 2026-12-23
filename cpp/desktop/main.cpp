@@ -74,7 +74,7 @@ static void ensureGL() {
     static const SDL_EGLAttrib *angleAttempt = angleHardware;
     static const char *angleAttemptName = "D3D11 hardware";
     SDL_EGL_SetAttributeCallbacks(
-        []() -> SDL_EGLAttrib * {
+        [](void *) -> SDL_EGLAttrib * {
           return const_cast<SDL_EGLAttrib *>(angleAttempt);
         },
         nullptr, nullptr, nullptr);
