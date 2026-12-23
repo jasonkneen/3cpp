@@ -56,7 +56,6 @@ static JSValue webEngine(JSContext *js) {
   BIND(resize)
   BIND(attachSurface) BIND(programName) BIND(textureName) BIND(adoptTexture)
   BIND(stageSource) BIND(linkStages) BIND(submitBound) BIND(runFeedback)
-  BIND(dataTextureLevel)
 #undef BIND
 #define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
   NODE_BINDINGS(BIND)

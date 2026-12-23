@@ -1,7 +1,14 @@
 // Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
 import { open } from "#engine";
-import { NearestFilter, RepeatWrapping } from "./core.js";
+import {
+  NearestFilter,
+  NearestMipmapNearestFilter,
+  NearestMipmapLinearFilter,
+  LinearMipmapNearestFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+} from "./core.js";
 import { drawFloats, mapSlots } from "./materials.js";
 import { native } from "./native.js";
 // Where each part of a draw sits, in words. It matches Call in cpp/web.cpp.
@@ -24,13 +31,29 @@ const formats = [
 ];
 const KEEP = 0xffffffff,
   NOTHING = 0xfffffffe;
-// Matches Sampling in cpp/api.hpp. Mips tells dataTexture its author is
-// about to overwrite more levels with dataTextureLevel, desktop and browser
-// only: Metal and WebGPU's own dataTexture ignore the bit and still drop
-// those levels, since neither implements dataTextureLevel yet.
-const Mips = 32;
+// Matches Sampling in cpp/api.hpp.
+// Mips tells dataTexture its author is about to overwrite more levels with
+// dataTextureLevel; GenerateMips tells it to build them itself instead
+// (generateMipmaps with no author-supplied levels).
+const Mips = 32,
+  MipNearest = 64,
+  MipLinear = 128,
+  GenerateMips = 256;
+// minFilter's mipmap half, independent of NearMin's base texel choice below
+// - three's six minFilter values are these two crossed with each other.
+const mipBits = {
+  [NearestMipmapNearestFilter]: MipNearest,
+  [LinearMipmapNearestFilter]: MipNearest,
+  [NearestMipmapLinearFilter]: MipLinear,
+  [LinearMipmapLinearFilter]: MipLinear,
+};
 const sampling = (t) =>
-  (t?.minFilter === NearestFilter ? 1 : 0) |
+  (t?.minFilter === NearestFilter ||
+  t?.minFilter === NearestMipmapNearestFilter ||
+  t?.minFilter === NearestMipmapLinearFilter
+    ? 1
+    : 0) |
+  (mipBits[t?.minFilter] ?? 0) |
   (t?.magFilter === NearestFilter ? 2 : 0) |
   (t?.wrapS === RepeatWrapping ? 4 : 0) |
   (t?.wrapT === RepeatWrapping ? 8 : 0) |
@@ -306,7 +329,9 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       // An author-filtered environment or LUT keeps its own levels, the same
       // way texture() preserves a cutout mask's mips below: upload each one
       // and filter with mips instead of flattening it to the base level.
-      const hasMips = t.mipmaps?.[0]?.data === data && t.mipmaps.length > 1;
+      // Three uploads the whole mipmaps array whenever it isn't empty,
+      // whether or not mipmaps[0] is image.data's own array.
+      const hasMips = t.mipmaps?.length > 1;
       const p = copy(data);
       wasm._dataTexture(
         i,
@@ -316,13 +341,14 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         channels,
         kind,
         p,
-        sampling(t) | (hasMips ? Mips : 0),
+        sampling(t) |
+          (hasMips ? Mips : t.generateMipmaps ? GenerateMips : 0),
       );
       wasm._free(p);
       if (hasMips)
         t.mipmaps.slice(1).forEach(({ width, height, depth = 1, data }, level) => {
           const p = copy(data);
-          wasm._dataTextureLevel?.(
+          wasm._dataTextureLevel(
             i,
             level + 1,
             width,

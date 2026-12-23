@@ -419,12 +419,27 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * sizeof(unsigned), ix,
                GL_STATIC_DRAW);
 }
-static void sample(GLenum target, unsigned how, GLenum smooth) {
+// The full minFilter comes from how alone: NearMin picks the base texel
+// filter and MipNearest/MipLinear picks how levels blend into each other
+// (neither bit is a flat, non-mipmap minFilter), matching three's six
+// NearestFilter..LinearMipmapLinearFilter values one for one. Whether levels
+// past 0 actually exist is the caller's own business (glGenerateMipmap,
+// dataTextureLevel, or neither) - same as in a browser, asking to blend
+// levels that were never uploaded is undefined.
+static void sample(GLenum target, unsigned how) {
   const auto wrap = [&](GLenum axis, unsigned bit) {
     glTexParameteri(target, axis, how & bit ? GL_REPEAT : GL_CLAMP_TO_EDGE);
   };
-  glTexParameteri(target, GL_TEXTURE_MIN_FILTER,
-                  how & NearMin ? GL_NEAREST : smooth);
+  const bool nearest = how & NearMin;
+  const GLenum minFilter = how & MipLinear
+                                ? (nearest ? GL_NEAREST_MIPMAP_LINEAR
+                                           : GL_LINEAR_MIPMAP_LINEAR)
+                            : how & MipNearest
+                                ? (nearest ? GL_NEAREST_MIPMAP_NEAREST
+                                           : GL_LINEAR_MIPMAP_NEAREST)
+                            : nearest ? GL_NEAREST
+                                      : GL_LINEAR;
+  glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minFilter);
   glTexParameteri(target, GL_TEXTURE_MAG_FILTER,
                   how & NearMag ? GL_NEAREST : GL_LINEAR);
   wrap(GL_TEXTURE_WRAP_S, RepeatS);
@@ -438,7 +453,7 @@ API void texture(unsigned id, int w, int h, const void *bytes, bool srgb,
   glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
                GL_RGBA, GL_UNSIGNED_BYTE, bytes);
   glGenerateMipmap(GL_TEXTURE_2D);
-  sample(GL_TEXTURE_2D, how, GL_LINEAR_MIPMAP_LINEAR);
+  sample(GL_TEXTURE_2D, how);
 }
 // Replaces one generated level with one the author supplied.
 API void textureLevel(unsigned id, int level, int w, int h, const void *bytes,
@@ -462,7 +477,10 @@ static void dataFormats(unsigned channels, unsigned kind, GLenum &format,
   stored = s[kind][channels - 1];
 }
 // One to four channels of bytes, half floats or floats, flat or in layers.
-// The author supplies more levels with dataTextureLevel when how has Mips.
+// The author supplies more levels with dataTextureLevel when how has Mips;
+// GenerateMips asks for them instead (generateMipmaps with no author
+// levels). Neither means minFilter's own mipmap bits, if any, are the
+// caller's bug: same as a browser, sampling undefined levels is undefined.
 API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                      unsigned kind, const void *bytes, unsigned how) {
   if (kind == 2)
@@ -477,12 +495,12 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
   else
     glTexImage2D(target, 0, s, w, h, 0, f, type, bytes);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  sample(target, how, how & Mips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+  if (how & GenerateMips)
+    glGenerateMipmap(target);
+  sample(target, how);
 }
-// Replaces one generated level of a data texture with one the author
-// supplied, the way textureLevel does for an ordinary (byte, mip-generated)
-// texture. Desktop and browser only: not part of backend.hpp's shared
-// interface, so Metal and WebGPU need no change to keep building.
+// Replaces one generated or uploaded level of a data texture with one the
+// author supplied, the way textureLevel does for an ordinary texture.
 API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           unsigned channels, unsigned kind,
                           const void *bytes) {
@@ -496,6 +514,11 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
   else
     glTexImage2D(target, level, s, w, h, 0, f, type, bytes);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  // Author-supplied levels are called in order and usually stop well short
+  // of 1x1 (three does the same): without this, a partial chain is mipmap
+  // incomplete, since the default MAX_LEVEL still expects every level down
+  // to 1x1 to exist.
+  glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, level);
 }
 API GLuint textureName(unsigned id) {
   auto it = current->textures.find(id);
@@ -523,7 +546,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   for (int i = 0; i < (cube ? 6 : 1); ++i)
     glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
                  f.stored, w, h, 0, f.format, f.type, nullptr);
-  sample(target, depth ? NearMin | NearMag : how, GL_LINEAR);
+  sample(target, depth ? NearMin | NearMag : how);
   return true;
 }
 API void cubeMipmaps(unsigned id) {
@@ -838,7 +861,7 @@ API void backdrop(bool target, bool alpha) {
                            : GL_RGB8,
                    view[0], view[1], view[2], view[3], 0);
   if (!target) {
-    sample(GL_TEXTURE_2D, NearMin, GL_LINEAR);
+    sample(GL_TEXTURE_2D, NearMin);
     if (!c.programs.count(decodeKey)) {
       compileProgram(decodeKey, R"(#version 300 es
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);})",
@@ -877,7 +900,7 @@ void main(){
     useUnit(12);
   }
   glGenerateMipmap(GL_TEXTURE_2D);
-  sample(GL_TEXTURE_2D, 0, GL_LINEAR_MIPMAP_LINEAR);
+  sample(GL_TEXTURE_2D, MipLinear);
 }
 // Reads back part of whatever is being drawn to, bottom row first.
 API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {

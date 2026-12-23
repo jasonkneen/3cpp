@@ -37,13 +37,28 @@ struct Local {
   float tile[32], range[32], filter[32], matrix[128], axes[54];
 };
 enum Sampling : unsigned {
+  // The base texel filter within whichever of MipNearest/MipLinear/neither
+  // applies below - matches three's own NearestFilter/LinearFilter choice
+  // independently of its mipmap half.
   NearMin = 1,
   NearMag = 2,
   RepeatS = 4,
   RepeatT = 8,
   RepeatR = 16,
-  // The author supplies more levels after this one, so filter with mips.
-  Mips = 32
+  // dataTextureLevel is about to overwrite more levels after this one, so
+  // skip generating any (GenerateMips below) and leave MAX_LEVEL as is.
+  Mips = 32,
+  // minFilter's own mipmap half: neither bit set is a flat (non-mipmap)
+  // minFilter (three's LinearFilter/NearestFilter); MipNearest or MipLinear
+  // chooses how levels blend into each other (three's ...MipmapNearest/
+  // ...MipmapLinearFilter). Levels still have to actually exist - from
+  // GenerateMips, Mips, or an ordinary texture's own glGenerateMipmap - or
+  // sampling is undefined, same as in a browser.
+  MipNearest = 64,
+  MipLinear = 128,
+  // Call glGenerateMipmap after upload: generateMipmaps was asked for and
+  // nothing is about to supply its own levels instead (Mips, above).
+  GenerateMips = 256
 };
 // Names declared as "uniform sampler2D name;" or sampler3D, in order. The
 // engine's own samplers carry a precision, which keeps them out.
