@@ -164,26 +164,30 @@ struct PassRecord {
 };
 static_assert(sizeof(PassRecord) % 4 == 0);
 
+// A render target is two ids: the framebuffer bindTarget draws into, and the
+// colour texture a later pass samples once this one becomes the read side.
 // Runs every built-in from `start` on, stopping at the first disabled chain
 // end, a Custom or Render pass, or the last record. Returns the index JS
 // must resume from (== count when the whole chain finished in this call),
-// and leaves the write/read target ids in their final roles.
+// and leaves the write/read ids in their final, possibly swapped, roles.
 API unsigned composePasses(const PassRecord *records, unsigned count,
                            unsigned start, unsigned width, unsigned height,
-                           unsigned *writeTarget, unsigned *readTarget) {
-  unsigned write = *writeTarget, read = *readTarget, i = start;
+                           unsigned *writeFrame, unsigned *writeTexture,
+                           unsigned *readFrame, unsigned *readTexture) {
+  unsigned wf = *writeFrame, wt = *writeTexture, rf = *readFrame,
+           rt = *readTexture, i = start;
   for (; i < count; i++) {
     const PassRecord &pass = records[i];
     if (!pass.enabled)
       continue;
     if (pass.kind == Custom || pass.kind == Render)
       break;
-    const unsigned target = pass.renderToScreen ? 0 : write;
+    const unsigned target = pass.renderToScreen ? 0 : wf;
     switch (pass.kind) {
     case Output: {
       auto &program = outputProgram();
       drawQuad(program, target, width, height, pass.clear, pass.floats,
-              {{"tDiffuse", read}},
+              {{"tDiffuse", rt}},
               {{"exposure", {pass.floats[0], 0, 0, 0}, 1},
                {"filmic", {pass.floats[1], 0, 0, 0}, 1},
                {"srgb", {pass.floats[2], 0, 0, 0}, 1}});
@@ -192,11 +196,15 @@ API unsigned composePasses(const PassRecord *records, unsigned count,
     default:
       break;
     }
-    if (pass.needsSwap)
-      std::swap(write, read);
+    if (pass.needsSwap) {
+      std::swap(wf, rf);
+      std::swap(wt, rt);
+    }
   }
-  *writeTarget = write;
-  *readTarget = read;
+  *writeFrame = wf;
+  *writeTexture = wt;
+  *readFrame = rf;
+  *readTexture = rt;
   return i;
 }
 
