@@ -65,6 +65,31 @@ export function misfilled(T, count, seed) {
 export function cases(T) {
   const out = {};
   const is = (name, got, want) => (out[name] = { got: got.map(Number), want });
+
+  // fromEquirectangular's unblurred top level needs no trigonometry: at
+  // 256x128 the output is exactly half the source in each direction, so
+  // output pixel (i, j) must read source texel (2i+1, 2j+1) exactly - the
+  // old atan2/asin path put every sample exactly on that boundary, and
+  // depending on the platform could floor to 2i or 2i+1 instead.
+  {
+    const w = 256,
+      h = 128,
+      data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        data.set([x & 255, 0, y & 255, 255], 4 * (y * w + x));
+    const level0 = new T.PMREMGenerator(null).fromEquirectangular({
+      image: { data, width: w, height: h },
+      colorSpace: "",
+    }).texture.mipmaps[0].data;
+    let wrong = 0;
+    for (let j = 0; j < h / 2; j++)
+      for (let i = 0; i < w / 2; i++) {
+        const at = 4 * (j * (w / 2) + i);
+        if (level0[at] !== 2 * i + 1 || level0[at + 2] !== 2 * j + 1) wrong++;
+      }
+    is("prefilter top level exact texel", [wrong], [0]);
+  }
   const v = (...args) => new T.Vector3(...args);
   // Shapes make one as they are built, which has to work without a browser.
   const id = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
@@ -346,16 +371,3 @@ export const wrong = (T) =>
         got.some((x, i) => !(Math.abs(x - want[i]) < 1e-6)),
     )
     .map(([name, { got, want }]) => `${name}: got ${got}, expected ${want}`);
-// A known answer for cpp/environment.hpp's prefilterEquirect: the output
-// level 0 (no blur) is a fixed, hand-checkable 8x4 source with the source
-// width equal to the output width, so the exact texel mapping
-// floor((2i+1)*W/(2w)) is the identity and the answer is the source itself.
-export function prefilterCase() {
-  const w = 8,
-    h = 4,
-    data = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++)
-      data.set([x * 30, y * 60 + 10, (x + y) * 5, 255], 4 * (y * w + x));
-  return { w, h, data, level0: data.slice() };
-}
