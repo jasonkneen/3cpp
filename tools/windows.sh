@@ -126,10 +126,15 @@ echo "built /tmp/windows-ci-probe-$ARCH.exe"
 
 if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
   BUILD="$ROOT/.local/build-windows-$ARCH"
+  # Baked into 3cpp.exe (see main.cpp's BUILD_COMMIT) so a result sent back
+  # from a real PC -- frame.ppm, result.txt, even just a crash -- can always
+  # be matched to the exact source it was built from.
+  COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   cmake -S "$ROOT/cpp/desktop" -B "$BUILD" -G "Unix Makefiles" \
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
     -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
-    -DCMAKE_EXE_LINKER_FLAGS=-static "$@"
+    -DCMAKE_EXE_LINKER_FLAGS=-static \
+    -DCMAKE_CXX_FLAGS='-DBUILD_COMMIT=\"'"$COMMIT"'\"' "$@"
   # dist/3cpp.exe is the shared, arch-independent RUNTIME_OUTPUT_DIRECTORY
   # target for both arches' own build dirs. Removing it first forces a real
   # relink every time: without this, building x64 then arm64 (or the other

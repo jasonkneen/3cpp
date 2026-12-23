@@ -174,7 +174,14 @@ static void save(const char *file, int w, int h) {
   fclose(f);
   printf("GLES3 %s %dx%d\n", glGetString(GL_RENDERER), w, h);
 }
+#ifndef BUILD_COMMIT
+#define BUILD_COMMIT "unknown"
+#endif
 int main(int argc, char **argv) {
+  // Printed unconditionally, before anything that could fail: so a result
+  // sent back (frame.ppm, result.txt, a crash before either) can always be
+  // matched to the exact source it was built from.
+  fprintf(stderr, "3cpp build " BUILD_COMMIT "\n");
   const bool test = argc > 1 && !strcmp(argv[1], "--test"),
              headless = test || (argc > 1 && !strcmp(argv[1], "--headless"));
   desktopHeadless = headless;
