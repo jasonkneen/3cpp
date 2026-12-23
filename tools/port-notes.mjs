@@ -75,6 +75,14 @@ export const caveats = {
   XR: "WebXR sessions are not implemented",
 };
 
+// partialClasses: real, exported classes whose rendering support is
+// incomplete, so the table must say "partial", not "supported", even though
+// the export itself exists. Unlike constants-unhonoured.json (compat's, for
+// constants), this is this file's own hand-kept list for exported classes.
+export const partialClasses = {
+  ArrayCamera: "the class exists, but the renderer does not yet draw its multiple viewports",
+};
+
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
 // may rewrite. Anything else found in a hook body is "partial" at best.
 export const onBeforeCompileChunks = [
