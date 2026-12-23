@@ -63,6 +63,31 @@ test("no bundler warning for webpack 5", async () => {
   }
 });
 
+test("warns when the project's three.js predates the colour/lighting default change", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "3cpp-check-three147-"));
+  try {
+    mkdirSync(join(dir, "node_modules/three"), { recursive: true });
+    writeFileSync(join(dir, "node_modules/three/package.json"), JSON.stringify({ name: "three", version: "0.147.0" }));
+    const result = await check(dir);
+    assert.match(result.versionWarning, /r147/);
+    assert.match(result.versionWarning, /ColorManagement/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("no version warning for current three.js", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "3cpp-check-three188-"));
+  try {
+    mkdirSync(join(dir, "node_modules/three"), { recursive: true });
+    writeFileSync(join(dir, "node_modules/three/package.json"), JSON.stringify({ name: "three", version: "0.188.0" }));
+    const result = await check(dir);
+    assert.equal(result.versionWarning, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("flags a raw three.js <script> tag in HTML", async () => {
   const dir = mkdtempSync(join(tmpdir(), "3cpp-check-html-"));
   try {

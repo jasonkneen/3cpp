@@ -199,6 +199,23 @@ function webpackMajor(projectDir) {
   return Number(version.split(".")[0]);
 }
 
+// three.js versions as 0.MAJOR.0: MAJOR is its "revision" (r-number). r155
+// is where ColorManagement.enabled, the output colour space default, and the
+// legacy-lights scale/falloff formula all flipped at once (confirmed by
+// diffing three's own source across versions, not from memory - see
+// skills/port-threejs/references/ported-projects.md). A project pinned
+// before that sees visibly different colours and lighting on an otherwise
+// perfect port, through no fault of 3cpp (which matches current three).
+const THREE_COLOR_LIGHTING_BREAK = 155;
+
+function threeRevision(projectDir) {
+  const pkgPath = join(projectDir, "node_modules/three/package.json");
+  if (!existsSync(pkgPath)) return null;
+  const { version } = JSON.parse(readFileSync(pkgPath, "utf8"));
+  const parts = version.split(".").map(Number);
+  return parts[1] ?? parts[0];
+}
+
 export async function check(projectDir) {
   const ts = await loadTypescript();
   const table = loadSupportTable();
@@ -211,10 +228,16 @@ export async function check(projectDir) {
     major !== null && major < 5
       ? `installed webpack is version ${major}, which has no top-level-await support; 3cpp's bundle needs it and cannot load under webpack 4 or earlier. Upgrade to webpack 5+, or switch to Vite/esbuild.`
       : null;
+  const rev = threeRevision(projectDir);
+  const versionWarning =
+    rev !== null && rev < THREE_COLOR_LIGHTING_BREAK
+      ? `project is on three r${rev}, before r${THREE_COLOR_LIGHTING_BREAK} changed ColorManagement.enabled, the output colour space default, and the light intensity/falloff formula all at once. 3cpp matches current three, so colours and lighting will look visibly different from this project's usual look (not a missing feature). See "three version defaults" in skills/port-threejs/references/ported-projects.md.`
+      : null;
   return {
     files: files.length,
     filesWithThree,
     bundlerWarning,
+    versionWarning,
     findings: findings.map((f) => ({ ...f, file: relative(projectDir, f.file) })),
   };
 }
@@ -223,6 +246,7 @@ function report(result) {
   const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
   for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
   if (result.bundlerWarning) console.log(`BLOCKED: ${result.bundlerWarning}\n`);
+  if (result.versionWarning) console.log(`NOTE: ${result.versionWarning}\n`);
   console.log(`3cpp check: ${result.filesWithThree} of ${result.files} files reference three.js\n`);
   for (const status of ["missing", "partial", "unknown", "supported"]) {
     if (!byStatus[status].length) continue;
