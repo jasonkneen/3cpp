@@ -866,6 +866,13 @@ void main(){
 }
 // Reads back part of whatever is being drawn to, bottom row first.
 API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
+  // glReadPixels already blocks on the GPU, so draining any error left
+  // pending by an earlier, unrelated call costs nothing extra here - unlike
+  // the draw path, where a glGetError() call would. Without this, a stale
+  // error (backdrop() used to leave one; some other call still might) would
+  // be blamed on this read instead of whatever actually raised it.
+  while (glGetError() != GL_NO_ERROR)
+    ;
   glReadPixels(x, y, w, h, GL_RGBA, kind ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
                out);
   return glGetError() == GL_NO_ERROR;
