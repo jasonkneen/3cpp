@@ -40,26 +40,27 @@ test("classifies supported, missing and partial three.js usage", async () => {
   }
 });
 
-test("warns up front when the project's installed webpack is version 4", async () => {
+test("notes (not blocks) when the project's installed webpack is version 4", async () => {
   const dir = mkdtempSync(join(tmpdir(), "3cpp-check-webpack4-"));
   try {
     mkdirSync(join(dir, "node_modules/webpack"), { recursive: true });
     writeFileSync(join(dir, "node_modules/webpack/package.json"), JSON.stringify({ name: "webpack", version: "4.41.6" }));
     const result = await check(dir);
-    assert.match(result.bundlerWarning, /webpack is version 4/);
-    assert.match(result.bundlerWarning, /import\.meta/);
+    assert.match(result.bundlerNote, /webpack is version 4/);
+    assert.match(result.bundlerNote, /3cpp-webpack4\.js/);
+    assert.match(result.bundlerNote, /NODE_OPTIONS/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("no bundler warning for webpack 5", async () => {
+test("no bundler note for webpack 5", async () => {
   const dir = mkdtempSync(join(tmpdir(), "3cpp-check-webpack5-"));
   try {
     mkdirSync(join(dir, "node_modules/webpack"), { recursive: true });
     writeFileSync(join(dir, "node_modules/webpack/package.json"), JSON.stringify({ name: "webpack", version: "5.75.0" }));
     const result = await check(dir);
-    assert.equal(result.bundlerWarning, null);
+    assert.equal(result.bundlerNote, null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -232,16 +232,17 @@ function checkHtml(file, text, findings) {
     findings.push({ file, line: 1, kind: "script-tag", status: "missing", detail: `${m[1]} loads three.js directly; remove it and switch to 3cpp` });
 }
 
-// 3cpp's bundle is an ES module and uses syntax webpack 4 cannot parse at
-// all: Emscripten's own glue code emits `import.meta.url` and optional
-// chaining (`globalThis.process?.versions?.node`), confirmed by parsing
-// dist/3cpp.js directly with webpack 4's bundled acorn (7.1.1, predates
-// optional-chaining support, added in 7.4.0) - see "webpack 4" in
-// skills/port-threejs/references/ported-projects.md. (Earlier this was
-// blocked by a top-level await the engine no longer has; re-measured rather
-// than assumed once that was fixed, and it's still blocked, for a different
-// reason.) Detected from the project's own installed webpack, so this is a
-// real finding, not a guess from a version range in package.json.
+// webpack 4 and earlier can't parse 3cpp's normal bundle: Emscripten's own
+// glue code emits `import.meta.url` and optional chaining
+// (`globalThis.process?.versions?.node`), confirmed by parsing dist/3cpp.js
+// directly with webpack 4's bundled acorn (7.1.1, predates optional-chaining
+// support, added in 7.4.0). This is NOT a block, though: tools/port-webpack.mjs
+// detects the installed webpack version itself and aliases to a downleveled
+// copy (dist/3cpp-webpack4.js) automatically - confirmed by a real webpack
+// 4.47.0 build + render in Chrome. See "webpack 4" in
+// skills/port-threejs/references/ported-projects.md for the full writeup.
+// Detected from the project's own installed webpack, so this is a real
+// finding, not a guess from a version range in package.json.
 function webpackMajor(projectDir) {
   const pkgPath = join(projectDir, "node_modules/webpack/package.json");
   if (!existsSync(pkgPath)) return null;
@@ -280,9 +281,9 @@ export async function check(projectDir) {
   let filesWithThree = 0;
   for (const file of files) if (checkFile(ts, file, table, findings)) filesWithThree++;
   const major = webpackMajor(projectDir);
-  const bundlerWarning =
+  const bundlerNote =
     major !== null && major < 5
-      ? `installed webpack is version ${major}, which cannot parse 3cpp's bundle (it uses import.meta and optional chaining that webpack 4's own parser doesn't support) and cannot load under webpack 4 or earlier. Upgrade to webpack 5+, or switch to Vite/esbuild.`
+      ? `installed webpack is version ${major}: tools/port-webpack.mjs's threeResolve() detects this and aliases to dist/3cpp-webpack4.js automatically (a downleveled copy - webpack ${major}'s own parser doesn't support import.meta or optional chaining, both used by Emscripten's generated glue code). No action needed beyond using threeResolve() as documented. On Node 17+, also set NODE_OPTIONS=--openssl-legacy-provider for webpack ${major}'s own MD4-based hashing (unrelated to 3cpp).`
       : null;
   const rev = threeRevision(projectDir);
   const needsColorStep = rev !== null && rev < THREE_COLOR_MANAGEMENT_BREAK;
@@ -295,7 +296,7 @@ export async function check(projectDir) {
   return {
     files: files.length,
     filesWithThree,
-    bundlerWarning,
+    bundlerNote,
     versionWarning,
     findings: findings.map((f) => ({ ...f, file: relative(projectDir, f.file) })),
   };
@@ -304,7 +305,7 @@ export async function check(projectDir) {
 function report(result) {
   const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
   for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
-  if (result.bundlerWarning) console.log(`BLOCKED: ${result.bundlerWarning}\n`);
+  if (result.bundlerNote) console.log(`NOTE: ${result.bundlerNote}\n`);
   if (result.versionWarning) console.log(`NOTE: ${result.versionWarning}\n`);
   console.log(`3cpp check: ${result.filesWithThree} of ${result.files} files reference three.js\n`);
   for (const status of ["missing", "partial", "unknown", "supported"]) {
@@ -313,7 +314,7 @@ function report(result) {
     for (const f of byStatus[status]) console.log(`  ${f.file}:${f.line}  ${f.kind}  ${f.spec ?? f.detail ?? ""}${f.spec && f.detail ? "  " + f.detail : ""}`);
     console.log();
   }
-  return !result.bundlerWarning && byStatus.missing.length === 0;
+  return byStatus.missing.length === 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

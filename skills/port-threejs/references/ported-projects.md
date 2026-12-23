@@ -10,7 +10,7 @@ bundler config, and the picture matches.
 | pachoclo/vite-threejs-ts-template | Vite | build config only + removed `AxesHelper`/`LoadingManager`/`PointLightHelper`/`DragControls` usage + swapped CSS color strings for hex | rechecked after main's premultiplied-canvas fix: GridHelper's lines are solid again and the shadow edge matches — object-only pixels, frozen clock, against real three at the project's own declared version (0.182.0): mean 0.011/255, max 10, 0.00% of object pixels >12 — pixel-identical in practice | `AxesHelper`, `LoadingManager`, `PointLightHelper`, `DragControls` missing; CSS color strings (now flagged by the checker); `MeshStandardMaterial.wireframe` still missing (lil-gui binding error, non-fatal to the picture) — the GridHelper dashed-lines bug is fixed, not a stopper any more |
 | edwinwebb/three-seed | webpack 5 | build config only (alias) | runs with only the build change; colours differ because of three r147's defaults (see below), not a 3cpp bug — object-pixels-only, frozen clock: r147 vs 3cpp mean 24.2/255 max 139; r147 vs real three 0.188 (same source, no 3cpp) mean 23.6/255 max 138 — nearly identical to the 3cpp gap, so it's r147 vs modern three that differs; 3cpp vs real three 0.188 mean 2.2/255 max 9 | none — full pass, pending the version-compat switch below for exact-looking r147 colours |
 | xulek/muonline-bmd-viewer | Vite | build config (alias wired this round — wasn't actually switched before despite the old row's claim) | not reached | `Matrix4.transpose()` and `TransformControls` now land (storage/compat) — real build attempted, first errors are `VertexNormalsHelper` and `GLTFExporter` not exported by their own addon shims (genuinely missing, reported to the owning agent); `SkeletonUtils.clone()` and the `VectorKeyframeTrack`/`QuaternionKeyframeTrack` animation-track classes are also still missing per the checker, not yet reached by the build itself |
-| jackdbd/threejs-es6-webpack-starter — **unsupported, not counted below** | webpack 4 | attempted alias only | not reached | webpack 4 has no `experiments.topLevelAwait` (webpack 5+ only) — 3cpp's bundle can't load under webpack 4 at all (confirmed not practical to remove: see below); also depends on `three.interaction`/`orbit-controls-es6`/`gltf-loader-ts`, third-party packages coupled to old three internals, and uses pre-r125 APIs (`Geometry`, `CubeGeometry`) that don't exist in current three.js either. Replaced in the count below by doinel1a/webpack-three-js (current three, webpack 5), kept here as a record of what an old-three/old-webpack project hits. The checker now detects an installed webpack <5 and says so up front (`BLOCKED: ...`) instead of silently failing deep into a build. |
+| jackdbd/threejs-es6-webpack-starter — **unsupported, not counted below** | webpack 4 | attempted alias only | not reached | webpack 4 itself is no longer the blocker - see "webpack 4" below, `threeResolve()` now aliases to a downleveled bundle automatically. Still can't be ported: depends on `three.interaction`/`orbit-controls-es6`/`gltf-loader-ts`, third-party packages coupled to old three internals, and uses pre-r125 APIs (`Geometry`, `CubeGeometry`) that don't exist in current three.js either; separately, its own toolchain (`sharp`, `@babel/preset-env`) doesn't build on a current Node at all, 3cpp or not. Replaced in the count below by doinel1a/webpack-three-js (current three, webpack 5), kept here as a record of what an old-three/old-webpack project hits. |
 | doinel1a/webpack-three-js | webpack 5 | build config only (no source change — see below) | rechecked with `wireframe: true` restored and the frozen-clock/object-only method, against real three at the project's own declared version (0.172.0): mean 0.000/255, max 0, 0.00% of object pixels >12 — pixel-identical | none — full pass. The earlier "`wireframe` draws nothing" finding was wrong: main traced it to the project's own `window.load` listener racing 3cpp's old top-level-await engine start, not to `wireframe` itself; removing `wireframe` only changed the timing by chance. Fixed by main's synchronous engine start (cpp-engine 4a68c16); `wireframe: true` is restored and now renders correctly |
 | billpwchan/neon-zenith | Vite | not attempted beyond the checker | not reached | down from 61 to 9 missing `three/tsl` names after `nodes`' work this session: `Fn`, `If`, `Loop`, `Discard`, `varying`, `fog`, `lights` — **nodes**; `pass`, `renderOutput` and the `three/addons/tsl/display/BloomNode`/`FXAANode` shims — **nodes, waiting for passes** (the C++ effects behind them, after OutputPass and Bloom draw in C++) — TSL/node-material completeness, not a build-config gap |
 | Codealuxz/three-site | esbuild | its own `examples/demo/main-normal.js` built directly against 3cpp (bypassing the project's own `plugin.js`), no source edits | renders now — `Color.offsetHSL()`/`getHSL()` landed (storage). No MISSING findings at all, down from the earlier block. Visually matches a same-build real-three@0.188.0 baseline closely (frozen clock, object-only pixels: mean 11.6/255, 50% >12) but the scene procedurally randomizes building heights/positions on every load with an unseeded RNG the clock freeze doesn't control, so that number is mostly different random layouts, not an engine gap — looked at both pictures side by side and the city, lighting and colour read the same | none for the checker; the project's own `plugin.js` parsing three.js's own `src/renderers/shaders` source tree at build time for shader trimming has no equivalent against 3cpp's single bundled `dist/3cpp.js` and stays out of scope for a port, not a build-config issue — worked around by building `main-normal.js` directly, as before |
@@ -78,32 +78,51 @@ changes:
 
 ## webpack 4
 
-Originally blocked by 3cpp's single top-level await (`export const wasm =
-await createEngine();` in src/wasm.js, needing it to be made lazy, which
-would have meant async-ifying object construction across most of src/ — a
-different project, not a build-tooling fix). The lead has since made the
-engine start synchronously instead, so that reason is gone. Re-measured
-whether webpack 4 can load 3cpp now, as asked, instead of assuming: parsed
-`dist/3cpp.js` directly with webpack 4's own bundled parser (`acorn@7.1.1`,
-found in a real webpack-4 project's `node_modules`) at `ecmaVersion: 2020`,
-and it still fails — `globalThis.process?.versions?.node` (optional
-chaining, generated by Emscripten's own glue code) is a syntax error,
-because 7.1.1 predates acorn's optional-chaining support (added in 7.4.0);
-the bundle also uses `import.meta.url` a few lines later, in the same
-Emscripten-generated block, which needs webpack 5's ESM output handling —
-webpack 4 doesn't support `import.meta` or output ES module bundles at all.
-So: webpack 4 genuinely still cannot load 3cpp, but the real reason changed.
-A fix would need two separate things, not a build-tooling flag: (1) an
-older `target` in 3cpp's own `tools/build.mjs` esbuild config, to downlevel
-`?.`/`??` and the like in the handwritten source, which is straightforward;
-and (2) rebuilding the Emscripten engine in a non-ESM output mode (dropping
-`-sEXPORT_ES6`) to remove `import.meta.url` entirely, which is a real
-engine-build change (not something a porting bundler plugin can do), and may
-affect how the engine locates its own wasm siblings. Judged not practical
-for this skill to take on; `3cpp check` detects an installed webpack below
-version 5 and prints a `BLOCKED: ...` message (and a nonzero exit code)
-before anything else, instead of a porter discovering this deep into a
-failed build.
+webpack 4 works. Earlier rounds both got this wrong in different ways: first
+blocked on 3cpp's single top-level await, which the lead removed by making
+the engine start synchronously; then, once re-measured instead of assumed,
+reported as still blocked for a different reason (`import.meta.url` and
+optional chaining in Emscripten's own glue code, which webpack 4's bundled
+parser - `acorn@7.1.1`, predating optional-chaining support added in
+7.4.0 - can't parse, and which webpack 4 has no `import.meta`/ESM-output
+handling for at all). Both of those symptoms are real, but the lead's own
+build+render proof (`scratchpad/porting/webpack4-proof`) showed the fix
+doesn't need an engine change: one more esbuild pass over the already-built
+`dist/3cpp.js`/`dist/3cpp-tsl.js` is enough -
+`--target=es2019 --define:import.meta.url=__3cpp_url
+"--banner:js=const __3cpp_url = document.currentScript ? document.currentScript.src : document.baseURI;"`
+- downlevels the optional chaining and replaces `import.meta.url` with the
+bundle's own URL while its classic `<script>` tag is executing (the same
+thing `import.meta.url` would have given it, just computed a way acorn
+7.1.1 can parse). That pass now runs automatically as part of `npm run
+build:port` (`tools/port-webpack4.mjs`), producing
+`dist/3cpp-webpack4.js`/`dist/3cpp-tsl-webpack4.js`, which ship in `files`.
+`tools/port-webpack.mjs`'s `threeResolve()` detects the project's own
+installed webpack version (reading its `node_modules/webpack/package.json`,
+never guessed from a range) and aliases to these instead, automatically,
+below webpack 5. `three/addons/*` needs no equivalent treatment - checked,
+no `import.meta` or `?.` anywhere in `dist/addons`.
+
+Re-verified independently rather than just trusting the lead's proof:
+parsed the actual downleveled `dist/3cpp-webpack4.js`/
+`dist/3cpp-tsl-webpack4.js` with a real `acorn@7.1.1` at `ecmaVersion:
+2019, sourceType: "module"` - both parse clean now. Then built a real
+scene with webpack 4.47.0 itself (`webpack --config webpack.config.cjs`,
+`NODE_OPTIONS=--openssl-legacy-provider` for Node 17+'s OpenSSL3 vs.
+webpack 4's MD4-based hashing, unrelated to 3cpp) importing the downleveled
+bundle, served the output with a plain `<script src>` tag (not a module -
+`document.currentScript` is only non-null during a classic script's own
+synchronous execution, which is when `__3cpp_url` is captured, and
+webpack 4's own output isn't valid ESM anyway), and read a pixel back from
+a lit, textured box in real Chrome: `183,96,0,255`, matching the scene's
+expected lit orange colour. webgpu.wasm/naga.wasm/draco_decoder_gltf.wasm
+resolve the same way other bundlers' outputs do - relative to the running
+bundle's own URL - so they ship beside the webpack 4 output exactly as
+documented in `references/run.md`; not independently proven with a live
+wasm fetch this round (the box-render proof doesn't exercise WebGPU or
+Draco), but the resolution mechanism itself (`document.currentScript.src`
+during a classic script's execution) is standard, bundler-independent DOM
+behavior, not something 3cpp has to get right per-bundler.
 
 Separately, actually attempting a real webpack-4 build of
 jackdbd/threejs-es6-webpack-starter on current Node hit three more failures

@@ -40,8 +40,8 @@
     "test": "node --test --test-concurrency=4 tests/parity.mjs tests/api.mjs tests/backends.mjs tests/instancing.mjs tests/gltf.mjs tests/controls.mjs tests/framebuffer.mjs tests/pbr.mjs tests/static-glb.mjs tests/math.mjs tests/demos.mjs tests/host.mjs tests/curves.mjs tests/helpers-cameras.mjs tests/constants-bundle.mjs tests/loaders.mjs tests/defaults.mjs",
     "build:treegen": "bash tools/treegen.sh",
     "test:treegen": "node tests/treegen.mjs",
-    "build:port": "node tools/port-addons.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
-    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs"
+    "build:port": "node tools/port-addons.mjs && node tools/port-webpack4.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
+    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
@@ -56,6 +56,8 @@
   "files": [
     "dist/3cpp.js",
     "dist/3cpp-tsl.js",
+    "dist/3cpp-webpack4.js",
+    "dist/3cpp-tsl-webpack4.js",
     "dist/webgpu.mjs",
     "dist/webgpu.wasm",
     "dist/naga.wasm",
