@@ -50,6 +50,7 @@ export async function mips(T, backend, grab) {
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 1;
   const renderer = new T[backend]();
+  await renderer.init?.();
   const out = {};
   for (const name of filters) {
     tex.minFilter = T[name];
