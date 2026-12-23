@@ -10,6 +10,7 @@
 // is the only part of this file standing in for work frame.hpp will do.
 #pragma once
 #include "backend.hpp"
+#include "smaa_textures.hpp"
 #include <array>
 #include <stdexcept>
 #include <string>
@@ -599,15 +600,369 @@ inline void runBloom(unsigned context, unsigned id, unsigned readFrame,
           {{"factor", {1, 1, 1, 0}, 3}}, Additive);
 }
 
+// SMAA: three stages (edge detection, blending-weight calculation, then
+// neighborhood blending), each src/shaders/SMAA*Shader.frag/.vert's own
+// algorithm unchanged down to its constants, in the engine's #version 300
+// es dialect instead of materials.js's rewrite of three's. Matches
+// src/effects.js's SMAAPass stage for stage: same three sub-passes, same
+// uniform names, same lack of an explicit clear anywhere (the edges
+// fragment's `discard` on a non-edge pixel leaves that pixel's previous
+// contents in place on both sides, by construction rather than by design -
+// matching it exactly is what pixel parity requires here, bug or not).
+inline const char *const smaaEdgesVertex = R"(#version 300 es
+layout(location=0) in vec3 position;
+layout(location=3) in vec2 uv;
+uniform vec2 resolution;
+out vec2 vUv;
+out vec4 vOffset[3];
+void main(){
+vUv=uv;
+vOffset[0]=vUv.xyxy+resolution.xyxy*vec4(-1.,0.,0.,1.);
+vOffset[1]=vUv.xyxy+resolution.xyxy*vec4(1.,0.,0.,-1.);
+vOffset[2]=vUv.xyxy+resolution.xyxy*vec4(-2.,0.,0.,2.);
+gl_Position=vec4(position,1.);
+})";
+inline const char *const smaaEdgesFragment = R"(#version 300 es
+precision highp float;
+#define SMAA_THRESHOLD 0.1
+uniform sampler2D tDiffuse;
+in vec2 vUv;
+in vec4 vOffset[3];
+out vec4 resultColor;
+vec4 SMAAColorEdgeDetectionPS(vec2 texcoord,vec4 offset[3],sampler2D colorTex){
+vec2 threshold=vec2(SMAA_THRESHOLD,SMAA_THRESHOLD);
+vec4 delta;
+vec3 C=texture(colorTex,texcoord).rgb;
+vec3 Cleft=texture(colorTex,offset[0].xy).rgb;
+vec3 t=abs(C-Cleft);
+delta.x=max(max(t.r,t.g),t.b);
+vec3 Ctop=texture(colorTex,offset[0].zw).rgb;
+t=abs(C-Ctop);
+delta.y=max(max(t.r,t.g),t.b);
+vec2 edges=step(threshold,delta.xy);
+if(dot(edges,vec2(1.,1.))==0.)discard;
+vec3 Cright=texture(colorTex,offset[1].xy).rgb;
+t=abs(C-Cright);
+delta.z=max(max(t.r,t.g),t.b);
+vec3 Cbottom=texture(colorTex,offset[1].zw).rgb;
+t=abs(C-Cbottom);
+delta.w=max(max(t.r,t.g),t.b);
+float maxDelta=max(max(max(delta.x,delta.y),delta.z),delta.w);
+vec3 Cleftleft=texture(colorTex,offset[2].xy).rgb;
+t=abs(C-Cleftleft);
+delta.z=max(max(t.r,t.g),t.b);
+vec3 Ctoptop=texture(colorTex,offset[2].zw).rgb;
+t=abs(C-Ctoptop);
+delta.w=max(max(t.r,t.g),t.b);
+maxDelta=max(max(maxDelta,delta.z),delta.w);
+edges.xy*=step(.5*maxDelta,delta.xy);
+return vec4(edges,0.,0.);
+}
+void main(){resultColor=SMAAColorEdgeDetectionPS(vUv,vOffset,tDiffuse);}
+)";
+inline const char *const smaaWeightsVertex = R"(#version 300 es
+layout(location=0) in vec3 position;
+layout(location=3) in vec2 uv;
+uniform vec2 resolution;
+#define SMAA_MAX_SEARCH_STEPS 8
+out vec2 vUv;
+out vec4 vOffset[3];
+out vec2 vPixcoord;
+void main(){
+vUv=uv;
+vPixcoord=vUv/resolution;
+vOffset[0]=vUv.xyxy+resolution.xyxy*vec4(-.25,.125,1.25,.125);
+vOffset[1]=vUv.xyxy+resolution.xyxy*vec4(-.125,.25,-.125,-1.25);
+vOffset[2]=vec4(vOffset[0].xz,vOffset[1].yw)+vec4(-2.,2.,-2.,2.)*resolution.xxyy*float(SMAA_MAX_SEARCH_STEPS);
+gl_Position=vec4(position,1.);
+})";
+inline const char *const smaaWeightsFragment = R"(#version 300 es
+precision highp float;
+#define SMAA_MAX_SEARCH_STEPS 8
+#define SMAA_AREATEX_MAX_DISTANCE 16
+#define SMAA_AREATEX_PIXEL_SIZE (1.0/vec2(160.0,560.0))
+#define SMAA_AREATEX_SUBTEX_SIZE (1.0/7.0)
+#define SMAASampleLevelZeroOffset(tex,coord,offset) texture(tex,coord+float(offset)*resolution,0.0)
+uniform sampler2D tDiffuse;
+uniform sampler2D tArea;
+uniform sampler2D tSearch;
+uniform vec2 resolution;
+in vec2 vUv;
+in vec4 vOffset[3];
+in vec2 vPixcoord;
+out vec4 resultColor;
+float SMAASearchLength(sampler2D searchTex,vec2 e,float bias,float scale){
+e.r=bias+e.r*scale;
+return 255.0*texture(searchTex,e,0.0).r;
+}
+float SMAASearchXLeft(sampler2D edgesTex,sampler2D searchTex,vec2 texcoord,float end){
+vec2 e=vec2(0.,1.);
+for(int i=0;i<SMAA_MAX_SEARCH_STEPS;i++){
+e=texture(edgesTex,texcoord,0.0).rg;
+texcoord-=vec2(2.,0.)*resolution;
+if(!(texcoord.x>end&&e.g>.8281&&e.r==0.))break;
+}
+texcoord.x+=.25*resolution.x;
+texcoord.x+=resolution.x;
+texcoord.x+=2.*resolution.x;
+texcoord.x-=resolution.x*SMAASearchLength(searchTex,e,0.0,0.5);
+return texcoord.x;
+}
+float SMAASearchXRight(sampler2D edgesTex,sampler2D searchTex,vec2 texcoord,float end){
+vec2 e=vec2(0.,1.);
+for(int i=0;i<SMAA_MAX_SEARCH_STEPS;i++){
+e=texture(edgesTex,texcoord,0.0).rg;
+texcoord+=vec2(2.,0.)*resolution;
+if(!(texcoord.x<end&&e.g>.8281&&e.r==0.))break;
+}
+texcoord.x-=.25*resolution.x;
+texcoord.x-=resolution.x;
+texcoord.x-=2.*resolution.x;
+texcoord.x+=resolution.x*SMAASearchLength(searchTex,e,0.5,0.5);
+return texcoord.x;
+}
+float SMAASearchYUp(sampler2D edgesTex,sampler2D searchTex,vec2 texcoord,float end){
+vec2 e=vec2(1.,0.);
+for(int i=0;i<SMAA_MAX_SEARCH_STEPS;i++){
+e=texture(edgesTex,texcoord,0.0).rg;
+texcoord+=vec2(0.,2.)*resolution;
+if(!(texcoord.y>end&&e.r>.8281&&e.g==0.))break;
+}
+texcoord.y-=.25*resolution.y;
+texcoord.y-=resolution.y;
+texcoord.y-=2.*resolution.y;
+texcoord.y+=resolution.y*SMAASearchLength(searchTex,e.gr,0.0,0.5);
+return texcoord.y;
+}
+float SMAASearchYDown(sampler2D edgesTex,sampler2D searchTex,vec2 texcoord,float end){
+vec2 e=vec2(1.,0.);
+for(int i=0;i<SMAA_MAX_SEARCH_STEPS;i++){
+e=texture(edgesTex,texcoord,0.0).rg;
+texcoord-=vec2(0.,2.)*resolution;
+if(!(texcoord.y<end&&e.r>.8281&&e.g==0.))break;
+}
+texcoord.y+=.25*resolution.y;
+texcoord.y+=resolution.y;
+texcoord.y+=2.*resolution.y;
+texcoord.y-=resolution.y*SMAASearchLength(searchTex,e.gr,0.5,0.5);
+return texcoord.y;
+}
+vec2 SMAAArea(sampler2D areaTex,vec2 dist,float e1,float e2,float offset){
+vec2 texcoord=float(SMAA_AREATEX_MAX_DISTANCE)*round(4.*vec2(e1,e2))+dist;
+texcoord=SMAA_AREATEX_PIXEL_SIZE*texcoord+(0.5*SMAA_AREATEX_PIXEL_SIZE);
+texcoord.y+=SMAA_AREATEX_SUBTEX_SIZE*offset;
+return texture(areaTex,texcoord,0.0).rg;
+}
+vec4 SMAABlendingWeightCalculationPS(vec2 texcoord,vec2 pixcoord,vec4 offset[3],sampler2D edgesTex,sampler2D areaTex,sampler2D searchTex,ivec4 subsampleIndices){
+vec4 weights=vec4(0.,0.,0.,0.);
+vec2 e=texture(edgesTex,texcoord).rg;
+if(e.g>0.){
+vec2 d;
+vec2 coords;
+coords.x=SMAASearchXLeft(edgesTex,searchTex,offset[0].xy,offset[2].x);
+coords.y=offset[1].y;
+d.x=coords.x;
+float e1=texture(edgesTex,coords,0.0).r;
+coords.x=SMAASearchXRight(edgesTex,searchTex,offset[0].zw,offset[2].y);
+d.y=coords.x;
+d=d/resolution.x-pixcoord.x;
+vec2 sqrt_d=sqrt(abs(d));
+coords.y-=1.*resolution.y;
+float e2=SMAASampleLevelZeroOffset(edgesTex,coords,ivec2(1,0)).r;
+weights.rg=SMAAArea(areaTex,sqrt_d,e1,e2,float(subsampleIndices.y));
+}
+if(e.r>0.){
+vec2 d;
+vec2 coords;
+coords.y=SMAASearchYUp(edgesTex,searchTex,offset[1].xy,offset[2].z);
+coords.x=offset[0].x;
+d.x=coords.y;
+float e1=texture(edgesTex,coords,0.0).g;
+coords.y=SMAASearchYDown(edgesTex,searchTex,offset[1].zw,offset[2].w);
+d.y=coords.y;
+d=d/resolution.y-pixcoord.y;
+vec2 sqrt_d=sqrt(abs(d));
+coords.y-=1.*resolution.y;
+float e2=SMAASampleLevelZeroOffset(edgesTex,coords,ivec2(0,1)).g;
+weights.ba=SMAAArea(areaTex,sqrt_d,e1,e2,float(subsampleIndices.x));
+}
+return weights;
+}
+void main(){resultColor=SMAABlendingWeightCalculationPS(vUv,vPixcoord,vOffset,tDiffuse,tArea,tSearch,ivec4(0));}
+)";
+inline const char *const smaaBlendVertex = R"(#version 300 es
+layout(location=0) in vec3 position;
+layout(location=3) in vec2 uv;
+uniform vec2 resolution;
+out vec2 vUv;
+out vec4 vOffset[2];
+void main(){
+vUv=uv;
+vOffset[0]=vUv.xyxy+resolution.xyxy*vec4(-1.,0.,0.,1.);
+vOffset[1]=vUv.xyxy+resolution.xyxy*vec4(1.,0.,0.,-1.);
+gl_Position=vec4(position,1.);
+})";
+inline const char *const smaaBlendFragment = R"(#version 300 es
+precision highp float;
+uniform sampler2D tDiffuse;
+uniform sampler2D tColor;
+uniform vec2 resolution;
+in vec2 vUv;
+in vec4 vOffset[2];
+out vec4 resultColor;
+vec4 SMAANeighborhoodBlendingPS(vec2 texcoord,vec4 offset[2],sampler2D colorTex,sampler2D blendTex){
+vec4 a;
+a.xz=texture(blendTex,texcoord).xz;
+a.y=texture(blendTex,offset[1].zw).g;
+a.w=texture(blendTex,offset[1].xy).a;
+if(dot(a,vec4(1.,1.,1.,1.))<1e-5){
+return texture(colorTex,texcoord,0.0);
+}else{
+vec2 off;
+off.x=a.a>a.b?a.a:-a.b;
+off.y=a.g>a.r?-a.g:a.r;
+if(abs(off.x)>abs(off.y)){off.y=0.;}else{off.x=0.;}
+vec4 C=texture(colorTex,texcoord,0.0);
+texcoord+=sign(off)*resolution;
+vec4 Cop=texture(colorTex,texcoord,0.0);
+float s=abs(off.x)>abs(off.y)?abs(off.x):abs(off.y);
+C.xyz=pow(C.xyz,vec3(2.2));
+Cop.xyz=pow(Cop.xyz,vec3(2.2));
+vec4 mixed=mix(C,Cop,s);
+mixed.xyz=pow(mixed.xyz,vec3(1.0/2.2));
+return mixed;
+}
+}
+void main(){resultColor=SMAANeighborhoodBlendingPS(vUv,vOffset,tColor,tDiffuse);}
+)";
+inline Program &smaaEdgesProgram(unsigned context) {
+  return compileQuad(context, "smaaEdges", smaaEdgesVertex, smaaEdgesFragment);
+}
+inline Program &smaaWeightsProgram(unsigned context) {
+  return compileQuad(context, "smaaWeights", smaaWeightsVertex, smaaWeightsFragment);
+}
+inline Program &smaaBlendProgram(unsigned context) {
+  return compileQuad(context, "smaaBlend", smaaBlendVertex, smaaBlendFragment);
+}
+// The area/search lookup textures src/effects.js's lookup() decodes from
+// src/shaders/area.png and search.png. Those are plain Textures with a
+// decoded Image, not DataTextures, so renderer.js's own upload dispatch
+// (_map) sends them through backend.texture() - not dataTexture() - the
+// same path an ordinary material map takes: RGBA8 (even though the source
+// has fewer channels; canvas decode always yields 4), real mip levels
+// (web.cpp's texture() always calls glGenerateMipmap), LINEAR_MIPMAP_LINEAR
+// unless NearMin/NearMag forces flat nearest (search). Area is sampled at
+// screen-space-derived texture coordinates that do vary across a pixel's
+// footprint (see SMAAArea's distance-based lookup), so a fragment's
+// implicit LOD can legitimately pick a non-base mip there - matching that,
+// not just the base level dataTexture() alone would give, is what pixel
+// parity at an antialiased edge actually requires. Shared per context (not
+// per SMAA instance: the same bytes serve every one of a renderer's SMAA
+// passes), uploaded once, expanded to RGBA here since the baked arrays
+// keep only the channels the source PNGs actually have.
+inline std::unordered_map<unsigned, std::pair<unsigned, unsigned>> smaaLookupTextures;
+inline unsigned nextSmaaTexture = owned + 0x01700000;
+inline std::pair<unsigned, unsigned> ensureSmaaTextures(unsigned context) {
+  auto found = smaaLookupTextures.find(context);
+  if (found != smaaLookupTextures.end())
+    return found->second;
+  const unsigned area = ++nextSmaaTexture, search = ++nextSmaaTexture;
+  std::vector<unsigned char> areaRGBA(size_t(smaa::areaWidth) * smaa::areaHeight * 4);
+  for (size_t i = 0, n = size_t(smaa::areaWidth) * smaa::areaHeight; i < n; i++) {
+    areaRGBA[i * 4 + 0] = smaa::areaPixels[i * 3 + 0];
+    areaRGBA[i * 4 + 1] = smaa::areaPixels[i * 3 + 1];
+    areaRGBA[i * 4 + 2] = smaa::areaPixels[i * 3 + 2];
+    areaRGBA[i * 4 + 3] = 255;
+  }
+  std::vector<unsigned char> searchRGBA(size_t(smaa::searchWidth) * smaa::searchHeight * 4);
+  for (size_t i = 0, n = size_t(smaa::searchWidth) * smaa::searchHeight; i < n; i++) {
+    searchRGBA[i * 4 + 0] = searchRGBA[i * 4 + 1] = searchRGBA[i * 4 + 2] = smaa::searchPixels[i];
+    searchRGBA[i * 4 + 3] = 255;
+  }
+  texture(area, int(smaa::areaWidth), int(smaa::areaHeight), areaRGBA.data(), false, 0);
+  texture(search, int(smaa::searchWidth), int(smaa::searchHeight), searchRGBA.data(), false,
+          NearMin | NearMag);
+  return smaaLookupTextures.emplace(context, std::make_pair(area, search)).first->second;
+}
+
+// Two persistent targets per instance (edges, blending weights), both the
+// same shape as a bloom level's own target, so BloomTarget/makeBloomTarget
+// serve here unchanged.
+struct SmaaState {
+  BloomTarget edges, weights;
+  unsigned baseWidth = 0, baseHeight = 0;
+};
+inline std::unordered_map<unsigned, SmaaState> smaaInstances;
+inline unsigned nextSmaaId = owned + 0x01800000;
+API unsigned createSmaa(unsigned width, unsigned height) {
+  const unsigned id = ++nextSmaaId;
+  SmaaState state;
+  state.edges = makeBloomTarget(width, height);
+  state.weights = makeBloomTarget(width, height);
+  state.baseWidth = width;
+  state.baseHeight = height;
+  smaaInstances.emplace(id, std::move(state));
+  return id;
+}
+API void resizeSmaa(unsigned id, unsigned width, unsigned height) {
+  auto &state = smaaInstances.at(id);
+  if (state.baseWidth == width && state.baseHeight == height)
+    return;
+  state.baseWidth = width;
+  state.baseHeight = height;
+  sizeBloomTarget(state.edges, width, height);
+  sizeBloomTarget(state.weights, width, height);
+}
+API void dropSmaa(unsigned id) {
+  auto it = smaaInstances.find(id);
+  if (it == smaaInstances.end())
+    return;
+  for (auto *t : {&it->second.edges, &it->second.weights})
+    dropTarget(t->frame), release(t->color, true);
+  smaaInstances.erase(it);
+}
+// Always swaps (matches SMAAPass's needsSwap=true): the blend stage writes
+// to a new buffer, not in place like Bloom's additive combine. resolution
+// comes from the pass's own uniform (see recordFor), the same reasoning as
+// FXAA's: setSize keeps it current, but nothing guarantees a caller called
+// it.
+inline void runSmaa(unsigned context, unsigned id, unsigned readTexture,
+                    unsigned writeFrame, bool toScreen, bool clear,
+                    float resX, float resY, float clearR, float clearG) {
+  auto &state = smaaInstances.at(id);
+  const auto [area, search] = ensureSmaaTextures(context);
+  auto &edges = smaaEdgesProgram(context);
+  // Clears to the renderer's own current clear colour (only r,g matter: see
+  // recordFor), matching what renderer.render()'s own autoClear does to
+  // this target every frame on the JS side - a plain ShaderPass never
+  // disables it, and the edges fragment's discard means a pixel it skips
+  // keeps whatever this clear leaves rather than whatever drew here last.
+  const float edgesClear[4] = {clearR, clearG, 0, 0};
+  drawQuad(context, edges, state.edges.frame, state.baseWidth,
+          state.baseHeight, true, edgesClear, {{"tDiffuse", readTexture}},
+          {{"resolution", {resX, resY, 0, 0}, 2}});
+  auto &weights = smaaWeightsProgram(context);
+  drawQuad(context, weights, state.weights.frame, state.baseWidth,
+          state.baseHeight, false, nullptr,
+          {{"tDiffuse", state.edges.color}, {"tArea", area}, {"tSearch", search}},
+          {{"resolution", {resX, resY, 0, 0}, 2}});
+  auto &blend = smaaBlendProgram(context);
+  const unsigned target = toScreen ? 0 : writeFrame;
+  const float black[4] = {0, 0, 0, 0};
+  drawQuad(context, blend, target, state.baseWidth, state.baseHeight, clear,
+          black, {{"tDiffuse", state.weights.color}, {"tColor", readTexture}},
+          {{"resolution", {resX, resY, 0, 0}, 2}});
+}
+
 // One built-in post pass as JS packs it. Kinds not yet ported (Custom and,
 // for now, Render) make composePasses stop and hand that pass back to JS.
-enum PassKind : unsigned { Custom, Render, Output, Bloom, FXAA };
+enum PassKind : unsigned { Custom, Render, Output, Bloom, FXAA, SMAA };
 struct PassRecord {
   unsigned kind, enabled, renderToScreen, needsSwap, clear, handle;
   float floats[4]; // Output: exposure, mode, srgb. Bloom: strength, radius,
-                   // threshold. FXAA: resolution.x, resolution.y (whatever
-                   // the pass's own uniform currently holds, not necessarily
-                   // 1/width,1/height).
+                   // threshold. FXAA/SMAA: resolution.x, resolution.y
+                   // (whatever the pass's own uniform currently holds, not
+                   // necessarily 1/width,1/height).
 };
 static_assert(sizeof(PassRecord) % 4 == 0);
 
@@ -660,6 +1015,11 @@ API unsigned composePasses(unsigned context, const PassRecord *records,
               {{"resolution", {pass.floats[0], pass.floats[1], 0, 0}, 2}});
       break;
     }
+    case SMAA:
+      runSmaa(context, pass.handle, rt, wf, bool(pass.renderToScreen),
+             pass.clear, pass.floats[0], pass.floats[1], pass.floats[2],
+             pass.floats[3]);
+      break;
     default:
       break;
     }

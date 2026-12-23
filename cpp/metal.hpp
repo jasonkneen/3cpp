@@ -952,13 +952,16 @@ static JSObjectRef engine(JSContextRef js) {
   BIND(fromHalf)
   // passes.hpp is already #included above (so these compile into this file
   // already), but unlike web.cpp/webgpu.cpp's emscripten exports, nothing
-  // here reaches JS without an explicit BIND: these four were missing,
-  // leaving src/webgl.js's wrapper methods present but unusable on Metal.
+  // here reaches JS without an explicit BIND: these were missing, leaving
+  // src/webgl.js's wrapper methods present but unusable on Metal.
   // Pulled unqualified so BIND's #name stringizes to the plain JS name,
   // the same way the other BIND lines above resolve without cpp3::passes::.
   using cpp3::passes::composePasses, cpp3::passes::createBloom,
-      cpp3::passes::resizeBloom, cpp3::passes::dropBloom;
+      cpp3::passes::resizeBloom, cpp3::passes::dropBloom,
+      cpp3::passes::createSmaa, cpp3::passes::resizeSmaa,
+      cpp3::passes::dropSmaa;
   BIND(composePasses) BIND(createBloom) BIND(resizeBloom) BIND(dropBloom)
+  BIND(createSmaa) BIND(resizeSmaa) BIND(dropSmaa)
 #undef BIND
   return object;
 }

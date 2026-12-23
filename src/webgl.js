@@ -125,8 +125,9 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
     // decide whether to run every pass as JS (its only option on a build
     // that doesn't bind passes.hpp, like metal.hpp today): that check only
     // works if this method is missing entirely when wasm._composePasses
-    // is, not merely a wrapper that would throw once called. So these four
-    // are only added to the object below when the engine actually has them.
+    // is, not merely a wrapper that would throw once called. So these
+    // seven are only added to the object below when the engine actually
+    // has them.
     ...(wasm._composePasses && {
       // run()'s own in/outs split is output-only (allocate uninitialized,
       // copy out): the write/read (frame, texture) pair is read AND written
@@ -175,6 +176,9 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       createBloom: (w, h) => (use(), wasm._createBloom(w, h)),
       resizeBloom: (id, w, h) => (use(), wasm._resizeBloom(id, w, h)),
       dropBloom: (id) => (use(), wasm._dropBloom(id)),
+      createSmaa: (w, h) => (use(), wasm._createSmaa(w, h)),
+      resizeSmaa: (id, w, h) => (use(), wasm._resizeSmaa(id, w, h)),
+      dropSmaa: (id) => (use(), wasm._dropSmaa(id)),
     }),
     name: wasm.name ?? "WebAssembly / WebGL 2",
     activate() {

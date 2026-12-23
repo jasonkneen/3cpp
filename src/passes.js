@@ -334,6 +334,23 @@ function recordFor(pass, renderToScreen, renderer, width, height) {
     const res = pass.uniforms.resolution.value;
     return { ...base, kind: 4 /* FXAA */, floats: [res.x, res.y, 0, 0] };
   }
+  if (pass.isSMAAPass) {
+    // The edges stage's own fragment shader discards a no-edge pixel
+    // rather than writing it, so whatever that target held before matters:
+    // a plain ShaderPass never sets autoClear false, so renderer.render()
+    // auto-clears it every frame to the renderer's current clear colour,
+    // not whatever the engine's own target last happened to hold. Only
+    // the edges target's r,g ever get read back (the "is there an edge"
+    // flags), so that's all this needs to carry through.
+    const res = pass.edges.uniforms.resolution.value,
+      clearColor = renderer.getClearColor();
+    return {
+      ...base,
+      kind: 5 /* SMAA */,
+      handle: pass._handle(renderer, width, height),
+      floats: [res.x, res.y, clearColor.r, clearColor.g],
+    };
+  }
   return { ...base, kind: 0 /* Custom */ };
 }
 
