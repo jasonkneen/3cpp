@@ -327,6 +327,19 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
           wasm._free(p);
         });
     },
+    // CubeTextureLoader's six separate images (not the atlas a captured
+    // reflection probe fills - that stays the filterProbe()/radiance() path).
+    cubeTexture(i, faces, srgb, texture) {
+      const size = faces[0].width;
+      if (faces.some((f) => f.width !== size || f.height !== size))
+        throw Error("CubeTexture faces must all be the same size");
+      const how = sampling(texture);
+      faces.forEach(({ data }, face) => {
+        const p = copy(data);
+        wasm._cubeFace(i, face, size, size, p, srgb, face === 5, how);
+        wasm._free(p);
+      });
+    },
     uniforms(key, values, camera, renderer) {
       if (!eye) {
         eye = true;

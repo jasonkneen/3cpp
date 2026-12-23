@@ -21,6 +21,7 @@ export { PointerLockControls } from "./pointer-lock-controls.js";
 export { DragControls } from "./drag-controls.js";
 export { GLTFLoader } from "./gltf.js";
 export { DRACOLoader } from "./draco.js";
+export * from "./textures.js";
 // Named exports take precedence over core.js's own (older, narrower)
 // ImageLoader/TextureLoader/LoadingManager/DefaultLoadingManager from its
 // `export *` above, with no edit to core.js itself.

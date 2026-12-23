@@ -165,6 +165,19 @@ function pixels(t) {
     );
   return out;
 }
+// One CubeTexture face: plain top-down RGBA8, same canvas extraction pixels()
+// falls back to, but CubeTexture.flipY is always false so no row flip here.
+function pixelsOf(image) {
+  const { width: w, height: h } = image;
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w !== h || w < 1)
+    throw Error("CubeTexture faces must be square images of equal size");
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(image, 0, 0);
+  return { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };
+}
 
 export function makeRenderer(connect) {
   return class WebGLRenderer {
@@ -283,6 +296,22 @@ export function makeRenderer(connect) {
         const slot = this.resources.get(t)?.slots.get("target");
         if (!slot) throw Error("Render target has not been initialized");
         return slot.id;
+      }
+      if (t?.isCubeTexture) {
+        const faces = Array.isArray(t.image) ? t.image : [];
+        // CubeTextureLoader returns its texture before any face has loaded,
+        // and fills the six in whatever order they arrive; skip it (sample
+        // nothing) until all six are there, the same as any other texture a
+        // material references before its image is ready.
+        if (faces.length !== 6 || faces.some((f) => !f)) return 0;
+        return this._resource(t, "cube", t.version, (id) =>
+          this.backend.cubeTexture(
+            id,
+            faces.map(pixelsOf),
+            t.colorSpace === SRGBColorSpace,
+            t,
+          ),
+        ).id;
       }
       if (
         this.backend.dataTexture &&
