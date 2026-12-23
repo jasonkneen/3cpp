@@ -279,6 +279,7 @@ function hooksUnder(root) {
 // reporting matrixAutoUpdate as whatever the user actually set it to.
 function baseUpdateMatrix() {
   native.wasm._nodeCompose(this._id);
+  this.matrixWorldNeedsUpdate = true;
 }
 const matrixHookedObjects = new Set();
 function markMatrixHooked(obj) {
