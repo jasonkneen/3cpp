@@ -127,6 +127,53 @@ const parentOffset = (() => {
   assert.equal(helper.matrixWorld.elements[12], 9);
 }
 
+// The same for updateMatrixWorld, which is the one three's own helpers and
+// add-ons override. Each runs once a walk, before its own children.
+{
+  const ran = [];
+  class Follower extends Object3D {
+    updateMatrixWorld(force) {
+      ran.push([this.name, force]);
+      this.position.x = 3;
+      super.updateMatrixWorld(force);
+    }
+  }
+  const root = new Group(),
+    plain = new Group(),
+    inner = new Follower(),
+    outer = new Follower(),
+    leaf = new Object3D();
+  // Made before the object that holds it, so the order they were made in
+  // can't be what decides.
+  inner.name = "inner";
+  outer.name = "outer";
+  root.add(plain.add(outer.add(new Group().add(inner.add(leaf)))));
+  leaf.position.y = 1;
+  root.updateMatrixWorld();
+  assert.deepEqual(ran, [
+    ["outer", true],
+    ["inner", true],
+  ]);
+  assert.deepEqual([...leaf.matrixWorld.elements.slice(12, 15)], [6, 1, 0]);
+
+  // updateWorldMatrix still places them, without running the override.
+  ran.length = 0;
+  root.position.z = 2;
+  root.updateWorldMatrix(false, true);
+  assert.deepEqual(ran, []);
+  assert.deepEqual([...leaf.matrixWorld.elements.slice(12, 15)], [6, 1, 2]);
+
+  // One assigned after construction, which leaves the object where it is.
+  const frozen = new Object3D();
+  let calls = 0;
+  frozen.updateMatrixWorld = () => calls++;
+  frozen.position.x = 8;
+  root.add(frozen);
+  root.updateMatrixWorld();
+  assert.equal(calls, 1);
+  assert.equal(frozen.matrixWorld.elements[12], 0);
+}
+
 // A handle survives the engine's memory growing out from under it: the
 // address stays good, only the view needs refreshing, which native.heap()
 // already does.
