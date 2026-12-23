@@ -184,6 +184,21 @@ function checkHtml(file, text, findings) {
     findings.push({ file, line: 1, kind: "script-tag", status: "missing", detail: `${m[1]} loads three.js directly; remove it and switch to 3cpp` });
 }
 
+// 3cpp's bundle does `export const wasm = await createEngine();` at module
+// scope: the whole engine (every geometry/math helper, not just rendering)
+// assumes synchronous access to the wasm instance from the moment it's
+// imported, so this can't be made lazy without an invasive, engine-wide
+// rewrite. That top-level await needs webpack 5+ (`experiments.topLevelAwait`)
+// or Vite/esbuild (both support it natively); webpack 4 cannot load 3cpp at
+// all. Detected from the project's own installed webpack, so this is a real
+// finding, not a guess from a version range in package.json.
+function webpackMajor(projectDir) {
+  const pkgPath = join(projectDir, "node_modules/webpack/package.json");
+  if (!existsSync(pkgPath)) return null;
+  const { version } = JSON.parse(readFileSync(pkgPath, "utf8"));
+  return Number(version.split(".")[0]);
+}
+
 export async function check(projectDir) {
   const ts = await loadTypescript();
   const table = loadSupportTable();
@@ -191,12 +206,23 @@ export async function check(projectDir) {
   const findings = [];
   let filesWithThree = 0;
   for (const file of files) if (checkFile(ts, file, table, findings)) filesWithThree++;
-  return { files: files.length, filesWithThree, findings: findings.map((f) => ({ ...f, file: relative(projectDir, f.file) })) };
+  const major = webpackMajor(projectDir);
+  const bundlerWarning =
+    major !== null && major < 5
+      ? `installed webpack is version ${major}, which has no top-level-await support; 3cpp's bundle needs it and cannot load under webpack 4 or earlier. Upgrade to webpack 5+, or switch to Vite/esbuild.`
+      : null;
+  return {
+    files: files.length,
+    filesWithThree,
+    bundlerWarning,
+    findings: findings.map((f) => ({ ...f, file: relative(projectDir, f.file) })),
+  };
 }
 
 function report(result) {
   const byStatus = { supported: [], partial: [], missing: [], unknown: [] };
   for (const f of result.findings) (byStatus[f.status] ?? byStatus.unknown).push(f);
+  if (result.bundlerWarning) console.log(`BLOCKED: ${result.bundlerWarning}\n`);
   console.log(`3cpp check: ${result.filesWithThree} of ${result.files} files reference three.js\n`);
   for (const status of ["missing", "partial", "unknown", "supported"]) {
     if (!byStatus[status].length) continue;
@@ -204,7 +230,7 @@ function report(result) {
     for (const f of byStatus[status]) console.log(`  ${f.file}:${f.line}  ${f.kind}  ${f.spec ?? f.detail ?? ""}${f.spec && f.detail ? "  " + f.detail : ""}`);
     console.log();
   }
-  return byStatus.missing.length === 0;
+  return !result.bundlerWarning && byStatus.missing.length === 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
