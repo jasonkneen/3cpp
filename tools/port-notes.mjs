@@ -17,6 +17,11 @@ export const addonMap = {
   "controls/DragControls": "DragControls",
   "controls/TransformControls": "TransformControls",
   "utils/SkeletonUtils": "clone",
+  "utils/BufferGeometryUtils": [
+    "mergeGeometries",
+    "mergeVertices",
+    "toCreasedNormals",
+  ],
   "loaders/GLTFLoader": "GLTFLoader",
   "loaders/DRACOLoader": "DRACOLoader",
   "loaders/HDRLoader": "HDRLoader",

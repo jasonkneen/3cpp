@@ -2084,6 +2084,15 @@
       "exportName": "clone"
     },
     {
+      "path": "utils/BufferGeometryUtils",
+      "status": "supported",
+      "exportName": [
+        "mergeGeometries",
+        "mergeVertices",
+        "toCreasedNormals"
+      ]
+    },
+    {
       "path": "loaders/GLTFLoader",
       "status": "partial",
       "exportName": "GLTFLoader",
