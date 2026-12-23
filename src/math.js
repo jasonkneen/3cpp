@@ -1,5 +1,11 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 import { NAMES } from "./color-names.js";
+// Three's own hex lookup table for generateUUID, below.
+const hex = Array.from(
+  { length: 256 },
+  (_, i) => (i < 16 ? "0" : "") + i.toString(16),
+);
+let seed = 1234567;
 export const MathUtils = {
   euclideanModulo: (n, m) => ((n % m) + m) % m,
   smootherstep(x, a, b) {
@@ -14,12 +20,99 @@ export const MathUtils = {
   clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
   degToRad: (x) => (x * Math.PI) / 180,
   radToDeg: (x) => (x * 180) / Math.PI,
-  // The native apps have no crypto object, so this makes do without one.
-  generateUUID: () =>
-    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const n = Math.floor(Math.random() * 16);
-      return (c === "x" ? n : (n & 3) | 8).toString(16);
-    }),
+  mapLinear: (x, a1, a2, b1, b2) => b1 + ((x - a1) * (b2 - b1)) / (a2 - a1),
+  inverseLerp: (x, y, value) => (x !== y ? (value - x) / (y - x) : 0),
+  damp: (x, y, lambda, dt) => MathUtils.lerp(x, y, 1 - Math.exp(-lambda * dt)),
+  pingpong: (x, length = 1) =>
+    length - Math.abs(MathUtils.euclideanModulo(x, length * 2) - length),
+  isPowerOfTwo: (value) =>
+    value > 0 &&
+    Number.isInteger(value) &&
+    2 ** Math.round(Math.log2(value)) === value,
+  ceilPowerOfTwo: (value) => 2 ** Math.ceil(Math.log2(value)),
+  floorPowerOfTwo: (value) => 2 ** Math.floor(Math.log2(value)),
+  randInt: (low, high) => low + Math.floor(Math.random() * (high - low + 1)),
+  randFloat: (low, high) => low + Math.random() * (high - low),
+  randFloatSpread: (range) => range * (0.5 - Math.random()),
+  // Mulberry32, matching three.js bit for bit.
+  seededRandom(s) {
+    if (s !== undefined) seed = s;
+    let t = (seed += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  },
+  // The native apps have no crypto object, so this makes do without one --
+  // but still calling Math.random() exactly four times per id, like three's
+  // own generateUUID, so a scene seeded with Math.random() places objects
+  // the same way on both.
+  // Intrinsic proper Euler angles (first/last axis repeat, e.g. "XYX") --
+  // distinct from the Tait-Bryan orders (e.g. "XYZ") Euler/Quaternion use
+  // elsewhere in this file.
+  setQuaternionFromProperEuler(q, a, b, c, order) {
+    const cos = Math.cos,
+      sin = Math.sin;
+    const c2 = cos(b / 2),
+      s2 = sin(b / 2);
+    const c13 = cos((a + c) / 2),
+      s13 = sin((a + c) / 2);
+    const c1_3 = cos((a - c) / 2),
+      s1_3 = sin((a - c) / 2);
+    const c3_1 = cos((c - a) / 2),
+      s3_1 = sin((c - a) / 2);
+    switch (order) {
+      case "XYX":
+        q.set(c2 * s13, s2 * c1_3, s2 * s1_3, c2 * c13);
+        break;
+      case "YZY":
+        q.set(s2 * s1_3, c2 * s13, s2 * c1_3, c2 * c13);
+        break;
+      case "ZXZ":
+        q.set(s2 * c1_3, s2 * s1_3, c2 * s13, c2 * c13);
+        break;
+      case "XZX":
+        q.set(c2 * s13, s2 * s3_1, s2 * c3_1, c2 * c13);
+        break;
+      case "YXY":
+        q.set(s2 * c3_1, c2 * s13, s2 * s3_1, c2 * c13);
+        break;
+      case "ZYZ":
+        q.set(s2 * s3_1, s2 * c3_1, c2 * s13, c2 * c13);
+        break;
+      default:
+        throw Error(
+          "MathUtils.setQuaternionFromProperEuler: unknown order " + order,
+        );
+    }
+  },
+  generateUUID: () => {
+    const d0 = (Math.random() * 0xffffffff) | 0,
+      d1 = (Math.random() * 0xffffffff) | 0,
+      d2 = (Math.random() * 0xffffffff) | 0,
+      d3 = (Math.random() * 0xffffffff) | 0;
+    return (
+      hex[d0 & 0xff] +
+      hex[(d0 >> 8) & 0xff] +
+      hex[(d0 >> 16) & 0xff] +
+      hex[(d0 >> 24) & 0xff] +
+      "-" +
+      hex[d1 & 0xff] +
+      hex[(d1 >> 8) & 0xff] +
+      "-" +
+      hex[((d1 >> 16) & 0x0f) | 0x40] +
+      hex[(d1 >> 24) & 0xff] +
+      "-" +
+      hex[(d2 & 0x3f) | 0x80] +
+      hex[(d2 >> 8) & 0xff] +
+      "-" +
+      hex[(d2 >> 16) & 0xff] +
+      hex[(d2 >> 24) & 0xff] +
+      hex[d3 & 0xff] +
+      hex[(d3 >> 8) & 0xff] +
+      hex[(d3 >> 16) & 0xff] +
+      hex[(d3 >> 24) & 0xff]
+    ).toLowerCase();
+  },
 };
 export class Vector2 {
   isVector2 = true;
@@ -708,9 +801,10 @@ export class Color {
         case "rgb":
         case "rgba":
           if (
-            (c = /^\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*(\d+(?:\.\d+)?|\.\d+)\s*)?$/.exec(
-              components,
-            ))
+            (c =
+              /^\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*(\d+(?:\.\d+)?|\.\d+)\s*)?$/.exec(
+                components,
+              ))
           ) {
             return this.setRGB(
               ...[c[1], c[2], c[3]].map((v) =>
@@ -756,7 +850,9 @@ export class Color {
       }
       if (hex.length === 6) {
         const v = parseInt(hex, 16);
-        return this.setRGB(...[16, 8, 0].map((s) => lin(((v >> s) & 255) / 255)));
+        return this.setRGB(
+          ...[16, 8, 0].map((s) => lin(((v >> s) & 255) / 255)),
+        );
       }
       console.warn("THREE.Color: Invalid hex color " + style + ".");
       return this;
@@ -769,7 +865,9 @@ export class Color {
   setColorName(style) {
     const hex = NAMES[style.toLowerCase()];
     if (hex !== undefined) {
-      return this.setRGB(...[16, 8, 0].map((s) => lin(((hex >> s) & 255) / 255)));
+      return this.setRGB(
+        ...[16, 8, 0].map((s) => lin(((hex >> s) & 255) / 255)),
+      );
     }
     console.warn("THREE.Color: Unknown color " + style);
     return this;
