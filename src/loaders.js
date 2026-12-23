@@ -170,6 +170,7 @@ export class FileLoader extends Loader {
     }
     const callbacks = [{ onLoad, onProgress, onError }];
     pendingFiles.set(url, callbacks);
+    let handedOver = false;
     this.manager.itemStart(url);
     const signal =
       typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"
@@ -232,9 +233,16 @@ export class FileLoader extends Loader {
       .then((data) => {
         Cache.add("file:" + url, data);
         pendingFiles.delete(url);
+        handedOver = true;
         for (const c of callbacks) c.onLoad?.(data);
       })
       .catch((e) => {
+        // The file arrived, so this came from an onLoad. Passing it to onError
+        // would hide it from anyone who gave none.
+        if (handedOver) {
+          this.manager.itemError(url);
+          throw e;
+        }
         pendingFiles.delete(url);
         for (const c of callbacks) c.onError?.(e);
         this.manager.itemError(url);

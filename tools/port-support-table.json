@@ -92,8 +92,7 @@
     },
     {
       "name": "AttachedBindMode",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "AxesHelper",
@@ -359,8 +358,7 @@
     },
     {
       "name": "DetachedBindMode",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DirectionalLight",

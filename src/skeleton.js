@@ -1,6 +1,6 @@
-import { Object3D, Mesh, Matrix4 } from "./core.js";
-import { engine } from "./engine.js";
-import { Vector4 } from "./spatial.js";
+import { Object3D, Mesh, Matrix4, Vector3 } from "./core.js";
+import { engine, values } from "./engine.js";
+import { Box3, Sphere, Vector4 } from "./spatial.js";
 
 export class Bone extends Object3D {
   type = "Bone";
@@ -18,6 +18,28 @@ export class Skeleton {
   getBoneByName(name) {
     return this.bones.find((b) => b.name === name);
   }
+  // Takes how the bones stand now as the pose they were bound in.
+  calculateInverses() {
+    this.boneInverses = this.bones.map((b) =>
+      b ? b.matrixWorld.clone().invert() : new Matrix4(),
+    );
+  }
+  // Puts the bones back as they were bound.
+  pose() {
+    this.bones.forEach((bone, i) =>
+      bone?.matrixWorld.copy(this.boneInverses[i]).invert(),
+    );
+    for (const bone of this.bones) {
+      if (!bone) continue;
+      if (bone.parent?.isBone)
+        bone.matrix
+          .copy(bone.parent.matrixWorld)
+          .invert()
+          .multiply(bone.matrixWorld);
+      else bone.matrix.copy(bone.matrixWorld);
+      bone.matrix.decompose(bone.position, bone.quaternion, bone.scale);
+    }
+  }
   clone() {
     return new Skeleton(this.bones, this.boneInverses);
   }
@@ -28,23 +50,96 @@ export class SkinnedMesh extends Mesh {
   isSkinnedMesh = true;
   bindMatrix = new Matrix4();
   bindMatrixInverse = new Matrix4();
+  bindMode = "attached";
+  // Around the mesh as posed when they were last asked for. Nothing updates
+  // them as it moves: call the two methods below again.
+  boundingBox = null;
+  boundingSphere = null;
   bind(skeleton, bindMatrix) {
     this.skeleton = skeleton;
-    if (!bindMatrix) this.updateWorldMatrix(true, false);
+    if (!bindMatrix) {
+      // The bones are often inside the mesh and may never have been updated.
+      this.updateMatrixWorld(true);
+      skeleton.calculateInverses();
+    }
     this.bindMatrix.copy(bindMatrix ?? this.matrixWorld);
     this.bindMatrixInverse.copy(this.bindMatrix).invert();
   }
   copy(source, recursive) {
     super.copy(source, recursive);
     this.bind(source.skeleton, source.bindMatrix);
+    this.bindMode = source.bindMode;
+    this.boundingBox = source.boundingBox?.clone() ?? null;
+    this.boundingSphere = source.boundingSphere?.clone() ?? null;
     return this;
   }
+  pose() {
+    this.skeleton.pose();
+  }
+  normalizeSkinWeights() {
+    const { skinWeight } = this.geometry.attributes,
+      v = new Vector4();
+    for (let i = 0; i < skinWeight.count; i++) {
+      v.fromBufferAttribute(skinWeight, i);
+      const sum = Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z) + Math.abs(v.w);
+      // A vertex that follows nothing would collapse, so it follows its first
+      // bone.
+      if (sum) v.multiplyScalar(1 / sum);
+      else v.set(1, 0, 0, 0);
+      skinWeight.setXYZW(i, v.x, v.y, v.z, v.w);
+    }
+  }
+  computeBoundingBox() {
+    const b = this.#bounds();
+    this.boundingBox ??= new Box3();
+    this.boundingBox.min.fromArray(b, 0);
+    this.boundingBox.max.fromArray(b, 3);
+  }
+  computeBoundingSphere() {
+    const b = this.#bounds();
+    this.boundingSphere ??= new Sphere();
+    this.boundingSphere.center.fromArray(b, 6);
+    this.boundingSphere.radius = b[9];
+  }
+  #bounds() {
+    const { position, skinIndex, skinWeight } = this.geometry.attributes,
+      n = position.count,
+      out = new Float64Array(10);
+    let points = values(position, 3, Float64Array);
+    if (this.morphTargetInfluences?.some(Boolean)) {
+      const v = new Vector3();
+      points = new Float64Array(3 * n);
+      for (let i = 0; i < n; i++)
+        super.getVertexAttribute("position", i, v).toArray(points, 3 * i);
+    }
+    const fits = engine.skinBounds(
+      points,
+      values(skinIndex, 4, Uint32Array, n),
+      values(skinWeight, 4, Float64Array, n),
+      n,
+      this.#matrices(),
+      this.skeleton.bones.length,
+      out,
+    );
+    if (!fits) throw Error("Skin joint outside its skeleton");
+    return out;
+  }
   palette() {
+    const n = this.skeleton.bones.length,
+      matrices = new Float32Array(16 * n);
+    engine.palette(this.#matrices(), n, matrices);
+    return matrices;
+  }
+  // The mesh's own two matrices, then each bone's, as cpp/maths.hpp's palette()
+  // takes them.
+  #matrices() {
     const { bones, boneInverses } = this.skeleton;
     const n = bones.length,
-      given = new Float64Array(32 * (n + 1)),
-      matrices = new Float32Array(16 * n);
-    this.bindMatrixInverse.copy(this.matrixWorld).invert();
+      given = new Float64Array(32 * (n + 1));
+    // A detached mesh stays where it was bound, whatever its own transform.
+    this.bindMatrixInverse
+      .copy(this.bindMode === "detached" ? this.bindMatrix : this.matrixWorld)
+      .invert();
     given.set(this.bindMatrixInverse.elements);
     given.set(this.bindMatrix.elements, 16);
     // Copied by hand: filling from ordinary arrays is quicker this way.
@@ -56,8 +151,7 @@ export class SkinnedMesh extends Mesh {
         given[at + 16 + j] = inverse[j];
       }
     }
-    engine.palette(given, n, matrices);
-    return matrices;
+    return given;
   }
   // CPU-side position (bind-pose -> skinned), on top of Mesh's own morph
   // blending: used for raycasting and bounding volumes, not rendering (the

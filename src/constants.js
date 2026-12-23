@@ -192,18 +192,68 @@ export const ACESFilmicToneMapping = 4,
   ZeroFactor = 200,
   ZeroSlopeEnding = 2401,
   ZeroStencilOp = 0;
+const rec709 = {
+  primaries: [0.64, 0.33, 0.3, 0.6, 0.15, 0.06],
+  whitePoint: [0.3127, 0.329],
+  luminanceCoefficients: [0.2126, 0.7152, 0.0722],
+  outputColorSpaceConfig: { drawingBufferColorSpace: "srgb" },
+};
 export const ColorManagement = {
   enabled: true,
   workingColorSpace: LinearSRGBColorSpace,
-  getTransfer(space) {
-    return space === "srgb" ? "srgb" : "linear";
+  // What define() adds to. math.js gives these two their matrices, which are
+  // Matrix3s and can't be made here: it imports this file.
+  spaces: {
+    [LinearSRGBColorSpace]: {
+      ...rec709,
+      transfer: "linear",
+      workingColorSpaceConfig: { unpackColorSpace: "srgb" },
+    },
+    srgb: { ...rec709, transfer: "srgb" },
+  },
+  define(spaces) {
+    Object.assign(this.spaces, spaces);
   },
   convert(c, src, dst) {
-    if (this.enabled && src && dst && src !== dst) {
-      if (src === "srgb") c.convertSRGBToLinear();
-      if (dst === "srgb") c.convertLinearToSRGB();
-    }
+    if (!this.enabled || src === dst || !src || !dst) return c;
+    const from = this.spaces[src],
+      to = this.spaces[dst];
+    if (from.transfer === "srgb") c.convertSRGBToLinear();
+    if (from.primaries !== to.primaries)
+      c.applyMatrix3(from.toXYZ).applyMatrix3(to.fromXYZ);
+    if (to.transfer === "srgb") c.convertLinearToSRGB();
     return c;
+  },
+  workingToColorSpace(c, dst) {
+    return this.convert(c, this.workingColorSpace, dst);
+  },
+  colorSpaceToWorking(c, src) {
+    return this.convert(c, src, this.workingColorSpace);
+  },
+  getPrimaries(space) {
+    return this.spaces[space].primaries;
+  },
+  getTransfer(space) {
+    return space === "" ? "linear" : this.spaces[space].transfer;
+  },
+  getToneMappingMode(space) {
+    return (
+      this.spaces[space].outputColorSpaceConfig.toneMappingMode || "standard"
+    );
+  },
+  getLuminanceCoefficients(target, space = this.workingColorSpace) {
+    return target.fromArray(this.spaces[space].luminanceCoefficients);
+  },
+  _getMatrix(target, src, dst) {
+    return target
+      .copy(this.spaces[dst].fromXYZ)
+      .multiply(this.spaces[src].toXYZ);
+  },
+  _getDrawingBufferColorSpace(space) {
+    return this.spaces[space].outputColorSpaceConfig.drawingBufferColorSpace;
+  },
+  _getUnpackColorSpace(space = this.workingColorSpace) {
+    return this.spaces[space].workingColorSpaceConfig.unpackColorSpace;
   },
 };
 

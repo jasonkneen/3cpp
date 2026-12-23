@@ -994,3 +994,17 @@ export class Frustum {
     return this.planes.every((plane) => plane.distanceToPoint(p) >= -r);
   }
 }
+// Both of ColorManagement's own spaces share these: Rec. 709 to CIE XYZ, and
+// back.
+const toXYZ = new Matrix3().set(
+    0.4123908, 0.3575843, 0.1804808,
+    0.212639, 0.7151687, 0.0721923,
+    0.0193308, 0.1191948, 0.9505322,
+  ),
+  fromXYZ = new Matrix3().set(
+    3.2409699, -1.5373832, -0.4986108,
+    -0.9692436, 1.8759675, 0.0415551,
+    0.0556301, -0.203977, 1.0569715,
+  );
+for (const space of Object.values(ColorManagement.spaces))
+  Object.assign(space, { toXYZ, fromXYZ });
