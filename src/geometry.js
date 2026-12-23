@@ -13,6 +13,9 @@ export class Events {
   removeEventListener(k, f) {
     this.#listeners.get(k)?.delete(f);
   }
+  hasEventListener(k, f) {
+    return this.#listeners.get(k)?.has(f) ?? false;
+  }
   dispatchEvent(e) {
     for (const f of [...(this.#listeners.get(e.type) ?? [])])
       f.call(this, { ...e, target: this });

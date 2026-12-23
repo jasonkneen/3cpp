@@ -109,6 +109,11 @@ class Canvas extends EventTarget {
   hasPointerCapture(id) {
     return this.captured === id;
   }
+  // OrbitControls and kin add/remove keydown and pointer listeners on
+  // element.ownerDocument, same as a real canvas.
+  get ownerDocument() {
+    return document;
+  }
   remove() {}
 }
 globalThis.document = Object.assign(new EventTarget(), {

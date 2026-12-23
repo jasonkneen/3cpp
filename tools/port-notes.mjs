@@ -90,14 +90,16 @@ export const knownMissingAddons = [
 export const caveats = {
   ShaderMaterial:
     "cannot declare uniform or varying names the built-in shader block already uses (tint, sun, fog, lights); onBeforeCompile hooks are limited to a fixed set of chunks",
-  MeshPhongMaterial: "lighting response is approximate, not the real Blinn-Phong model",
+  MeshPhongMaterial:
+    "lighting response is approximate, not the real Blinn-Phong model",
   EXRLoader:
     "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead",
   InstancedMesh:
     "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor",
   WebGPURenderer:
     "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session",
-  morphTargets: "morph targets are not implemented; geometries with morph attributes render without them",
+  morphTargets:
+    "morph targets are not implemented; geometries with morph attributes render without them",
   XR: "WebXR sessions are not implemented",
   // Only OrbitControls (tests/controls.mjs) and DragControls
   // (tests/controls2.mjs, exact: an orthographic camera makes the dragged
@@ -106,11 +108,16 @@ export const caveats = {
   // keyboard events too (tests/controls2.mjs), but only checked for
   // correct direction and magnitude, not diffed against three's own class
   // line for line: partly checked, not fully verified.
-  FirstPersonControls: "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  FlyControls: "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  MapControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  PointerLockControls: "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
-  TrackballControls: "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class",
+  FirstPersonControls:
+    "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  FlyControls:
+    "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  MapControls:
+    "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  PointerLockControls:
+    "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class",
+  TrackballControls:
+    "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class",
 };
 
 // partialClasses: real, exported classes whose rendering support is
@@ -118,7 +125,8 @@ export const caveats = {
 // the export itself exists. Unlike constants-unhonoured.json (for
 // constants), this is this file's own hand-kept list for exported classes.
 export const partialClasses = {
-  ArrayCamera: "the class exists, but the renderer does not yet draw its multiple viewports",
+  ArrayCamera:
+    "the class exists, but the renderer does not yet draw its multiple viewports",
 };
 
 // onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
@@ -163,7 +171,12 @@ export const colorAcceptingConstructors = [
   "RectAreaLight",
   "GridHelper",
 ];
-export const colorAcceptingProperties = ["color", "emissive", "specular", "groundColor"];
+export const colorAcceptingProperties = [
+  "color",
+  "emissive",
+  "specular",
+  "groundColor",
+];
 
 // position/scale/rotation/quaternion are backed by native memory for speed:
 // x/y/z/w live on a shared prototype, not as own properties, so object
@@ -171,4 +184,9 @@ export const colorAcceptingProperties = ["color", "emissive", "specular", "groun
 // silently sees nothing where a plain vector would show x/y/z. JSON.stringify
 // works (there's a toJSON hook for that specifically) - only these reflective
 // idioms are affected. Soft flag, not a missing export.
-export const transformVectorProperties = ["position", "scale", "rotation", "quaternion"];
+export const transformVectorProperties = [
+  "position",
+  "scale",
+  "rotation",
+  "quaternion",
+];

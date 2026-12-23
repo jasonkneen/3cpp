@@ -32,6 +32,7 @@ export class FirstPersonControls extends Controls {
     this._lat = 0;
     this._mx = 0.5;
     this._my = 0.5;
+    if (domElement) this.connect(domElement);
   }
   connect(element) {
     super.connect(element);
@@ -46,11 +47,9 @@ export class FirstPersonControls extends Controls {
       this._mx = (e.clientX - rect.left) / rect.width;
       this._my = (e.clientY - rect.top) / rect.height;
     });
-    element.ownerDocument.addEventListener(
-      "keydown",
-      (e) => this._key(e, 1),
-      { signal: controller.signal },
-    );
+    element.ownerDocument.addEventListener("keydown", (e) => this._key(e, 1), {
+      signal: controller.signal,
+    });
     element.ownerDocument.addEventListener("keyup", (e) => this._key(e, 0), {
       signal: controller.signal,
     });
@@ -116,7 +115,8 @@ export class FirstPersonControls extends Controls {
     }
     if (this.activeLook) {
       this._lon += (this._mx - 0.5) * this.lookSpeed * 200;
-      if (this.lookVertical) this._lat -= (this._my - 0.5) * this.lookSpeed * 200;
+      if (this.lookVertical)
+        this._lat -= (this._my - 0.5) * this.lookSpeed * 200;
     }
     this._lat = Math.max(-85, Math.min(85, this._lat));
     const phi = ((90 - this._lat) * Math.PI) / 180,
