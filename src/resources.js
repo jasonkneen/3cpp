@@ -5,13 +5,14 @@ import {
   Texture,
   Vector3,
   Material,
-  Color,
+  Object3D,
+  PerspectiveCamera,
   UnsignedByteType,
   RGBAFormat,
 } from "./core.js";
-import { Raycaster } from "./spatial.js";
 import {
   EquirectangularReflectionMapping,
+  HalfFloatType,
   UnsignedIntType,
 } from "./constants.js";
 import { native } from "./native.js";
@@ -112,17 +113,6 @@ export const ShaderLib = {
   },
 };
 
-// CPU fallback for small static probes. Each level integrates an increasingly
-// broad cone of GGX-distributed reflections around the equirectangular texel.
-const direction = (x, y, w, h) => {
-  const a = 2 * Math.PI * ((x + 0.5) / w - 0.5),
-    b = Math.PI * ((y + 0.5) / h - 0.5);
-  return new Vector3(
-    Math.cos(a) * Math.cos(b),
-    Math.sin(b),
-    Math.sin(a) * Math.cos(b),
-  );
-};
 function targetFromLevels(levels) {
   const first = levels[0],
     target = new WebGLRenderTarget(first.width, first.height);
@@ -132,46 +122,6 @@ function targetFromLevels(levels) {
   target.texture.mipmaps = levels;
   target.texture.needsUpdate = true;
   return target;
-}
-function prefilter(w, h, sample) {
-  const levels = [];
-  while (true) {
-    const data = new Uint8Array(w * h * 4),
-      roughness = Math.min(1, levels.length / 5),
-      count = roughness ? 24 : 1;
-    for (let j = 0; j < h; j++)
-      for (let i = 0; i < w; i++) {
-        const axis = direction(i, j, w, h),
-          u = new Vector3(0, 1, 0).cross(axis).normalize(),
-          v = axis.clone().cross(u);
-        const sum = new Color(0);
-        let weight = 0;
-        for (let k = 0; k < count; k++) {
-          const z = (k + 0.5) / count,
-            cos = (2 * (1 - z)) / (1 - z + roughness ** 4 * z) - 1;
-          if (cos <= 0) continue;
-          const s = Math.sqrt(Math.max(0, 1 - cos * cos)),
-            a = k * 2.39996323;
-          const d = axis
-            .clone()
-            .multiplyScalar(cos)
-            .addScaledVector(u, s * Math.cos(a))
-            .addScaledVector(v, s * Math.sin(a));
-          sum.add(sample(d).clone().multiplyScalar(cos));
-          weight += cos;
-        }
-        const rgb = sum
-          .multiplyScalar(1 / weight)
-          .toArray()
-          .map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255));
-        data.set([...rgb, 255], 4 * (j * w + i));
-      }
-    levels.push({ data, width: w, height: h });
-    if (w === 1 && h === 1) break;
-    w = Math.max(1, w >> 1);
-    h = Math.max(1, h >> 1);
-  }
-  return targetFromLevels(levels);
 }
 // Enough triples (offset, width, height) for the 8-level chain a 128x64 top
 // level produces, plus the trailing total-byte-count entry prefilterPlan writes.
@@ -190,6 +140,45 @@ export class WebGLCubeRenderTarget extends WebGLRenderTarget {
     super.setSize(size, size);
     for (const face of this.texture.image)
       Object.assign(face, { width: size, height: size });
+  }
+}
+// Captures a scene's six faces into a WebGLCubeRenderTarget, the way
+// PMREMGenerator.fromScene feeds PMREMGenerator.fromCubemap's GPU filter
+// (filterProbe, already in C++) instead of the coarse CPU raycast fallback.
+export class CubeCamera extends Object3D {
+  constructor(near, far, target) {
+    super();
+    this.renderTarget = target;
+    const q = Math.PI / 2;
+    for (const [x, y] of [
+      [0, -q],
+      [0, q],
+      [q, 0],
+      [-q, 0],
+      [0, Math.PI],
+      [0, 0],
+    ]) {
+      const camera = new PerspectiveCamera(-90, 1, near, far);
+      camera.layers = this.layers;
+      camera.rotation.set(x, y, 0);
+      this.add(camera);
+    }
+  }
+  update(renderer, scene) {
+    const previous = renderer.getRenderTarget(),
+      face = renderer.getActiveCubeFace();
+    try {
+      this.updateWorldMatrix(true, true);
+      for (let i = 0; i < 6; i++) {
+        renderer.setRenderTarget(this.renderTarget, i);
+        renderer.render(scene, this.children[i]);
+      }
+      if (this.renderTarget.texture.generateMipmaps)
+        renderer.generateCubeMipmaps(this.renderTarget);
+      this.renderTarget.texture.needsPMREMUpdate = true;
+    } finally {
+      renderer.setRenderTarget(previous, face);
+    }
   }
 }
 export class PMREMGenerator {
@@ -252,40 +241,28 @@ export class PMREMGenerator {
     }
     return targetFromLevels(levels);
   }
+  // Captures the scene with a CubeCamera, then reuses fromCubemap's GPU
+  // filter (filterProbe) instead of the single-ray-per-texel CPU estimate
+  // this replaced - the quality RoomEnvironment needs as a real light probe.
+  // `sigma` (background blur) isn't applied here: it's the renderer's job
+  // once it reads backgroundBlurriness against this result's probeLevels.
   fromScene(
     scene,
     sigma = 0,
     near = 0.1,
-    far = 100,
-    { position = new Vector3(), size = 16 } = {},
+    far = 1000,
+    { position = new Vector3(), size = 256 } = {},
   ) {
-    scene.updateMatrixWorld();
-    const ray = new Raycaster(position.clone(), new Vector3(), near, far),
-      objects = [];
-    scene.traverseVisible((o) => {
-      if (o.isMesh) objects.push(o);
-    });
-    const background = scene.background?.isColor
-      ? scene.background
-      : new Color(0);
-    const target = prefilter(2 * size, size, (d) => {
-      ray.ray.direction.copy(d);
-      const m = ray.intersectObjects(objects, false)[0]?.object.material;
-      return m?.color
-        ? m.color
-            .clone()
-            .add(m.emissive.clone().multiplyScalar(m.emissiveIntensity))
-        : background;
-    });
-    if (sigma > 0) {
-      const level =
-        target.texture.mipmaps[
-          Math.min(target.texture.mipmaps.length - 1, Math.round(sigma * 5))
-        ];
-      target.texture.image = level;
-      target.setSize(level.width, level.height);
-    }
-    return target;
+    const capture = new WebGLCubeRenderTarget(size, {
+        type: HalfFloatType,
+        depthBuffer: true,
+      }),
+      camera = new CubeCamera(near, far, capture);
+    camera.position.copy(position);
+    camera.update(this.renderer, scene);
+    const result = this.fromCubemap(capture.texture);
+    capture.dispose();
+    return result;
   }
   dispose() {
     this.renderer = null;
