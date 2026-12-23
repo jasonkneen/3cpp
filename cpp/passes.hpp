@@ -112,7 +112,7 @@ inline void drawQuad(unsigned context, Program &program, unsigned target,
                      const std::vector<Value> &values, unsigned extraFlags = 0) {
   ensureQuad(context);
   bindTarget(target, 0);
-  const int box[4] = {0, 0, int(width), int(height)};
+  const int box[8] = {0, 0, int(width), int(height), 0, 0, int(width), int(height)};
   area(box, false);
   if (clear)
     clearFrame(true, false, false, color[0], color[1], color[2], color[3]);
@@ -431,7 +431,7 @@ inline void runBloom(unsigned context, unsigned id, unsigned readFrame,
                 composedTexture = state.horizontal[0].color,
                 w0 = state.levelWidth[0], h0 = state.levelHeight[0];
   bindTarget(composed, 0);
-  const int box[4] = {0, 0, int(w0), int(h0)};
+  const int box[8] = {0, 0, int(w0), int(h0), 0, 0, int(w0), int(h0)};
   area(box, false);
   clearFrame(true, false, false, 0, 0, 0, 0);
   for (unsigned i = 0; i < 5; i++) {
@@ -513,6 +513,11 @@ API unsigned composePasses(unsigned context, const PassRecord *records,
   *writeTexture = wt;
   *readFrame = rf;
   *readTexture = rt;
+  // WebGPU's draws only build a command buffer; nothing submits it without
+  // this (web.cpp's and metal.hpp's own finish() are cheap/no-op, since GL
+  // and Metal don't need it the same way). The normal render path's end()
+  // calls this itself after its own draws, for the same reason.
+  finish();
   return i;
 }
 

@@ -129,6 +129,7 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
     // programs by; without it, a second renderer's first composePasses call
     // would find the first renderer's cache already "ready" and skip setup.
     composePasses(records, count, start, width, height, wf, wt, rf, rt) {
+      use();
       const recPtr = copy(records),
         p = wasm._malloc(16);
       if (!p) throw new RangeError("3cpp is out of memory");
@@ -164,9 +165,9 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         wasm._free(p);
       }
     },
-    createBloom: (w, h) => wasm._createBloom(w, h),
-    resizeBloom: (id, w, h) => wasm._resizeBloom(id, w, h),
-    dropBloom: (id) => wasm._dropBloom(id),
+    createBloom: (w, h) => (use(), wasm._createBloom(w, h)),
+    resizeBloom: (id, w, h) => (use(), wasm._resizeBloom(id, w, h)),
+    dropBloom: (id) => (use(), wasm._dropBloom(id)),
     name: wasm.name ?? "WebAssembly / WebGL 2",
     activate() {
       use();
