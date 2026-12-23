@@ -131,6 +131,14 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
       cp "$LIBWINPTHREAD_LICENSE" "$ROOT/dist-windows-$ARCH/libwinpthread-LICENSE.txt"
     [ -n "$ZLIB_LICENSE" ] && [ -f "$ZLIB_LICENSE" ] && \
       cp "$ZLIB_LICENSE" "$ROOT/dist-windows-$ARCH/zlib-LICENSE.txt"
+    # The committed README/batch files for whoever this folder is zipped up
+    # for: demo.bat/parity.bat set SDL_OPENGL_ES_DRIVER=1 so SDL actually
+    # picks ANGLE over a driver's own (less consistent) GLES3 path -- see
+    # cpp/desktop/main.cpp's history for why that hint isn't set in main.cpp
+    # itself yet.
+    cp "$ROOT/tools/windows-README.txt" "$ROOT/dist-windows-$ARCH/README.txt"
+    cp "$ROOT/tools/windows-demo.bat" "$ROOT/dist-windows-$ARCH/demo.bat"
+    cp "$ROOT/tools/windows-parity.bat" "$ROOT/dist-windows-$ARCH/parity.bat"
   elif [ "$ARCH" = "x86_64" ]; then
     echo "note: set ANGLE_DIR to a fetched+verified ANGLE unpack to also stage GLES3 DLLs" >&2
   else
