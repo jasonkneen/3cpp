@@ -4,9 +4,12 @@
 // through JavaScriptCore.
 #pragma once
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <quickjs.h>
 #include <string>
+#include <vector>
 #define STBI_NO_STDIO
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -84,8 +87,49 @@ static JSValue qjs_image(JSContext *js, JSValueConst, int n, JSValueConst *v) {
   return out;
 }
 inline std::string folder;
-// Resolves a URL against a base the simple way this app needs: an absolute
-// http(s) address is kept, anything else is read as a file beside the app.
+// True for a path this app already treats as resolved: an http(s)/file(:)
+// address, or an absolute filesystem path. Returning one of these unchanged
+// is what stops a loader resolving its own already-resolved base a second
+// time against __folder and doubling the folder onto the front of it.
+inline bool isAbsolute(const std::string &s) {
+  return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0 ||
+         s.rfind("file://", 0) == 0 || s.rfind("data:", 0) == 0 ||
+         (!s.empty() && s[0] == '/');
+}
+// The directory part of a resolved path or URL: up to and including its
+// last '/', or the whole thing if it already ends in one.
+inline std::string directoryOf(const std::string &s) {
+  const auto slash = s.find_last_of('/');
+  return slash == std::string::npos ? s : s.substr(0, slash);
+}
+// Collapses "." and ".." segments the way joining two paths with "/" can
+// introduce, so a loader that resolves its own URL a second time against
+// itself still lands on one clean path instead of growing "/./" forever.
+inline std::string normalize(const std::string &s) {
+  const bool fromRoot = !s.empty() && s[0] == '/';
+  std::vector<std::string> parts;
+  for (size_t i = 0, n = s.size(); i <= n;) {
+    const auto next = s.find('/', i);
+    const auto part = s.substr(i, (next == std::string::npos ? n : next) - i);
+    if (part == "..") {
+      if (!parts.empty())
+        parts.pop_back();
+    } else if (!part.empty() && part != ".") {
+      parts.push_back(part);
+    }
+    if (next == std::string::npos)
+      break;
+    i = next + 1;
+  }
+  std::string out = fromRoot ? "/" : "";
+  for (size_t i = 0; i < parts.size(); ++i)
+    out += (i ? "/" : "") + parts[i];
+  return out;
+}
+// Resolves a URL against a base the way src/host.js's URL class expects:
+// an address this app already considers absolute is kept as-is; anything
+// else is read as a file relative to base's own directory, or to the app's
+// folder when there is no base.
 static JSValue qjs_resolveURL(JSContext *js, JSValueConst, int n,
                               JSValueConst *v) {
   if (n < 1)
@@ -94,15 +138,49 @@ static JSValue qjs_resolveURL(JSContext *js, JSValueConst, int n,
   const auto path = JS_ToCStringLen(js, &len, v[0]);
   std::string s(path, len);
   JS_FreeCString(js, path);
-  if (s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0 ||
-      s.rfind("file://", 0) == 0)
+  if (isAbsolute(s))
     return JS_NewStringLen(js, s.data(), s.size());
-  const auto resolved = folder + "/" + s;
+  std::string base;
+  if (n > 1) {
+    size_t blen = 0;
+    const auto b = JS_ToCStringLen(js, &blen, v[1]);
+    base.assign(b, blen);
+    JS_FreeCString(js, b);
+  }
+  const auto dir = base.empty() ? folder : directoryOf(base);
+  const auto resolved = normalize(dir + "/" + s);
   return JS_NewStringLen(js, resolved.data(), resolved.size());
 }
-// Files beside the app and data: addresses. There is no network client here
-// yet (see the desktop report): an http(s) URL fails the same as a broken
-// connection would.
+// Decodes a base64 payload, the only encoding this app's data: URLs use
+// (always a PNG picture so far). Invalid input yields an empty vector, which
+// reads downstream as "no body" the same as a failed fetch does.
+inline std::vector<uint8_t> base64Decode(const std::string &s) {
+  int val[256];
+  std::fill(std::begin(val), std::end(val), -1);
+  const char *chars =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (int i = 0; i < 64; ++i)
+    val[(unsigned char)chars[i]] = i;
+  std::vector<uint8_t> out;
+  int bits = 0, buffer = 0;
+  for (const char c : s) {
+    if (c == '=')
+      break;
+    const auto v = (unsigned char)c < 256 ? val[(unsigned char)c] : -1;
+    if (v < 0)
+      continue;
+    buffer = (buffer << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back((uint8_t)(buffer >> bits));
+    }
+  }
+  return out;
+}
+// Files beside the app, data: addresses and the web. There is no network
+// client here yet (see the desktop report): an http(s) URL fails the same
+// as a broken connection would.
 static JSValue qjs_fetch(JSContext *js, JSValueConst, int n, JSValueConst *v) {
   if (n < 2)
     return JS_UNDEFINED;
@@ -114,6 +192,22 @@ static JSValue qjs_fetch(JSContext *js, JSValueConst, int n, JSValueConst *v) {
     JSValueConst args[] = {JS_NewInt32(js, 0), JS_UNDEFINED};
     JS_Call(js, v[1], JS_UNDEFINED, 2, args);
   };
+  if (path.rfind("data:", 0) == 0) {
+    const auto comma = path.find(',');
+    if (comma == std::string::npos)
+      return fail(), JS_UNDEFINED;
+    const auto header = path.substr(5, comma - 5);
+    auto body = header.find(";base64") != std::string::npos
+                    ? base64Decode(path.substr(comma + 1))
+                    : std::vector<uint8_t>(path.begin() + comma + 1,
+                                            path.end());
+    const auto size = body.size();
+    const auto data = (uint8_t *)malloc(size);
+    memcpy(data, body.data(), size);
+    JSValueConst args[] = {JS_NewInt32(js, 200), buffer(js, data, size)};
+    JS_Call(js, v[1], JS_UNDEFINED, 2, args);
+    return JS_UNDEFINED;
+  }
   if (path.rfind("file://", 0) == 0)
     path = path.substr(7);
   else if (path.rfind("http://", 0) == 0 || path.rfind("https://", 0) == 0)
