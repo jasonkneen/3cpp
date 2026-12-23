@@ -50,10 +50,9 @@ from a promise:
 ```js
 // webpack.config.js
 module.exports = (async () => {
-  const { threeResolve, threeExperiments } = await import("3cpp/tools/port-webpack.mjs");
+  const { threeResolve } = await import("3cpp/tools/port-webpack.mjs");
   return {
     // ...your existing config
-    experiments: threeExperiments(), // 3cpp's bundle uses a top-level await to start its engine
     resolve: threeResolve(),
   };
 })();
@@ -61,8 +60,8 @@ module.exports = (async () => {
 
 If your config is already `.mjs` or your project is `"type": "module"`, a plain
 top-level `import` works instead. Webpack 5's asset modules already handle
-`new URL("x.wasm", import.meta.url)` without extra loader config — just the
-`experiments.topLevelAwait` flag above.
+`new URL("x.wasm", import.meta.url)` without extra loader config, and 3cpp's engine
+starts synchronously (no top-level await), so no `experiments` entry is needed at all.
 
 ## Plain import map (no bundler)
 

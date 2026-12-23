@@ -438,7 +438,8 @@
     },
     {
       "name": "FirstPersonControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Float16BufferAttribute",
@@ -454,7 +455,8 @@
     },
     {
       "name": "FlyControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Fog",
@@ -783,7 +785,8 @@
     },
     {
       "name": "MapControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Material",
@@ -1081,7 +1084,8 @@
     },
     {
       "name": "PointerLockControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
       "name": "Points",
@@ -1592,7 +1596,8 @@
     },
     {
       "name": "TrackballControls",
-      "status": "supported"
+      "status": "supported",
+      "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class"
     },
     {
       "name": "TransformControls",
@@ -1908,6 +1913,51 @@
       "exportName": "OrbitControls"
     },
     {
+      "path": "controls/MapControls",
+      "status": "supported",
+      "exportName": "MapControls",
+      "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
+    },
+    {
+      "path": "controls/TrackballControls",
+      "status": "supported",
+      "exportName": "TrackballControls",
+      "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction and preserved distance, not diffed against three's own class"
+    },
+    {
+      "path": "controls/FlyControls",
+      "status": "supported",
+      "exportName": "FlyControls",
+      "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
+    },
+    {
+      "path": "controls/FirstPersonControls",
+      "status": "supported",
+      "exportName": "FirstPersonControls",
+      "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
+    },
+    {
+      "path": "controls/PointerLockControls",
+      "status": "supported",
+      "exportName": "PointerLockControls",
+      "caveat": "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
+    },
+    {
+      "path": "controls/DragControls",
+      "status": "supported",
+      "exportName": "DragControls"
+    },
+    {
+      "path": "controls/TransformControls",
+      "status": "supported",
+      "exportName": "TransformControls"
+    },
+    {
+      "path": "utils/SkeletonUtils",
+      "status": "supported",
+      "exportName": "clone"
+    },
+    {
       "path": "loaders/GLTFLoader",
       "status": "supported",
       "exportName": "GLTFLoader"
@@ -1965,31 +2015,7 @@
   ],
   "missingAddons": [
     {
-      "path": "utils/SkeletonUtils",
-      "status": "missing"
-    },
-    {
-      "path": "controls/TransformControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/DragControls",
-      "status": "missing"
-    },
-    {
       "path": "controls/ArcballControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/FlyControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/FirstPersonControls",
-      "status": "missing"
-    },
-    {
-      "path": "controls/PointerLockControls",
       "status": "missing"
     },
     {

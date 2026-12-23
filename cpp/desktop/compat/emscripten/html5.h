@@ -53,7 +53,12 @@ emscripten_webgl_make_context_current(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE id) {
 }
 inline void
 emscripten_webgl_destroy_context(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE id) {
-  desktopContexts().erase(id);
+  const auto it = desktopContexts().find(id);
+  if (it == desktopContexts().end())
+    return;
+  if (it->second.surface)
+    egl::eglDestroySurface(egl::display, it->second.surface);
+  desktopContexts().erase(it);
 }
 inline bool emscripten_webgl_enable_extension(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE,
                                                const char *name) {

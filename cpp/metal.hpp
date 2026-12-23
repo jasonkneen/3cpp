@@ -5,6 +5,7 @@
 #define API static
 #include "compile.hpp"
 #include "bind.hpp"
+#include "bindings.hpp"
 #include "backend.hpp"
 #include "nodes3d.hpp"
 #import <Metal/Metal.h>
@@ -161,6 +162,8 @@ static void blank(id<MTLTexture> t) {
       d.colorAttachments[0].texture = t;
       d.colorAttachments[0].slice = i;
       d.colorAttachments[0].loadAction = MTLLoadActionClear;
+      // Metal would make it opaque; a browser starts with nothing.
+      d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
       d.colorAttachments[0].storeAction = MTLStoreActionStore;
     }
     [[working() renderCommandEncoderWithDescriptor:d] endEncoding];
@@ -936,27 +939,10 @@ API void destroy(int id) {
 static JSObjectRef engine(JSContextRef js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  BIND(activate) BIND(create) BIND(resize) BIND(forget) BIND(reset)
-  BIND(lights) BIND(compileProgram) BIND(programInputs) BIND(upload)
-  BIND(texture) BIND(textureLevel) BIND(dataTexture) BIND(attachment)
-  BIND(cubeMipmaps) BIND(bindTarget) BIND(dropTarget) BIND(makeTarget)
-  BIND(area) BIND(clearFrame) BIND(attribute) BIND(uploadCopies)
-  BIND(dropCopies) BIND(constant) BIND(setEye) BIND(setSun) BIND(setLocal)
-  BIND(draw) BIND(finish) BIND(backdrop) BIND(compileProbe) BIND(filterProbe)
-  BIND(readPixels) BIND(release) BIND(destroy)
-  BIND(arrangeItems) BIND(replaceItem) BIND(placeItemCopy) BIND(sortQueue)
-  BIND(uploadPlanes) BIND(packPlanes) BIND(measure) BIND(findNormals)
-  BIND(movePoints) BIND(findPalette) BIND(rayReach) BIND(rayStrike)
-  BIND(rayStruck) BIND(clipKeep) BIND(clipSample) BIND(clipDrop)
-  BIND(shapeMake) BIND(shapeEdges) BIND(shapeTake) BIND(weld) BIND(toHalf)
-  BIND(fromHalf) BIND(gltfBounds) BIND(gltfAccessor)
-  BIND(prefilterPlan) BIND(prefilterEquirect) BIND(radianceFilter)
-#define BINDNODE(name) shared::bind<nodes3d::name>(js, object, "_" #name);
-  BINDNODE(nodeAlloc) BINDNODE(nodeFree) BINDNODE(nodeAttach)
-  BINDNODE(nodeDetach) BINDNODE(nodeAddress) BINDNODE(nodePlace)
-  BINDNODE(nodeCompose) BINDNODE(nodeResolveQuaternion) BINDNODE(worldUpdate)
-  BINDNODE(nodeLayout)
-#undef BINDNODE
+  SHARED_BINDINGS(BIND) BIND(create) BIND(resize)
+#undef BIND
+#define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
+  NODE_BINDINGS(BIND)
 #undef BIND
   return object;
 }
