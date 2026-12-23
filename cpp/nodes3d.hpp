@@ -1,0 +1,176 @@
+// Transform nodes as fixed blocks of memory that never move while a
+// JavaScript handle points at them. JS calls alloc/free/attach/detach as
+// Object3D is built and reparented; add() and remove() in src/core.js mirror
+// a scene's `children` array into these links as they happen, so C++ walks
+// its own tree and no per-object JavaScript loop has to run the frame.
+//
+// A record's bytes must live where the embedding already shares memory with
+// JavaScript (wasm linear memory on the web; the Mac's shared::memory arena;
+// whatever the Windows and Linux hosts use) -- not plain process memory, or
+// no ArrayBuffer can ever see it. heapAlloc/heapFree below are that one seam:
+// every target but Emscripten (where `new` already lands in shared memory)
+// must define them before including this header, typically by forwarding to
+// the pointer-is-an-offset arena it already has for everything else.
+#pragma once
+#include "scene.hpp"
+#include "world.hpp"
+#include <memory>
+#include <vector>
+using namespace cpp3;
+
+namespace nodes3d {
+#ifndef NODES3D_HEAP
+#define NODES3D_HEAP
+inline void *heapAlloc(size_t n) { return ::operator new(n); }
+inline void heapFree(void *p) { ::operator delete(p); }
+#endif
+
+constexpr unsigned chunkRecords = 4096;
+// Chunks are allocated once and kept forever: an id's address never changes,
+// so a JS handle can cache it across any number of other allocations.
+struct Pool {
+  std::vector<Node *> chunks;
+  std::vector<Id> free;
+  unsigned count = 0;
+  Node &at(Id id) {
+    return chunks[(id - 1) / chunkRecords][(id - 1) % chunkRecords];
+  }
+};
+inline Pool pool;
+
+inline void reset(Node &n) {
+  n = Node{};
+  n.quaternion[3] = 1;
+  n.scale[0] = n.scale[1] = n.scale[2] = 1;
+  n.matrix[0] = n.matrix[5] = n.matrix[10] = n.matrix[15] = 1;
+  n.world[0] = n.world[5] = n.world[10] = n.world[15] = 1;
+  // Matches Object3D's own defaults: visible, composing its own matrix and
+  // world each frame, but casting and receiving no shadow until asked.
+  n.flags = Shown | OwnMatrix | WorldUpdates;
+  n.layers = 1;
+}
+// Id zero is never given out, so a default-constructed handle means none.
+inline Id alloc() {
+  if (!pool.free.empty()) {
+    const Id id = pool.free.back();
+    pool.free.pop_back();
+    reset(pool.at(id));
+    return id;
+  }
+  const Id id = ++pool.count;
+  if ((id - 1) % chunkRecords == 0)
+    pool.chunks.push_back(
+        static_cast<Node *>(heapAlloc(sizeof(Node) * chunkRecords)));
+  reset(pool.at(id));
+  return id;
+}
+// Leaves a node's own fields and children alone: the caller frees both.
+inline void detach(Id id) {
+  Node &n = pool.at(id);
+  if (!n.parent)
+    return;
+  if (n.before)
+    pool.at(n.before).after = n.after;
+  else
+    pool.at(n.parent).first = n.after;
+  if (n.after)
+    pool.at(n.after).before = n.before;
+  else
+    pool.at(n.parent).last = n.before;
+  n.parent = n.before = n.after = 0;
+}
+// Appends to the end of parent's children, the order Object3D.add keeps.
+inline void attach(Id parent, Id id) {
+  detach(id);
+  Node &p = pool.at(parent), &n = pool.at(id);
+  n.parent = parent;
+  n.before = p.last;
+  n.after = 0;
+  if (p.last)
+    pool.at(p.last).after = id;
+  else
+    p.first = id;
+  p.last = id;
+}
+inline void free(Id id) {
+  detach(id);
+  pool.free.push_back(id);
+}
+// position, quaternion, scale -> matrix, matching Matrix4.compose.
+inline void compose(Node &n) {
+  const double *p = n.position, *q = n.quaternion, *s = n.scale;
+  const double x = q[0], y = q[1], z = q[2], w = q[3];
+  const double x2 = x + x, y2 = y + y, z2 = z + z;
+  const double xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2,
+               zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+  double *m = n.matrix;
+  m[0] = (1 - (yy + zz)) * s[0];
+  m[1] = (xy + wz) * s[0];
+  m[2] = (xz - wy) * s[0];
+  m[3] = 0;
+  m[4] = (xy - wz) * s[1];
+  m[5] = (1 - (xx + zz)) * s[1];
+  m[6] = (yz + wx) * s[1];
+  m[7] = 0;
+  m[8] = (xz + wy) * s[2];
+  m[9] = (yz - wx) * s[2];
+  m[10] = (1 - (xx + yy)) * s[2];
+  m[11] = 0;
+  m[12] = p[0];
+  m[13] = p[1];
+  m[14] = p[2];
+  m[15] = 1;
+}
+// Composes this node (if it owns its matrix) and places it under its already
+// current parent link -- the one-node step Object3D.updateWorldMatrix(up,
+// false) takes for each ancestor it climbs.
+inline void place(Id id) {
+  Node &n = pool.at(id);
+  if (n.flags & OwnMatrix)
+    compose(n);
+  if (n.parent)
+    multiply(n.world, pool.at(n.parent).world, n.matrix);
+  else
+    std::copy_n(n.matrix, 16, n.world);
+}
+// place(), then every child the same way -- the down pass, over the whole
+// subtree, in one call. A node with its own script (HookMatrix) is left
+// untouched along with its subtree: the caller must drive both from
+// JavaScript instead, the way an overridden updateWorldMatrix does today.
+inline void updateSubtree(Id id) {
+  place(id);
+  for (Id c = pool.at(id).first; c; c = pool.at(c).after)
+    if (!(pool.at(c).flags & HookMatrix))
+      updateSubtree(c);
+}
+
+API unsigned nodeAlloc() { return alloc(); }
+API void nodeFree(unsigned id) { free(id); }
+API void nodeAttach(unsigned parent, unsigned id) { attach(parent, id); }
+API void nodeDetach(unsigned id) { detach(id); }
+// The byte address of node `id`, for JS to build a view from. Pointers in
+// this engine already double as such offsets (see NODES3D_HEAP above).
+API uintptr_t nodeAddress(unsigned id) {
+  return reinterpret_cast<uintptr_t>(&pool.at(id));
+}
+API void nodePlace(unsigned id) { place(id); }
+API void worldUpdate(unsigned root) { updateSubtree(root); }
+// Byte offsets JS needs to address each field of its own record, so src/core.js
+// never hardcodes world.hpp's layout. out[0] is sizeof(Node).
+API void nodeLayout(unsigned *out) {
+  out[0] = sizeof(Node);
+  out[1] = offsetof(Node, position);
+  out[2] = offsetof(Node, quaternion);
+  out[3] = offsetof(Node, scale);
+  out[4] = offsetof(Node, matrix);
+  out[5] = offsetof(Node, world);
+  out[6] = offsetof(Node, renderOrder);
+  out[7] = offsetof(Node, kind);
+  out[8] = offsetof(Node, flags);
+  out[9] = offsetof(Node, layers);
+  out[10] = offsetof(Node, parent);
+  out[11] = offsetof(Node, geometry);
+  out[12] = offsetof(Node, materials);
+  out[13] = offsetof(Node, detail);
+}
+} // namespace nodes3d
