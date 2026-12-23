@@ -18,6 +18,7 @@ export class DragControls extends Controls {
     this._worldPosition = new Vector3();
     this._selected = null;
     this._hovered = null;
+    if (domElement) this.connect(domElement);
   }
   connect(element) {
     super.connect(element);
@@ -71,9 +72,7 @@ export class DragControls extends Controls {
     this.raycaster.setFromCamera(pointer, this.object);
     if (this._selected) {
       if (this.raycaster.ray.intersectPlane(this._plane, this._intersection)) {
-        const target = this.transformGroup
-          ? this.objects[0]
-          : this._selected;
+        const target = this.transformGroup ? this.objects[0] : this._selected;
         const inverse = target.parent
           ? new Matrix4().copy(target.parent.matrixWorld).invert()
           : new Matrix4();

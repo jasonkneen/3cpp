@@ -248,6 +248,14 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "CubeTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CubeTextureLoader",
+      "status": "supported"
+    },
+    {
       "name": "CubicBezierCurve",
       "status": "supported"
     },
@@ -261,23 +269,19 @@
     },
     {
       "name": "CullFaceBack",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceFront",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceFrontBack",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CullFaceNone",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Curve",
@@ -315,6 +319,10 @@
     },
     {
       "name": "DataTexture",
+      "status": "supported"
+    },
+    {
+      "name": "DataTextureLoader",
       "status": "supported"
     },
     {
@@ -390,18 +398,20 @@
     },
     {
       "name": "DynamicCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DynamicDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DynamicReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
+    },
+    {
+      "name": "EXRLoader",
+      "status": "supported",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
     },
     {
       "name": "EdgesGeometry",
@@ -432,8 +442,7 @@
     },
     {
       "name": "EquirectangularReflectionMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "EquirectangularRefractionMapping",
@@ -492,6 +501,10 @@
     },
     {
       "name": "FogExp2",
+      "status": "supported"
+    },
+    {
+      "name": "FramebufferTexture",
       "status": "supported"
     },
     {
@@ -560,6 +573,10 @@
     },
     {
       "name": "Group",
+      "status": "supported"
+    },
+    {
+      "name": "HDRLoader",
       "status": "supported"
     },
     {
@@ -650,8 +667,7 @@
     },
     {
       "name": "InterpolateLinear",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "InterpolateSmooth",
@@ -756,6 +772,10 @@
     },
     {
       "name": "LineSegmentsGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "LinearEncoding",
       "status": "supported"
     },
     {
@@ -1320,6 +1340,10 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "RGBELoader",
+      "status": "supported"
+    },
+    {
       "name": "RGBFormat",
       "status": "supported"
     },
@@ -1571,18 +1595,15 @@
     },
     {
       "name": "StaticCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StaticDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StaticReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StereoCamera",
@@ -1590,18 +1611,15 @@
     },
     {
       "name": "StreamCopyUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StreamDrawUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StreamReadUsage",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "StringKeyframeTrack",
@@ -1688,8 +1706,7 @@
     },
     {
       "name": "UVMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Uint16BufferAttribute",
@@ -1775,6 +1792,10 @@
       "status": "supported"
     },
     {
+      "name": "VideoTexture",
+      "status": "supported"
+    },
+    {
       "name": "WebGLCoordinateSystem",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1852,6 +1873,18 @@
     },
     {
       "name": "radiancePars",
+      "status": "supported"
+    },
+    {
+      "name": "sRGBEncoding",
+      "status": "supported"
+    },
+    {
+      "name": "setCompat",
+      "status": "supported"
+    },
+    {
+      "name": "toCreasedNormals",
       "status": "supported"
     }
   ],
@@ -2036,6 +2069,22 @@
       "exportName": "DRACOLoader"
     },
     {
+      "path": "loaders/HDRLoader",
+      "status": "supported",
+      "exportName": "HDRLoader"
+    },
+    {
+      "path": "loaders/RGBELoader",
+      "status": "supported",
+      "exportName": "RGBELoader"
+    },
+    {
+      "path": "loaders/EXRLoader",
+      "status": "supported",
+      "exportName": "EXRLoader",
+      "caveat": "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead"
+    },
+    {
       "path": "postprocessing/EffectComposer",
       "status": "supported",
       "exportName": "EffectComposer"
@@ -2116,10 +2165,6 @@
     },
     {
       "path": "loaders/MTLLoader",
-      "status": "missing"
-    },
-    {
-      "path": "loaders/RGBELoader",
       "status": "missing"
     },
     {

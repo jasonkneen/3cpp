@@ -1,5 +1,6 @@
 import { mat4, mat3, quat, vec3 } from "gl-matrix";
 import { NAMES } from "./color-names.js";
+import { ColorManagement } from "./constants.js";
 // Three's own hex lookup table for generateUUID, below.
 const hex = Array.from(
   { length: 256 },
@@ -732,9 +733,18 @@ export class Matrix4 {
     return a;
   }
 }
-const lin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+// three's exact SRGBToLinear/LinearToSRGB (src/math/ColorManagement.js) -
+// gamma's exponent is the literal constant 0.41666, not 1/2.4 (0.4166666...):
+// three rounds it, so matching 1/2.4 exactly would drift from it below the
+// 8th decimal place. Everything else is the same formula, precomputed.
+const lin = (x) => (x < 0.04045 ? x * 0.0773993808 : (x * 0.9478672986 + 0.0521327014) ** 2.4);
 const gamma = (x) =>
-  x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+  x < 0.0031308 ? x * 12.92 : 1.055 * x ** 0.41666 - 0.055;
+// three's SRGBColorSpace value, as a literal: core.js's own SRGBColorSpace
+// constant can't be imported here (core.js imports this file - a cycle).
+// Only "srgb" and ColorManagement.workingColorSpace ("srgb-linear") exist
+// as color spaces, matching ColorManagement.convert()'s own two-case check.
+const SRGB = "srgb";
 export class Color {
   sub(c) {
     return this.setRGB(
@@ -759,10 +769,16 @@ export class Color {
   equals(c) {
     return this.r === c.r && this.g === c.g && this.b === c.b;
   }
-  getHex() {
-    return parseInt(this.getHexString(), 16);
+  getHex(colorSpace = SRGB) {
+    const c = new Color(this);
+    ColorManagement.convert(c, ColorManagement.workingColorSpace, colorSpace);
+    return (
+      Math.round(MathUtils.clamp(c.r * 255, 0, 255)) * 65536 +
+      Math.round(MathUtils.clamp(c.g * 255, 0, 255)) * 256 +
+      Math.round(MathUtils.clamp(c.b * 255, 0, 255))
+    );
   }
-  setHSL(h, s, l) {
+  setHSL(h, s, l, colorSpace = ColorManagement.workingColorSpace) {
     h = ((h % 1) + 1) % 1;
     s = Math.min(1, Math.max(0, s));
     l = Math.min(1, Math.max(0, l));
@@ -772,7 +788,10 @@ export class Color {
         l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))
       );
     };
-    return this.setRGB(channel(0), channel(8), channel(4));
+    this.r = channel(0);
+    this.g = channel(8);
+    this.b = channel(4);
+    return ColorManagement.convert(this, colorSpace, ColorManagement.workingColorSpace);
   }
 
   isColor = true;
@@ -786,13 +805,13 @@ export class Color {
     if (g !== undefined) return this.setRGB(r, g, b);
     if (r?.isColor) return this.copy(r);
     if (typeof r === "string") return this.setStyle(r);
-    return this.setRGB(...[16, 8, 0].map((s) => lin(((r >> s) & 255) / 255)));
+    return this.setHex(r);
   }
   // CSS-style strings: #rgb, #rrggbb, rgb()/rgba(), hsl()/hsla() (ints,
   // percentages and extra spaces all accepted), and NAMES keywords. Matches
   // three's Color.setStyle: on an unknown string it warns and leaves the
   // color unchanged.
-  setStyle(style) {
+  setStyle(style, colorSpace = SRGB) {
     let m;
     if ((m = /^((?:rgb|hsl)a?)\(\s*([^)]*)\)/.exec(style))) {
       const components = m[2];
@@ -807,9 +826,8 @@ export class Color {
               ))
           ) {
             return this.setRGB(
-              ...[c[1], c[2], c[3]].map((v) =>
-                lin(Math.min(255, parseInt(v, 10)) / 255),
-              ),
+              ...[c[1], c[2], c[3]].map((v) => Math.min(255, parseInt(v, 10)) / 255),
+              colorSpace,
             );
           }
           if (
@@ -819,9 +837,8 @@ export class Color {
               ))
           ) {
             return this.setRGB(
-              ...[c[1], c[2], c[3]].map((v) =>
-                lin(Math.min(100, parseFloat(v)) / 100),
-              ),
+              ...[c[1], c[2], c[3]].map((v) => Math.min(100, parseFloat(v)) / 100),
+              colorSpace,
             );
           }
           break;
@@ -837,7 +854,8 @@ export class Color {
               parseFloat(c[1]) / 360,
               parseFloat(c[2]) / 100,
               parseFloat(c[3]) / 100,
-            ).convertSRGBToLinear();
+              colorSpace,
+            );
           }
           break;
       }
@@ -845,36 +863,32 @@ export class Color {
       const hex = m[1];
       if (hex.length === 3) {
         return this.setRGB(
-          ...[0, 1, 2].map((i) => lin(parseInt(hex.charAt(i), 16) / 15)),
+          ...[0, 1, 2].map((i) => parseInt(hex.charAt(i), 16) / 15),
+          colorSpace,
         );
       }
       if (hex.length === 6) {
-        const v = parseInt(hex, 16);
-        return this.setRGB(
-          ...[16, 8, 0].map((s) => lin(((v >> s) & 255) / 255)),
-        );
+        return this.setHex(parseInt(hex, 16), colorSpace);
       }
       console.warn("THREE.Color: Invalid hex color " + style + ".");
       return this;
     } else if (style && style.length > 0) {
-      return this.setColorName(style);
+      return this.setColorName(style, colorSpace);
     }
     if (style) console.warn("THREE.Color: Unknown color " + style);
     return this;
   }
-  setColorName(style) {
+  setColorName(style, colorSpace = SRGB) {
     const hex = NAMES[style.toLowerCase()];
-    if (hex !== undefined) {
-      return this.setRGB(
-        ...[16, 8, 0].map((s) => lin(((hex >> s) & 255) / 255)),
-      );
-    }
+    if (hex !== undefined) return this.setHex(hex, colorSpace);
     console.warn("THREE.Color: Unknown color " + style);
     return this;
   }
-  setRGB(r, g, b) {
-    Object.assign(this, { r, g, b });
-    return this;
+  setRGB(r, g, b, colorSpace = ColorManagement.workingColorSpace) {
+    this.r = r;
+    this.g = g;
+    this.b = b;
+    return ColorManagement.convert(this, colorSpace, ColorManagement.workingColorSpace);
   }
   copy(c) {
     return this.setRGB(c.r, c.g, c.b);
@@ -891,9 +905,12 @@ export class Color {
   multiplyScalar(s) {
     return this.setRGB(this.r * s, this.g * s, this.b * s);
   }
-  setHex(hex, space = "srgb") {
-    this.set(hex);
-    return space === "srgb" ? this : this.convertLinearToSRGB();
+  setHex(hex, colorSpace = SRGB) {
+    hex = Math.floor(hex);
+    this.r = ((hex >> 16) & 255) / 255;
+    this.g = ((hex >> 8) & 255) / 255;
+    this.b = (hex & 255) / 255;
+    return ColorManagement.convert(this, colorSpace, ColorManagement.workingColorSpace);
   }
   convertSRGBToLinear() {
     return this.setRGB(...this.toArray().map(lin));
@@ -901,14 +918,8 @@ export class Color {
   convertLinearToSRGB() {
     return this.setRGB(...this.toArray().map(gamma));
   }
-  getHexString() {
-    return this.toArray()
-      .map((x) =>
-        Math.round(MathUtils.clamp(gamma(x), 0, 1) * 255)
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("");
+  getHexString(colorSpace = SRGB) {
+    return ("000000" + this.getHex(colorSpace).toString(16)).slice(-6);
   }
   fromArray(a, i = 0) {
     return this.setRGB(a[i], a[i + 1], a[i + 2]);
