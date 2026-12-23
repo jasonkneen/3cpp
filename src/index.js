@@ -6,6 +6,7 @@ export * as TSL from "./tsl.js";
 export const WebGLRenderer = makeRenderer(connect);
 export { WebGPURenderer } from "#webgpu";
 export * from "./constants.js";
+export * from "./math-extra.js";
 export * from "./spatial.js";
 export * from "./animation.js";
 export * from "./objects.js";
