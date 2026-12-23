@@ -18,6 +18,7 @@ import {
 } from "../src/core.js";
 import { native } from "../src/native.js";
 import { PropertyBinding } from "../src/animation.js";
+import { onMac } from "./mac.mjs";
 
 // Node::parent's own offset, read independently of core.js's cached copy.
 const parentOffset = (() => {
@@ -413,4 +414,32 @@ const parentOffset = (() => {
   parent.add(child);
   parent.remove(child);
   assert.deepEqual(seen, ["added", "childadded", "removed", "childremoved"]);
+}
+
+// Everything above only ever ran against the wasm build, where a node's
+// address already is the offset JS's own heap view needs. On the Mac (and
+// anything else built on cpp/arena.hpp's shared memory) nodeAddress() has
+// to subtract that arena's base first, or every position/rotation/matrix
+// read and write lands outside the ArrayBuffer -- this is the regression
+// that hid behind handles.mjs never running the native app at all.
+{
+  const mac = await onMac(
+    "handles",
+    `import * as T from "three";
+const scene = new T.Scene(), o = new T.Object3D();
+o.position.set(1, 2, 3);
+o.rotation.set(0.1, 0.2, 0.3);
+scene.add(o);
+scene.updateMatrixWorld();
+report({
+  position: o.position.toArray(),
+  world: Array.from(o.matrixWorld.elements),
+});`,
+  );
+  if (mac) {
+    assert.deepEqual(mac.position, [1, 2, 3]);
+    assert.ok(Math.abs(mac.world[12] - 1) < 1e-6, "world[12]: " + mac.world[12]);
+    assert.ok(Math.abs(mac.world[13] - 2) < 1e-6, "world[13]: " + mac.world[13]);
+    assert.ok(Math.abs(mac.world[14] - 3) < 1e-6, "world[14]: " + mac.world[14]);
+  }
 }
