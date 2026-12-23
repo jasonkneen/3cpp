@@ -96,7 +96,7 @@ file(GLOB DRACO_SOURCES
 # the web and Mac builds, which both turn this off for Draco too; unlike
 # earcut.hpp (above), this isn't GCC-only, so it is not gated on compiler ID.
 set_source_files_properties(${DRACO_SOURCES} PROPERTIES
-  COMPILE_OPTIONS "-ffp-contract=off")
+  COMPILE_OPTIONS "-ffp-contract=off;-w")
 
 add_executable(3cpp main.cpp ${DRACO_SOURCES})
 target_include_directories(3cpp PRIVATE
