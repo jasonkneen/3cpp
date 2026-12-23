@@ -40,8 +40,8 @@
     "test": "node --test --test-concurrency=4 tests/parity.mjs tests/api.mjs tests/backends.mjs tests/instancing.mjs tests/gltf.mjs tests/controls.mjs tests/framebuffer.mjs tests/pbr.mjs tests/static-glb.mjs tests/math.mjs tests/demos.mjs tests/host.mjs",
     "build:treegen": "bash tools/treegen.sh",
     "test:treegen": "node tests/treegen.mjs",
-    "build:port": "node tools/port-addons.mjs && node tools/port-support-table.mjs",
-    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs"
+    "build:port": "node tools/port-addons.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
+    "test:port": "node --test tests/port-support-table.mjs tests/port-check.mjs tests/port-pack.mjs"
   },
   "dependencies": {
     "draco3dgltf": "^1.5.9",
@@ -65,6 +65,8 @@
     "dist/THREE-LICENSE",
     "dist/gl-matrix.LICENSE",
     "dist/earcut.LICENSE",
+    "dist/draco3dgltf.LICENSE",
+    "dist/naga.LICENSE",
     "src",
     "tools/port-cli.mjs",
     "tools/port-check.mjs",
@@ -73,6 +75,7 @@
     "tools/port-webpack.mjs",
     "tools/port-importmap.mjs",
     "tools/port-notes.mjs",
+    "tools/port-support-table.json",
     "skills/port-threejs"
   ]
 }
