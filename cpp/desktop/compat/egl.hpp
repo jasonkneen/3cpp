@@ -70,16 +70,32 @@ inline void *(*eglCreateContext)(void *, void *, void *,
                                  const int *) = nullptr;
 inline void *(*eglCreatePbufferSurface)(void *, void *,
                                         const int *) = nullptr;
+inline unsigned (*eglDestroySurface)(void *, void *) = nullptr;
 inline unsigned (*eglMakeCurrent)(void *, void *, void *, void *) = nullptr;
 // A real context plus the one pbuffer surface it draws into: both are
 // needed again every time make_context_current switches back to it.
 struct Surface {
-  void *ctx = nullptr, *surface = nullptr;
+  void *ctx = nullptr, *surface = nullptr, *config = nullptr;
+  int width = 0, height = 0;
 };
 inline Surface createContext(bool antialias, bool alpha = true);
 inline bool makeCurrent(const Surface &s) {
   return s.ctx && s.surface &&
          eglMakeCurrent(display, s.surface, s.surface, s.ctx);
+}
+// Draws outside a pbuffer are lost, so it is always the size of its canvas.
+// Its contents are undefined until they are cleared.
+inline bool resize(Surface &s, int width, int height) {
+  const int attrs[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
+  void *made = eglCreatePbufferSurface(display, s.config, attrs);
+  if (!made || !eglMakeCurrent(display, made, made, s.ctx))
+    return false;
+  if (s.surface)
+    eglDestroySurface(display, s.surface);
+  s.surface = made;
+  s.width = width;
+  s.height = height;
+  return true;
 }
 // True once a surfaceless-created display is ready and its first real
 // context (multisampled, the common case) is current: there is no window
@@ -99,6 +115,7 @@ inline bool makeHeadlessContext() {
   LOAD(unsigned (*)(void *, const int *, void **, int, int *), eglChooseConfig);
   LOAD(void *(*)(void *, void *, void *, const int *), eglCreateContext);
   LOAD(void *(*)(void *, void *, const int *), eglCreatePbufferSurface);
+  LOAD(unsigned (*)(void *, void *), eglDestroySurface);
   LOAD(unsigned (*)(void *, void *, void *, void *), eglMakeCurrent);
 #undef LOAD
   if (!eglGetProcAddress || !eglInitialize)
@@ -183,15 +200,9 @@ inline Surface createContext(bool antialias, bool alpha) {
                                       : config[0][1];
   const int contextAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
   void *ctx = eglCreateContext(display, c, firstContext, contextAttrs);
-  // __resized() only ever changes JS-side bookkeeping (innerWidth,
-  // domElement.width): there is no window to resize for real, so this
-  // pbuffer has to be big enough up front for the largest canvas any test
-  // or demo asks for (1280x800 today) and draws just use a smaller viewport
-  // within it, the way GL already allows.
-  const int surfaceAttrs[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
-  void *surface = eglCreatePbufferSurface(display, c, surfaceAttrs);
-  const Surface s{ctx, surface};
-  return makeCurrent(s) ? s : Surface{};
+  Surface s{ctx, nullptr, c};
+  // The size of a canvas nobody has sized yet.
+  return resize(s, 300, 150) ? s : Surface{};
 }
 // The one function pointer both the headless path above and a windowed
 // EGL/ANGLE context need to resolve every GLES3 entry point afterwards.

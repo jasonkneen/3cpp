@@ -12,6 +12,7 @@ import {
 import {
   BufferAttribute,
   InstancedBufferAttribute,
+  BufferGeometry,
   Events,
 } from "./geometry.js";
 import { native } from "./native.js";
@@ -189,17 +190,53 @@ function backMatrix(p3) {
     set: matSetElements,
   });
 }
-function backFlag(bit) {
+// Property descriptors for fields that live in a C++ record (world.hpp). Put
+// them on a class's prototype, never on an instance: accessors made for each
+// object give each its own hidden class, which is very slow. `baseField` names
+// the field that holds the record's address, in f64 units for a scalar or a
+// vector and in u32 units for a flag. heap() is read each time because the
+// memory can move when it grows.
+function backedScalar(baseField, offset) {
   return {
+    configurable: true,
     get() {
-      return !!(heap().u32[this._pu32 + NODE.flags] & bit);
+      return heap().f64[this[baseField] + offset];
+    },
+    set(v) {
+      heap().f64[this[baseField] + offset] = v;
+    },
+  };
+}
+function backedFlag(baseField, offset, bit) {
+  return {
+    configurable: true,
+    get() {
+      return !!(heap().u32[this[baseField] + offset] & bit);
     },
     set(v) {
       const u = heap().u32,
-        i = this._pu32 + NODE.flags;
+        i = this[baseField] + offset;
       u[i] = v ? u[i] | bit : u[i] & ~bit;
     },
   };
+}
+// Lazily builds (and caches on `cacheField`) a NodeVector3/NodeQuaternion
+// the same way matrix/matrixWorld already do, so a record with many
+// vector fields doesn't pay to construct all of them on every allocation
+// -- only the ones a script actually reads or writes.
+function backedVector(cacheField, baseField, offset, isQuat = false) {
+  return {
+    configurable: true,
+    get() {
+      return (this[cacheField] ??= backVector(
+        isQuat,
+        this[baseField] + offset,
+      ));
+    },
+  };
+}
+function backFlag(bit) {
+  return backedFlag("_pu32", NODE.flags, bit);
 }
 // Freed when the handle is collected: scenes drop objects without disposing
 // them, and C++ would otherwise leak the record forever.
@@ -861,27 +898,9 @@ Object.defineProperties(Object3D.prototype, {
   receiveShadow: backFlag(NodeFlag.TakesShadow),
   matrixAutoUpdate: backFlag(NodeFlag.OwnMatrix),
   matrixWorldAutoUpdate: backFlag(NodeFlag.WorldUpdates),
-  renderOrder: {
-    configurable: true,
-    get() {
-      return heap().f64[this._p3 + NODE.renderOrder];
-    },
-    set(v) {
-      heap().f64[this._p3 + NODE.renderOrder] = v;
-    },
-  },
-  position: {
-    configurable: true,
-    get() {
-      return (this._position ??= backVector(false, this._p3 + NODE.position));
-    },
-  },
-  scale: {
-    configurable: true,
-    get() {
-      return (this._scale ??= backVector(false, this._p3 + NODE.scale));
-    },
-  },
+  renderOrder: backedScalar("_p3", NODE.renderOrder),
+  position: backedVector("_position", "_p3", NODE.position),
+  scale: backedVector("_scale", "_p3", NODE.scale),
   // Resolved first every time, in the one call nodeResolveQuaternion makes
   // cheap once rotation.x/y/z hasn't touched euler since: a no-op read of
   // the flag in C++ when nothing is stale, and the trig conversion
@@ -1362,15 +1381,27 @@ class Drawable extends Object3D {
   }
 }
 export class Mesh extends Drawable {
+  // Matches three.js: a geometry- or material-less Mesh is still usable
+  // (raycast, render, clone...) instead of throwing the moment something
+  // reads a property of an undefined material.
+  constructor(geometry = new BufferGeometry(), material = new MeshBasicMaterial()) {
+    super(geometry, material);
+  }
   getVertexPosition(i, out) {
     return out.fromBufferAttribute(this.geometry.attributes.position, i);
   }
   isMesh = true;
 }
 export class Points extends Drawable {
+  constructor(geometry = new BufferGeometry(), material = new PointsMaterial()) {
+    super(geometry, material);
+  }
   isPoints = true;
 }
 export class Line extends Drawable {
+  constructor(geometry = new BufferGeometry(), material = new LineBasicMaterial()) {
+    super(geometry, material);
+  }
   computeLineDistances() {
     const g = this.geometry;
     if (g.index) throw Error("Line distances require non-indexed geometry");
