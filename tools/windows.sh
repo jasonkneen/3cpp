@@ -47,19 +47,17 @@
 # then the same for mingw-w64-x86_64-{libgcc,libstdc++,libwinpthread-git,
 # zlib-ng-compat} (same mirror, same keyring) for libgcc_s_seh-1.dll,
 # libstdc++-6.dll, libwinpthread-1.dll, zlib1.dll. ANGLE's own LICENSE
-# (BSD-3-Clause) ships in the package; copy it, and SwiftShader's Apache-2.0
-# LICENSE.txt (github.com/google/swiftshader, not bundled by the ANGLE
-# package), into the dist folder too if libvk_swiftshader.dll ever ships --
-# it doesn't need to for a real GPU (ANGLE's default backend there is D3D11,
-# which needs no Vulkan component at all: confirmed, libGLESv2.dll's own
-# import table names only d3d9.dll/dxgi.dll, no vulkan-1.dll).
+# (BSD-3-Clause) ships in the package; copy it in too. SwiftShader is not
+# shipped here (ANGLE's default backend is D3D11, confirmed starting under
+# Wine with no Vulkan DLL present at all, and libGLESv2.dll's own import
+# table names no vulkan-1.dll), so its licence is not staged either.
 #
-# Point ANGLE_LICENSE/SWIFTSHADER_LICENSE/LIBGCC_LICENSE/LIBSTDCXX_LICENSE/
-# LIBWINPTHREAD_LICENSE/ZLIB_LICENSE at fetched copies of each (libgcc's and
-# libstdc++'s packages each ship two files, COPYING3 + COPYING.RUNTIME --
-# the Runtime Library Exception that makes them safe beside non-GPL code --
-# concatenate those two into one file first) to stage all six licence texts
-# beside the DLLs they cover, in dist-windows-<arch>/ itself.
+# Point ANGLE_LICENSE/LIBGCC_LICENSE/LIBSTDCXX_LICENSE/LIBWINPTHREAD_LICENSE/
+# ZLIB_LICENSE at fetched copies of each (libgcc's and libstdc++'s packages
+# each ship two files, COPYING3 + COPYING.RUNTIME -- the Runtime Library
+# Exception that makes them safe beside non-GPL code -- concatenate those
+# two into one file first) to stage all five licence texts beside the DLLs
+# they cover, in dist-windows-<arch>/ itself.
 #
 # Usage: tools/windows.sh <x86_64|aarch64> [cmake args...]
 set -e
@@ -98,6 +96,19 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
   cp "$ROOT/dist/3cpp.exe" "$ROOT/dist-windows-$ARCH/3cpp.exe"
   cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$ROOT/dist-windows-$ARCH/" 2>/dev/null || true
   [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$ROOT/dist-windows-$ARCH/"
+  # 3cpp.exe statically links these three, so their licence texts belong in
+  # the folder even though there's no separate DLL for them: SDL3 (Zlib),
+  # quickjs-ng (MIT), stb_image (MIT or public domain, the author's choice --
+  # stb_image.h has no separate LICENSE file, the text lives in the header
+  # itself). Point SDL3_LICENSE/QUICKJS_LICENSE/STB_LICENSE at fetched
+  # copies, pinned to the same release-3.4.22/v0.18.0/commit this project
+  # builds against (see cpp/desktop/CMakeLists.txt).
+  [ -n "$SDL3_LICENSE" ] && [ -f "$SDL3_LICENSE" ] && \
+    cp "$SDL3_LICENSE" "$ROOT/dist-windows-$ARCH/SDL3-LICENSE.txt"
+  [ -n "$QUICKJS_LICENSE" ] && [ -f "$QUICKJS_LICENSE" ] && \
+    cp "$QUICKJS_LICENSE" "$ROOT/dist-windows-$ARCH/quickjs-ng-LICENSE.txt"
+  [ -n "$STB_LICENSE" ] && [ -f "$STB_LICENSE" ] && \
+    cp "$STB_LICENSE" "$ROOT/dist-windows-$ARCH/stb_image-LICENSE.txt"
   if [ "$ARCH" = "x86_64" ] && [ -n "$ANGLE_DIR" ]; then
     MISSING=0
     for dll in libEGL.dll libGLESv2.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll zlib1.dll; do
@@ -107,17 +118,10 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
       echo "ANGLE_DIR set but not all its DLLs were found there; see this script's header to fetch them" >&2
     # Licences beside the DLLs they cover, in the packaged folder itself --
     # not the repo root, since the repo contains none of these binaries.
-    # ANGLE's own (BSD-3-Clause) ships in its package; SwiftShader's
-    # (Apache-2.0, github.com/google/swiftshader/LICENSE.txt) does not, and
-    # only matters if libvk_swiftshader.dll ever ships here -- it doesn't
-    # today (ANGLE's default backend is D3D11, confirmed starting under
-    # Wine with no Vulkan DLL present at all), but desktop asked for both
-    # unconditionally, so both are staged whenever ANGLE_LICENSE/
-    # SWIFTSHADER_LICENSE point at a fetched copy.
+    # ANGLE's own (BSD-3-Clause) ships in its package. SwiftShader is not
+    # shipped (see this script's header), so its licence is not staged.
     [ -n "$ANGLE_LICENSE" ] && [ -f "$ANGLE_LICENSE" ] && \
       cp "$ANGLE_LICENSE" "$ROOT/dist-windows-$ARCH/ANGLE-LICENSE.txt"
-    [ -n "$SWIFTSHADER_LICENSE" ] && [ -f "$SWIFTSHADER_LICENSE" ] && \
-      cp "$SWIFTSHADER_LICENSE" "$ROOT/dist-windows-$ARCH/SwiftShader-LICENSE.txt"
     # The four GCC-runtime DLLs staged above each carry their own licence
     # (GPL-3.0-or-later WITH GCC-exception-3.1 for libgcc/libstdc++ -- the
     # Runtime Library Exception, why non-GPL code can ship beside them; MIT

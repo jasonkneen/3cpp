@@ -51,9 +51,13 @@ project standardizes on.
 
 Licences
 ----------
-This folder's own libEGL.dll, libGLESv2.dll, libgcc_s_seh-1.dll,
-libstdc++-6.dll, libwinpthread-1.dll and zlib1.dll are not 3cpp's own code
-and carry their own licences, included here:
+3cpp.exe is this project's own code. It statically links three other
+projects, and dynamically loads two more (the DLLs beside it) -- those
+five are not 3cpp's own code, and their licence texts are included here:
+  SDL3-LICENSE.txt          (statically linked -- Zlib)
+  quickjs-ng-LICENSE.txt    (statically linked -- MIT)
+  stb_image-LICENSE.txt     (statically linked -- MIT or public domain,
+                              the author's choice)
   ANGLE-LICENSE.txt         (libEGL.dll, libGLESv2.dll -- BSD-3-Clause)
   libgcc-LICENSE.txt        (libgcc_s_seh-1.dll -- GPL-3.0-or-later WITH
                               GCC-exception-3.1, the GCC Runtime Library
@@ -61,8 +65,5 @@ and carry their own licences, included here:
   libstdc++-LICENSE.txt     (libstdc++-6.dll -- same as libgcc above)
   libwinpthread-LICENSE.txt (libwinpthread-1.dll -- MIT AND BSD-3-Clause-Clear)
   zlib-LICENSE.txt          (zlib1.dll -- Zlib)
-  SwiftShader-LICENSE.txt   (Apache-2.0; kept on hand, not currently used by
-                              any file in this folder)
-3cpp.exe itself statically links SDL3, quickjs-ng and stb_image; their
-licence texts are not yet included in this folder -- ask whoever sent you
-this folder for them if you need them.
+SwiftShader is not shipped in this folder (ANGLE's own D3D11 backend needs
+no Vulkan component), so there is no licence file for it here.
