@@ -154,6 +154,68 @@ const float = { componentType: 5126 };
   assert.equal(material.aoMapIntensity, 0.5, "occlusionTexture.strength");
 }
 
+// texCoord (non-zero UV set) and KHR_texture_transform: not yet drawn by
+// the renderer, but set on the Texture exactly as three does, so two
+// material slots sharing one texture index with different transforms or
+// UV sets must not end up sharing one Texture object.
+{
+  const tex = png(1, 1, [1, 2, 3, 255]);
+  const points = [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    faces = [0, 1, 2];
+  const { scene } = await loader.parseAsync(
+    glb(
+      {
+        images: [{ bufferView: 0, mimeType: "image/png" }],
+        textures: [{ source: 0 }],
+        materials: [
+          {
+            pbrMetallicRoughness: {
+              baseColorTexture: {
+                index: 0,
+                texCoord: 1,
+                extensions: {
+                  KHR_texture_transform: {
+                    offset: [0.25, 0.5],
+                    scale: [2, 3],
+                    rotation: 0.1,
+                    texCoord: 2,
+                  },
+                },
+              },
+            },
+            emissiveTexture: { index: 0 },
+            emissiveFactor: [1, 1, 1],
+          },
+        ],
+        accessors: [
+          { bufferView: 1, type: "VEC3", count: 3, ...float },
+          { bufferView: 2, type: "SCALAR", count: 3, componentType: 5123 },
+        ],
+        meshes: [
+          {
+            primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }],
+          },
+        ],
+        nodes: [{ mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+      },
+      [{ data: tex }, { data: new Float32Array(points) }, { data: new Uint16Array(faces) }],
+    ),
+  );
+  const { material } = scene.children[0];
+  // KHR_texture_transform's own texCoord overrides the textureInfo's own.
+  assert.equal(material.map.channel, 2, "transform.texCoord overrides texCoord");
+  near(material.map.offset.toArray(), [0.25, 0.5], "transform offset");
+  near(material.map.repeat.toArray(), [2, 3], "transform scale");
+  assert.equal(material.map.rotation, 0.1, "transform rotation");
+  assert.notEqual(
+    material.map,
+    material.emissiveMap,
+    "same texture index, different textureInfo, must not share a Texture",
+  );
+  assert.equal(material.emissiveMap.channel, 0, "untransformed textureInfo keeps uv0");
+}
+
 // A plain (non-GLB) .gltf: JSON only, with its geometry in an external .bin
 // file and its texture in an external .png, each resolved relative to the
 // file's own path -- the two things a "normal glTF" needs that a single

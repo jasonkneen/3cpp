@@ -54,6 +54,8 @@ const names = {
   TANGENT: "tangent",
   TEXCOORD_0: "uv",
   TEXCOORD_1: "uv1",
+  TEXCOORD_2: "uv2",
+  TEXCOORD_3: "uv3",
   COLOR_0: "color",
 };
 // The GLB container's framing: a 12-byte header then a JSON chunk and an
@@ -412,8 +414,13 @@ export class GLTFLoader extends Loader {
           mimeType: image.mimeType ?? guessMime(image.uri),
         };
       }
-      async function texture(index, colorSpace = SRGBColorSpace) {
-        const src = json.textures[index],
+      // def is the textureInfo object itself (baseColorTexture etc, not just
+      // its .index), since KHR_texture_transform and texCoord are declared
+      // per texture *reference*, not on the shared texture it points to -
+      // two material slots can point at the same texture index with
+      // different transforms or UV sets, so both must be in the cache key.
+      async function texture(def, colorSpace = SRGBColorSpace) {
+        const src = json.textures[def.index],
           image =
             json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
         const { data: imageBytes, mimeType } = await imageSource(image);
@@ -432,19 +439,37 @@ export class GLTFLoader extends Loader {
           if (sampler.minFilter != null)
             t.minFilter = filterFromGL[sampler.minFilter] ?? LinearMipmapLinearFilter;
         }
+        // Not yet drawn: the fragment shader always samples uv (TEXCOORD_0).
+        // Set it anyway, as three does, so shaders can wire channel
+        // selection up without this loader changing again - told to shaders.
+        if (def.texCoord) t.channel = def.texCoord;
+        const transform = def.extensions?.KHR_texture_transform;
+        if (transform) {
+          if (transform.texCoord != null) t.channel = transform.texCoord;
+          if (transform.offset) t.offset.fromArray(transform.offset);
+          if (transform.scale) t.repeat.fromArray(transform.scale);
+          if (transform.rotation) t.rotation = transform.rotation;
+          t.updateMatrix();
+        }
         t.needsUpdate = true;
         return t;
       }
-      function mapOf(index, colorSpace) {
-        if (index == null) return undefined;
-        const key = index + ":" + colorSpace;
-        if (!maps.has(key)) maps.set(key, texture(index, colorSpace));
+      function mapOf(def, colorSpace) {
+        if (def?.index == null) return undefined;
+        const transform = def.extensions?.KHR_texture_transform;
+        const key = [
+          def.index,
+          colorSpace,
+          def.texCoord ?? "",
+          transform ? JSON.stringify(transform) : "",
+        ].join(":");
+        if (!maps.has(key)) maps.set(key, texture(def, colorSpace));
         return maps.get(key);
       }
       const materials = await Promise.all(
         (json.materials ?? []).map(async (m, i) => {
           const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
-          const specIndex = sg?.specularGlossinessTexture?.index;
+          const specDef = sg?.specularGlossinessTexture;
           const p = sg
               ? {
                   baseColorFactor: sg.diffuseFactor,
@@ -454,11 +479,11 @@ export class GLTFLoader extends Loader {
                 }
               : (m.pbrMetallicRoughness ?? {}),
             rgba = p.baseColorFactor ?? [1, 1, 1, 1],
-            index = p.baseColorTexture?.index,
-            metallicRoughnessIndex = p.metallicRoughnessTexture?.index,
+            baseColorDef = p.baseColorTexture,
+            metallicRoughnessDef = p.metallicRoughnessTexture,
             normalDef = m.normalTexture,
             occlusionDef = m.occlusionTexture,
-            emissiveIndex = m.emissiveTexture?.index;
+            emissiveDef = m.emissiveTexture;
           const M = m.extensions?.KHR_materials_unlit
             ? MeshBasicMaterial
             : MeshStandardMaterial;
@@ -466,10 +491,10 @@ export class GLTFLoader extends Loader {
             name: m.name ?? "",
             color: new Color(...rgba),
             emissive: new Color(...(m.emissiveFactor ?? [0, 0, 0])),
-            map: await mapOf(index, SRGBColorSpace),
+            map: await mapOf(baseColorDef, SRGBColorSpace),
             ...(sg
               ? {
-                  specularGlossinessMap: await mapOf(specIndex, SRGBColorSpace),
+                  specularGlossinessMap: await mapOf(specDef, SRGBColorSpace),
                   specularColor: new Color(...(sg.specularFactor ?? [1, 1, 1])),
                   isSpecularGlossiness: true,
                 }
@@ -483,16 +508,16 @@ export class GLTFLoader extends Loader {
             side: m.doubleSided ? DoubleSide : 0,
             ...(M === MeshStandardMaterial
               ? {
-                  roughnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
-                  metalnessMap: await mapOf(metallicRoughnessIndex, NoColorSpace),
-                  normalMap: await mapOf(normalDef?.index, NoColorSpace),
+                  roughnessMap: await mapOf(metallicRoughnessDef, NoColorSpace),
+                  metalnessMap: await mapOf(metallicRoughnessDef, NoColorSpace),
+                  normalMap: await mapOf(normalDef, NoColorSpace),
                   normalScale: new Vector2(
                     normalDef?.scale ?? 1,
                     normalDef?.scale ?? 1,
                   ),
-                  aoMap: await mapOf(occlusionDef?.index, NoColorSpace),
+                  aoMap: await mapOf(occlusionDef, NoColorSpace),
                   aoMapIntensity: occlusionDef?.strength ?? 1,
-                  emissiveMap: await mapOf(emissiveIndex, SRGBColorSpace),
+                  emissiveMap: await mapOf(emissiveDef, SRGBColorSpace),
                 }
               : {}),
           });
