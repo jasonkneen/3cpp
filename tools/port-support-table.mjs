@@ -27,12 +27,16 @@ export function build(root) {
   const core = [...bundleExports(coreSource)].sort();
   const tsl = [...bundleExports(tslSource)].sort();
   const notHonoured = unhonoured(root);
-  const addons = Object.entries(addonMap).map(([path, exportName]) => ({
-    path,
-    status: core.includes(exportName) ? "supported" : "missing",
-    exportName,
-    caveat: caveats[exportName],
-  }));
+  const addons = Object.entries(addonMap).map(([path, exportName]) => {
+    const names = Array.isArray(exportName) ? exportName : [exportName];
+    const caveat = names.map((n) => caveats[n]).filter(Boolean).join("; ") || undefined;
+    return {
+      path,
+      status: names.every((n) => core.includes(n)) ? "supported" : "missing",
+      exportName,
+      caveat,
+    };
+  });
   const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version }]) => ({
     path,
     status: "supported",
