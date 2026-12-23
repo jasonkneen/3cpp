@@ -4,14 +4,12 @@
 // a scene's `children` array into these links as they happen, so C++ walks
 // its own tree and no per-object JavaScript loop has to run the frame.
 //
-// A record's bytes must live where the embedding already shares memory with
-// JavaScript (wasm linear memory on the web; the Mac's shared::memory arena;
-// whatever the Windows and Linux hosts use) -- not plain process memory, or
-// no ArrayBuffer can ever see it. heapAlloc/heapFree below are that one seam:
-// every target but Emscripten (where `new` already lands in shared memory)
-// must define them before including this header, typically by forwarding to
-// the pointer-is-an-offset arena it already has for everything else.
+// A record's bytes live where JavaScript can see them: WebAssembly's own memory
+// on the web, and the block both sides share (arena.hpp) in the native apps.
 #pragma once
+#ifndef __EMSCRIPTEN__
+#include "arena.hpp"
+#endif
 #include "scene.hpp"
 #include "world.hpp"
 #include <cmath>
@@ -20,10 +18,14 @@
 using namespace cpp3;
 
 namespace nodes3d {
-#ifndef NODES3D_HEAP
-#define NODES3D_HEAP
+#ifdef __EMSCRIPTEN__
+inline char *memory() { return nullptr; }
 inline void *heapAlloc(size_t n) { return ::operator new(n); }
-inline void heapFree(void *p) { ::operator delete(p); }
+#else
+using shared::memory;
+inline void *heapAlloc(size_t n) {
+  return memory() + shared::allocate(double(n));
+}
 #endif
 
 constexpr unsigned chunkRecords = 4096;
@@ -197,10 +199,9 @@ API unsigned nodeAlloc() { return alloc(); }
 API void nodeFree(unsigned id) { free(id); }
 API void nodeAttach(unsigned parent, unsigned id) { attach(parent, id); }
 API void nodeDetach(unsigned id) { detach(id); }
-// The byte address of node `id`, for JS to build a view from. Pointers in
-// this engine already double as such offsets (see NODES3D_HEAP above).
-API uintptr_t nodeAddress(unsigned id) {
-  return reinterpret_cast<uintptr_t>(&pool.at(id));
+// Where node `id` starts in the memory JavaScript sees.
+API unsigned nodeAddress(unsigned id) {
+  return unsigned(uintptr_t(&pool.at(id)) - uintptr_t(memory()));
 }
 API void nodePlace(unsigned id) { place(id); }
 // Just position/quaternion/scale -> matrix, for Object3D.updateMatrix()'s

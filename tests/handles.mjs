@@ -6,6 +6,8 @@
 // it ever being disposed.
 import "./engine.mjs";
 import assert from "node:assert/strict";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import {
   Object3D,
   Group,
@@ -21,7 +23,7 @@ import { PropertyBinding } from "../src/animation.js";
 
 // Node::parent's own offset, read independently of core.js's cached copy.
 const parentOffset = (() => {
-  const p = native.wasm._malloc(14 * 4);
+  const p = native.wasm._malloc(18 * 4);
   native.wasm._nodeLayout(p);
   const off = native.heap().u32[p / 4 + 10] / 4;
   native.wasm._free(p);
@@ -148,11 +150,10 @@ const parentOffset = (() => {
   for (let i = 0; i < 5000; i++) batch.push(new Object3D());
   const highWaterIds = batch.map((o) => o._id);
   batch = null;
-  for (let i = 0; i < 20 && global.gc === undefined; i++);
-  if (typeof global.gc !== "function")
-    throw Error("run with --expose-gc to check that freeing actually happens");
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc");
   for (let i = 0; i < 15; i++) {
-    global.gc();
+    gc();
     await new Promise((r) => setTimeout(r, 30));
   }
   const reused = [];
@@ -327,7 +328,7 @@ const parentOffset = (() => {
 // resolved lazily (and correctly) the next time it's actually read.
 {
   const o = new Object3D();
-  o.quaternion.setFromEuler(new (o.rotation.constructor)(0.2, -0.1, 0.6));
+  o.quaternion.setFromEuler(new o.rotation.constructor(0.2, -0.1, 0.6));
   const r = o.rotation;
   assert.ok(Math.abs(r.x - 0.2) < 1e-9);
   assert.ok(Math.abs(r.y - -0.1) < 1e-9);
@@ -354,7 +355,16 @@ const parentOffset = (() => {
   parent.add(child);
   parent.updateMatrixWorld();
   child.lookAt(0, 0, 10); // a world-space target, parent rotation excluded
-  assert.ok(Math.abs(Math.hypot(child.quaternion.x, child.quaternion.y, child.quaternion.z, child.quaternion.w) - 1) < 1e-9);
+  assert.ok(
+    Math.abs(
+      Math.hypot(
+        child.quaternion.x,
+        child.quaternion.y,
+        child.quaternion.z,
+        child.quaternion.w,
+      ) - 1,
+    ) < 1e-9,
+  );
   assert.notDeepEqual(
     [child.quaternion.x, child.quaternion.y, child.quaternion.z],
     [0, 0, 0],
@@ -383,7 +393,16 @@ const parentOffset = (() => {
 {
   const o = new Object3D();
   o.applyQuaternion(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 1));
-  assert.ok(Math.abs(Math.hypot(o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w) - 1) < 1e-9);
+  assert.ok(
+    Math.abs(
+      Math.hypot(
+        o.quaternion.x,
+        o.quaternion.y,
+        o.quaternion.z,
+        o.quaternion.w,
+      ) - 1,
+    ) < 1e-9,
+  );
   const before = o.quaternion.clone();
   o.rotateOnWorldAxis(new Vector3(1, 0, 0), 0.5);
   assert.notDeepEqual(
