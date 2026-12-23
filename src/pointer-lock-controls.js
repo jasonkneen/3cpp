@@ -11,6 +11,10 @@ export class PointerLockControls extends Controls {
   minPolarAngle = 0;
   maxPolarAngle = Math.PI;
   pointerSpeed = 1;
+  constructor(object, domElement = null) {
+    super(object, domElement);
+    if (domElement) this.connect(domElement);
+  }
   connect(element) {
     super.connect(element);
     const controller = new AbortController();
@@ -21,8 +25,7 @@ export class PointerLockControls extends Controls {
       });
     on("mousemove", (e) => this._onMove(e));
     on("pointerlockchange", () => {
-      this.isLocked =
-        element.ownerDocument.pointerLockElement === element;
+      this.isLocked = element.ownerDocument.pointerLockElement === element;
       this.dispatchEvent({ type: this.isLocked ? "lock" : "unlock" });
     });
     on("pointerlockerror", () => {});
@@ -53,13 +56,19 @@ export class PointerLockControls extends Controls {
   }
   moveForward(distance) {
     this.object.position.addScaledVector(
-      new Vector3(0, 0, -1).applyQuaternion(this.object.quaternion).setY(0).normalize(),
+      new Vector3(0, 0, -1)
+        .applyQuaternion(this.object.quaternion)
+        .setY(0)
+        .normalize(),
       distance,
     );
   }
   moveRight(distance) {
     this.object.position.addScaledVector(
-      new Vector3(1, 0, 0).applyQuaternion(this.object.quaternion).setY(0).normalize(),
+      new Vector3(1, 0, 0)
+        .applyQuaternion(this.object.quaternion)
+        .setY(0)
+        .normalize(),
       distance,
     );
   }

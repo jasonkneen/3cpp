@@ -26,3 +26,4 @@ em++ cpp/draco-web.cpp "${draco[@]}" -std=c++20 -O3 -ffp-contract=off -Icpp \
   -sEXPORTED_FUNCTIONS=_malloc,_free,_dracoOpen,_dracoFaceCount,_dracoAttribute,_dracoIndices,_dracoClose \
   -o dist/draco_decoder_gltf.wasm
 wait $gl $gpu
+node tools/pack-engine.mjs dist/engine.mjs

@@ -6,7 +6,9 @@
 #include "draco.hpp" // native only: the browser gets its own separate,
                       // lazily-fetched build instead (cpp/draco-web.cpp)
 #endif
+#include "exr.hpp"
 #include "gltf.hpp"
+#include "hdr.hpp"
 #include "shapes.hpp"
 #include <cstddef>
 #include <string>
@@ -60,8 +62,8 @@ enum Sampling : unsigned {
   // nothing is about to supply its own levels instead (Mips, above).
   GenerateMips = 256
 };
-// Names declared as "uniform sampler2D name;" or sampler3D, in order. The
-// engine's own samplers carry a precision, which keeps them out.
+// Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
+// order. The engine's own samplers carry a precision, which keeps them out.
 static void findSamplers(const std::string &source, std::string &list) {
   const char *space = " \t\r\n";
   for (size_t at = 0; (at = source.find("uniform", at)) != std::string::npos;) {
@@ -69,11 +71,15 @@ static void findSamplers(const std::string &source, std::string &list) {
     size_t type = source.find_first_not_of(space, at);
     if (type == std::string::npos || type == at)
       continue;
+    size_t typeLen = 9;
     if (source.compare(type, 9, "sampler2D") &&
-        source.compare(type, 9, "sampler3D"))
-      continue;
-    const size_t name = source.find_first_not_of(space, type + 9);
-    if (name == std::string::npos || name == type + 9)
+        source.compare(type, 9, "sampler3D")) {
+      if (source.compare(type, 11, "samplerCube"))
+        continue;
+      typeLen = 11;
+    }
+    const size_t name = source.find_first_not_of(space, type + typeLen);
+    if (name == std::string::npos || name == type + typeLen)
       continue;
     const size_t end = source.find_first_of(" \t\r\n;", name),
                  stop = source.find_first_not_of(space, end);
@@ -366,3 +372,43 @@ API void dracoClose() { cpp3::draco::dracoClose(); }
 // prefilterPlan/prefilterEquirect moved to environment.hpp: that header now
 // needs Call/owned/the API macro from backend.hpp, included at its tail
 // instead of from here, to avoid a circular include.
+
+// HDRLoader: `bytes` is everything in the file after its ASCII header
+// (parsed in JS - see hdr.hpp), `out` is w*h RGBA texels already sized for
+// `half` (Uint16Array backing) or not (Float32Array backing).
+API bool hdrDecode(const uint8_t *bytes, uint32_t length, int w, int h,
+                   bool half, void *out) {
+  return hdr::decodePixels(bytes, length, w, h, half, out);
+}
+
+// EXRLoader: `bytes` is the whole file (its header, unlike HDR's, is binary
+// and attacker-sized throughout, so it's all parsed in C++ - see exr.hpp).
+// exrHeader fills out[3] = {width, height, compression} without touching
+// pixel data, so the loader can allocate and report an unsupported
+// compression scheme by name before ever calling exrDecode.
+API bool exrHeader(const uint8_t *bytes, uint32_t length, int32_t *out) {
+  exr::Header h;
+  if (!exr::readHeader(bytes, length, h))
+    return false;
+  out[0] = h.maxX - h.minX + 1;
+  out[1] = h.maxY - h.minY + 1;
+  out[2] = h.compression;
+  return true;
+}
+API bool exrDecode(const uint8_t *bytes, uint32_t length, bool half,
+                   void *out) {
+  exr::Header h;
+  if (!exr::readHeader(bytes, length, h) || h.compression != 0)
+    return false;
+  const int32_t w = h.maxX - h.minX + 1, height = h.maxY - h.minY + 1;
+  std::vector<float> floats(size_t(w) * size_t(height) * 4);
+  if (!exr::decode(bytes, length, h, floats.data()))
+    return false;
+  if (half) {
+    uint16_t *dst = static_cast<uint16_t *>(out);
+    for (size_t i = 0; i < floats.size(); ++i)
+      dst[i] = hdr::floatToHalf(std::min(floats[i], 65504.0f));
+  } else
+    std::memcpy(out, floats.data(), floats.size() * sizeof(float));
+  return true;
+}

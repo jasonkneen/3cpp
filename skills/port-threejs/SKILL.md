@@ -11,19 +11,26 @@ pointing the bundler's `three` resolution at 3cpp, not rewriting the project's o
 
 ## Order of operations
 
-1. **Check first.** Run the checker before changing anything, so you know what you're
-   dealing with: `npx 3cpp check <project-dir>`. It parses the project's real AST (not a
-   text search) and reports every `three` import, `ShaderMaterial`/`onBeforeCompile` use,
-   and addon, each as supported, partial, or missing, with file and line. Read
-   [references/support-table.md](references/support-table.md) for the full, generated list —
-   it is produced straight from 3cpp's own exports and cannot go stale.
-2. **Tell the person up front what won't work**, from the checker's MISSING and PARTIAL
+1. **Install 3cpp first.** 3cpp isn't on the public npm registry yet, so `npm install 3cpp`
+   won't work — install from the tarball or git URL you were given instead (see
+   [references/switch.md](references/switch.md)'s top line for the exact command). From then
+   on, always invoke the CLI as `npx --no-install 3cpp ...`, never a bare `npx 3cpp`: before
+   the name is published, nothing stops someone else from registering it, and a bare `npx`
+   would fetch and run whatever that registered package turns out to be. Once 3cpp is
+   published this is the one line across these docs that changes.
+2. **Check first.** Run the checker before changing anything, so you know what you're
+   dealing with: `npx --no-install 3cpp check <project-dir>`. It parses the project's real
+   AST (not a text search) and reports every `three` import, `ShaderMaterial`/
+   `onBeforeCompile` use, and addon, each as supported, partial, or missing, with file and
+   line. Read [references/support-table.md](references/support-table.md) for the full,
+   generated list — it is produced straight from 3cpp's own exports and cannot go stale.
+3. **Tell the person up front what won't work**, from the checker's MISSING and PARTIAL
    output, before doing anything else. Don't discover it halfway through.
-3. **Switch the build.** See [references/switch.md](references/switch.md) for the exact
-   change per bundler (Vite, esbuild, webpack, or a plain import map). It is a few lines,
-   not a rewrite: install the `3cpp` package, add one plugin or alias block, done.
-4. **Run it.** See [references/run.md](references/run.md) — install, build, serve, and the
-   two most common first-run failures (wasm MIME type, dependency pre-bundling).
+4. **Switch the build.** See [references/switch.md](references/switch.md) for the exact
+   change per bundler (Vite, esbuild, webpack, Next.js, or a plain import map). It is a few
+   lines, not a rewrite: add one plugin or alias block, done.
+5. **Run it.** See [references/run.md](references/run.md) — build, serve, and the two most
+   common first-run failures (wasm MIME type, dependency pre-bundling).
 5. **Compare pictures.** Before touching any project code, capture the same frame from the
    original `three` build and the ported 3cpp build and diff them — see
    [references/compare.md](references/compare.md) and `scripts/capture-diff.mjs`. A close

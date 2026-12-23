@@ -36,8 +36,11 @@ try {
       const { camera, controls, events } = rig;
       camera.position.set(0, 0, 5);
       controls.target.set(0, 0, 0);
-      controls.clearMotion();
-      Object.assign(controls, { enabled: true, maxDistance: Infinity }, options);
+      Object.assign(
+        controls,
+        { enabled: true, maxDistance: Infinity },
+        options,
+      );
       controls.update();
       events.length = 0;
     }, options);
@@ -69,7 +72,11 @@ try {
 
   await reset();
   await drag(0, 25);
-  near((await state()).at, [0, 5 * Math.SQRT1_2, 5 * Math.SQRT1_2], "drag down");
+  near(
+    (await state()).at,
+    [0, 5 * Math.SQRT1_2, 5 * Math.SQRT1_2],
+    "drag down",
+  );
   await drag(0, 90);
   now = await state();
   assert.ok(now.at[1] > 4.99 && now.at[2] > 0, "pitch must stop at the pole");
@@ -94,7 +101,9 @@ try {
   }
   await reset();
   await wheel(100);
-  near((await state()).at, [0, 0, 5 * Math.exp(0.15)], "wheel zooms out");
+  // Three's zoom scale is 0.95^(zoomSpeed*|delta*0.01|), not the old
+  // exp(delta*0.0015) guess.
+  near((await state()).at, [0, 0, 5 / 0.95], "wheel zooms out");
   await reset({ maxDistance: 5.2 });
   await wheel(300);
   near((await state()).at, [0, 0, 5.2], "zoom stops at maxDistance");
