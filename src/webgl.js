@@ -166,6 +166,38 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         1,
       );
     },
+    // Same as radianceFilter, but src is a cube texture (fromCubemap/
+    // fromScene's probe, or a scene.environment/envMap that is a plain
+    // CubeTexture) - cpp/environment.hpp radianceFilterCube. `blur` is
+    // fromScene's background blur (sigma, in radians; 0 skips it).
+    radianceFilterCube(
+      src,
+      atlasFrame,
+      atlasColor,
+      scratchFrame,
+      scratchColor,
+      cube,
+      firstUse,
+      blur,
+      info,
+    ) {
+      use();
+      return run(
+        "radianceFilterCube",
+        [
+          src,
+          atlasFrame,
+          atlasColor,
+          scratchFrame,
+          scratchColor,
+          cube,
+          firstUse,
+          blur,
+          info,
+        ],
+        1,
+      );
+    },
     shadow(key, shadow, texture, world) {
       if (texture == null) return;
       const { p, u32 } = next();

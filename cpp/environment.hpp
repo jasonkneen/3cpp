@@ -290,7 +290,8 @@ constexpr int radianceLodMin = 4, radianceExtraLods = 6;
 constexpr unsigned radianceQuad = owned + 0x02000000,
                    radianceProjectKey = owned + 0x02000001,
                    radianceFilterKey = owned + 0x02000002,
-                   radianceCopyKey = owned + 0x02000003;
+                   radianceCopyKey = owned + 0x02000003,
+                   radianceCubeProjectKey = owned + 0x02000004;
 
 inline const char *radianceCommonVertex = R"(#version 300 es
 layout(location=0) in vec3 position;
@@ -326,6 +327,26 @@ void main(){
  vec3 d=cellDirection();
  vec2 uv=vec2(atan(d.z,d.x)*.15915494309+.5,asin(clamp(d.y,-1.,1.))*.31830988618+.5);
  resultColor=vec4(textureLod(source,uv,0.).rgb,1.);
+}
+)";
+}
+// Same mip-0 project pass, for a source that is already a cube texture
+// (fromCubemap/fromScene's captured probe) instead of an equirectangular
+// one: cellDirection()'s direction is exactly what a cube sampler wants,
+// no atan/asin reprojection needed. If this reads mirrored or rotated
+// against three's own cube convention, cellDirection()'s face table (the
+// one shared equirect projection already matches) is more likely to be
+// right than this being wrong in a new way - check here first regardless.
+inline std::string radianceCubeProjectFragment() {
+  return std::string(R"(#version 300 es
+precision highp float;
+uniform samplerCube source;
+)") + radianceDirection +
+         R"(
+layout(location=0) out vec4 resultColor;
+void main(){
+ vec3 d=cellDirection();
+ resultColor=vec4(textureLod(source,d,0.).rgb,1.);
 }
 )";
 }
@@ -457,13 +478,16 @@ inline void radianceDraw(
 inline bool radianceBuild(unsigned src, unsigned atlasFrame,
                           unsigned atlasColor, unsigned scratchFrame,
                           unsigned scratchColor, int cube, bool firstUse,
-                          float *info) {
-  if (firstUse && (!compileProgram(radianceProjectKey, radianceCommonVertex,
-                                   radianceProjectFragment().c_str()) ||
-                   !compileProgram(radianceFilterKey, radianceCommonVertex,
-                                   radianceFilterFragment().c_str()) ||
-                   !compileProgram(radianceCopyKey, radianceCommonVertex,
-                                   radianceCopyFragment)))
+                          bool cubeSource, float blur, float *info) {
+  if (firstUse &&
+      (!compileProgram(radianceProjectKey, radianceCommonVertex,
+                       radianceProjectFragment().c_str()) ||
+       !compileProgram(radianceCubeProjectKey, radianceCommonVertex,
+                       radianceCubeProjectFragment().c_str()) ||
+       !compileProgram(radianceFilterKey, radianceCommonVertex,
+                       radianceFilterFragment().c_str()) ||
+       !compileProgram(radianceCopyKey, radianceCommonVertex,
+                       radianceCopyFragment)))
     return false;
   // A full-screen quad; its geometry carries no meaning beyond covering
   // every fragment of whatever viewport is set once, each draw below.
@@ -504,8 +528,8 @@ inline bool radianceBuild(unsigned src, unsigned atlasFrame,
     if (lod > radianceLodMin)
       lod -= 1.0;
   }
-  const auto projectIn =
-      radianceParamOffsets(programInputs(radianceProjectKey));
+  const auto projectKey = cubeSource ? radianceCubeProjectKey : radianceProjectKey;
+  const auto projectIn = radianceParamOffsets(programInputs(projectKey));
   const auto filterIn = radianceParamOffsets(programInputs(radianceFilterKey));
   const auto copyIn = radianceParamOffsets(programInputs(radianceCopyKey));
 
@@ -518,8 +542,26 @@ inline bool radianceBuild(unsigned src, unsigned atlasFrame,
   bindTarget(atlasFrame, 0);
   {
     const auto [x, y, w, h] = cellFor(0);
-    radianceDraw(radianceProjectKey, x, y, w, h, src, projectIn,
+    radianceDraw(projectKey, x, y, w, h, src, projectIn,
                  {{"cell", {float(x), float(y), float(sizes[0])}}});
+  }
+  // fromScene's background blur (three's PMREMGenerator blurs mip 0 in
+  // place before generating the rest of the chain, so the blur propagates
+  // through every later level too): run the same GGX filter the per-level
+  // loop below uses, at `blur`'s roughness, over mip 0's own cell, through
+  // the same scratch ping-pong. cellDirection() already resolves a cube
+  // face's tangent space correctly, so this has no seam at a face edge the
+  // way a plain screen-space blur would.
+  if (blur > 0) {
+    const auto [x, y, w, h] = cellFor(0);
+    bindTarget(scratchFrame, 0);
+    radianceDraw(radianceFilterKey, x, y, w, h, atlasColor, filterIn,
+                 {{"cell", {float(x), float(y), float(sizes[0])}},
+                  {"radianceInfo", {info[0], info[1], info[2], info[3]}},
+                  {"level", {blur, float(lodMax)}}});
+    bindTarget(atlasFrame, 0);
+    radianceDraw(radianceCopyKey, x, y, w, h, scratchColor, copyIn,
+                 {{"texel", {1.f / width, 1.f / height}}});
   }
   const int last = int(sizes.size()) - 1;
   for (int lod = 1; lod <= last; lod++) {
@@ -551,7 +593,20 @@ API bool radianceFilter(unsigned src, unsigned atlasFrame, unsigned atlasColor,
                         unsigned scratchFrame, unsigned scratchColor, int cube,
                         bool firstUse, float *info) {
   return radianceBuild(src, atlasFrame, atlasColor, scratchFrame, scratchColor,
-                       cube, firstUse, info);
+                       cube, firstUse, false, 0.f, info);
+}
+// Same as radianceFilter, but `src` is a cube texture (fromCubemap/fromScene's
+// captured probe) rather than an equirectangular one - see
+// radianceCubeProjectFragment. Used by PMREMGenerator so fromCubemap,
+// fromScene and a live scene.environment share one filter and one atlas
+// layout, the way three keeps a single reflection path. `blur` is
+// fromScene's background blur (its `sigma`, in radians - 0 skips it).
+API bool radianceFilterCube(unsigned src, unsigned atlasFrame,
+                            unsigned atlasColor, unsigned scratchFrame,
+                            unsigned scratchColor, int cube, bool firstUse,
+                            float blur, float *info) {
+  return radianceBuild(src, atlasFrame, atlasColor, scratchFrame, scratchColor,
+                       cube, firstUse, true, blur, info);
 }
 
 } // namespace cpp3
