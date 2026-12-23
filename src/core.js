@@ -114,11 +114,27 @@ NodeVector3.prototype.toJSON = function () {
   return { isVector3: true, x: this.x, y: this.y, z: this.z };
 };
 class NodeQuaternion extends Quaternion {}
+// The quaternion was just written: it is the fresh side of the pair now, so
+// the record no longer derives it from euler, and rotation, if anyone has
+// used it, resolves from this quaternion the next time it's read.
+function quatMarkFresh(q) {
+  if (q._flagsIdx === undefined) return;
+  heap().u32[q._flagsIdx] &= ~NodeFlag.QuatStale;
+  if (q._ownerEuler) q._ownerEuler._stale = true;
+}
+const quatPart = (get, set) => ({
+  configurable: true,
+  get,
+  set(v) {
+    set.call(this, v);
+    quatMarkFresh(this);
+  },
+});
 Object.defineProperties(NodeQuaternion.prototype, {
-  x: { configurable: true, get: vecGetX, set: vecSetX },
-  y: { configurable: true, get: vecGetY, set: vecSetY },
-  z: { configurable: true, get: vecGetZ, set: vecSetZ },
-  w: { configurable: true, get: vecGetW, set: vecSetW },
+  x: quatPart(vecGetX, vecSetX),
+  y: quatPart(vecGetY, vecSetY),
+  z: quatPart(vecGetZ, vecSetZ),
+  w: quatPart(vecGetW, vecSetW),
 });
 // Quaternion's own set()/toArray()/identity() touch x/y/z/w one at a time
 // (Object.assign, an array literal...), which setFromEuler alone calls
@@ -134,15 +150,7 @@ function quatSet(x, y, z, w) {
   f[p + 1] = y;
   f[p + 2] = z;
   f[p + 3] = w;
-  // Written directly (not through rotation.x/y/z, which never reaches
-  // here): this quaternion is now the fresh one, so the record no longer
-  // needs place() to derive it from euler, and the euler side -- if
-  // anyone set up the cross-link below -- is the one left stale now,
-  // resolved lazily the next time rotation is actually read.
-  if (this._flagsIdx !== undefined) {
-    heap().u32[this._flagsIdx] &= ~NodeFlag.QuatStale;
-    if (this._ownerEuler) this._ownerEuler._stale = true;
-  }
+  quatMarkFresh(this);
   return this;
 }
 function quatToArray() {
@@ -493,6 +501,9 @@ function eulerStale(euler) {
   if (!euler._stale) return;
   euler._stale = false;
   euler.setFromQuaternion(euler.q, eulerGetOrder.call(euler), false);
+  // set() has just called the quaternion stale, but here it is the source:
+  // deriving it back from these angles would lose its length and its sign.
+  heap().u32[euler._flagsIdx] &= ~NodeFlag.QuatStale;
 }
 function eulerMarkFresh(euler) {
   euler._stale = false;
@@ -510,6 +521,7 @@ function eulerSetX(v) {
     this._onChangeCallback?.();
     return;
   }
+  eulerStale(this);
   heap().f64[this._p3] = v;
   eulerMarkFresh(this);
   this._onChangeCallback?.();
@@ -526,6 +538,7 @@ function eulerSetY(v) {
     this._onChangeCallback?.();
     return;
   }
+  eulerStale(this);
   heap().f64[this._p3 + 1] = v;
   eulerMarkFresh(this);
   this._onChangeCallback?.();
@@ -542,6 +555,7 @@ function eulerSetZ(v) {
     this._onChangeCallback?.();
     return;
   }
+  eulerStale(this);
   heap().f64[this._p3 + 2] = v;
   eulerMarkFresh(this);
   this._onChangeCallback?.();
@@ -557,6 +571,7 @@ function eulerSetOrder(v) {
     this._onChangeCallback?.();
     return;
   }
+  eulerStale(this);
   heap().u32[this._pu32order] = EULER_ORDERS.indexOf(v);
   eulerMarkFresh(this);
   this._onChangeCallback?.();
@@ -591,7 +606,10 @@ NodeEuler.prototype.set = function (
 // side can reach the other's staleness flag without walking back through
 // the object.
 function backEuler(baseP3, basePu32, q) {
-  const e = new NodeEuler(0, 0, 0, "XYZ", q);
+  // q is linked afterwards: the constructor writes its zero angles to the
+  // quaternion it is given, which would wipe what this one already holds.
+  const e = new NodeEuler();
+  e.q = q;
   e._p3 = baseP3 + NODE.euler;
   e._pu32order = basePu32 + NODE.order;
   e._flagsIdx = basePu32 + NODE.flags;
