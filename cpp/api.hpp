@@ -10,6 +10,7 @@
 #include "gltf.hpp"
 #include "hdr.hpp"
 #include "shapes.hpp"
+#include "stl.hpp"
 #include <cstddef>
 #include <string>
 #include <unordered_map>
@@ -411,4 +412,12 @@ API bool exrDecode(const uint8_t *bytes, uint32_t length, bool half,
   } else
     std::memcpy(out, floats.data(), floats.size() * sizeof(float));
   return true;
+}
+
+// STLLoader: `bytes` is the file's facet records only (offset 84 onward,
+// after the header and face count already read in JS - see stl.hpp).
+// positions/normals are each faces*9 floats.
+API bool stlDecodeBinary(const uint8_t *bytes, uint32_t length,
+                         uint32_t faces, float *positions, float *normals) {
+  return stl::decodeBinary(bytes, length, faces, positions, normals);
 }

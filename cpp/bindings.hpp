@@ -18,7 +18,8 @@
   BIND(rayReach) BIND(rayStrike) BIND(rayStruck) BIND(readPixels)             \
   BIND(release) BIND(replaceItem) BIND(reset) BIND(setEye) BIND(setLocal)     \
   BIND(setSun) BIND(shapeEdges) BIND(shapeMake) BIND(shapeTake)               \
-  BIND(sortQueue) BIND(texture) BIND(textureLevel) BIND(toHalf) BIND(upload)  \
+  BIND(sortQueue) BIND(stlDecodeBinary)                                      \
+  BIND(texture) BIND(textureLevel) BIND(toHalf) BIND(upload)                 \
   BIND(uploadCopies) BIND(uploadPlanes) BIND(weld)
 // The same, for the functions of namespace nodes3d.
 #define NODE_BINDINGS(BIND) \
