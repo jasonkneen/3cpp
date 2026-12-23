@@ -621,6 +621,8 @@ export class CylinderGeometry extends BufferGeometry {
     segments = 32,
     rows = 1,
     open = false,
+    thetaStart = 0,
+    thetaLength = tau,
   ) {
     super();
     this.parameters = {
@@ -630,10 +632,19 @@ export class CylinderGeometry extends BufferGeometry {
       radialSegments: segments,
       heightSegments: rows,
       openEnded: open,
-      thetaStart: 0,
-      thetaLength: tau,
+      thetaStart,
+      thetaLength,
     };
-    this._shape(3, [top, bottom, h, segments, rows, open]);
+    this._shape(3, [
+      top,
+      bottom,
+      h,
+      Math.floor(segments),
+      Math.floor(rows),
+      open,
+      thetaStart,
+      thetaLength,
+    ]);
   }
 }
 export class ConeGeometry extends CylinderGeometry {
@@ -655,17 +666,60 @@ export class CapsuleGeometry extends BufferGeometry {
 }
 export class SphereGeometry extends BufferGeometry {
   type = "SphereGeometry";
-  constructor(r = 1, w = 32, h = 16) {
+  constructor(
+    r = 1,
+    w = 32,
+    h = 16,
+    phiStart = 0,
+    phiLength = tau,
+    thetaStart = 0,
+    thetaLength = Math.PI,
+  ) {
     super();
-    this.parameters = { radius: r, widthSegments: w, heightSegments: h };
-    this._shape(6, [r, w, h]);
+    this.parameters = {
+      radius: r,
+      widthSegments: w,
+      heightSegments: h,
+      phiStart,
+      phiLength,
+      thetaStart,
+      thetaLength,
+    };
+    w = Math.max(3, Math.floor(w));
+    h = Math.max(2, Math.floor(h));
+    this._shape(6, [r, w, h, phiStart, phiLength, thetaStart, thetaLength]);
   }
 }
 export class TorusGeometry extends BufferGeometry {
   type = "TorusGeometry";
-  constructor(r = 1, t = 0.4, rows = 12, cols = 48, arc = tau) {
+  constructor(
+    r = 1,
+    t = 0.4,
+    rows = 12,
+    cols = 48,
+    arc = tau,
+    thetaStart = 0,
+    thetaLength = tau,
+  ) {
     super();
-    this._shape(7, [r, t, rows, cols, arc]);
+    this.parameters = {
+      radius: r,
+      tube: t,
+      radialSegments: rows,
+      tubularSegments: cols,
+      arc,
+      thetaStart,
+      thetaLength,
+    };
+    this._shape(7, [
+      r,
+      t,
+      Math.floor(rows),
+      Math.floor(cols),
+      arc,
+      thetaStart,
+      thetaLength,
+    ]);
   }
 }
 export class TorusKnotGeometry extends BufferGeometry {

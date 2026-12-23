@@ -143,21 +143,27 @@ inline void rounded(Shape &s, const double *size, double r, unsigned steps) {
     }
 }
 inline void cylinder(Shape &s, double top, double bottom, double h,
-                     unsigned segments, unsigned rows, bool open) {
+                     unsigned segments, unsigned rows, bool open,
+                     double thetaStart, double thetaLength) {
+  const unsigned base = s.count();
   for (unsigned y = 0; y <= rows; ++y)
     for (unsigned x = 0; x <= segments; ++x) {
       const double u = double(x) / segments, v = double(y) / rows,
-                   sine = std::sin(u * tau), cosine = std::cos(u * tau),
+                   theta = thetaStart + u * thetaLength,
+                   sine = std::sin(theta), cosine = std::cos(theta),
                    r = top + (bottom - top) * v;
-      const unsigned i = s.count(), j = i + segments + 1;
       s.add({r * sine, (.5 - v) * h, r * cosine},
             unit(V3{sine, (bottom - top) / h, cosine}), u, 1 - v);
-      if (y < rows && x < segments) {
-        if (top || y)
-          s.face(i, j, i + 1);
-        if (bottom || y + 1 < rows)
-          s.face(j, j + 1, i + 1);
-      }
+    }
+  // Three builds the torso's faces with x outer, y inner -- the opposite
+  // nesting from the vertex loop above -- so the index order matches it too.
+  for (unsigned x = 0; x < segments; ++x)
+    for (unsigned y = 0; y < rows; ++y) {
+      const unsigned i = base + y * (segments + 1) + x, j = i + segments + 1;
+      if (top || y)
+        s.face(i, j, i + 1);
+      if (bottom || y + 1 < rows)
+        s.face(j, j + 1, i + 1);
     }
   s.group(0, s.index.size());
   for (int way : {1, -1}) {
@@ -168,14 +174,23 @@ inline void cylinder(Shape &s, double top, double bottom, double h,
       continue;
     }
     const unsigned start = s.index.size(), center = s.count();
-    s.add({0, way * h / 2, 0}, {0, double(way), 0}, .5, .5);
+    // Three keeps one centre vertex per face/segment, since each needs its
+    // own UV, rather than sharing a single hub vertex.
+    for (unsigned i = 0; i < segments; ++i)
+      s.add({0, way * h / 2, 0}, {0, double(way), 0}, .5, .5);
+    const unsigned ring = s.count();
     for (unsigned i = 0; i <= segments; ++i) {
-      const double t = i * tau / segments, sine = std::sin(t),
-                   cosine = std::cos(t);
+      const double t = thetaStart + double(i) / segments * thetaLength,
+                   sine = std::sin(t), cosine = std::cos(t);
       s.add({r * sine, way * h / 2, r * cosine}, {0, double(way), 0},
             .5 + .5 * cosine, .5 + .5 * way * sine);
-      if (i)
-        s.face(center, center + i + (way < 0), center + i + (way > 0));
+    }
+    for (unsigned x = 0; x < segments; ++x) {
+      const unsigned c = center + x, i = ring + x;
+      if (way > 0)
+        s.face(i, i + 1, c);
+      else
+        s.face(i + 1, i, c);
     }
     s.group(start, s.index.size());
   }
@@ -224,35 +239,47 @@ inline void capsule(Shape &s, double r, double h, unsigned cap,
       v[0] = -v[0];
     }
 }
-inline void sphere(Shape &s, double r, unsigned w, unsigned h) {
-  for (unsigned y = 0; y <= h; ++y)
+inline void sphere(Shape &s, double r, unsigned w, unsigned h, double phiStart,
+                   double phiLength, double thetaStart, double thetaLength) {
+  const double thetaEnd = std::min(thetaStart + thetaLength, pi);
+  for (unsigned y = 0; y <= h; ++y) {
+    const double v = double(y) / h, theta = thetaStart + v * thetaLength,
+                 posY = r * std::cos(theta),
+                 ring = std::sqrt(std::max(0., r * r - posY * posY));
+    double uOffset = 0;
+    if (y == 0 && thetaStart == 0)
+      uOffset = .5 / w;
+    else if (y == h && thetaEnd == pi)
+      uOffset = -.5 / w;
     for (unsigned x = 0; x <= w; ++x) {
-      const double u = double(x) / w, v = double(y) / h, ring = std::sin(v * pi);
-      const V3 d{-ring * std::cos(u * tau), std::cos(v * pi),
-                 ring * std::sin(u * tau)};
-      s.add(d * r, d, u, 1 - v);
+      const double u = double(x) / w, phi = phiStart + u * phiLength;
+      const V3 p{-ring * std::cos(phi), posY, ring * std::sin(phi)};
+      s.add(p, unit(p), u + uOffset, 1 - v);
       const unsigned i = y * (w + 1) + x, j = i + w + 1;
       if (x < w && y < h) {
-        if (y)
+        if (y != 0 || thetaStart > 0)
           s.face(i + 1, i, j + 1);
-        if (y + 1 < h)
+        if (y + 1 != h || thetaEnd < pi)
           s.face(i, j, j + 1);
       }
     }
+  }
 }
 inline void torus(Shape &s, double r, double t, unsigned rows, unsigned cols,
-                  double arc) {
+                  double arc, double thetaStart, double thetaLength) {
   for (unsigned j = 0; j <= rows; ++j)
     for (unsigned i = 0; i <= cols; ++i) {
-      const double u = double(i) / cols, v = double(j) / rows, a = arc * u,
-                   b = tau * v, sine = std::sin(a), cosine = std::cos(a);
+      const double u = double(i) / cols * arc,
+                   b = thetaStart + double(j) / rows * thetaLength,
+                   sine = std::sin(u), cosine = std::cos(u);
       const unsigned k = j * (cols + 1) + i;
-      s.add({cosine * (r + t * std::cos(b)), sine * (r + t * std::cos(b)),
-             t * std::sin(b)},
-            {cosine * std::cos(b), sine * std::cos(b), std::sin(b)}, u, v);
+      const V3 p{cosine * (r + t * std::cos(b)), sine * (r + t * std::cos(b)),
+                t * std::sin(b)};
+      const V3 center{r * cosine, r * sine, 0};
+      s.add(p, unit(p - center), double(i) / cols, double(j) / rows);
       if (i < cols && j < rows) {
-        s.face(k, k + 1, k + cols + 1);
-        s.face(k + 1, k + cols + 2, k + cols + 1);
+        s.face(k + cols + 1, k, k + cols + 2);
+        s.face(k, k + 1, k + cols + 2);
       }
     }
 }
@@ -287,7 +314,7 @@ inline void circle(Shape &s, double r, unsigned segments, double start,
                  y = std::sin(t);
     s.add({r * x, r * y, 0}, {0, 0, 1}, .5 + x / 2, .5 + y / 2);
     if (i)
-      s.face(0, i, i + 1);
+      s.face(i, i + 1, 0);
   }
 }
 inline void ring(Shape &s, double inner, double outer, unsigned segments,
@@ -512,7 +539,7 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
     rounded(s, v, v[3], whole(v[4]));
     break;
   case Kind::Cylinder:
-    cylinder(s, v[0], v[1], v[2], whole(v[3]), whole(v[4]), v[5]);
+    cylinder(s, v[0], v[1], v[2], whole(v[3]), whole(v[4]), v[5], v[6], v[7]);
     break;
   case Kind::Lathe:
     lathe(s, whole(v[0]), v + 1, count / 2);
@@ -521,10 +548,10 @@ inline void makeShape(Kind kind, const double *v, unsigned count,
     capsule(s, v[0], v[1], whole(v[2]), whole(v[3]));
     break;
   case Kind::Sphere:
-    sphere(s, v[0], whole(v[1]), whole(v[2]));
+    sphere(s, v[0], whole(v[1]), whole(v[2]), v[3], v[4], v[5], v[6]);
     break;
   case Kind::Torus:
-    torus(s, v[0], v[1], whole(v[2]), whole(v[3]), v[4]);
+    torus(s, v[0], v[1], whole(v[2]), whole(v[3]), v[4], v[5], v[6]);
     break;
   case Kind::Knot:
     knot(s, v[0], v[1], whole(v[2]), whole(v[3]), v[4], v[5]);
