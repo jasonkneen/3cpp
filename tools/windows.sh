@@ -128,8 +128,9 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
   BUILD="$ROOT/.local/build-windows-$ARCH"
   # Baked into 3cpp.exe (see main.cpp's BUILD_COMMIT) so a result sent back
   # from a real PC -- frame.ppm, result.txt, even just a crash -- can always
-  # be matched to the exact source it was built from.
-  COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  # be matched to the exact source it was built from. BUILD_COMMIT_OVERRIDE
+  # lets this still work when $ROOT has no .git, e.g. a git-archive'd copy.
+  COMMIT="${BUILD_COMMIT_OVERRIDE:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
   cmake -S "$ROOT/cpp/desktop" -B "$BUILD" -G "Unix Makefiles" \
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows-toolchain.cmake.in" \
     -DWINDOWS_ARCH="$ARCH" -DWINDOWS_TOOLCHAIN_BIN="$TCBIN" \
