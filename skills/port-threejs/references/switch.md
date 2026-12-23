@@ -132,20 +132,28 @@ production builds (confirmed on Next.js 16.5.3) reject two shapes that look reas
 but silently never work:
 
 - Aliasing to an absolute filesystem path (e.g. `require.resolve("3cpp")`) fails the
-  build with "Module not found", even though the path is real and `require.resolve`
-  finds it fine outside Turbopack. Only a bare package-specifier string (`"3cpp"`,
-  `"3cpp/tsl"`) works as a `resolveAlias` target.
+  build outright: "Module not found: ... aliased to server relative '<path>' inside of
+  [project]/" - even though the path is real and `require.resolve` finds it fine
+  outside Turbopack. A bare package-specifier string (`"3cpp"`, `"3cpp/tsl"`) works as
+  a `resolveAlias` target instead.
 - A wildcard entry (`"three/addons/*": "3cpp/addons/*"`) re-resolves the substituted
-  value through 3cpp's own `exports` map. Every real three.js addon import already
-  ends in `.js`, and 3cpp's `"./addons/*": "./dist/addons/*.js"` pattern appends
-  another `.js` on top - so the wildcard form doubles the extension and the file is
-  never found.
+  value through 3cpp's own `exports` map. Three.js addon imports are usually written
+  with `.js`, and 3cpp's `"./addons/*": "./dist/addons/*.js"` pattern appends another
+  `.js` on top - so the wildcard form doubles the extension and the file is never
+  found.
 
-`turbopackResolveAlias()` lists one exact (non-wildcard) alias per known addon, with
-the target's `.js` dropped so 3cpp's own export pattern supplies it exactly once - and
-uses bare package-specifier targets throughout, not resolved paths. Verified end to end
-on real builds: a Draco-compressed glTF model (`GLTFLoader` + `DRACOLoader`) and
-`WebGPURenderer` both load and render correctly, including under a non-root `basePath`.
+`turbopackResolveAlias()` lists one exact (non-wildcard) alias per known addon - both
+with and without `.js` - with the target's `.js` dropped so 3cpp's own export pattern
+supplies it exactly once, using bare package-specifier targets throughout, never a
+resolved path. Verified end to end on real builds: a Draco-compressed glTF model
+(`GLTFLoader` + `DRACOLoader`) and `WebGPURenderer` both load and render correctly,
+including under a non-root `basePath`.
+
+Unlike the Vite and esbuild plugins, this has no generic fallback: it only knows the
+addon paths listed in `tools/port-notes.mjs`. Importing an addon that isn't in that
+list, or not aliasing `three` at all while a real `three` package is still installed,
+builds silently against real three.js instead of failing loudly - run `3cpp check`
+after any `turbopack.resolveAlias` change to catch that.
 
 If the project pins webpack explicitly (`next build --webpack` / `next dev --webpack`),
 use the webpack recipe above instead, inside Next's own `webpack(config)` config
