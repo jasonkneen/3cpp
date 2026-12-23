@@ -859,6 +859,13 @@ const float = { componentType: 5126 };
     "animated weights split into one named track per target",
   );
   assert.ok(names.some((n) => n.endsWith(".morphTargetInfluences[squash]")));
+  // A copy keeps its own morph state, and its animation still finds it.
+  const twin = scene.clone(),
+    mixer = new AnimationMixer(twin);
+  mixer.clipAction(animations[0]).play();
+  mixer.update(0);
+  near(twin.children[0].morphTargetInfluences, [1, 0], "animated copy");
+  near(part.morphTargetInfluences, [0.5, 0], "original of an animated copy");
 }
 console.log(
   "Interleaved, skinned, animated, Draco, primitive-mode, light and morph checks passed",

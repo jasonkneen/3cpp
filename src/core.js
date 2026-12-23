@@ -1539,6 +1539,14 @@ export class Mesh extends Drawable {
     super(geometry, material);
     this.updateMorphTargets();
   }
+  copy(source, recursive) {
+    super.copy(source, recursive);
+    this.morphTargetInfluences = source.morphTargetInfluences?.slice();
+    this.morphTargetDictionary = source.morphTargetDictionary && {
+      ...source.morphTargetDictionary,
+    };
+    return this;
+  }
   // Fills morphTargetDictionary/morphTargetInfluences from the geometry's
   // morphAttributes, so a loader's morph tracks (named ".morphTargetInfluences[x]")
   // have something to bind to. Safe to call again if morphAttributes changes.

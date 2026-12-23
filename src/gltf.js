@@ -779,16 +779,23 @@ export class GLTFLoader extends Loader {
                     targetNames = meshDef.extras?.targetNames,
                     count = meshDef.primitives[0].targets.length,
                     values = attribute(sampler.output).array;
-                  return Array.from({ length: count }, (_, ti) => ({
-                    name:
-                      nodeName(channel.target.node) +
-                      ".morphTargetInfluences[" +
-                      (targetNames?.[ti] ?? ti) +
-                      "]",
-                    times,
-                    values: values.filter((_, k) => k % count === ti),
-                    interpolation: sampler.interpolation,
-                  }));
+                  // A mesh of several parts is a group, and each part morphs.
+                  const morphing = [];
+                  nodes.get(channel.target.node)?.traverse((o) => {
+                    if (o.morphTargetInfluences) morphing.push(o.name || o.uuid);
+                  });
+                  return morphing.flatMap((name) =>
+                    Array.from({ length: count }, (_, ti) => ({
+                      name:
+                        name +
+                        ".morphTargetInfluences[" +
+                        (targetNames?.[ti] ?? ti) +
+                        "]",
+                      times,
+                      values: values.filter((_, k) => k % count === ti),
+                      interpolation: sampler.interpolation,
+                    })),
+                  );
                 }
                 const property = {
                   translation: "position",
