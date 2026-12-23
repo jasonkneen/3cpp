@@ -1,7 +1,7 @@
 // Curves and paths: the pure-math building blocks procedural geometry (Tube,
 // Extrude, Lathe, Shape, Text outlines) samples points from. A scene can
 // subclass Curve with its own getPoint and still use every method here.
-import { Vector2, Vector3 } from "./math.js";
+import { MathUtils, Vector2, Vector3 } from "./math.js";
 import { engine } from "./engine.js";
 
 export class Curve {
@@ -732,7 +732,7 @@ export const ShapeUtils = {
 };
 
 export class Shape extends Path {
-  uuid = crypto.randomUUID();
+  uuid = MathUtils.generateUUID();
   holes = [];
   getPointsHoles(divisions) {
     return this.holes.map((h) => h.getPoints(divisions));

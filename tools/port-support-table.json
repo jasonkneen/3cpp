@@ -30,7 +30,19 @@
       "status": "supported"
     },
     {
+      "name": "ArcCurve",
+      "status": "supported"
+    },
+    {
+      "name": "ArrayCamera",
+      "status": "supported"
+    },
+    {
       "name": "ArrowHelper",
+      "status": "supported"
+    },
+    {
+      "name": "AxesHelper",
       "status": "supported"
     },
     {
@@ -62,6 +74,10 @@
       "status": "supported"
     },
     {
+      "name": "BoxHelper",
+      "status": "supported"
+    },
+    {
       "name": "BufferAttribute",
       "status": "supported"
     },
@@ -71,6 +87,10 @@
     },
     {
       "name": "Camera",
+      "status": "supported"
+    },
+    {
+      "name": "CameraHelper",
       "status": "supported"
     },
     {
@@ -114,6 +134,22 @@
       "status": "supported"
     },
     {
+      "name": "CubicBezierCurve",
+      "status": "supported"
+    },
+    {
+      "name": "CubicBezierCurve3",
+      "status": "supported"
+    },
+    {
+      "name": "Curve",
+      "status": "supported"
+    },
+    {
+      "name": "CurvePath",
+      "status": "supported"
+    },
+    {
       "name": "CustomBlending",
       "status": "supported"
     },
@@ -151,6 +187,10 @@
     },
     {
       "name": "DirectionalLight",
+      "status": "supported"
+    },
+    {
+      "name": "DirectionalLightHelper",
       "status": "supported"
     },
     {
@@ -202,6 +242,10 @@
       "status": "supported"
     },
     {
+      "name": "Float16BufferAttribute",
+      "status": "supported"
+    },
+    {
       "name": "Float32BufferAttribute",
       "status": "supported"
     },
@@ -230,6 +274,10 @@
       "status": "supported"
     },
     {
+      "name": "GLBufferAttribute",
+      "status": "supported"
+    },
+    {
       "name": "GLTFLoader",
       "status": "supported"
     },
@@ -247,6 +295,10 @@
     },
     {
       "name": "HemisphereLight",
+      "status": "supported"
+    },
+    {
+      "name": "HemisphereLightHelper",
       "status": "supported"
     },
     {
@@ -269,6 +321,18 @@
       "name": "InstancedMesh",
       "status": "supported",
       "caveat": "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor"
+    },
+    {
+      "name": "Int16BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "Int32BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "Int8BufferAttribute",
+      "status": "supported"
     },
     {
       "name": "InterleavedBuffer",
@@ -304,6 +368,14 @@
     },
     {
       "name": "LineBasicMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "LineCurve",
+      "status": "supported"
+    },
+    {
+      "name": "LineCurve3",
       "status": "supported"
     },
     {
@@ -500,7 +572,15 @@
       "status": "supported"
     },
     {
+      "name": "PlaneHelper",
+      "status": "supported"
+    },
+    {
       "name": "PointLight",
+      "status": "supported"
+    },
+    {
+      "name": "PointLightHelper",
       "status": "supported"
     },
     {
@@ -512,7 +592,19 @@
       "status": "supported"
     },
     {
+      "name": "PolarGridHelper",
+      "status": "supported"
+    },
+    {
       "name": "PropertyBinding",
+      "status": "supported"
+    },
+    {
+      "name": "QuadraticBezierCurve",
+      "status": "supported"
+    },
+    {
+      "name": "QuadraticBezierCurve3",
       "status": "supported"
     },
     {
@@ -613,6 +705,14 @@
       "status": "supported"
     },
     {
+      "name": "ShapePath",
+      "status": "supported"
+    },
+    {
+      "name": "ShapeUtils",
+      "status": "supported"
+    },
+    {
       "name": "Skeleton",
       "status": "supported"
     },
@@ -637,7 +737,15 @@
       "status": "supported"
     },
     {
+      "name": "SplineCurve",
+      "status": "supported"
+    },
+    {
       "name": "SpotLight",
+      "status": "supported"
+    },
+    {
+      "name": "SpotLightHelper",
       "status": "supported"
     },
     {
@@ -650,6 +758,10 @@
     },
     {
       "name": "StaticDrawUsage",
+      "status": "supported"
+    },
+    {
+      "name": "StereoCamera",
       "status": "supported"
     },
     {
@@ -694,6 +806,22 @@
     },
     {
       "name": "UVMapping",
+      "status": "supported"
+    },
+    {
+      "name": "Uint16BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "Uint32BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "Uint8BufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "Uint8ClampedBufferAttribute",
       "status": "supported"
     },
     {
@@ -748,6 +876,10 @@
       "name": "WebGPURenderer",
       "status": "supported",
       "caveat": "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session"
+    },
+    {
+      "name": "WireframeGeometry",
+      "status": "supported"
     },
     {
       "name": "clone",

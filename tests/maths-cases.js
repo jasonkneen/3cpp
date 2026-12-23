@@ -28,24 +28,35 @@ export function* outlines(count, seed = 1) {
     ];
   }
 }
-// How many of them C++ fills with other triangles than earcut does.
+// How many of them C++ fills with other triangles than earcut does: given the
+// points as they are, then as a shape, which leaves out repeated points.
 export function misfilled(T, count, seed) {
   let wrong = 0;
   const path = (Kind, ring) =>
     new Kind(ring.map(([x, y]) => new T.Vector2(x, y)));
-  for (const [outline, ...holes] of outlines(count, seed)) {
-    const shape = path(T.Shape, outline),
-      starts = [];
-    shape.holes = holes.map((ring) => path(T.Path, ring));
-    let n = outline.length;
-    for (const ring of holes) {
+  const differ = (got, rings) => {
+    const starts = [];
+    let n = rings[0].length;
+    for (const ring of rings.slice(1)) {
       starts.push(n);
       n += ring.length;
     }
-    const want = earcut([outline, ...holes].flat(2), starts),
-      { index } = new T.ShapeGeometry(shape);
+    const want = earcut(rings.flat(2), starts);
+    return got.length !== want.length || want.some((v, i) => v !== got[i]);
+  };
+  for (const rings of outlines(count, seed)) {
+    const [outline, ...holes] = rings.map((ring) =>
+      ring.map(([x, y]) => new T.Vector2(x, y)),
+    );
+    const given = T.ShapeUtils.triangulateShape(outline, holes).flat();
+    const shape = path(T.Shape, rings[0]);
+    shape.holes = rings.slice(1).map((ring) => path(T.Path, ring));
+    const drawn = [shape, ...shape.holes]
+      .map((p) => p.getPoints().map(({ x, y }) => [x, y]))
+      .filter((ring, i) => !i || ring.length);
     wrong +=
-      index.count !== want.length || want.some((v, i) => v !== index.array[i]);
+      differ(given, rings) ||
+      differ(new T.ShapeGeometry(shape).index.array, drawn);
   }
   return wrong;
 }
@@ -55,6 +66,9 @@ export function cases(T) {
   const out = {};
   const is = (name, got, want) => (out[name] = { got: got.map(Number), want });
   const v = (...args) => new T.Vector3(...args);
+  // Shapes make one as they are built, which has to work without a browser.
+  const id = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+  is("ids", [id.test(new T.Shape().uuid)], [1]);
   const triangle = (more) =>
     new T.BufferGeometry().setAttribute(
       "position",
