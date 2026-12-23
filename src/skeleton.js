@@ -3,6 +3,7 @@ import { engine } from "./engine.js";
 import { Vector4 } from "./spatial.js";
 
 export class Bone extends Object3D {
+  type = "Bone";
   isBone = true;
 }
 export class Skeleton {
@@ -23,6 +24,7 @@ export class Skeleton {
 }
 
 export class SkinnedMesh extends Mesh {
+  type = "SkinnedMesh";
   isSkinnedMesh = true;
   bindMatrix = new Matrix4();
   bindMatrixInverse = new Matrix4();

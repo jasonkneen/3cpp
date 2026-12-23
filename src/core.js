@@ -404,6 +404,7 @@ reflectedLight.indirectDiffuse *= mix(1.,texture2D( aoMap, vAoMapUv ).r,aoMapInt
 `,
 };
 export class Euler {
+  isEuler = true;
   setFromQuaternion(q, order = this.order, update = true) {
     return this.setFromRotationMatrix(
       new Matrix4().makeRotationFromQuaternion(q),
@@ -683,7 +684,7 @@ export class Object3D extends Events {
     this._uuid = v;
   }
   isObject3D = true;
-  type = this.constructor.name;
+  type = "Object3D";
   name = "";
   children = [];
   parent = null;
@@ -1074,15 +1075,18 @@ Object.defineProperties(Object3D.prototype, {
   },
 });
 export class Scene extends Object3D {
+  type = "Scene";
   isScene = true;
   backgroundRotation = new Euler();
   backgroundIntensity = 1;
   backgroundBlurriness = 0;
 }
 export class Group extends Object3D {
+  type = "Group";
   isGroup = true;
 }
 export class Camera extends Object3D {
+  type = "Camera";
   isCamera = true;
   copy(source, recursive = true) {
     super.copy(source, recursive);
@@ -1114,6 +1118,7 @@ export class Camera extends Object3D {
   _camera = markCamera(this);
 }
 export class PerspectiveCamera extends Camera {
+  type = "PerspectiveCamera";
   zoom = 1;
   coordinateSystem = 2000;
   filmOffset = 0;
@@ -1195,6 +1200,7 @@ export class PerspectiveCamera extends Camera {
   }
 }
 export class OrthographicCamera extends Camera {
+  type = "OrthographicCamera";
   isOrthographicCamera = true;
   zoom = 1;
   view = null;
@@ -1259,6 +1265,7 @@ export class OrthographicCamera extends Camera {
   }
 }
 class Light extends Object3D {
+  type = "Light";
   isLight = true;
   constructor(color, intensity = 1) {
     super();
@@ -1267,9 +1274,11 @@ class Light extends Object3D {
   }
 }
 export class AmbientLight extends Light {
+  type = "AmbientLight";
   isAmbientLight = true;
 }
 export class DirectionalLight extends Light {
+  type = "DirectionalLight";
   isDirectionalLight = true;
   shadow = {
     mapSize: new Vector2(512, 512),
@@ -1312,7 +1321,7 @@ export class Material extends Events {
   vertexColors = false;
   userData = {};
   name = "";
-  type = this.constructor.name;
+  type = "Material";
   constructor({ color, emissive = 0, ...opts } = {}) {
     super();
     this.color = new Color(color);
@@ -1357,6 +1366,7 @@ export class Material extends Events {
   }
 }
 export class MeshBasicMaterial extends Material {
+  type = "MeshBasicMaterial";
   isMeshBasicMaterial = true;
   constructor({ envMapRotation, ...opts } = {}) {
     super(opts);
@@ -1364,12 +1374,14 @@ export class MeshBasicMaterial extends Material {
   }
 }
 export class MeshStandardMaterial extends Material {
+  type = "MeshStandardMaterial";
   isMeshStandardMaterial = true;
   constructor(opts) {
     super({ roughness: 1, metalness: 0, ...opts });
   }
 }
 export class MeshPhysicalMaterial extends MeshStandardMaterial {
+  type = "MeshPhysicalMaterial";
   isMeshPhysicalMaterial = true;
   constructor({ sheenColor, specularColor, attenuationColor, ...opts } = {}) {
     super({
@@ -1395,6 +1407,7 @@ export class MeshPhysicalMaterial extends MeshStandardMaterial {
   }
 }
 export class MeshToonMaterial extends Material {
+  type = "MeshToonMaterial";
   isMeshToonMaterial = true;
 }
 // Node materials shade from graphs built with the TSL functions. A slot left
@@ -1435,15 +1448,19 @@ export class MeshStandardNodeMaterial extends withNodes(MeshStandardMaterial) {}
 export class MeshPhysicalNodeMaterial extends withNodes(MeshPhysicalMaterial) {}
 export class MeshToonNodeMaterial extends withNodes(MeshToonMaterial) {}
 export class MeshLambertMaterial extends Material {
+  type = "MeshLambertMaterial";
   isMeshLambertMaterial = true;
 }
 export class MeshPhongMaterial extends Material {
+  type = "MeshPhongMaterial";
   isMeshPhongMaterial = true;
 }
 export class LineBasicMaterial extends Material {
+  type = "LineBasicMaterial";
   isLineBasicMaterial = true;
 }
 export class PointsMaterial extends Material {
+  type = "PointsMaterial";
   isPointsMaterial = true;
 }
 class Drawable extends Object3D {
@@ -1462,6 +1479,7 @@ class Drawable extends Object3D {
   }
 }
 export class Mesh extends Drawable {
+  type = "Mesh";
   // Matches three.js: a geometry- or material-less Mesh is still usable
   // (raycast, render, clone...) instead of throwing the moment something
   // reads a property of an undefined material.
@@ -1516,6 +1534,7 @@ export class Mesh extends Drawable {
   isMesh = true;
 }
 export class Points extends Drawable {
+  type = "Points";
   constructor(
     geometry = new BufferGeometry(),
     material = new PointsMaterial(),
@@ -1525,6 +1544,7 @@ export class Points extends Drawable {
   isPoints = true;
 }
 export class Line extends Drawable {
+  type = "Line";
   constructor(
     geometry = new BufferGeometry(),
     material = new LineBasicMaterial(),
@@ -1552,9 +1572,11 @@ export class Line extends Drawable {
   isLine = true;
 }
 export class LineLoop extends Line {
+  type = "LineLoop";
   isLineLoop = true;
 }
 export class LineSegments extends Line {
+  type = "LineSegments";
   isLineSegments = true;
 }
 export class InstancedMesh extends Mesh {
@@ -1768,6 +1790,7 @@ export class ExternalTexture extends Texture {
   }
 }
 export class LOD extends Object3D {
+  type = "LOD";
   isLOD = true;
   levels = [];
   autoUpdate = true;
@@ -1791,6 +1814,7 @@ export class LOD extends Object3D {
   }
 }
 export class HemisphereLight extends Light {
+  type = "HemisphereLight";
   isHemisphereLight = true;
   constructor(sky, ground, intensity) {
     super(sky, intensity);
@@ -1810,6 +1834,7 @@ const localShadow = (fov) => ({
   needsUpdate: false,
 });
 export class PointLight extends Light {
+  type = "PointLight";
   isPointLight = true;
   shadow = localShadow(90);
   constructor(color, intensity = 1, distance = 0, decay = 2) {
@@ -1818,6 +1843,7 @@ export class PointLight extends Light {
   }
 }
 export class SpotLight extends PointLight {
+  type = "SpotLight";
   isSpotLight = true;
   isPointLight = false;
   shadow = localShadow(50);

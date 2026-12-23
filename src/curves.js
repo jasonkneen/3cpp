@@ -733,6 +733,7 @@ export const ShapeUtils = {
 
 // A plain id string, good enough to tell two Shapes apart. Not crypto.
 export class Shape extends Path {
+  type = "Shape";
   uuid = MathUtils.generateUUID();
   holes = [];
   getPointsHoles(divisions) {

@@ -295,7 +295,7 @@ export class BufferGeometry extends Events {
   morphAttributes = {};
   morphTargetsRelative = false;
   name = "";
-  type = this.constructor.name;
+  type = "BufferGeometry";
   indirect = null;
   indirectOffset = 0;
   constructor() {
@@ -645,6 +645,7 @@ export class BufferGeometry extends Events {
 // Every edge of every triangle, undeduplicated by angle: the plain line
 // drawing of a mesh's wireframe, as opposed to EdgesGeometry's silhouette.
 export class WireframeGeometry extends BufferGeometry {
+  type = "WireframeGeometry";
   constructor(geometry = null) {
     super();
     this.parameters = { geometry };
@@ -733,6 +734,7 @@ export function mergeGeometries(gs, useGroups = false) {
   return g;
 }
 export class PlaneGeometry extends BufferGeometry {
+  type = "PlaneGeometry";
   constructor(w = 1, h = 1, widthSegments = 1, heightSegments = 1) {
     super();
     this.parameters = { width: w, height: h, widthSegments, heightSegments };
@@ -746,6 +748,7 @@ export class PlaneGeometry extends BufferGeometry {
   }
 }
 export class BoxGeometry extends BufferGeometry {
+  type = "BoxGeometry";
   constructor(w = 1, h = 1, d = 1, ws = 1, hs = 1, ds = 1) {
     super();
     [ws, hs, ds] = [ws, hs, ds].map(Math.floor);
@@ -764,6 +767,7 @@ export class BoxGeometry extends BufferGeometry {
   }
 }
 export class RoundedBoxGeometry extends BoxGeometry {
+  type = "RoundedBoxGeometry";
   constructor(w, h, d, steps = 1, r = 0.1) {
     super(w, h, d);
     this.groups = [];
@@ -773,6 +777,7 @@ export class RoundedBoxGeometry extends BoxGeometry {
   }
 }
 export class CylinderGeometry extends BufferGeometry {
+  type = "CylinderGeometry";
   constructor(
     top = 1,
     bottom = 1,
@@ -810,6 +815,7 @@ export class CylinderGeometry extends BufferGeometry {
   }
 }
 export class ConeGeometry extends CylinderGeometry {
+  type = "ConeGeometry";
   constructor(r, h, ...args) {
     super(0, r, h, ...args);
     // Overrides CylinderGeometry's parameters (radiusTop/radiusBottom) with
@@ -822,6 +828,7 @@ export class ConeGeometry extends CylinderGeometry {
   }
 }
 export class LatheGeometry extends BufferGeometry {
+  type = "LatheGeometry";
   constructor(profile, segments = 12, phiStart = 0, phiLength = tau) {
     super();
     this.parameters = { points: profile, segments, phiStart, phiLength };
@@ -836,6 +843,7 @@ export class LatheGeometry extends BufferGeometry {
   }
 }
 export class CapsuleGeometry extends BufferGeometry {
+  type = "CapsuleGeometry";
   constructor(r = 1, h = 1, cap = 4, segments = 8, rows = 1) {
     super();
     this.parameters = {
@@ -920,6 +928,7 @@ export class TorusGeometry extends BufferGeometry {
   }
 }
 export class TorusKnotGeometry extends BufferGeometry {
+  type = "TorusKnotGeometry";
   constructor(r = 1, t = 0.4, cols = 64, rows = 8, p = 2, q = 3) {
     super();
     this.parameters = { radius: r, tube: t, tubularSegments: cols, radialSegments: rows, p, q };
@@ -930,6 +939,7 @@ export class TorusKnotGeometry extends BufferGeometry {
   }
 }
 export class ExtrudeGeometry extends BufferGeometry {
+  type = "ExtrudeGeometry";
   constructor(
     shape,
     {
@@ -1106,6 +1116,7 @@ export class InterleavedBufferAttribute {
   }
 }
 export class InstancedBufferGeometry extends BufferGeometry {
+  type = "InstancedBufferGeometry";
   isInstancedBufferGeometry = true;
   instanceCount = Infinity;
   copy(source) {
@@ -1115,6 +1126,7 @@ export class InstancedBufferGeometry extends BufferGeometry {
   }
 }
 export class ShapeGeometry extends BufferGeometry {
+  type = "ShapeGeometry";
   constructor(shapes, segments = 12) {
     super();
     this.parameters = { shapes, curveSegments: segments };
@@ -1139,6 +1151,7 @@ export class ShapeGeometry extends BufferGeometry {
   // builds one (step 4): left for that step, not added here as a stub.
 }
 export class CircleGeometry extends BufferGeometry {
+  type = "CircleGeometry";
   constructor(r = 1, segments = 32, start = 0, span = tau) {
     super();
     segments = Math.max(3, Math.floor(segments));
@@ -1150,6 +1163,7 @@ export class CircleGeometry extends BufferGeometry {
   }
 }
 export class RingGeometry extends BufferGeometry {
+  type = "RingGeometry";
   constructor(
     inner = 0.5,
     outer = 1,
@@ -1174,6 +1188,7 @@ export class RingGeometry extends BufferGeometry {
   }
 }
 export class EdgesGeometry extends BufferGeometry {
+  type = "EdgesGeometry";
   constructor(g, angle = 1) {
     super();
     const { position } = g.attributes,
@@ -1199,6 +1214,7 @@ export class EdgesGeometry extends BufferGeometry {
 }
 
 export class OctahedronGeometry extends BufferGeometry {
+  type = "OctahedronGeometry";
   constructor(r = 1, detail = 0) {
     super();
     this.parameters = { radius: r, detail };
@@ -1209,6 +1225,7 @@ export class OctahedronGeometry extends BufferGeometry {
   }
 }
 export class IcosahedronGeometry extends BufferGeometry {
+  type = "IcosahedronGeometry";
   constructor(r = 1, detail = 0) {
     super();
     this.parameters = { radius: r, detail };
@@ -1219,6 +1236,7 @@ export class IcosahedronGeometry extends BufferGeometry {
   }
 }
 export class DodecahedronGeometry extends BufferGeometry {
+  type = "DodecahedronGeometry";
   constructor(r = 1, detail = 0) {
     super();
     this.parameters = { radius: r, detail };
@@ -1229,6 +1247,7 @@ export class DodecahedronGeometry extends BufferGeometry {
   }
 }
 export class TetrahedronGeometry extends BufferGeometry {
+  type = "TetrahedronGeometry";
   constructor(r = 1, detail = 0) {
     super();
     this.parameters = { radius: r, detail };
@@ -1240,6 +1259,7 @@ export class TetrahedronGeometry extends BufferGeometry {
 }
 
 export class TubeGeometry extends BufferGeometry {
+  type = "TubeGeometry";
   constructor(path, segments = 64, radius = 1, sides = 8, closed = false) {
     super();
     this.parameters = {

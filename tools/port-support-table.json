@@ -626,6 +626,10 @@
       "status": "supported"
     },
     {
+      "name": "InstancedInterleavedBuffer",
+      "status": "supported"
+    },
+    {
       "name": "InstancedMesh",
       "status": "supported",
       "caveat": "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor"
