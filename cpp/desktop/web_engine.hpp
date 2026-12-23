@@ -16,20 +16,29 @@ static int desktopCreate(int aa, int alpha, int preserve) {
   return create("", aa, alpha, preserve);
 }
 // Called with the canvas's size before anything is drawn, as on the Mac. A
-// window has its own size.
+// window has its own size, set by the window system instead (SDL's resize
+// events on the windowed path, or the first ever canvas not having its own
+// fbo at all on the headless path - there is nothing to do for it here).
 static void resize(int w, int h) {
-  if (!egl::display)
-    return;
-  auto &s = desktopContexts().at(current->ctx);
+  auto &c = desktopContexts().at(current->ctx);
   w = std::max(1, w);
   h = std::max(1, h);
-  if (s.width == w && s.height == h)
+  if (c.width == w && c.height == h)
     return;
+  if (!egl::display && !c.fbo)
+    return; // the window itself on the windowed path
   GLint target = 0;
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &target);
-  if (!egl::resize(s, w, h))
-    throw std::runtime_error("The canvas is too large");
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (egl::display) {
+    if (!egl::resize(c.surface, w, h))
+      throw std::runtime_error("The canvas is too large");
+    c.width = w;
+    c.height = h;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  } else {
+    makeWindowedTarget(c, w, h); // rebuilds c.fbo/color/depth and c.width/height
+    glBindFramebuffer(GL_FRAMEBUFFER, c.fbo);
+  }
   glDisable(GL_SCISSOR_TEST);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
   clearFrame(true, true, true, 0, 0, 0, 0);
