@@ -734,7 +734,15 @@ static wgpu::TextureFormat dataFormat(unsigned channels, unsigned kind) {
 API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                      unsigned kind, const void *data, unsigned how) {
   const int layers = std::max(1, d);
-  const bool mips = how & (Mips | GenerateMips | MipNearest | MipLinear);
+  // Only Mips or GenerateMips actually puts anything past level 0 in the
+  // texture; a minFilter that merely asks to blend between levels, with
+  // neither, would otherwise mark a single-level texture mippy and sample
+  // whatever garbage WebGPU leaves the rest of its chain holding. Mask the
+  // filter's own mip bits out of how too, so a later sampler() build (see
+  // the t.how/t.mips pair below) can't read them back in by itself.
+  const bool mips = how & (Mips | GenerateMips);
+  if (!mips)
+    how &= ~(MipNearest | MipLinear);
   const auto format = dataFormat(channels, kind);
   std::vector<char> four;
   if (channels == 3)
