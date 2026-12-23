@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundleExports } from "./port-addons.mjs";
-import { addonMap, knownMissingAddons, caveats, partialClasses } from "./port-notes.mjs";
+import { addonMap, knownMissingAddons, vendorLibs, caveats, partialClasses } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -33,13 +33,18 @@ export function build(root) {
     exportName,
     caveat: caveats[exportName],
   }));
+  const vendor = Object.entries(vendorLibs).map(([path, { package: pkg, version }]) => ({
+    path,
+    status: "supported",
+    caveat: `vendored from the real npm package "${pkg}" ${version} - not three.js API, no 3cpp equivalent needed`,
+  }));
   const missing = knownMissingAddons.map((path) => ({ path, status: "missing" }));
   const core2 = core.map((name) => ({
     name,
     status: notHonoured.has(name) || partialClasses[name] ? "partial" : "supported",
     caveat: notHonoured.has(name) ? "exported but not yet honoured by the renderer" : (partialClasses[name] ?? caveats[name]),
   }));
-  return { generatedFrom: "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs + src/constants-unhonoured.json", core: core2, tsl, addons, missingAddons: missing };
+  return { generatedFrom: "dist/3cpp.js + dist/3cpp-tsl.js + tools/port-notes.mjs + src/constants-unhonoured.json", core: core2, tsl, addons: [...addons, ...vendor], missingAddons: missing };
 }
 
 function toMarkdown(table) {

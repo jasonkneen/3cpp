@@ -30,25 +30,23 @@ export const addonMap = {
   "environments/RoomEnvironment": "RoomEnvironment",
 };
 
+// vendorLibs: three/addons paths that are three.js's own re-export of a
+// completely independent third-party library with no three.js API surface at
+// all. tools/port-libs.mjs builds these from the real npm package (not a
+// 3cpp reimplementation - there's nothing three.js-specific here to
+// implement), and ships their license alongside. Used by
+// tools/port-support-table.mjs to list them as supported, with a caveat
+// naming the real package.
+export const vendorLibs = {
+  "libs/stats.module": { package: "stats.js", version: "0.17.0" },
+  "libs/lil-gui.module.min": { package: "lil-gui", version: "0.21.0" },
+};
+
 // knownMissingAddons: paths people commonly import that have no 3cpp export at
 // all yet. Listed explicitly so the checker and the generated shim can name the
 // addon instead of giving a bare "not found", and so the generated shim throws
 // instead of silently falling through to node_modules/three.
-// A handful of knownMissingAddons entries aren't a 3cpp API gap at all: they
-// are three.js's own convenience re-export of a completely independent
-// third-party library that has no three.js API surface, so there's nothing
-// for 3cpp to implement - a porter who hits one of these should switch the
-// import to the real published npm package instead. Used by
-// tools/port-addons.mjs to give these a more accurate generated error than
-// "3cpp has no X yet".
-export const vendorAddonHints = {
-  "libs/stats.module": "stats.js",
-  "libs/lil-gui.module.min": "lil-gui",
-};
-
 export const knownMissingAddons = [
-  "libs/stats.module",
-  "libs/lil-gui.module.min",
   "controls/ArcballControls",
   "loaders/FBXLoader",
   "loaders/OBJLoader",
