@@ -261,6 +261,10 @@
       "status": "supported"
     },
     {
+      "name": "CubeDepthTexture",
+      "status": "supported"
+    },
+    {
       "name": "CubeReflectionMapping",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -909,6 +913,11 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "MaterialLoader",
+      "status": "supported",
+      "caveat": "its type dictionary doesn't yet have RawShaderMaterial, ShadowMaterial, MeshNormalMaterial, MeshDepthMaterial, MeshDistanceMaterial or MeshMatcapMaterial (not landed yet); loading a material of one of those types falls back to the same warning and plain Material three gives a genuinely unregistered type"
+    },
+    {
       "name": "MathUtils",
       "status": "supported"
     },
@@ -1218,6 +1227,10 @@
       "status": "supported"
     },
     {
+      "name": "PolyhedronGeometry",
+      "status": "supported"
+    },
+    {
       "name": "PositionalAudio",
       "status": "supported"
     },
@@ -1489,6 +1502,10 @@
     },
     {
       "name": "RenderTarget",
+      "status": "supported"
+    },
+    {
+      "name": "RenderTarget3D",
       "status": "supported"
     },
     {
@@ -1860,6 +1877,10 @@
     },
     {
       "name": "VectorKeyframeTrack",
+      "status": "supported"
+    },
+    {
+      "name": "VideoFrameTexture",
       "status": "supported"
     },
     {
