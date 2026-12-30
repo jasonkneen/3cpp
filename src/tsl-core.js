@@ -658,11 +658,8 @@ export const element = (node, index) => nodeObject(node).element(index);
 
 export function sRGBTransferEOTF(value) {
   const c = nodeObject(value);
-  return new Node(c.nodeType, [c], (s) => {
-    const x = s.build(c),
-      t = c.nodeType;
-    return `mix(pow(${x}*0.9478672986+0.0521327014,${t}(2.4)),${x}*0.0773993808,${t}(lessThanEqual(${x},${t}(0.04045))))`;
-  });
+  const curve = c.add(.055).max(0).div(1.055).pow(2.4);
+  return c.lessThanEqual(.04045).select(c.div(12.92),curve);
 }
 export function addMethodChaining(name, method) {
   if (typeof method !== "function") throw TypeError("Expected a node factory for " + name);

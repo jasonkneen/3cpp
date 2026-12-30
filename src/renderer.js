@@ -11,6 +11,7 @@ import {
 import { Vector4 } from "./spatial.js";
 import {
   AdditiveBlending,
+  NoToneMapping,
   EquirectangularReflectionMapping,
   HalfFloatType,
   FloatType,
@@ -165,6 +166,10 @@ export function makeRenderer(connect) {
       this.domElement = opts.canvas ?? document.createElement("canvas");
       this.backend = connect(this.domElement, opts);
       this.isWebGLRenderer = true;
+      this.outputColorSpace = SRGBColorSpace;
+      this.toneMapping = NoToneMapping;
+      this.toneMappingExposure = 1;
+      this._defaultSamples = opts.antialias ? 4 : 0;
       const properties = new WeakMap();
       this.properties = {
         get(key) {
@@ -431,12 +436,10 @@ export function makeRenderer(connect) {
     // Whether the bound target holds linear colour. The output target takes
     // display-encoded colour, as the canvas does.
     _linear() {
-      return (
-        !!this.target &&
-        this.target !== this._outputTarget &&
-        this.target.texture.colorSpace !== SRGBColorSpace
-      );
+      return (this.target && this.target !== this._outputTarget ?
+        this.target.texture.colorSpace : this.outputColorSpace) !== SRGBColorSpace;
     }
+    get currentSamples() { return this.target?.samples ?? this._defaultSamples; }
     // A clear bypasses the shaders, so it is encoded here instead.
     // Multiplied by its alpha, as every see-through pixel in the canvas is.
     _clearValue(color, alpha) {

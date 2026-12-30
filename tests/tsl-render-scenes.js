@@ -13,16 +13,8 @@ export async function measure(T,backend,grab) {
   const scene = new T.Scene(), mesh = new T.Mesh(geo);
   scene.add(mesh);
   const result = {};
-  function check(name,v) {
-    const m = new T.MeshBasicNodeMaterial();
-    m.outputColorTransform = false;
-    m.fragmentNode = S.vec4(v,1);
-    mesh.material = m;
-    r.render(scene,camera);
-    const start = 4*(size/2*size+size/2);
-    result[name] = grab(r,size).slice(start,start+3);
-    m.dispose();
-  }
+  const samples = [];
+  function check(name,v) { samples.push([name,S.vec4(v,1)]); }
   const a = S.float(.3), b = S.float(.8);
   check("ordering",S.vec3(a.mix(.1,b),b.step(.9),a.smoothstep(.1,.8)));
   check("edits",S.vec3(.1,.2,.3).setYZ(S.vec2(.25,.7)).flipR());
@@ -36,6 +28,46 @@ export async function measure(T,backend,grab) {
   check("bits",S.vec3(S.countOneBits(S.uint(0xf0f0f)),S.countLeadingZeros(S.uint(1)),S.countTrailingZeros(S.uint(64))).div(32));
   check("pcg",S.vec3(S.hash(S.uint(0)),S.hash(S.uint(70)),S.hash(S.uint(4000))));
   check("ortho",S.vec3(S.matcapUV,S.positionViewDirection.z));
+  const rgb = S.vec3(.18,.42,.73), layer = S.vec3(.3,.7,.25);
+  check("overlay",S.blendOverlay(rgb,layer));
+  check("burn",S.blendBurn(rgb,layer));
+  check("dodge",S.blendDodge(rgb,layer));
+  check("screen",S.blendScreen(rgb,layer));
+  check("over",S.blendColor(S.vec4(rgb,.4),S.vec4(layer,.6)).rgb);
+  check("alpha",S.unpremultiplyAlpha(S.premultiplyAlpha(S.vec4(rgb,.25))).rgb);
+  check("oetf",S.workingToColorSpace(S.vec4(rgb,1),T.SRGBColorSpace).rgb);
+  check("eotf",S.colorSpaceToWorking(S.vec4(rgb,1),T.SRGBColorSpace).rgb);
+  check("hue",S.hue(rgb,S.float(.3)));
+  check("vibrance",S.vibrance(rgb,S.float(.15)));
+  check("saturation",S.saturation(rgb,S.float(.5)));
+  check("cdl",S.cdl(S.vec4(rgb,1),S.vec3(.8),S.vec3(.1),S.vec3(1.3),S.float(.7)).rgb);
+  const hdr = S.vec3(.08,.45,1.8);
+  for (const curve of ["linear","reinhard","cineon","acesFilmic","agx","neutral"])
+    check(curve,S[curve+"ToneMapping"](hdr,S.float(1.2)));
+  r.toneMappingExposure = 1.5;
+  check("exposure",S.toneMapping(T.ReinhardToneMapping,S.toneMappingExposure,S.vec4(hdr,1)).rgb);
+  check("output",S.renderOutput(S.vec4(rgb,.9),T.ReinhardToneMapping,T.SRGBColorSpace).rgb);
+  // Compile eight independent columns together. They share a shader and
+  // uniforms but have separate pixel checks, including on the reference GPU.
+  const columns = 8, width = size / columns;
+  for (let i=0; i<samples.length; i+=columns) {
+    const group = samples.slice(i,i+columns);
+    const x = S.uv().x.mul(columns);
+    let color = group.at(-1)[1];
+    for (let j=group.length-2; j>=0; --j)
+      color = x.lessThan(j+1).select(group[j][1],color);
+    const m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    m.fragmentNode = color;
+    mesh.material = m;
+    r.render(scene,camera);
+    const pixels = grab(r,size);
+    group.forEach(([name],j) => {
+      const start = 4*(size/2*size+(j+.5)*width);
+      result[name] = pixels.slice(start,start+3);
+    });
+    m.dispose();
+  }
   geo.dispose();
   r.dispose();
   return result;

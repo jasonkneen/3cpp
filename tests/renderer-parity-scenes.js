@@ -261,6 +261,28 @@ export async function measure(T, backend, grab) {
     const second = frame(s,...sample);
     return { first, second, compiled:r.info.programs.length-programs };
   });
+  run("toneMapping", () => {
+    const mat = new T.MeshBasicMaterial({color:new T.Color().setRGB(.5,.25,.125)});
+    const source = scene(new T.Mesh(new T.PlaneGeometry(2,2),mat));
+    const srgb = frame(source,sample[0])[0];
+    try {
+      r.outputColorSpace = T.LinearSRGBColorSpace;
+      const linear = frame(source,sample[0])[0];
+      r.toneMapping = T.ReinhardToneMapping;
+      const first = frame(source,sample[0])[0];
+      const programs = r.info.programs.length;
+      r.toneMappingExposure = 2;
+      const second = frame(source,sample[0])[0];
+      const compiled = r.info.programs.length-programs;
+      mat.toneMapped = false;
+      const bypass = frame(source,sample[0])[0];
+      return {srgb,linear,first,second,compiled,bypass};
+    } finally {
+      r.outputColorSpace = T.SRGBColorSpace;
+      r.toneMapping = T.NoToneMapping;
+      r.toneMappingExposure = 1;
+    }
+  });
   run("graphMapping", () => {
     const S = T.TSL, m = new T.MeshBasicNodeMaterial();
     m.outputColorTransform = false;

@@ -10,6 +10,11 @@ const expected = {
   ordering:[79,0,51], edits:[229,64,178], normal:[180,180,0], euler:[0,0,128],
   uv:[128,191,159], equirect:[77,178,255], osc:[167,102,0], curve:[46,104,193],
   bytes:[26,77,179], bits:[96,247,48], pcg:[8,251,50], ortho:[128,128,255],
+  overlay:[28,150,152], burn:[0,44,0], dodge:[66,255,248], screen:[109,211,203],
+  over:[70,163,90], alpha:[46,107,186], oetf:[118,173,222], eotf:[7,38,125],
+  hue:[62,83,193], vibrance:[28,97,186], saturation:[73,103,143], cdl:[58,91,139],
+  linear:[24,138,255], reinhard:[22,89,174], cineon:[28,133,212], acesFilmic:[82,151,230],
+  agx:[70,130,211], neutral:[42,86,246], exposure:[27,103,186], output:[119,155,176],
 };
 const server = serve(), failures = [];
 await once(server,"listening");

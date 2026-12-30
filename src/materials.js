@@ -1,6 +1,7 @@
 import panelLight from "./shaders/area-light.glsl";
 import probeLight from "./shaders/probe-light.glsl";
 import toneFunctions from "./shaders/tonemapping.glsl";
+import { toneName } from "./tone-functions.js";
 // One shader template for every backend. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
 import dfg from "./shaders/dfg.glsl";
@@ -434,11 +435,13 @@ layout(std140) uniform Draw {
         );
     }
     if (!vert && /#include <tonemapping(_pars)?_fragment>/.test(text)) {
-      const exposure = "uniform float toneMappingExposure;\n";
+      const fn = toneName[shader.toneMapping];
+      const exposure = "uniform float toneMappingExposure;\n" + (fn ?
+        "#define TONE_MAPPING\n#define toneMapping " + fn + "\n" : "");
       text = exposure + toneFunctions.replace(/\bexposure\b/g, "toneMappingExposure") + text
         .replaceAll("#include <tonemapping_pars_fragment>", "")
         .replaceAll("#include <tonemapping_fragment>",
-          "if(sun.w<2.)gl_FragColor.rgb=ACESFilmicToneMapping(gl_FragColor.rgb);");
+          fn ? "gl_FragColor.rgb="+fn+"(gl_FragColor.rgb);" : "");
     }
     const depthWrite =
       "gl_FragDepth=isOrthographic?gl_FragCoord.z:log2(max(1.e-6,vFragDepth))*logDepthBufFC*.5;";
@@ -994,6 +997,11 @@ export function materialPrograms(backend) {
     const attachmentNames = mrt || material.mrtNode || material.fragmentNode?.isOutputStructNode
       ? target?.textures.map(t => t.name).join("\0") : "";
     const useFog = !!fog && material.fog !== false;
+    const toneMapping = material.toneMapped !== false && material.outputColorTransform !== false &&
+      (!target || target === renderer.getOutputRenderTarget?.() || target.isXRRenderTarget) ?
+      renderer.toneMapping : 0;
+    if (toneMapping) lobes.push("tone"+toneMapping);
+    if (material.isNodeMaterial) lobes.push("output"+renderer.outputColorSpace);
     if (useFog) lobes.push("FOG");
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
@@ -1013,7 +1021,7 @@ export function materialPrograms(backend) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        useFog,
+        useFog, toneMapping,
         uniforms: material.uniforms ?? {},
         vertexColors: material.vertexColors,
         defines: material.vertexColors
@@ -1066,6 +1074,10 @@ export function materialPrograms(backend) {
           vec3 outgoingLight=diffuseColor.rgb*${material.matcap
             ? "texture(matcapLut,capUV).rgb" : "vec3(mix(.2,.8,capUV.y))"};`);
       }
+      if (!material.fragmentShader && toneName[toneMapping])
+        shader.fragmentShader = "#include <tonemapping_pars_fragment>\n" +
+          shader.fragmentShader.replace("#include <fog_fragment>",
+            "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
       if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt);
       // Expose the upstream spelling at the hook boundary. A number of

@@ -26,8 +26,7 @@
     },
     {
       "name": "AgXToneMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "AlphaFormat",
@@ -250,8 +249,7 @@
     },
     {
       "name": "CineonToneMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CircleGeometry",
@@ -275,6 +273,10 @@
     },
     {
       "name": "ColorManagement",
+      "status": "supported"
+    },
+    {
+      "name": "ColorSpaceNode",
       "status": "supported"
     },
     {
@@ -1016,8 +1018,7 @@
     },
     {
       "name": "LinearToneMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "LinearTransfer",
@@ -1231,8 +1232,7 @@
     },
     {
       "name": "NeutralToneMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "NeverCompare",
@@ -1788,11 +1788,14 @@
     },
     {
       "name": "ReinhardToneMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "RenderObjectRefreshType",
+      "status": "supported"
+    },
+    {
+      "name": "RenderOutputNode",
       "status": "supported"
     },
     {
@@ -1809,6 +1812,10 @@
     },
     {
       "name": "RenderTarget3D",
+      "status": "supported"
+    },
+    {
+      "name": "RendererReferenceNode",
       "status": "supported"
     },
     {
@@ -2145,6 +2152,10 @@
     },
     {
       "name": "TimestampQuery",
+      "status": "supported"
+    },
+    {
+      "name": "ToneMappingNode",
       "status": "supported"
     },
     {
@@ -2510,6 +2521,7 @@
     "BufferAttributeNode",
     "ChainMap",
     "Color4",
+    "ColorSpaceNode",
     "ComputeBuiltinNode",
     "ComputeNode",
     "ConditionalNode",
@@ -2549,6 +2561,8 @@
     "PropertyNode",
     "RTTNode",
     "ReferenceNode",
+    "RenderOutputNode",
+    "RendererReferenceNode",
     "RotateNode",
     "SetNode",
     "ShaderNode",
@@ -2568,6 +2582,7 @@
     "TextureNode",
     "TextureSizeNode",
     "Three_TSL",
+    "ToneMappingNode",
     "UniformArrayNode",
     "UniformGroupNode",
     "UniformNode",
@@ -2577,11 +2592,13 @@
     "VarNode",
     "VaryingNode",
     "abs",
+    "acesFilmicToneMapping",
     "acos",
     "acosh",
     "add",
     "addMethodChaining",
     "addNodeElement",
+    "agxToneMapping",
     "all",
     "and",
     "any",
@@ -2600,6 +2617,11 @@
     "bitOr",
     "bitXor",
     "bitcast",
+    "blendBurn",
+    "blendColor",
+    "blendDodge",
+    "blendOverlay",
+    "blendScreen",
     "bool",
     "buffer",
     "bufferAttribute",
@@ -2615,15 +2637,19 @@
     "cameraViewMatrix",
     "cameraWorldMatrix",
     "cbrt",
+    "cdl",
     "ceil",
     "checker",
+    "cineonToneMapping",
     "clamp",
     "color",
+    "colorSpaceToWorking",
     "colorToDirection",
     "compileNodes",
     "compute",
     "computeKernel",
     "convert",
+    "convertColorSpace",
     "cos",
     "cosh",
     "countLeadingZeros",
@@ -2671,6 +2697,7 @@
     "getTextureType",
     "getTypeFromLength",
     "globalId",
+    "grayscale",
     "greaterThan",
     "greaterThanEqual",
     "hash",
@@ -2678,6 +2705,7 @@
     "hashString",
     "highpModelNormalViewMatrix",
     "highpModelViewMatrix",
+    "hue",
     "instanceIndex",
     "instancedArray",
     "instancedBufferAttribute",
@@ -2698,10 +2726,12 @@
     "lessThan",
     "lessThanEqual",
     "linearDepth",
+    "linearToneMapping",
     "localId",
     "log",
     "log2",
     "logarithmicDepthToViewZ",
+    "luminance",
     "mat2",
     "mat3",
     "mat4",
@@ -2737,6 +2767,7 @@
     "mx_worley_noise_vec2",
     "negate",
     "negateOnBackSide",
+    "neutralToneMapping",
     "nodeArray",
     "nodeObject",
     "nodeObjects",
@@ -2782,10 +2813,12 @@
     "positionViewDirection",
     "positionWorld",
     "positionWorldDirection",
+    "posterize",
     "pow",
     "pow2",
     "pow3",
     "pow4",
+    "premultiplyAlpha",
     "property",
     "radians",
     "rand",
@@ -2795,16 +2828,21 @@
     "referenceBuffer",
     "reflect",
     "refract",
+    "reinhardToneMapping",
     "remap",
     "remapClamp",
     "renderGroup",
+    "renderOutput",
+    "rendererReference",
     "rotate",
     "rotateUV",
     "roughness",
     "round",
     "rtt",
     "sRGBTransferEOTF",
+    "sRGBTransferOETF",
     "saturate",
+    "saturation",
     "screenCoordinate",
     "screenDPR",
     "screenSize",
@@ -2842,6 +2880,8 @@
     "textureSize",
     "textureStore",
     "time",
+    "toneMapping",
+    "toneMappingExposure",
     "transformDirection",
     "transformNormal",
     "transformNormalByInverseViewMatrix",
@@ -2865,6 +2905,7 @@
     "unpackSnorm4x8",
     "unpackUnorm2x16",
     "unpackUnorm4x8",
+    "unpremultiplyAlpha",
     "userData",
     "uv",
     "uvec2",
@@ -2879,6 +2920,7 @@
     "vertexColor",
     "vertexIndex",
     "vertexStage",
+    "vibrance",
     "viewZToLogarithmicDepth",
     "viewZToOrthographicDepth",
     "viewZToPerspectiveDepth",
@@ -2889,6 +2931,8 @@
     "viewportUV",
     "vogelDiskSample",
     "workgroupId",
+    "workingLuminanceCoefficients",
+    "workingToColorSpace",
     "xor"
   ],
   "addons": [

@@ -1,6 +1,5 @@
 [
   "Material.bumpScale",
-  "Material.toneMapped",
   "Material.fog",
   "Material.reflectivity",
   "Material.shininess",

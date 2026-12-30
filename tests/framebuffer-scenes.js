@@ -105,6 +105,9 @@ export async function targets(T, backend) {
   const mapped = await pixel(32, 32);
   if (mapped[2] === 255 || mapped[2] < 100)
     throw Error("ACES output invalid: " + mapped);
+  // The rest of this fixture tests unmodified target values. A canvas draw
+  // now honors the renderer's ACES setting even outside the composer.
+  r.toneMapping = T.NoToneMapping;
   for (let i = 0; i < 65536; i++) {
     if ((i & 0x7c00) === 0x7c00) continue;
     if (T.DataUtils.toHalfFloat(T.DataUtils.fromHalfFloat(i)) !== i)
