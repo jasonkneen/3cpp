@@ -1,4 +1,5 @@
 import { engine, indices, values } from "./engine.js";
+import { rasterFlags } from "./raster.js";
 import { writeLight } from "./lights.js";
 import { drawNodePass } from "./render-pipeline.js";
 import { morphInputs } from "./morph.js";
@@ -10,7 +11,6 @@ import {
 } from "./resources.js";
 import { Vector4 } from "./spatial.js";
 import {
-  AdditiveBlending,
   NoToneMapping,
   EquirectangularReflectionMapping,
   HalfFloatType,
@@ -1343,13 +1343,7 @@ export function makeRenderer(connect) {
               : o.isLine
                 ? 3
                 : 0;
-          const flags =
-            +m.transparent +
-            2 * !m.depthTest +
-            4 * !m.depthWrite +
-            8 * (m.side === BackSide) +
-            16 * (m.side === DoubleSide) +
-            64 * (m.blending === AdditiveBlending);
+          const flags = rasterFlags(m);
           d[51] = m.opacity;
           (m.emissive ?? new Color(0))
             .clone()
@@ -1499,6 +1493,7 @@ export function makeRenderer(connect) {
               batched ? batch.id : 0,
               level,
               apart ? -1 : item,
+              m,
             );
             stats.calls++;
             if (mode === 0) stats.triangles += (size / 3) * copies;

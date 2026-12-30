@@ -20,6 +20,7 @@ const expected = {
   samplerScope:[[255,255,0]],
   graph: {first:[[255,0,255],[0,255,255]],second:[[0,0,255],[0,0,255]],compiled:0},
   graphTexture:[r,g],
+  coverage:{stable:1,partial:1,dither:1},
   toneMapping:{srgb:[188,137,99],linear:[128,64,32],first:[85,51,28],second:[128,85,51],
     compiled:0,bypass:[128,64,32]},
   graphFunctions:[[102,26,102],[51,13,51]],

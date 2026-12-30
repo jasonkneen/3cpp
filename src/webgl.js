@@ -1,5 +1,6 @@
 // Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
+import { writeRaster } from "./raster.js";
 import { submitBlocks } from "./compressed.js";
 import { open } from "#engine";
 import {
@@ -21,7 +22,8 @@ const at = {
   probe: 268,
   radiance: 270,
   textures: 274,
-  values: 308,
+  raster: 306,
+  values: 316,
 };
 // What a target can hold, in the order cpp/web.cpp lists them.
 const formats = [
@@ -122,7 +124,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     const { p, u32, f32 } = next();
     u32[p + at.sun] = u32[p + at.local] = 0;
     f32.fill(0, p + at.probe, p + at.textures);
-    u32.fill(KEEP, p + at.textures, p + at.values);
+    u32.fill(KEEP, p + at.textures, p + at.raster);
   };
   clearCall();
   const setTexture = (unit, texture) => {
@@ -734,7 +736,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       }
       return batch.mirrored === 2 ? undefined : batch;
     },
-    draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item) {
+    draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item, material) {
       const { p, u32, f32 } = next(),
         { data } = programs.get(program);
       if (d !== block.whole)
@@ -752,6 +754,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       u32[a + 8] = depth;
       u32[a + 9] = item;
       u32[p + at.textures] = textureId(t);
+      writeRaster(material,flags,u32,f32,p+at.raster);
       f32.set(data, p + at.values);
       wasm._draw(p << 2);
     },

@@ -82,6 +82,7 @@ struct Context {
   // What the GL context currently has set. Anything unknown is set again.
   GLuint program = 0, array = 0;
   unsigned state = keep;
+  Raster raster{};
   bool block = false;
   struct {
     GLenum target = 0;
@@ -801,6 +802,10 @@ API void area(const int *box, bool scissor) {
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
                     float b, float a) {
   glClearColor(r, g, b, a);
+  if (color && (current->state & NoColor)) {
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    current->state = keep;
+  }
   if (depth) {
     glDepthMask(GL_TRUE);
     current->state = keep;
@@ -818,6 +823,10 @@ API void reset() {
   glDisable(GL_BLEND);
   glDisable(GL_CULL_FACE);
   glDisable(GL_STENCIL_TEST);
+  glDisable(GL_POLYGON_OFFSET_FILL);
+  glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+  glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+  glBlendColor(0, 0, 0, 0);
   glDepthFunc(GL_LEQUAL);
   glDepthMask(GL_TRUE);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -940,24 +949,48 @@ static void sendPass(Program &p, const Call &call) {
     glUniform3fv(p.axes, 18, c.local.axes);
   }
 }
-static void setState(unsigned flags) {
-  if (current->state == flags)
+static void setState(unsigned flags, const Raster &raster = {}) {
+  if (current->state == flags && current->raster == raster)
     return;
   current->state = flags;
-  if (flags & Additive) {
+  current->raster = raster;
+  if (flags & (Transparent | Additive)) {
+    static constexpr GLenum factors[] = {
+        GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA,
+        GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA,
+        GL_DST_COLOR, GL_ONE_MINUS_DST_COLOR, GL_SRC_ALPHA_SATURATE,
+        GL_CONSTANT_COLOR, GL_ONE_MINUS_CONSTANT_COLOR, GL_CONSTANT_ALPHA,
+        GL_ONE_MINUS_CONSTANT_ALPHA};
+    static constexpr GLenum ops[] = {GL_FUNC_ADD, GL_FUNC_SUBTRACT,
+                                     GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX};
+    const BlendSettings blend(raster, flags);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-  } else if (flags & Transparent) {
-    glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
-                        GL_ONE_MINUS_SRC_ALPHA);
+    glBlendEquationSeparate(ops[blend.rgbOp()], ops[blend.alphaOp()]);
+    glBlendFuncSeparate(factors[blend.src()], factors[blend.dst()],
+                        factors[blend.srcAlpha()], factors[blend.dstAlpha()]);
+    if (blend.usesConstant()) {
+      const auto *v = raster.constant;
+      glBlendColor(v[0], v[1], v[2], v[3]);
+    }
   } else
     glDisable(GL_BLEND);
   if (flags & NoDepth)
     glDisable(GL_DEPTH_TEST);
-  else
+  else {
+    static constexpr GLenum compare[] = {GL_NEVER, GL_ALWAYS, GL_LESS, GL_LEQUAL,
+                                         GL_EQUAL, GL_GEQUAL, GL_GREATER, GL_NOTEQUAL};
     glEnable(GL_DEPTH_TEST);
+    glDepthFunc(compare[(flags & DepthMask) >> 10]);
+  }
   glDepthMask(!(flags & NoWrite));
+  const bool write = !(flags & NoColor);
+  glColorMask(write, write, write, write);
+  if (flags & PolygonBias) {
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(raster.slope, raster.units);
+  } else glDisable(GL_POLYGON_OFFSET_FILL);
+  if (flags & AlphaCoverage) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+  else glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   glFrontFace(flags & Flip ? GL_CW : GL_CCW);
   if (flags & Double)
     glDisable(GL_CULL_FACE);
@@ -1005,7 +1038,7 @@ API void draw(Call *call) {
   useArray(m.vao);
   if (batch)
     bindCopies(*batch);
-  setState(call->flags | (flip ? Flip : 0));
+  setState(call->flags | (flip ? Flip : 0), call->raster);
   auto *offset = (void *)(call->first * sizeof(unsigned));
   if (batch || call->copies != 1)
     glDrawElementsInstanced(modes[call->mode], call->size, GL_UNSIGNED_INT,

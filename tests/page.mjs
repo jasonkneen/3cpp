@@ -33,7 +33,8 @@ export async function inPage(browser, server, failures, module, run, backend, re
           devices.push(await open.apply(this, args));
           return devices.at(-1);
         };
-      const T = await import(compare ? "/three.webgpu.js" : "/3cpp.js");
+      const reference = backend === "WebGLRenderer" ? "/three.module.js" : "/three.webgpu.js";
+      const T = await import(compare ? reference : "/3cpp.js");
       if (compare && T.REVISION !== "187") throw Error("Expected Three.js r187 for the reference comparison");
       const all = await import("/" + module + ".js");
       const grab = (r, size) => {

@@ -47,7 +47,7 @@ struct Program {
   std::vector<Source> sources[2];
   std::vector<Param> params;
   std::string samplers;
-  std::map<std::array<unsigned, 25>, id<MTLRenderPipelineState>> pipelines;
+  std::map<std::array<unsigned, 26>, id<MTLRenderPipelineState>> pipelines;
 };
 struct Context {
   int width = 0, height = 0;
@@ -313,11 +313,15 @@ static bool aim(bool whole) {
 }
 static id<MTLDepthStencilState> depthState(unsigned flags) {
   static std::unordered_map<unsigned, id<MTLDepthStencilState>> made;
-  auto &state = made[flags & (NoDepth | NoWrite)];
+  auto &state = made[flags & (NoDepth | NoWrite | DepthMask)];
   if (!state) {
     auto d = [MTLDepthStencilDescriptor new];
+    static constexpr MTLCompareFunction compare[] = {
+        MTLCompareFunctionNever, MTLCompareFunctionAlways, MTLCompareFunctionLess,
+        MTLCompareFunctionLessEqual, MTLCompareFunctionEqual, MTLCompareFunctionGreaterEqual,
+        MTLCompareFunctionGreater, MTLCompareFunctionNotEqual};
     d.depthCompareFunction = flags & NoDepth ? MTLCompareFunctionAlways
-                                             : MTLCompareFunctionLessEqual;
+                                              : compare[(flags & DepthMask) >> 10];
     // Without a depth test WebGL writes no depth either.
     d.depthWriteEnabled = !(flags & (NoDepth | NoWrite));
     state = [gpu newDepthStencilStateWithDescriptor:d];
@@ -866,15 +870,16 @@ static void bindLoose(const Call &call, const Program &p) {
 }
 static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
                                            const Batch *batch,
-                                           unsigned flags) {
+                                           unsigned flags, const Raster &raster) {
   const auto to = surface();
   const unsigned samples = samplesNow(),
-                 blend = flags & (Additive | Transparent);
-  std::array<unsigned, 25> key{unsigned(to.color.pixelFormat),
+                 blend = flags & (Additive | Transparent | NoColor | AlphaCoverage);
+  std::array<unsigned, 26> key{unsigned(to.color.pixelFormat),
                                to.depth != nil,
                                samples,
                                blend,
                                batch ? batch->colors ? 2u : 1u : 0u};
+  key[25] = raster.blend;
   for (const unsigned at : p.stages[0].inputs)
     if (at >= 4 && at < 16 && !(batch && at >= 11)) {
       const auto &e = mesh.extra[at - 4];
@@ -930,16 +935,31 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
     d.colorAttachments[i+1].pixelFormat = to.extra[i].pixelFormat;
   if (to.depth)
     d.depthAttachmentPixelFormat = to.depth.pixelFormat;
-  if (blend) {
-    color.blendingEnabled = YES;
-    color.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-    if (flags & Additive) {
-      color.sourceAlphaBlendFactor = MTLBlendFactorSourceAlpha;
-      color.destinationRGBBlendFactor = color.destinationAlphaBlendFactor =
-          MTLBlendFactorOne;
-    } else
-      color.destinationRGBBlendFactor = color.destinationAlphaBlendFactor =
-          MTLBlendFactorOneMinusSourceAlpha;
+  d.alphaToCoverageEnabled = samples > 1 && (flags & AlphaCoverage);
+  const BlendSettings b(raster, flags);
+  static constexpr MTLBlendFactor factors[] = {
+      MTLBlendFactorZero, MTLBlendFactorOne, MTLBlendFactorSourceColor,
+      MTLBlendFactorOneMinusSourceColor, MTLBlendFactorSourceAlpha,
+      MTLBlendFactorOneMinusSourceAlpha, MTLBlendFactorDestinationAlpha,
+      MTLBlendFactorOneMinusDestinationAlpha, MTLBlendFactorDestinationColor,
+      MTLBlendFactorOneMinusDestinationColor, MTLBlendFactorSourceAlphaSaturated,
+      MTLBlendFactorBlendColor, MTLBlendFactorOneMinusBlendColor,
+      MTLBlendFactorBlendAlpha, MTLBlendFactorOneMinusBlendAlpha};
+  static constexpr MTLBlendOperation ops[] = {
+      MTLBlendOperationAdd, MTLBlendOperationSubtract, MTLBlendOperationReverseSubtract,
+      MTLBlendOperationMin, MTLBlendOperationMax};
+  for (size_t i = 0; i < 8; ++i) {
+    auto target = d.colorAttachments[i];
+    if (target.pixelFormat == MTLPixelFormatInvalid) break;
+    if (flags & NoColor) target.writeMask = MTLColorWriteMaskNone;
+    if (!(flags & (Additive | Transparent))) continue;
+    target.blendingEnabled = YES;
+    target.sourceRGBBlendFactor = factors[b.src()];
+    target.destinationRGBBlendFactor = factors[b.dst()];
+    target.sourceAlphaBlendFactor = factors[b.srcAlpha()];
+    target.destinationAlphaBlendFactor = factors[b.dstAlpha()];
+    target.rgbBlendOperation = ops[b.rgbOp()];
+    target.alphaBlendOperation = ops[b.alphaOp()];
   }
   return made = build(d);
 }
@@ -955,12 +975,18 @@ API void draw(Call *call) {
   const Batch *batch = call->batch ? &c.batches.at(call->batch) : nullptr;
   const bool flip = (at.mirrored != 0) ^ (batch && batch->mirrored);
   fill(call->draw, at);
-  const auto state = pipeline(p, m, batch, call->flags);
+  const auto state = pipeline(p, m, batch, call->flags, call->raster);
   open();
   if (!aim(false))
     return;
   [pass setRenderPipelineState:state];
   [pass setDepthStencilState:depthState(call->flags)];
+  const auto &raster = call->raster;
+  [pass setDepthBias:raster.units slopeScale:raster.slope clamp:0];
+  if (BlendSettings(raster, call->flags).usesConstant()) {
+    const auto *v = raster.constant;
+    [pass setBlendColorRed:v[0] green:v[1] blue:v[2] alpha:v[3]];
+  }
   [pass setCullMode:call->flags & Double ? MTLCullModeNone
                     : call->flags & Back ? MTLCullModeFront
                                          : MTLCullModeBack];

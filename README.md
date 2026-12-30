@@ -61,6 +61,7 @@ Run `npm test` after a build, with Google Chrome installed. Each file starts its
 | --- | --- |
 | `parity` | One fixed frame on WebGL against Metal, draw counts, texture updates and disposal |
 | `api` | Shapes, picking, skinning and animation against [known answers](tests/maths-cases.js) and the original earcut, in Node and in the Mac app, and that both builds export the same names |
+| `raster` | Depth comparisons, masked color writes, polygon offset, blend factors and equations. Set `THREE_BUILD` to check the same draws against r187. |
 | `backends` | Shadows, skinning, instancing, blending, environment light, glass and post-processing on WebGL, WebGPU and Metal, against pixels worked out by hand |
 | `instancing` | Copies in an `InstancedMesh` match separate meshes pixel for pixel, and each engine draws them in one call |
 | `gltf` | Interleaved, skinned, animated and Draco files, and rejection of broken ones |

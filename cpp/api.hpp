@@ -6,6 +6,7 @@
 #include "draco.hpp" // native only: the browser gets its own separate,
                       // lazily-fetched build instead (cpp/draco-web.cpp)
 #endif
+#include "raster.hpp"
 #include "exr.hpp"
 #include "gltf.hpp"
 #include "hdr.hpp"
@@ -26,10 +27,12 @@ struct Call {
   unsigned sun, local;
   float probe[2], radiance[4];
   unsigned textures[units];
+  Raster raster;
 };
 static_assert(offsetof(Call, program) == 1024 &&
               offsetof(Call, probe) == 1072 &&
-              offsetof(Call, textures) == 1096 && sizeof(Call) == 308 * 4);
+              offsetof(Call, textures) == 1096 &&
+              offsetof(Call, raster) == 1224 && sizeof(Call) == 316 * 4);
 // Everything that stays the same for one pass over the scene.
 struct Eye {
   float view[16], position[3], orthographic, exposure, logDepth;

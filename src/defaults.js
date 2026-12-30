@@ -108,9 +108,6 @@ const classesByName = {
 defineDefaults(Material, {
   blending: 1, // NormalBlending
   toneMapped: true,
-  // Render-state properties 3cpp's renderer doesn't act on yet (no custom
-  // blend equations, stencil test, clipping planes or polygon offset), but
-  // still given three's real defaults so reading one doesn't give undefined.
   alphaHash: false,
   blendSrc: 204, // SrcAlphaFactor
   blendDst: 205, // OneMinusSrcAlphaFactor

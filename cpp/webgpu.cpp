@@ -1138,7 +1138,7 @@ static unsigned layoutFor(Program &p, const std::string &kinds) {
 static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
                                      const Batch *batch, unsigned flags,
                                      unsigned mode, unsigned layout,
-                                     bool squares) {
+                                     bool squares, const Raster &raster) {
   const auto &c = *current;
   const auto *to = c.target ? &c.targets.at(c.target) : nullptr;
   const auto format = to ? to->format : c.format,
@@ -1148,6 +1148,9 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
   key = {unsigned(format), unsigned(depth), samples,
          flags,            mode + (squares ? 8 : 0),
          layout,           batch ? batch->colors ? 2u : 1u : 0u};
+  key.push_back(raster.blend);
+  key.push_back(unsigned(int(raster.units)));
+  key.push_back(raster.slopeBits());
   key.push_back(to ? to->extra.size() : 0);
   if (to) for (const auto &extra : to->extra)
     key.push_back(unsigned(extra.GetFormat()));
@@ -1200,22 +1203,32 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
     buffers[i].attributes = attributes[i].data();
   }
   using Factor = wgpu::BlendFactor;
+  using Operation = wgpu::BlendOperation;
+  static constexpr Factor factors[] = {
+      Factor::Zero, Factor::One, Factor::Src, Factor::OneMinusSrc, Factor::SrcAlpha,
+      Factor::OneMinusSrcAlpha, Factor::DstAlpha, Factor::OneMinusDstAlpha,
+      Factor::Dst, Factor::OneMinusDst, Factor::SrcAlphaSaturated,
+      Factor::Constant, Factor::OneMinusConstant, Factor::Constant,
+      Factor::OneMinusConstant};
+  static constexpr Operation ops[] = {Operation::Add, Operation::Subtract,
+      Operation::ReverseSubtract, Operation::Min, Operation::Max};
+  const BlendSettings b(raster, flags);
   wgpu::BlendState blend;
-  blend.color.operation = blend.alpha.operation = wgpu::BlendOperation::Add;
-  blend.color.srcFactor = Factor::SrcAlpha;
-  blend.alpha.srcFactor = Factor::One;
-  if (flags & Additive) {
-    blend.alpha.srcFactor = Factor::SrcAlpha;
-    blend.color.dstFactor = blend.alpha.dstFactor = Factor::One;
-  } else
-    blend.color.dstFactor = blend.alpha.dstFactor = Factor::OneMinusSrcAlpha;
+  blend.color.operation = ops[b.rgbOp()];
+  blend.alpha.operation = ops[b.alphaOp()];
+  blend.color.srcFactor = factors[b.src()];
+  blend.color.dstFactor = factors[b.dst()];
+  blend.alpha.srcFactor = factors[b.srcAlpha()];
+  blend.alpha.dstFactor = factors[b.dstAlpha()];
   std::vector<wgpu::ColorTargetState> colors(1 + (to ? to->extra.size() : 0));
   auto &color = colors[0];
   color.format = format;
   if (to) for (size_t i=0; i<to->extra.size(); ++i)
     colors[i+1].format = to->extra[i].GetFormat();
-  if (flags & (Additive | Transparent))
-    color.blend = &blend;
+  for (auto &target : colors) {
+    if (flags & NoColor) target.writeMask = wgpu::ColorWriteMask::None;
+    if (flags & (Additive | Transparent)) target.blend = &blend;
+  }
   wgpu::FragmentState fragment;
   fragment.module = p.fragment;
   fragment.targetCount = colors.size();
@@ -1226,8 +1239,15 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
     test.format = depth;
     // Without a depth test WebGL writes no depth either.
     test.depthWriteEnabled = !(flags & (NoDepth | NoWrite));
-    test.depthCompare = flags & NoDepth ? wgpu::CompareFunction::Always
-                                        : wgpu::CompareFunction::LessEqual;
+    using Compare = wgpu::CompareFunction;
+    static constexpr Compare comparisons[] = {
+        Compare::Never, Compare::Always, Compare::Less, Compare::LessEqual,
+        Compare::Equal, Compare::GreaterEqual, Compare::Greater, Compare::NotEqual};
+    test.depthCompare = flags & NoDepth ? Compare::Always : comparisons[(flags & DepthMask) >> 10];
+    if ((flags & PolygonBias) && mode == Triangles) {
+      test.depthBias = int(raster.units);
+      test.depthBiasSlopeScale = raster.slope;
+    }
     d.depthStencil = &test;
   }
   d.layout = p.layouts[layout].whole;
@@ -1248,6 +1268,7 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
                          : flags & Back ? wgpu::CullMode::Front
                                         : wgpu::CullMode::Back;
   d.multisample.count = samples;
+  d.multisample.alphaToCoverageEnabled = samples > 1 && (flags & AlphaCoverage);
   return made = c.device.CreateRenderPipeline(&d);
 }
 API void draw(Call *call) {
@@ -1285,10 +1306,16 @@ API void draw(Call *call) {
   const auto layout = layoutFor(p, kinds);
   const auto &pipe = pipeline(
       p, m, batch,
-      (call->flags & (Transparent | NoDepth | NoWrite | Back | Double |
-                      Additive)) |
-          (flip ? Flip : 0),
-      call->mode, layout, squares);
+      (call->flags & ~Flip) | (flip ? Flip : 0),
+      call->mode, layout, squares, call->raster);
+  const BlendSettings blend(call->raster, call->flags);
+  if (blend.usesConstant()) {
+    const auto *v = call->raster.constant;
+    const bool alpha = blend.alphaConstant();
+    const wgpu::Color color{alpha ? v[3] : v[0], alpha ? v[3] : v[1],
+                            alpha ? v[3] : v[2], v[3]};
+    c.pass.SetBlendConstant(&color);
+  }
   if (c.pipeline != pipe.Get()) {
     c.pass.SetPipeline(pipe);
     c.pipeline = pipe.Get();

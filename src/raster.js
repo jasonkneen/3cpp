@@ -1,0 +1,60 @@
+// One compact raster state travels with each draw, including draws replayed
+// for another material group. Bit positions match State and Raster in C++.
+import { BackSide, DoubleSide } from "./core.js";
+import {
+  NoBlending, NormalBlending, AdditiveBlending, SubtractiveBlending, MultiplyBlending,
+  CustomBlending, LessEqualDepth, SrcAlphaFactor, OneMinusSrcAlphaFactor, AddEquation,
+  ZeroFactor, MinEquation, MaxEquation,
+} from "./constants.js";
+
+export function rasterFlags(m) {
+  const mode = m.blending ?? NormalBlending;
+  const enabled = mode !== NoBlending && (mode !== NormalBlending || m.transparent);
+  return (enabled ? 1 : 0) | (!m.depthTest ? 2 : 0) | (!m.depthWrite ? 4 : 0) |
+    (m.side === BackSide ? 8 : 0) | (m.side === DoubleSide ? 16 : 0) |
+    (m.colorWrite === false ? 128 : 0) | (m.alphaToCoverage ? 256 : 0) |
+    (m.polygonOffset ? 512 : 0) | (((m.depthFunc ?? LessEqualDepth) & 7) << 10);
+}
+
+// Each factor is a four-bit index relative to ZeroFactor. The two operations
+// follow in bits 16..21. Min/max ignore factors in GL and require One in WGSL.
+function pack(src,dst,alphaSrc,alphaDst,op = 0,alphaOp = 0) {
+  return src | (dst<<4) | (alphaSrc<<8) | (alphaDst<<12) | (op<<16) | (alphaOp<<19);
+}
+function blend(m) {
+  const premul = m.premultipliedAlpha;
+  switch (m.blending) {
+    case AdditiveBlending: return pack(premul ? 1 : 4,1,1,1);
+    case SubtractiveBlending: return pack(0,3,0,1);
+    case MultiplyBlending: return premul ? pack(8,5,0,1) : pack(0,2,0,1);
+    case CustomBlending: {
+      const op = m.blendEquation ?? AddEquation, alphaOp = m.blendEquationAlpha ?? op;
+      const src = (m.blendSrc ?? SrcAlphaFactor) - ZeroFactor;
+      const dst = (m.blendDst ?? OneMinusSrcAlphaFactor) - ZeroFactor;
+      const aSrc = m.blendSrcAlpha == null ? src : m.blendSrcAlpha - ZeroFactor;
+      const aDst = m.blendDstAlpha == null ? dst : m.blendDstAlpha - ZeroFactor;
+      if (Math.min(src,dst,aSrc,aDst)<0 || Math.max(src,dst,aSrc,aDst)>14 ||
+          Math.min(op,alphaOp)<AddEquation || Math.max(op,alphaOp)>MaxEquation)
+        throw RangeError("Invalid custom blending state");
+      return pack(op>=MinEquation ? 1:src, op>=MinEquation ? 1:dst,
+        alphaOp>=MinEquation ? 1:aSrc, alphaOp>=MinEquation ? 1:aDst,
+        op-AddEquation,alphaOp-AddEquation);
+    }
+    default: return pack(premul ? 1 : 4,5,1,5);
+  }
+}
+
+export function writeRaster(m,flags,u32,f32,at) {
+  const factors = flags & 1 ? blend(m) : 0;
+  u32[at] = factors;
+  u32[at+1] = u32[at+2] = u32[at+3] = 0;
+  f32[at+4] = m.polygonOffset ? m.polygonOffsetUnits : 0;
+  f32[at+5] = m.polygonOffset ? m.polygonOffsetFactor : 0;
+  if (m.blending === CustomBlending) {
+    const c = m.blendColor;
+    f32[at+6] = c.r;
+    f32[at+7] = c.g;
+    f32[at+8] = c.b;
+    f32[at+9] = m.blendAlpha;
+  } else f32[at+6] = f32[at+7] = f32[at+8] = f32[at+9] = 0;
+}

@@ -261,6 +261,24 @@ export async function measure(T, backend, grab) {
     const second = frame(s,...sample);
     return { first, second, compiled:r.info.programs.length-programs };
   });
+  run("coverage", () => {
+    const mat = new T.MeshBasicMaterial({color:0xff0000,alphaHash:true,opacity:.5});
+    const mesh = new T.Mesh(new T.PlaneGeometry(2,2),mat);
+    const source = scene(mesh);
+    const image = () => { r.render(source,camera); return grab(r,size); };
+    const first = image(), second = image();
+    let lit = 0;
+    for (let i=0;i<first.length;i+=4) if (first[i]>0) lit++;
+    const same = first.every((x,i)=>x===second[i]);
+    mat.alphaHash = false;
+    mat.dithering = true;
+    mat.color.setRGB(.5,.5,.5);
+    mat.opacity = 1;
+    const samples = image().filter((_,i)=>i%4===0);
+    const low = Math.min(...samples), high = Math.max(...samples);
+    return {stable:+same,partial:+(lit>.3*size*size && lit<.7*size*size),
+      dither:+(high>low && high-low<=2)};
+  });
   run("toneMapping", () => {
     const mat = new T.MeshBasicMaterial({color:new T.Color().setRGB(.5,.25,.125)});
     const source = scene(new T.Mesh(new T.PlaneGeometry(2,2),mat));

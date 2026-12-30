@@ -1,3 +1,4 @@
+import coverage from "./shaders/coverage.glsl";
 import panelLight from "./shaders/area-light.glsl";
 import probeLight from "./shaders/probe-light.glsl";
 import toneFunctions from "./shaders/tonemapping.glsl";
@@ -423,6 +424,8 @@ layout(std140) uniform Draw {
       text = text.replace(/\bmodelViewMatrix\b/g, "modelView")
         .replace(/\bprojectionMatrix\b/g, "projection");
     const log = shader.logDepth;
+    if (!vert) text = text.replaceAll("#include <premultiplied_alpha_fragment>",
+      shader.premultiplied ? "gl_FragColor.rgb*=gl_FragColor.a;" : "");
     if (!vert && text.includes("#include <colorspace_fragment>")) {
       text =
         fragment.slice(
@@ -1002,6 +1005,9 @@ export function materialPrograms(backend) {
       renderer.toneMapping : 0;
     if (toneMapping) lobes.push("tone"+toneMapping);
     if (material.isNodeMaterial) lobes.push("output"+renderer.outputColorSpace);
+    if (material.premultipliedAlpha) lobes.push("premultiplied");
+    if (material.alphaHash) lobes.push("hashed");
+    if (material.dithering) lobes.push("dither");
     if (useFog) lobes.push("FOG");
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
@@ -1021,7 +1027,7 @@ export function materialPrograms(backend) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        useFog, toneMapping,
+        useFog, toneMapping, premultiplied:material.premultipliedAlpha,
         uniforms: material.uniforms ?? {},
         vertexColors: material.vertexColors,
         defines: material.vertexColors
@@ -1073,6 +1079,19 @@ export function materialPrograms(backend) {
           vec2 capUV=vec2(dot(tangentX,normal),dot(tangentY,normal))*.495+.5;
           vec3 outgoingLight=diffuseColor.rgb*${material.matcap
             ? "texture(matcapLut,capUV).rgb" : "vec3(mix(.2,.8,capUV.y))"};`);
+      }
+      if (!material.fragmentShader && material.alphaHash) {
+        shader.vertexShader = "varying vec3 hashPosition;\n" + shader.vertexShader.replace(
+          "#include <project_vertex>", "hashPosition=position;\n#include <project_vertex>");
+        shader.fragmentShader = "varying vec3 hashPosition;\n"+coverage+"\n"+shader.fragmentShader.replace(
+          "if(diffuseColor.a<options.x)discard;",
+          "if(diffuseColor.a<options.x || diffuseColor.a<coverageThreshold(hashPosition))discard;");
+      }
+      if (!material.fragmentShader && (material.premultipliedAlpha || material.dithering)) {
+        const suffix = (material.premultipliedAlpha ? "resultColor.rgb*=resultColor.a;" : "") +
+          (material.dithering ? "float noiseDither=fract(dot(gl_FragCoord.xy,vec2(.754877666,.569840296)));" +
+            "resultColor.rgb+=vec3(1.,-1.,1.)*(noiseDither-.5)/255.;" : "");
+        shader.fragmentShader = shader.fragmentShader.replace(/\}\s*$/,suffix+"\n}");
       }
       if (!material.fragmentShader && toneName[toneMapping])
         shader.fragmentShader = "#include <tonemapping_pars_fragment>\n" +

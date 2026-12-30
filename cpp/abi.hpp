@@ -19,7 +19,12 @@ enum State : unsigned {
   Back = 8,
   Double = 16,
   Flip = 32,
-  Additive = 64
+  Additive = 64,
+  NoColor = 128,
+  AlphaCoverage = 256,
+  PolygonBias = 512,
+  DepthMask = 7 << 10,
+  StencilTest = 8192
 };
 enum Mode : unsigned { Triangles, Lines, Points, Strip };
 inline bool validRange(unsigned first, unsigned size, unsigned available) {
