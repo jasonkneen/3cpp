@@ -1,10 +1,12 @@
 # Switching the build
 
-Install 3cpp first. It isn't on the public npm registry yet, so install from the
-tarball or git URL you were given instead of a bare package name, e.g.:
+Clone the source and use the [build prerequisites](https://github.com/jasonkneen/3cpp#run). From a directory beside the app, run
 
 ```sh
-npm install ./3cpp-0.1.0.tgz
+git clone https://github.com/jasonkneen/3cpp.git
+(cd 3cpp && npm ci && WEB_ONLY=1 npm run build && npm run build:port && npm pack)
+cd your-app
+npm install ../3cpp/3cpp-0.1.0.tgz
 ```
 
 That gives you both side by side, for the bundler recipes below. For React Three Fiber, or

@@ -1,23 +1,15 @@
 ---
 name: port-threejs
-description: Port an existing Three.js project (Vite, webpack, esbuild, Next.js, React Three Fiber, or plain import-map) to 3cpp, a C++/WASM-backed drop-in replacement, with minimal build-config changes. Use when a project imports from "three" and the goal is to run it on 3cpp instead, or to find out what won't work before starting.
+description: Port an existing Three.js project (Vite, webpack, esbuild, Next.js, React Three Fiber, or plain import-map) to 3cpp, a C++/WASM implementation of supported Three.js APIs, with minimal build-config changes. Use when a project imports from "three" and the goal is to run it on 3cpp instead, or to find out what won't work before starting.
 ---
 
 # Port a Three.js project to 3cpp
 
-3cpp is a drop-in replacement for `three`: same `Scene`/`Mesh`/`Vector3`-style API, but the
-frame is rendered by a C++/WASM engine instead of JavaScript. Porting a project means
-pointing the bundler's `three` resolution at 3cpp, not rewriting the project's own code.
+Keep the application’s scene code where compatible. Replace the upstream scene graph, materials, renderer, shader generation and addons throughout the delivered app. Establish a baseline for rendering, input, timing and visual effects before changing resolution.
 
 ## Order of operations
 
-1. **Install 3cpp first.** 3cpp isn't on the public npm registry yet, so `npm install 3cpp`
-   won't work — install from the tarball or git URL you were given instead (see
-   [references/switch.md](references/switch.md)'s top line for the exact command). From then
-   on, always invoke the CLI as `npx --no-install 3cpp ...`, never a bare `npx 3cpp`: before
-   the name is published, nothing stops someone else from registering it, and a bare `npx`
-   would fetch and run whatever that registered package turns out to be. Once 3cpp is
-   published this is the one line across these docs that changes.
+1. **Build and install the package.** Follow [the setup commands](references/switch.md) and use the locally installed CLI. Verify the installed version and keep a copy of the original lockfile.
 2. **Check first.** Run the checker before changing anything, so you know what you're
    dealing with: `npx --no-install 3cpp check <project-dir>`. It parses the project's real
    AST (not a text search) and reports every `three` import, `ShaderMaterial`/
@@ -41,7 +33,7 @@ pointing the bundler's `three` resolution at 3cpp, not rewriting the project's o
    match means the switch alone worked; a bad diff narrows down what to fix next.
 7. **Fix the known differences.** [references/fix.md](references/fix.md) lists the specific
    patterns the checker flags as partial (reserved shader uniform names, limited
-   `onBeforeCompile` chunks, approximate Phong, no morph targets) and what to change in the
+   `onBeforeCompile` chunks, lighting or deformation differences) and what to change in the
    project, not in 3cpp.
 8. **Optional: desktop build.** If the project should also run natively (Mac today), see
    the main README's desktop section; out of scope for this skill beyond noting it exists.
@@ -63,3 +55,6 @@ pointing the bundler's `three` resolution at 3cpp, not rewriting the project's o
   engine itself starts synchronously with no separate `.wasm` file) must ship as siblings
   of the JS that loads them, with their exact filenames, in both dev and production.
   `references/run.md` explains why and how each bundler handles it.
+
+- Inspect the production bundle graph, dynamic imports, embedded scripts, service workers and worker chunks. Check a clean browser session for fallback downloads and shader errors. Verify controls and motion in addition to fixed frames. Record any unverified paths.
+- For captured builds, keep the original inputs private, record their hashes and save a replayable patch. Stop if the input hash or expected match count changes.

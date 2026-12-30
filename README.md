@@ -1,6 +1,24 @@
 # 3cpp
 
-3cpp runs a growing subset of Three.js scenes on two C++ rendering backends. The same [scene](tests/parity-scene.js) imports `three`, constructs a scene and calls `new THREE.WebGLRenderer()` on both platforms.
+[Live demos](https://chadcn.dev/3cpp/) · [Migration guide](skills/port-threejs/SKILL.md) · [Compatibility](skills/port-threejs/references/support-table.md) · [Benchmarks](benchmarks/) · [MIT](LICENSE)
+
+**3cpp replaces the Three.js runtime for supported scenes.** Keep your JavaScript scene, camera, materials and animation code. Resolve `three` and supported addons to 3cpp, which implements the scene API and renders through C++. In the browser the renderer runs as WebAssembly. On macOS the same scene can run in a native Metal window.
+
+Start with the [compatibility checker](#porting-an-existing-threejs-project). Custom shader hooks, loaders, TSL graphs and third-party packages may need changes. The [parity scene](tests/parity-scene.js) uses the same `new THREE.WebGLRenderer()` call on both platforms.
+
+## Rendering performance
+
+On an Apple M3 Max, the December 28, 2026 benchmark build recorded lower median paired frame times than Three.js r188 in **15 of 15 WebGPU** and **10 of 15 WebGL** workloads.
+
+| Scene | WebGPU frame time change | WebGL frame time change |
+| --- | ---: | ---: |
+| 2,000 meshes with shadows | −44.4% | −21.5% |
+| 1,000 materials | −40.5% | −23.5% |
+| 2,000 meshes | −31.7% | −6.6% |
+
+Lower is better. Glasshouse took 2.4% longer on WebGL. These historical results apply to the measured build and machine. See [all 30 tests, individual batches and methodology](benchmarks/).
+
+## Architecture
 
 | Platform | Scene code | Graphics |
 | --- | --- | --- |
@@ -13,7 +31,7 @@ JavaScript keeps the scene graph and the Three.js interface. C++ culls and sorts
 
 ## Run
 
-Use Node 22 or newer, npm and an activated Emscripten SDK with `em++` on PATH. The first build downloads Emscripten's WebGPU headers into `.local/emcache`. To install a local SDK if needed, run these commands from the project root.
+Use Node 22 or newer, npm, Rust with Cargo (run `rustup target add wasm32-unknown-unknown`) and an activated Emscripten SDK with `em++` on PATH. The first build downloads Emscripten's WebGPU headers into `.local/emcache`. To install a local SDK if needed, run these commands from the project root.
 
 ```sh
 git clone --depth 1 https://github.com/emscripten-core/emsdk.git .local/emsdk
@@ -54,7 +72,7 @@ Run `npm test` after a build, with Google Chrome installed. Each file starts its
 
 ## Try another scene
 
-Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare imports from `three`. Open [scene.html](http://127.0.0.1:5830/scene.html) and relaunch the desktop executable. Run `npm run build` to restore the parity scene, which the tests need. The desktop host bundles the scene and replaces the module at build time. Browser integration uses the [import map](examples/scene.html). Serve `3cpp.js` and `engine.wasm` together with WASM MIME type `application/wasm`, add `webgpu.wasm` and `naga.wasm` if you use `WebGPURenderer`, and include `gl-matrix.LICENSE` and `earcut.LICENSE`. The module uses top-level await so the renderer constructor stays synchronous.
+Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare imports from `three`. Open [scene.html](http://127.0.0.1:5830/scene.html) and relaunch the desktop executable. Run `npm run build` to restore the parity scene, which the tests need. The desktop host bundles the scene and replaces the module at build time. Browser integration uses the [import map](examples/scene.html). The WebGL 2 engine is embedded in `3cpp.js`. For WebGPU also serve `webgpu.wasm` and `naga.wasm` alongside it with MIME type `application/wasm`. Keep the license notices with your build. The module uses top-level await so the renderer constructor stays synchronous.
 
 ### Compatibility today
 
@@ -102,17 +120,26 @@ sample writes OBJ files, e.g. `.local/treegen-native-build/grow3cpp "Silver Birc
 
 ## Porting an existing Three.js project
 
-Load the `port-threejs` skill (`skills/port-threejs/SKILL.md`) for the full walkthrough.
-In short: install 3cpp from the tarball or git URL you were given (not yet on the public
-npm registry), run `npx --no-install 3cpp check <project-dir>` to see what's supported,
-partial or missing before changing anything, add one plugin or alias block for your
-bundler (Vite, esbuild, webpack, Next.js, or a plain import map — `tools/port-vite.mjs`,
-`tools/port-esbuild.mjs`, `tools/port-webpack.mjs`, `tools/port-importmap.mjs`), run it,
-diff a captured frame against the original build, fix what the checker flagged as
-partial, and remove the `three` dependency once pictures match. The support table at
-`skills/port-threejs/references/support-table.md` is generated from 3cpp's own exports
-(`npm run build:port`) and can't go stale — a test enforces that.
+Build a local package from this checkout after installing the [prerequisites](#run). The public release is distributed through GitHub.
+
+```sh
+npm ci
+WEB_ONLY=1 npm run build
+npm run build:port
+npm run test:port
+npm pack
+```
+
+In your app directory, install the resulting archive and inspect the project before editing it.
+
+```sh
+npm install /path/to/3cpp/3cpp-0.1.0.tgz
+npx --no-install 3cpp check .
+npx --no-install 3cpp port .
+```
+
+The last command previews the changes. Follow the [port-threejs skill](skills/port-threejs/SKILL.md) for Vite, esbuild, webpack, Next.js, React Three Fiber and import maps. Review [supported imports](skills/port-threejs/references/support-table.md), compare the original and migrated scene at the same animation time, and exercise input and workers. Remove upstream Three.js from the production dependency graph and verify the final bundles and runtime. A clean import scan alone cannot establish visual parity.
 
 ## Licenses
 
-Selected GLSL shaders and SMAA lookup images in `src/shaders` carry the [Three.js MIT license](THREE-LICENSE). The glTF decoder uses Google's Apache-2.0 licensed draco3dgltf package.
+Original 3cpp code is available under the [MIT license](LICENSE). Third-party code retains its own notices. See [Three.js](THREE-LICENSE) for selected shaders and SMAA data, [earcut](cpp/earcut.LICENSE), [Draco](cpp/draco.LICENSE) and [Naga](tools/licenses/naga.LICENSE). The package build collects additional dependency notices in `dist/`.

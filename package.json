@@ -1,7 +1,10 @@
 {
   "name": "3cpp",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
+  "homepage": "https://chadcn.dev/3cpp/",
+  "repository": "github:jasonkneen/3cpp",
   "type": "module",
   "description": "Three.js scene compatibility with C++ WebGL 2, WebGPU and native Metal backends",
   "bin": {

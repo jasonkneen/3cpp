@@ -124,8 +124,7 @@
     },
     {
       "name": "BasicDepthPacking",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "BasicShadowMap",
@@ -951,6 +950,10 @@
       "status": "supported"
     },
     {
+      "name": "MeshDepthMaterial",
+      "status": "supported"
+    },
+    {
       "name": "MeshLambertMaterial",
       "status": "supported"
     },
@@ -1288,8 +1291,7 @@
     },
     {
       "name": "RGBADepthPacking",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "RGBAFormat",
@@ -1407,8 +1409,7 @@
     },
     {
       "name": "RGBDepthPacking",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "RGBELoader",
@@ -1460,8 +1461,7 @@
     },
     {
       "name": "RGDepthPacking",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "RGFormat",

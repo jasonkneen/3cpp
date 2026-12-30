@@ -1,0 +1,1361 @@
+suite,api,scene,reference,origin,round,pair,first,frames,ref_submit,ref_complete,cpp_submit,cpp_complete,paired_percent
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,1,r188,30,2.7408333,2.8756667,2.1086667,2.1908333,-23.8147676
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,2,3cpp,30,2.7893333,2.9248333,2.0981667,2.1805,-25.4487435
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,3,r188,30,2.6551667,2.788,2.1318333,2.2178333,-20.4507413
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,4,3cpp,30,2.658,2.7931667,2.1446667,2.2271667,-20.2637389
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,5,r188,30,2.692,2.8278333,2.0978333,2.1813333,-22.8620263
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,6,3cpp,30,2.7475,2.8735,2.1088333,2.1971667,-23.5369178
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,7,r188,30,2.672,2.808,2.134,2.2116667,-21.2369421
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,8,3cpp,30,2.6493333,2.7836667,2.1148333,2.201,-20.9316249
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,9,r188,30,2.6436667,2.7838333,2.1133333,2.2013333,-20.9243848
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,10,3cpp,30,2.8231667,2.9466667,2.116,2.1996667,-25.3506787
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,11,r188,30,2.6768333,2.8106667,2.1455,2.2278333,-20.7364801
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,1,12,3cpp,30,2.7236667,2.8511667,2.143,2.2258333,-21.9325422
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,1,3cpp,30,3.4126667,3.5485,2.1351667,2.2218333,-37.3866892
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,2,r188,30,3.4268333,3.5716667,2.1325,2.2173333,-37.9188054
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,3,3cpp,30,3.572,3.711,2.124,2.2048333,-40.5865445
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,4,r188,30,3.5975,3.7741667,2.1871667,2.271,-39.8277765
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,5,3cpp,30,3.5745,3.7226667,2.1543333,2.2716667,-38.9774355
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,6,r188,30,3.5583333,3.7043333,2.1236667,2.2313333,-39.7642401
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,7,3cpp,30,3.5746667,3.7195,2.1286667,2.2085,-40.6237398
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,8,r188,30,3.516,3.653,2.108,2.1895,-40.0629619
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,9,3cpp,30,3.5525,3.696,2.1295,2.2126667,-40.1334776
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,10,r188,30,3.5981667,3.731,2.2135,2.2958333,-38.4660055
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,11,3cpp,30,3.5453333,3.6915,2.1731667,2.2566667,-38.8685719
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef.json,2,12,r188,30,3.4356667,3.5491667,2.1431667,2.2376667,-36.9523362
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,1,r188,30,2.9003333,3.0401667,2.1525,2.2345,-26.5007401
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,2,3cpp,30,2.7301667,2.8721667,2.1346667,2.2168333,-22.8166889
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,3,r188,30,2.6205,2.7583333,2.1265,2.2093333,-19.9033233
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,4,3cpp,30,2.6386667,2.778,2.116,2.1988333,-20.8483321
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,5,r188,30,2.618,2.7576667,2.0935,2.1758333,-21.098755
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,6,3cpp,30,2.6673333,2.8013333,2.0978333,2.1786667,-22.2275107
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,7,r188,30,2.5993333,2.7383333,2.0985,2.1701667,-20.7486306
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,8,3cpp,30,2.6405,2.7766667,2.103,2.1873333,-21.2244898
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,9,r188,30,2.5818333,2.7203333,2.1131667,2.1958333,-19.2807254
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,3,10,3cpp,30,2.693,2.8133333,2.086,2.1695,-22.8850711
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,1,3cpp,30,3.9106667,4.0641667,2.1658333,2.2505,-44.6257946
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,2,r188,30,3.7408333,3.8853333,2.3328333,2.4243333,-37.6029513
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,3,3cpp,30,4.2821667,4.435,2.225,2.3066667,-47.9894777
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,4,r188,30,3.9625,4.1043333,2.2491667,2.3318333,-43.1860635
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,5,3cpp,30,3.6855,3.8335,2.2238333,2.3155,-39.5982783
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,6,r188,30,3.7071667,3.848,2.2616667,2.3448333,-39.0635828
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,7,3cpp,30,4.2031667,4.3475,2.203,2.3303333,-46.3983132
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,8,r188,30,3.867,4.0101667,2.221,2.3003333,-42.6374631
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,9,3cpp,30,3.968,4.1028333,2.199,2.2828333,-44.3595889
+Stress,WebGPU,"2,000 meshes",r188,optRC2StressRef2.json,4,10,r188,30,3.954,4.0901667,2.1658333,2.2455,-45.1000367
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,1,r188,30,7.5258333,7.6858333,3.8035,3.9888333,-48.1014854
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,2,3cpp,30,6.7993333,6.9468333,3.7823333,3.9078333,-43.7465512
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,3,r188,30,6.859,7.009,3.8568333,4.0008333,-42.9186284
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,4,3cpp,30,6.982,7.1321667,3.8091667,3.9533333,-44.5703737
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,5,r188,30,6.8195,6.9673333,3.7623333,3.906,-43.9383791
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,6,3cpp,30,6.676,6.8216667,3.7775,3.9371667,-42.284388
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,7,r188,30,6.8601667,7.0076667,3.7936667,3.9483333,-43.6569471
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,8,3cpp,30,6.9151667,7.0625,3.7921667,3.9466667,-44.1179941
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,9,r188,30,6.7088333,6.8875,3.8425,3.9885,-42.0907441
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,10,3cpp,30,7.0408333,7.1663333,3.7836667,3.9361667,-45.0741895
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,11,r188,30,6.8293333,6.9946667,3.7581667,3.9163333,-44.0097217
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,1,12,3cpp,30,6.7906667,6.9438333,3.8021667,3.9578333,-43.0021842
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,1,3cpp,30,9.7046667,9.876,4.7345,4.9395,-49.9848117
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,2,r188,30,10.1256667,10.3165,5.3893333,5.5785,-45.9264285
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,3,3cpp,30,9.2405,9.424,5.2191667,5.4118333,-42.5739247
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,4,r188,30,10.1048333,10.2783333,5.8593333,6.076,-40.8853575
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,5,3cpp,30,11.0155,11.192,7.1185,7.3243333,-34.557422
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,6,r188,30,8.9385,9.1096667,4.8285,5.0141667,-44.9577372
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,7,3cpp,30,10.4911667,10.6545,5.3941667,5.5833333,-47.5964772
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,8,r188,30,8.8251667,9.0096667,3.9246667,4.0436667,-55.1185763
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,9,3cpp,30,9.4603333,9.6238333,3.841,3.9853333,-58.5889199
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,10,r188,30,11.2561667,11.4535,4.2241667,4.4343333,-61.2840325
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,11,3cpp,30,10.7003333,10.8348333,4.2923333,4.4555,-58.8780015
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef.json,2,12,r188,30,8.9861667,9.1346667,3.8106667,3.952,-56.7362429
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,1,r188,30,6.8456667,6.969,3.852,4.0056667,-42.5216435
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,2,3cpp,30,6.8106667,6.956,3.8125,3.9486667,-43.2336592
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,3,r188,30,7.0391667,7.1875,3.8476667,4.0086667,-44.2272464
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,4,3cpp,30,6.5468333,6.697,3.782,3.9146667,-41.5459659
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,5,r188,30,6.1786667,6.3223333,3.771,3.928,-37.8710392
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,6,3cpp,30,6.2636667,6.4095,3.7468333,3.8996667,-39.1580206
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,7,r188,30,6.3203333,6.4701667,3.7653333,3.9196667,-39.4193864
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,8,3cpp,30,6.5476667,6.6976667,3.7531667,3.9128333,-41.5791569
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,9,r188,30,6.4056667,6.5523333,3.7478333,3.8906667,-40.6216615
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,3,10,3cpp,30,6.332,6.4745,3.7201667,3.8748333,-40.1523927
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,1,3cpp,30,7.3823333,7.5181667,3.7573333,3.8898333,-48.2608792
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,2,r188,30,8.6655,8.8355,3.9176667,4.08,-53.8226473
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,3,3cpp,30,7.7423333,7.8911667,3.8963333,4.0548333,-48.6155406
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,4,r188,30,7.8815,8.0481667,3.9255,4.1266667,-48.7253826
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,5,3cpp,30,8.8756667,9.021,3.9258333,4.1046667,-54.4987621
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,6,r188,30,7.6028333,7.7546667,3.8561667,3.9981667,-48.4417985
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,7,3cpp,30,9.0098333,9.1635,3.9116667,4.0725,-55.5573744
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,8,r188,30,9.2823333,9.4406667,3.9581667,4.1041667,-56.5267283
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,9,3cpp,30,8.4151667,8.6718333,3.9561667,4.1173333,-52.5206127
+Stress,WebGPU,"2,000 with shadows",r188,optRC2StressRef2.json,4,10,r188,30,8.5761667,8.7306667,4.0141667,4.1608333,-52.3423183
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,1,r188,30,1.8731667,1.9481667,1.1673333,1.2355,-36.5814013
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,2,3cpp,30,1.8716667,1.9558333,1.1811667,1.2383333,-36.68513
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,3,r188,30,1.8331667,1.9118333,1.1983333,1.2725,-33.4408508
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,4,3cpp,30,1.9743333,2.0528333,1.1951667,1.2561667,-38.8081513
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,5,r188,30,1.9335,2.0115,1.1748333,1.2296667,-38.8681747
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,6,3cpp,30,1.8411667,1.9185,1.193,1.2481667,-34.9404917
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,7,r188,30,1.8253333,1.9015,1.1946667,1.2513333,-34.1923044
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,8,3cpp,30,1.9578333,2.0353333,1.175,1.2288333,-39.624959
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,9,r188,30,1.8886667,1.9658333,1.1905,1.2473333,-36.5493853
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,10,3cpp,30,1.8935,1.9681667,1.2106667,1.2558333,-36.1927344
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,11,r188,30,1.8031667,1.881,1.1743333,1.2306667,-34.5738083
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,1,12,3cpp,30,1.8341667,1.9145,1.1691667,1.2515,-34.6304518
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,1,3cpp,30,2.2766667,2.3573333,1.1806667,1.2375,-47.5042421
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,2,r188,30,2.1363333,2.2165,1.1803333,1.2305,-44.4845477
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,3,3cpp,30,2.08,2.1556667,1.1766667,1.262,-41.456626
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,4,r188,30,2.0565,2.1395,1.1725,1.2298333,-42.5177222
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,5,3cpp,30,2.125,2.2121667,1.1743333,1.2281667,-44.4812778
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,6,r188,30,2.1756667,2.2613333,1.1943333,1.251,-44.6786557
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,7,3cpp,30,2.0766667,2.156,1.1603333,1.2361667,-42.6638837
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,8,r188,30,2.0476667,2.1258333,1.1613333,1.2205,-42.5872207
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,9,3cpp,30,2.1693333,2.2503333,1.1575,1.2136667,-46.0672493
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,10,r188,30,2.1346667,2.2126667,1.2781667,1.39,-37.1798735
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,11,3cpp,30,2.375,2.4526667,1.1718333,1.2266667,-49.9864093
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef.json,2,12,r188,30,2.2106667,2.293,1.1745,1.2355,-46.1186219
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,1,r188,30,2.066,2.1475,1.174,1.229,-42.7706636
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,2,3cpp,30,1.9016667,1.9806667,1.1738333,1.2243333,-38.185796
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,3,r188,30,1.7773333,1.8558333,1.1871667,1.241,-33.129771
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,4,3cpp,30,1.909,1.9838333,1.1801667,1.234,-37.797194
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,5,r188,30,1.8925,1.9716667,1.218,1.2698333,-35.5959425
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,6,3cpp,30,1.844,1.9183333,1.181,1.233,-35.7254561
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,7,r188,30,1.8186667,1.8956667,1.1575,1.2095,-36.1965887
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,8,3cpp,30,1.8646667,1.9416667,1.1246667,1.1815,-39.1502146
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,9,r188,30,1.8266667,1.9098333,1.184,1.2406667,-35.0379614
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,3,10,3cpp,30,1.8253333,1.9005,1.1736667,1.2298333,-35.2889591
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,1,3cpp,30,2.2873333,2.3635,1.3051667,1.3555,-42.6486144
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,2,r188,30,2.2516667,2.3321667,1.1926667,1.2481667,-46.4803831
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,3,3cpp,30,2.1575,2.2366667,1.184,1.2405,-44.538003
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,4,r188,30,2.0673333,2.1463333,1.2016667,1.258,-41.3884143
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,5,3cpp,30,2.1105,2.1903333,1.19,1.2485,-42.9995434
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,6,r188,30,2.1988333,2.3115,1.217,1.2736667,-44.898695
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,7,3cpp,30,2.164,2.2415,1.2088333,1.2645,-43.5868838
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,8,r188,30,2.2053333,2.2858333,1.1981667,1.2555,-45.0747357
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,9,3cpp,30,2.2826667,2.3678333,1.2001667,1.2598333,-46.793834
+Stress,WebGPU,"1,000 materials",r188,optRC2StressRef2.json,4,10,r188,30,2.2373333,2.3188333,1.2565,1.3123333,-43.4054482
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,1,r188,30,0.322,0.3611667,0.292,0.3261667,-9.6908169
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,2,3cpp,30,0.3028333,0.3648333,0.2855,0.3096667,-15.1210598
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,3,r188,30,0.3015,0.336,0.2888333,0.3165,-5.8035712
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,4,3cpp,30,0.317,0.3535,0.2816667,0.308,-12.8712872
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,5,r188,30,0.3028333,0.327,0.302,0.3275,0.1529051
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,6,3cpp,30,0.3035,0.3576667,0.2986667,0.324,-9.4128611
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,7,r188,30,0.2971667,0.3763333,0.3033333,0.3273333,-13.020372
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,8,3cpp,30,0.2915,0.36,0.3025,0.326,-9.4444445
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,9,r188,30,0.3635,0.3925,0.3023333,0.3281667,-16.3906582
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,10,3cpp,30,0.3373333,0.3571667,0.29,0.316,-11.5258984
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,11,r188,30,0.322,0.3666667,0.2798333,0.3085,-15.8636364
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,1,12,3cpp,30,0.288,0.3338333,0.2915,0.3136667,-6.0409388
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,1,3cpp,30,0.3888333,0.427,0.2573333,0.325,-23.8875878
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,2,r188,30,0.3846667,0.4146667,0.2475,0.3128333,-24.5578776
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,3,3cpp,30,0.3758333,0.3973333,0.248,0.2866667,-27.852349
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,4,r188,30,0.3406667,0.3621667,0.253,0.2865,-20.8927748
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,5,3cpp,30,0.3733333,0.3941667,0.2493333,0.2738333,-30.5285411
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,6,r188,30,0.3583333,0.3803333,0.2523333,0.2863333,-24.7151623
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,7,3cpp,30,0.3775,0.405,0.2606667,0.311,-23.2098765
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,8,r188,30,0.3805,0.4021667,0.2658333,0.2891667,-28.0978035
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,9,3cpp,30,0.381,0.4048333,0.2616667,0.2865,-29.2301359
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,10,r188,30,0.3161667,0.3516667,0.2615,0.2913333,-17.1563979
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,11,3cpp,30,0.3793333,0.402,0.2633333,0.2885,-28.2338309
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef.json,2,12,r188,30,0.3506667,0.389,0.272,0.2958333,-23.9502998
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,1,r188,30,0.3156667,0.3653333,0.2835,0.3085,-15.5565695
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,2,3cpp,30,0.3201667,0.3441667,0.2831667,0.307,-10.7990313
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,3,r188,30,0.3093333,0.3413333,0.2875,0.3135,-8.1542972
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,4,3cpp,30,0.3065,0.3618333,0.2761667,0.2993333,-17.2731463
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,5,r188,30,0.3588333,0.3863333,0.303,0.3283333,-15.0129423
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,6,3cpp,30,0.3285,0.355,0.2575,0.278,-21.6901409
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,7,r188,30,0.301,0.3431667,0.2761667,0.2978333,-13.2102964
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,8,3cpp,30,0.2966667,0.3298333,0.2696667,0.3233333,-1.9706925
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,9,r188,30,0.2885,0.3241667,0.2681667,0.2906667,-10.3341902
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,3,10,3cpp,30,0.3035,0.3443333,0.2598333,0.2803333,-18.586641
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,1,3cpp,30,0.4116667,0.4345,0.2791667,0.3121667,-28.1549673
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,2,r188,30,0.3918333,0.4165,0.2488333,0.2773333,-33.413365
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,3,3cpp,30,0.4176667,0.44,0.2511667,0.2918333,-33.6742424
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,4,r188,30,0.4131667,0.437,0.2751667,0.2983333,-31.7315027
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,5,3cpp,30,0.3688333,0.3938333,0.2695,0.2946667,-25.1798561
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,6,r188,30,0.3546667,0.38,0.2705,0.3038333,-20.0438596
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,7,3cpp,30,0.33,0.3595,0.2665,0.2898333,-19.3787668
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,8,r188,30,0.3578333,0.3845,0.2366667,0.2785,-27.5682703
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,9,3cpp,30,0.3255,0.381,0.2788333,0.3046667,-20.0349956
+Stress,WebGPU,100 with shadows,r188,optRC2StressRef2.json,4,10,r188,30,0.3573333,0.3941667,0.2541667,0.3316667,-15.856237
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,1,r188,30,0.8553333,0.9245,0.8268333,0.8675,-6.1654949
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,2,3cpp,30,0.8633333,0.9195,0.785,0.8196667,-10.85735
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,3,r188,30,0.8266667,0.9113333,0.8325,0.869,-4.6452085
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,4,3cpp,30,0.8521667,0.9443333,0.8233333,0.8603333,-8.8951642
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,5,r188,30,0.865,0.9103333,0.8266667,0.8646667,-5.0164775
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,6,3cpp,30,0.8306667,0.8813333,0.8123333,0.8498333,-3.5741302
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,7,r188,30,0.8825,0.9355,0.8248333,0.8613333,-7.9280242
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,8,3cpp,30,0.837,0.9118333,0.8133333,0.8515,-6.6167062
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,9,r188,30,0.8071667,0.8638333,0.8315,0.8686667,0.5595216
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,10,3cpp,30,0.8106667,0.86,0.8086667,0.845,-1.744186
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,11,r188,30,0.7965,0.8518333,0.8033333,0.8401667,-1.3695951
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,1,12,3cpp,30,0.8105,0.8641667,0.8286667,0.8673333,0.3664417
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,1,3cpp,30,0.8906667,0.9383333,0.7846667,0.8213333,-12.4689165
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,2,r188,30,0.8576667,0.9048333,0.7705,0.8086667,-10.6281083
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,3,3cpp,30,0.8998333,0.957,0.7623333,0.7986667,-16.544758
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,4,r188,30,0.8763333,0.9246667,0.7768333,0.8138333,-11.9863012
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,5,3cpp,30,0.873,0.9233333,0.755,0.7923333,-14.1877256
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,6,r188,30,0.8613333,0.9081667,0.7581667,0.795,-12.461002
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,7,3cpp,30,0.8715,0.9201667,0.763,0.7993333,-13.1316789
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,8,r188,30,0.8696667,0.9185,0.7586667,0.7951667,-13.42769
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,9,3cpp,30,0.876,0.9265,0.7476667,0.7861667,-15.146609
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,10,r188,30,0.8763333,0.9258333,0.7646667,0.804,-13.1593159
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,11,3cpp,30,0.8731667,0.9225,0.76,0.7973333,-13.5682023
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef.json,2,12,r188,30,0.8706667,0.9345,0.765,0.8093333,-13.3939718
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,1,r188,30,0.7921667,0.8531667,0.7988333,0.8333333,-2.3246728
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,2,3cpp,30,0.7968333,0.8686667,0.79,0.8325,-4.1634688
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,3,r188,30,0.825,0.877,0.8123333,0.8503333,-3.040669
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,4,3cpp,30,0.8181667,0.8815,0.8093333,0.8426667,-4.4053696
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,5,r188,30,0.7661667,0.8356667,0.8021667,0.8371667,0.1794974
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,6,3cpp,30,0.7938333,0.8693333,0.8021667,0.837,-3.719325
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,7,r188,30,0.7901667,0.8548333,0.7903333,0.83,-2.9050496
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,8,3cpp,30,0.7521667,0.823,0.7558333,0.7921667,-3.746456
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,9,r188,30,0.7578333,0.8145,0.7666667,0.803,-1.4119091
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,3,10,3cpp,30,0.7945,0.8838333,0.8111667,0.8503333,-3.7903074
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,1,3cpp,30,0.99,1.0406667,0.7675,0.8028333,-22.8539398
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,2,r188,30,1.1775,1.2761667,0.8166667,0.8533333,-33.1330809
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,3,3cpp,30,0.9521667,1.0528333,0.808,0.8441667,-19.8195346
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,4,r188,30,0.9358333,0.9815,0.7461667,0.7798333,-20.5467821
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,5,3cpp,30,0.9371667,0.9846667,0.8156667,0.8523333,-13.4394042
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,6,r188,30,0.9213333,0.9676667,0.7593333,0.7941667,-17.9297279
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,7,3cpp,30,0.9591667,1.0065,0.7821667,0.8173333,-18.7945024
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,8,r188,30,0.9203333,0.9746667,0.7481667,0.7853333,-19.4254446
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,9,3cpp,30,0.8805,0.9585,0.7885,0.8295,-13.4585289
+Stress,WebGPU,500 textured meshes,r188,optRC2StressRef2.json,4,10,r188,30,1.0131667,1.07,0.787,0.8301667,-22.4143302
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,1,r188,30,0.7336667,0.791,0.6575,0.6941667,-12.2418879
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,2,3cpp,30,0.6996667,0.7478333,0.6598333,0.6943333,-7.1540004
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,3,r188,30,0.6723333,0.7131667,0.6058333,0.6396667,-10.3061462
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,4,3cpp,30,0.682,0.7281667,0.602,0.6446667,-11.4671549
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,5,r188,30,0.6725,0.7111667,0.613,0.6463333,-9.1164752
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,6,3cpp,30,0.6793333,0.7241667,0.613,0.6463333,-10.7479862
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,7,r188,30,0.6696667,0.7505,0.6125,0.6456667,-13.9684654
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,8,3cpp,30,0.6781667,0.7213333,0.6121667,0.6446667,-10.6284659
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,9,r188,30,0.6605,0.7053333,0.612,0.6478333,-8.1521739
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,10,3cpp,30,0.6716667,0.7188333,0.6086667,0.6421667,-10.6654302
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,11,r188,30,0.667,0.7133333,0.6183333,0.6535,-8.3878505
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,1,12,3cpp,30,0.6985,0.7515,0.6038333,0.6486667,-13.6837437
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,1,3cpp,30,0.7511667,0.8665,0.5656667,0.6005,-30.6982111
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,2,r188,30,0.7453333,0.8038333,0.5925,0.626,-22.1231599
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,3,3cpp,30,0.7578333,0.8035,0.6045,0.6371667,-20.7010993
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,4,r188,30,0.7636667,0.8063333,0.5886667,0.6246667,-22.5299711
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,5,3cpp,30,0.7238333,0.7691667,0.5778333,0.612,-20.4333695
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,6,r188,30,0.7108333,0.7578333,0.5901667,0.6418333,-15.3067956
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,7,3cpp,30,0.7298333,0.7731667,0.5903333,0.6251667,-19.1420565
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,8,r188,30,0.6988333,0.7491667,0.5761667,0.6138333,-18.0645161
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,9,3cpp,30,0.7243333,0.7665,0.572,0.6068333,-20.8306153
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,10,r188,30,0.7203333,0.7933333,0.5776667,0.6121667,-22.8361345
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,11,3cpp,30,0.7361667,0.7806667,0.5653333,0.5986667,-23.3134073
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef.json,2,12,r188,30,0.7505,0.793,0.5816667,0.616,-22.3203028
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,1,r188,30,0.6273333,0.754,0.6068333,0.6515,-13.5941645
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,2,3cpp,30,0.6061667,0.7238333,0.591,0.6268333,-13.400875
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,3,r188,30,0.6085,0.7165,0.608,0.6428333,-10.2814608
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,4,3cpp,30,0.6136667,0.7223333,0.5961667,0.6306667,-12.6903553
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,5,r188,30,0.6061667,0.7266667,0.6063333,0.6403333,-11.880734
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,6,3cpp,30,0.5811667,0.6876667,0.5886667,0.6206667,-9.7430925
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,7,r188,30,0.5796667,0.6853333,0.5696667,0.601,-12.3054475
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,8,3cpp,30,0.5828333,0.6908333,0.5656667,0.6051667,-12.4004826
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,9,r188,30,0.5785,0.6806667,0.5658333,0.5965,-12.3653283
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,3,10,3cpp,30,0.6248333,0.7495,0.587,0.6203333,-17.2337114
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,1,3cpp,30,0.7496667,0.7998333,0.5698333,0.602,-24.7343196
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,2,r188,30,0.718,0.7691667,0.5615,0.5943333,-22.7302274
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,3,3cpp,30,0.754,0.796,0.5595,0.5933333,-25.4606365
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,4,r188,30,0.7028333,0.7608333,0.6081667,0.6425,-15.5531215
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,5,3cpp,30,0.8436667,0.8845,0.5861667,0.6201667,-29.8850574
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,6,r188,30,0.7848333,0.8285,0.5886667,0.626,-24.4417622
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,7,3cpp,30,0.7756667,0.8176667,0.581,0.6138333,-24.9286588
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,8,r188,30,0.842,0.8866667,0.5903333,0.6255,-29.4548872
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,9,3cpp,30,0.7608333,0.8085,0.5871667,0.624,-22.8200371
+Stress,WebGPU,500 translucent meshes,r188,optRC2StressRef2.json,4,10,r188,30,0.7798333,0.835,0.584,0.6185,-25.9281437
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,1,r188,30,0.0453333,0.2536667,0.0965,0.2365,-6.7674115
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,2,3cpp,30,0.0481667,0.2446667,0.0926667,0.2061667,-15.7356948
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,3,r188,30,0.0355,0.2285,0.0975,0.2216667,-2.9905176
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,4,3cpp,30,0.039,0.2301667,0.0893333,0.2036667,-11.5133963
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,5,r188,30,0.0413333,0.2133333,0.0971667,0.214,0.3124997
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,6,3cpp,30,0.0365,0.2176667,0.0911667,0.1946667,-10.5666156
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,7,r188,30,0.031,0.2135,0.0978333,0.231,8.1967214
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,8,3cpp,30,0.0391667,0.23,0.0898333,0.1971667,-14.2753625
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,9,r188,30,0.0286667,0.2006667,0.0896667,0.2165,7.8903659
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,10,3cpp,30,0.0365,0.2431667,0.096,0.2021667,-16.8608638
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,11,r188,30,0.0355,0.2165,0.097,0.2135,-1.3856813
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,1,12,3cpp,30,0.0405,0.212,0.0848333,0.2015,-4.9528306
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,1,3cpp,30,0.0403333,0.255,0.0483333,0.2351667,-7.7777778
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,2,r188,30,0.0426667,0.2066667,0.0471667,0.2231667,7.9838705
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,3,3cpp,30,0.0366667,0.2338333,0.045,0.2168333,-7.2701357
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,4,r188,30,0.0373333,0.207,0.0483333,0.2128333,2.8180351
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,5,3cpp,30,0.0383333,0.2078333,0.0405,0.1896667,-8.7409786
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,6,r188,30,0.0288333,0.2071667,0.0498333,0.2263333,9.2518104
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,7,3cpp,30,0.0338333,0.2336667,0.0433333,0.203,-13.1241082
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,8,r188,30,0.0331667,0.2023333,0.0441667,0.2165,7.0016477
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,9,3cpp,30,0.0386667,0.2306667,0.0425,0.1933333,-16.1849711
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,10,r188,30,0.0298333,0.207,0.0481667,0.213,2.8985508
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,11,3cpp,30,0.0363333,0.2085,0.0431667,0.1933333,-7.2741804
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef.json,2,12,r188,30,0.0323333,0.2138333,0.046,0.2241667,4.8324236
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,1,r188,30,0.0435,0.2356667,0.0943333,0.2211667,-6.1527582
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,2,3cpp,30,0.0413333,0.2076667,0.0875,0.2201667,6.0192616
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,3,r188,30,0.0411667,0.2076667,0.0935,0.2001667,-3.6115574
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,4,3cpp,30,0.0401667,0.2031667,0.0883333,0.1975,-2.7891712
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,5,r188,30,0.0365,0.2111667,0.0913333,0.201,-4.8145226
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,6,3cpp,30,0.03,0.213,0.0883333,0.1973333,-7.355243
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,7,r188,30,0.033,0.2036667,0.0908333,0.1976667,-2.9459903
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,8,3cpp,30,0.0338333,0.209,0.0885,0.1968333,-5.8213718
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,9,r188,30,0.0335,0.2048333,0.0938333,0.191,-6.7534579
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,3,10,3cpp,30,0.035,0.2485,0.1005,0.2066667,-16.8343393
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,1,3cpp,30,0.0428333,0.2273333,0.0456667,0.2203333,-3.079179
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,2,r188,30,0.0393333,0.2251667,0.045,0.205,-8.9563285
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,3,3cpp,30,0.0476667,0.2116667,0.0431667,0.1985,-6.2204726
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,4,r188,30,0.0405,0.2055,0.0418333,0.2023333,-1.540957
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,5,3cpp,30,0.0433333,0.2121667,0.0471667,0.2028333,-4.3990574
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,6,r188,30,0.0325,0.2538333,0.047,0.201,-20.814183
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,7,3cpp,30,0.0371667,0.211,0.042,0.1928333,-8.6097949
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,8,r188,30,0.035,0.2086667,0.042,0.1956667,-6.2300322
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,9,3cpp,30,0.0351667,0.2115,0.0405,0.1895,-10.4018912
+Stress,WebGPU,"20,000 instances",r188,optRC2StressRef2.json,4,10,r188,30,0.0316667,0.2078333,0.0431667,0.2001667,-3.6888531
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,1,r188,30,0.322,0.5656667,0.334,0.3585,-36.6234532
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,2,3cpp,30,0.3253333,0.3501667,0.3351667,0.3643333,4.0456921
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,3,r188,30,0.3176667,0.3401667,0.3418333,0.3666667,7.7902987
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,4,3cpp,30,0.3603333,0.391,0.3085,0.336,-14.066496
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,5,r188,30,0.3173333,0.3845,0.3365,0.362,-5.8517556
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,6,3cpp,30,0.2976667,0.3223333,0.3175,0.3425,6.2564635
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,7,r188,30,0.3141667,0.3363333,0.3335,0.3633333,8.02775
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,8,3cpp,30,0.3468333,0.3708333,0.3178333,0.3438333,-7.2808989
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,9,r188,30,0.3185,0.3413333,0.3403333,0.3713333,8.7890623
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,10,3cpp,30,0.3101667,0.3333333,0.3236667,0.3546667,6.4000002
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,11,r188,30,0.2921667,0.3166667,0.3225,0.3481667,9.9473683
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,1,12,3cpp,30,0.31,0.3406667,0.339,0.3646667,7.0450098
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,1,3cpp,30,0.2958333,0.3245,0.2471667,0.2848333,-12.2239345
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,2,r188,30,0.2816667,0.3136667,0.2533333,0.3038333,-3.1349627
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,3,3cpp,30,0.3041667,0.3251667,0.2483333,0.2756667,-15.2229624
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,4,r188,30,0.2791667,0.3105,0.2535,0.283,-8.8566826
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,5,3cpp,30,0.2963333,0.3188333,0.2411667,0.2768333,-13.1730266
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,6,r188,30,0.2868333,0.3113333,0.2608333,0.2835,-8.9400429
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,7,3cpp,30,0.3065,0.3571667,0.2325,0.2831667,-20.7186187
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,8,r188,30,0.2958333,0.3201667,0.267,0.2923333,-8.6933886
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,9,3cpp,30,0.3033333,0.3243333,0.2608333,0.2903333,-10.483042
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,10,r188,30,0.2906667,0.3133333,0.2613333,0.2916667,-6.9148937
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,11,3cpp,30,0.2973333,0.3218333,0.2598333,0.3086667,-4.0911446
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef.json,2,12,r188,30,0.2891667,0.3148333,0.2471667,0.2953333,-6.1937531
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,1,r188,30,0.3156667,0.3391667,0.3373333,0.3703333,9.1891889
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,2,3cpp,30,0.2833333,0.3068333,0.3256667,0.3508333,14.3400325
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,3,r188,30,0.2933333,0.3173333,0.2788333,0.3046667,-3.9915966
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,4,3cpp,30,0.2951667,0.3228333,0.2728333,0.3021667,-6.4016521
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,5,r188,30,0.2955,0.3231667,0.3115,0.3368333,4.228984
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,6,3cpp,30,0.2715,0.2931667,0.3391667,0.3666667,25.0710633
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,7,r188,30,0.2571667,0.3073333,0.2788333,0.3053333,-0.6507592
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,8,3cpp,30,0.2673333,0.2921667,0.3218333,0.3521667,20.5362238
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,9,r188,30,0.2728333,0.295,0.3173333,0.341,15.5932203
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,3,10,3cpp,30,0.302,0.3268333,0.3141667,0.3381667,3.4676183
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,1,3cpp,30,0.2948333,0.3201667,0.2581667,0.2975,-7.0796461
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,2,r188,30,0.2871667,0.3188333,0.2485,0.318,-0.2613696
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,3,3cpp,30,0.3183333,0.3426667,0.2683333,0.2943333,-14.1050585
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,4,r188,30,0.2638333,0.3215,0.2711667,0.3298333,2.5920166
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,5,3cpp,30,0.2958333,0.3181667,0.255,0.286,-10.1100053
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,6,r188,30,0.294,0.3321667,0.2816667,0.3398333,2.3080782
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,7,3cpp,30,0.2923333,0.3213333,0.2601667,0.2865,-10.8402488
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,8,r188,30,0.2618333,0.3246667,0.2706667,0.3371667,3.8501027
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,9,3cpp,30,0.2591667,0.33,0.2665,0.2906667,-11.919192
+Stress,WebGPU,Skeletal animation,r188,optRC2StressRef2.json,4,10,r188,30,0.2731667,0.3248333,0.2593333,0.3175,-2.257568
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,1,r188,30,0.1286667,0.2356667,0.1271667,0.2365,0.3536069
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,2,3cpp,30,0.1211667,0.2351667,0.13,0.1926667,-18.0722892
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,3,r188,30,0.1148333,0.2311667,0.1368333,0.2203333,-4.6863737
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,4,3cpp,30,0.1111667,0.243,0.1278333,0.1908333,-21.467764
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,5,r188,30,0.1153333,0.2205,0.1195,0.2186667,-0.8314438
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,6,3cpp,30,0.1155,0.222,0.1415,0.1926667,-13.2132131
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,7,r188,30,0.11,0.2145,0.1243333,0.2108333,-1.7094015
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,8,3cpp,30,0.119,0.2435,0.1443333,0.1965,-19.301848
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,9,r188,30,0.1245,0.2206667,0.1175,0.2176667,-1.3595167
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,10,3cpp,30,0.1116667,0.2571667,0.141,0.2,-22.2294232
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,11,r188,30,0.094,0.208,0.1336667,0.215,3.3653848
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,1,12,3cpp,30,0.1221667,0.2213333,0.1148333,0.1816667,-17.9216863
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,1,3cpp,30,0.1273333,0.2766667,0.0841667,0.267,-3.4939758
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,2,r188,30,0.1233333,0.2523333,0.0816667,0.2425,-3.8969615
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,3,3cpp,30,0.1231667,0.258,0.0865,0.2088333,-19.0568471
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,4,r188,30,0.1145,0.2281667,0.0738333,0.224,-1.82615
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,5,3cpp,30,0.1178333,0.2241667,0.075,0.1873333,-16.4312266
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,6,r188,30,0.1078333,0.2138333,0.072,0.214,0.0779418
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,7,3cpp,30,0.1101667,0.2351667,0.0685,0.1901667,-19.135365
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,8,r188,30,0.1126667,0.21,0.0741667,0.2091667,-0.396825
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,9,3cpp,30,0.1215,0.2436667,0.0708333,0.1845,-24.2818058
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,10,r188,30,0.1038333,0.2145,0.0768333,0.1906667,-11.1111112
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,11,3cpp,30,0.1051667,0.2143333,0.067,0.182,-15.085537
+Stress,WebGPU,Morph targets,r188,optRC2StressRef.json,2,12,r188,30,0.1118333,0.2186667,0.0751667,0.2136667,-2.2865855
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,1,r188,30,0.1078333,0.2716667,0.1256667,0.2318333,-14.662577
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,2,3cpp,30,0.1083333,0.2645,0.1258333,0.2316667,-12.4133583
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,3,r188,30,0.1223333,0.2423333,0.1328333,0.2773333,14.4429158
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,4,3cpp,30,0.108,0.225,0.131,0.1975,-12.222222
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,5,r188,30,0.1126667,0.2273333,0.1266667,0.1971667,-13.2697951
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,6,3cpp,30,0.1095,0.2245,0.1205,0.2005,-10.6904227
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,7,r188,30,0.1046667,0.2163333,0.1178333,0.194,-10.3235745
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,8,3cpp,30,0.0986667,0.2146667,0.1405,0.1896667,-11.6459627
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,9,r188,30,0.104,0.2155,0.1321667,0.1908333,-11.4462487
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,3,10,3cpp,30,0.1085,0.2145,0.1146667,0.1863333,-13.1313131
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,1,3cpp,30,0.1206667,0.2633333,0.0786667,0.2325,-11.7088609
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,2,r188,30,0.1131667,0.2668333,0.0751667,0.2501667,-6.2460962
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,3,3cpp,30,0.12,0.2185,0.079,0.2093333,-4.1952709
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,4,r188,30,0.1243333,0.222,0.0753333,0.2006667,-9.6096098
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,5,3cpp,30,0.1183333,0.2155,0.0725,0.1863333,-13.5344165
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,6,r188,30,0.1055,0.2121667,0.0778333,0.1878333,-11.4689703
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,7,3cpp,30,0.113,0.2036667,0.076,0.181,-11.1292963
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,8,r188,30,0.1126667,0.2121667,0.0713333,0.1873333,-11.7046348
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,9,3cpp,30,0.1105,0.2116667,0.0676667,0.177,-16.3779526
+Stress,WebGPU,Morph targets,r188,optRC2StressRef2.json,4,10,r188,30,0.1325,0.2103333,0.067,0.1855,-11.8066562
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,1,r188,30,1.2793333,1.338,1.0833333,1.1391667,-14.8604883
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,2,3cpp,30,1.2358333,1.2963333,1.0535,1.1,-15.1452816
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,3,r188,30,1.2338333,1.2956667,1.066,1.1325,-12.5932596
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,4,3cpp,30,1.2883333,1.3536667,1.0515,1.0995,-18.7761635
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,5,r188,30,1.2348333,1.2976667,1.0616667,1.1095,-14.5003853
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,6,3cpp,30,1.2391667,1.324,1.04,1.0888333,-17.7618328
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,7,r188,30,1.2371667,1.2981667,1.0668333,1.1128333,-14.2765439
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,8,3cpp,30,1.2481667,1.3113333,1.0561667,1.1023333,-15.9379766
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,9,r188,30,1.215,1.2763333,1.0636667,1.1096667,-13.0582397
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,10,3cpp,30,1.2221667,1.2833333,1.0663333,1.1135,-13.2337662
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,11,r188,30,1.221,1.3061667,1.0605,1.1081667,-15.1588617
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,1,12,3cpp,30,1.2423333,1.3023333,1.0695,1.1245,-13.6549783
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,1,3cpp,30,1.263,1.3703333,1.0945,1.144,-16.5166625
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,2,r188,30,1.2256667,1.3111667,0.9946667,1.04,-20.6813271
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,3,3cpp,30,1.2173333,1.2718333,1.002,1.0501667,-17.4289084
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,4,r188,30,1.1846667,1.2421667,0.9793333,1.0263333,-17.3755535
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,5,3cpp,30,1.2205,1.276,0.9966667,1.0415,-18.3777429
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,6,r188,30,1.2086667,1.264,0.9733333,1.0175,-19.5015823
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,7,3cpp,30,1.2051667,1.264,0.974,1.0226667,-19.092827
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,8,r188,30,1.1486667,1.2061667,1.0063333,1.0506667,-12.8920823
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,9,3cpp,30,1.1793333,1.2336667,1.0033333,1.0481667,-15.0364766
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,10,r188,30,1.2351667,1.2923333,0.9871667,1.0328333,-20.0799587
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,11,3cpp,30,1.2041667,1.2865,1.0261667,1.077,-16.2844928
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef.json,2,12,r188,30,1.2185,1.285,1.042,1.0918333,-15.0324255
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,1,r188,30,1.3148333,1.3775,1.1115,1.1578333,-15.9467635
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,2,3cpp,30,1.4001667,1.4616667,1.1058333,1.1523333,-21.1630559
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,3,r188,30,1.3333333,1.3943333,1.0638333,1.1105,-20.3562037
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,4,3cpp,30,1.3186667,1.3778333,1.0651667,1.1168333,-18.9427845
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,5,r188,30,1.358,1.4213333,1.1456667,1.1931667,-16.0530019
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,6,3cpp,30,1.4086667,1.4866667,1.1303333,1.1775,-20.7959641
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,7,r188,30,1.3665,1.4275,1.0845,1.1293333,-20.8873322
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,8,3cpp,30,1.2821667,1.342,1.0626667,1.1085,-17.3994039
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,9,r188,30,1.2498333,1.3081667,1.0478333,1.0941667,-16.3587719
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,3,10,3cpp,30,1.2163333,1.2913333,1.049,1.0946667,-15.2297367
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,1,3cpp,30,1.2053333,1.2668333,1.0985,1.1476667,-9.406657
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,2,r188,30,1.1791667,1.2356667,1.084,1.1305,-8.5109252
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,3,3cpp,30,1.2918333,1.3676667,1.0678333,1.1186667,-18.2061906
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,4,r188,30,1.285,1.3506667,1.0723333,1.1153333,-17.4234946
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,5,3cpp,30,1.2085,1.2701667,1.0326667,1.079,-15.0505183
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,6,r188,30,1.1761667,1.2351667,1.0658333,1.1123333,-9.9446768
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,7,3cpp,30,1.2218333,1.2813333,1.07,1.1166667,-12.8511967
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,8,r188,30,1.1686667,1.2295,1.0296667,1.0801667,-12.1458587
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,9,3cpp,30,1.1958333,1.255,1.0178333,1.0643333,-15.1925631
+Stress,WebGPU,"1,000 sprites",r188,optRC2StressRef2.json,4,10,r188,30,1.1396667,1.1973333,1.0525,1.0988333,-8.2266147
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,1,r188,30,0.5045,0.5371667,0.28,0.325,-39.4973627
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,2,3cpp,30,0.5113333,0.5423333,0.2795,0.302,-44.3146896
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,3,r188,30,0.501,0.5325,0.2741667,0.295,-44.600939
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,4,3cpp,30,0.505,0.5353333,0.2786667,0.2988333,-44.1780822
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,5,r188,30,0.4946667,0.5263333,0.284,0.3015,-42.7169095
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,6,3cpp,30,0.5351667,0.566,0.2913333,0.31,-45.229682
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,7,r188,30,0.519,0.5486667,0.2906667,0.308,-43.8639126
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,8,3cpp,30,0.5143333,0.5428333,0.2858333,0.3046667,-43.8747312
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,9,r188,30,0.5078333,0.5386667,0.2885,0.3063333,-43.1311881
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,10,3cpp,30,0.5238333,0.5543333,0.2636667,0.2966667,-46.4822609
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,11,r188,30,0.5068333,0.538,0.2923333,0.3101667,-42.3482034
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,1,12,3cpp,30,0.5258333,0.558,0.284,0.3011667,-46.027479
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,1,3cpp,30,0.466,0.5011667,0.2251667,0.253,-49.517792
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,2,r188,30,0.4421667,0.4791667,0.2046667,0.2308333,-51.8260869
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,3,3cpp,30,0.4298333,0.4676667,0.215,0.2726667,-41.6963651
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,4,r188,30,0.436,0.4685,0.2525,0.2706667,-42.2269654
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,5,3cpp,30,0.438,0.468,0.2365,0.2591667,-44.6225074
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,6,r188,30,0.4355,0.4668333,0.2003333,0.2573333,-44.8768297
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,7,3cpp,30,0.4341667,0.4675,0.2395,0.26,-44.3850268
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,8,r188,30,0.4478333,0.4836667,0.2355,0.2533333,-47.6223294
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,9,3cpp,30,0.4311667,0.469,0.1993333,0.234,-50.1066097
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,10,r188,30,0.437,0.4728333,0.2105,0.2315,-51.0398309
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,11,3cpp,30,0.4295,0.4668333,0.2363333,0.2588333,-44.5555158
+Stress,WebGPU,500 lines,r188,optRC2StressRef.json,2,12,r188,30,0.3738333,0.4055,0.2121667,0.251,-38.1011098
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,1,r188,30,0.4991667,0.5326667,0.2781667,0.2996667,-43.7421777
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,2,3cpp,30,0.5071667,0.5391667,0.2718333,0.2931667,-45.6259661
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,3,r188,30,0.4948333,0.5238333,0.2795,0.3018333,-42.3798918
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,4,3cpp,30,0.4985,0.5298333,0.2691667,0.2906667,-45.1399811
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,5,r188,30,0.4883333,0.5201667,0.2528333,0.2698333,-48.1256007
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,6,3cpp,30,0.5108333,0.5413333,0.2711667,0.2876667,-46.859606
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,7,r188,30,0.5161667,0.5533333,0.2736667,0.294,-46.86747
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,8,3cpp,30,0.4653333,0.4966667,0.2943333,0.3121667,-37.1476508
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,9,r188,30,0.5235,0.5591667,0.2898333,0.3078333,-44.947839
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,3,10,3cpp,30,0.4956667,0.5241667,0.2785,0.297,-43.3386328
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,1,3cpp,30,0.4466667,0.4795,0.2126667,0.2755,-42.5443171
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,2,r188,30,0.4205,0.455,0.2168333,0.265,-41.7582417
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,3,3cpp,30,0.4095,0.444,0.2611667,0.2806667,-36.786787
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,4,r188,30,0.4006667,0.4363333,0.2103333,0.2306667,-47.1352176
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,5,3cpp,30,0.4435,0.4746667,0.2258333,0.2676667,-43.6095506
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,6,r188,30,0.4195,0.4553333,0.2453333,0.2641667,-41.9838947
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,7,3cpp,30,0.4231667,0.4498333,0.2135,0.2393333,-46.7951095
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,8,r188,30,0.3643333,0.4005,0.2361667,0.2571667,-35.7885976
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,9,3cpp,30,0.4316667,0.4645,0.1935,0.2131667,-54.1083604
+Stress,WebGPU,500 lines,r188,optRC2StressRef2.json,4,10,r188,30,0.3805,0.4116667,0.2323333,0.2518333,-38.8259108
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,1,r188,30,1.2758333,1.778,1.1763333,1.7285,-2.784027
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,2,3cpp,30,1.2241667,1.7496667,1.1903333,1.8746667,7.1442179
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,3,r188,30,1.2783333,1.82,1.2251667,1.9351667,6.3278389
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,4,3cpp,30,1.3118333,1.7463333,1.2365,1.7526667,0.3626646
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,5,r188,30,1.2001667,1.6461667,1.2413333,1.7373333,5.5381188
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,6,3cpp,30,1.224,1.701,1.1823333,1.7556667,3.2137958
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,7,r188,30,1.2166667,1.662,1.1701667,1.6421667,-1.1933414
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,8,3cpp,30,1.2195,1.7723333,1.1613333,1.7016667,-3.9872109
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,9,r188,30,1.2138333,1.6856667,1.1661667,1.6468333,-2.3037374
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,10,3cpp,30,1.204,1.8411667,1.1543333,1.6723333,-9.1699103
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,11,r188,30,1.1985,1.6405,1.1548333,1.5711667,-4.2263538
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,1,12,3cpp,30,1.2361667,1.6635,1.1745,1.6146667,-2.9355776
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,1,3cpp,30,1.6761667,2.2218333,1.4748333,2.3083333,3.8931813
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,2,r188,30,1.6515,2.277,1.388,1.8228333,-19.9458352
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,3,3cpp,30,1.644,2.07,1.3635,1.7863333,-13.7037037
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,4,r188,30,1.6928333,2.3088333,1.7083333,2.4705,7.0020934
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,5,3cpp,30,2.467,3.128,1.6786667,2.2738333,-27.3071185
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,6,r188,30,2.7785,3.3998333,2.1835,2.8818333,-15.236041
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,7,3cpp,30,2.2,2.814,2.1253333,2.8748333,2.16181
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,8,r188,30,2.1221667,2.7253333,1.6918333,2.3635,-13.2766634
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,9,3cpp,30,2.1496667,2.9706667,1.7048333,2.2836667,-23.1261221
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,10,r188,30,2.229,3.0355,2.0038333,2.767,-8.8453303
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,11,3cpp,30,2.5541667,3.1975,2.5596667,3.2225,0.7818609
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef.json,2,12,r188,30,1.8078333,2.2803333,1.3856667,1.89,-17.1173805
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,1,r188,30,1.7808333,2.3218333,1.6678333,2.1378333,-7.9247721
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,2,3cpp,30,1.7558333,2.225,1.6526667,2.1955,-1.3258427
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,3,r188,30,1.7773333,2.3765,1.6733333,2.2531667,-5.1897048
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,4,3cpp,30,1.7828333,2.4593333,1.664,2.3493333,-4.4727569
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,5,r188,30,1.661,2.213,1.4751667,2.1381667,-3.3815334
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,6,3cpp,30,1.3726667,1.8683333,1.4116667,1.9878333,6.3960749
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,7,r188,30,1.3456667,1.9338333,1.318,1.919,-0.767043
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,8,3cpp,30,1.6528333,2.1916667,1.4146667,1.9621667,-10.4714829
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,9,r188,30,1.649,2.2826667,1.7573333,2.3191667,1.599007
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,3,10,3cpp,30,2.0591667,2.7456667,1.8026667,2.4706667,-10.0157824
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,1,3cpp,30,1.445,1.8888333,1.185,1.7076667,-9.5914586
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,2,r188,30,1.4561667,1.9581667,1.1843333,1.6045,-18.0611116
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,3,3cpp,30,1.4663333,1.8711667,1.1788333,1.5926667,-14.8837623
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,4,r188,30,1.4543333,1.8668333,1.1646667,1.6005,-14.2665834
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,5,3cpp,30,1.4665,2.053,1.167,1.6355,-20.3360935
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,6,r188,30,1.4778333,1.9696667,1.1475,1.6613333,-15.654087
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,7,3cpp,30,1.4825,1.96,1.1755,1.6936667,-13.5884354
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,8,r188,30,1.4306667,1.8196667,1.1841667,1.5945,-12.3740612
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,9,3cpp,30,1.481,2.057,1.1596667,1.5851667,-22.9379355
+Stress,WebGL,"2,000 meshes",r188,optRC2StressRef2.json,4,10,r188,30,1.47,1.989,1.1826667,1.6093333,-19.0883191
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,1,r188,30,2.6736667,2.8706667,2.0123333,2.232,-22.248026
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,2,3cpp,30,2.5508333,2.7071667,2.054,2.29,-15.4097149
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,3,r188,30,2.5493333,2.774,2.015,2.2233333,-19.8509974
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,4,3cpp,30,2.708,2.867,2.0611667,2.3461667,-18.1664923
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,5,r188,30,2.9426667,3.2643333,2.2923333,2.4936667,-23.6087001
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,6,3cpp,30,2.9255,3.0401667,2.1975,2.4956667,-17.9102023
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,7,r188,30,3.0143333,3.1623333,2.4791667,2.699,-14.6516285
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,8,3cpp,30,3.5813333,3.7661667,2.5765,2.8528333,-24.2510068
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,9,r188,30,3.5366667,3.7453333,2.7978333,3.0696667,-18.0402278
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,10,3cpp,30,3.59,3.8283333,2.63,2.9795,-22.1723988
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,11,r188,30,3.6278333,3.793,2.9535,3.4431667,-9.2231303
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,1,12,3cpp,30,3.6123333,3.7731667,2.744,3.0583333,-18.9451831
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,1,3cpp,30,2.8436667,3.0005,2.061,2.2073333,-26.4344831
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,2,r188,30,2.6906667,2.9678333,2.0731667,2.2958333,-22.6427809
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,3,3cpp,30,2.8581667,3.0115,2.057,2.3156667,-23.1058719
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,4,r188,30,3.099,3.3403333,2.0643333,2.3308333,-30.2215348
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,5,3cpp,30,2.798,2.9406667,2.0688333,2.2875,-22.2115167
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,6,r188,30,2.7515,2.962,2.1995,2.4123333,-18.5572811
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,7,3cpp,30,4.4308333,4.64,3.3066667,3.5645,-23.1788793
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,8,r188,30,3.9383333,4.1,3.1143333,3.4775,-15.1829268
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,9,3cpp,30,4.8423333,5.0471667,3.219,4.1535,-17.7063039
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,10,r188,30,3.564,3.7396667,2.3661667,2.5835,-30.9163027
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,11,3cpp,30,3.8165,3.9941667,2.7418333,3.001,-24.8654288
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef.json,2,12,r188,30,3.6891667,3.8925,2.4423333,2.658,-31.7148362
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,1,r188,30,2.6466667,2.801,2.1361667,2.4051667,-14.1318577
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,2,3cpp,30,2.7721667,2.9478333,2.109,2.3353333,-20.7779725
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,3,r188,30,2.8803333,3.0371667,2.2828333,2.5423333,-16.2925973
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,4,3cpp,30,2.6478333,2.8133333,2.2275,2.5183333,-10.485782
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,5,r188,30,2.6711667,2.8273333,2.21,2.4898333,-11.9370432
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,6,3cpp,30,2.7621667,2.9978333,2.0473333,2.3476667,-21.6878857
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,7,r188,30,2.7108333,2.8945,2.0763333,2.3376667,-19.2376346
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,8,3cpp,30,2.6628333,2.849,2.0478333,2.2395,-21.3934714
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,9,r188,30,2.6358333,2.8408333,2.0173333,2.2825,-19.6538574
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,3,10,3cpp,30,2.6438333,2.7976667,1.9943333,2.269,-18.8966996
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,1,3cpp,30,2.794,2.966,2.0543333,2.2386667,-24.5223646
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,2,r188,30,2.7943333,3.0261667,2.0503333,2.2663333,-25.1087735
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,3,3cpp,30,2.788,3.0056667,2.0285,2.2851667,-23.9713874
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,4,r188,30,2.7698333,2.9406667,2.0258333,2.2636667,-23.0219904
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,5,3cpp,30,2.7915,2.9628333,2.0416667,2.2698333,-23.3897733
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,6,r188,30,2.839,2.9641667,2.0691667,2.2555,-23.9077875
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,7,3cpp,30,2.7813333,2.9053333,2.0746667,2.2841667,-21.3802203
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,8,r188,30,2.817,2.9521667,2.0206667,2.2643333,-23.2992717
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,9,3cpp,30,2.7515,2.9065,2.028,2.2933333,-21.0963932
+Stress,WebGL,"2,000 with shadows",r188,optRC2StressRef2.json,4,10,r188,30,2.7311667,2.9308333,2.0036667,2.242,-23.5029855
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,1,r188,30,2.5875,3.1976667,1.0998333,1.7526667,-45.1892005
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,2,3cpp,30,1.747,2.3146667,0.9963333,1.8291667,-20.9749424
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,3,r188,30,1.7125,2.3708333,0.8306667,1.4071667,-40.6467487
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,4,3cpp,30,1.3045,1.7915,0.7768333,1.3268333,-25.9372965
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,5,r188,30,1.271,1.8553333,0.7248333,1.2716667,-31.4588573
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,6,3cpp,30,1.3135,1.7471667,0.7256667,1.3775,-21.1580654
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,7,r188,30,1.3081667,1.7486667,0.746,1.2936667,-26.0198246
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,8,3cpp,30,1.3091667,1.8891667,0.7711667,1.3405,-29.0427878
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,9,r188,30,1.3618333,1.931,0.7495,1.5193333,-21.318833
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,10,3cpp,30,1.3475,1.8083333,0.759,1.3458333,-25.5760369
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,11,r188,30,1.367,1.8381667,0.7563333,1.3991667,-23.8824916
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,1,12,3cpp,30,1.3145,1.888,0.7368333,1.2856667,-31.9032486
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,1,3cpp,30,1.5553333,2.0861667,0.7431667,1.3261667,-36.4304546
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,2,r188,30,1.457,1.8653333,0.737,1.2656667,-32.1479628
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,3,3cpp,30,1.2541667,1.7863333,0.7276667,1.3853333,-22.448218
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,4,r188,30,1.1875,1.6911667,0.7498333,1.281,-24.2534739
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,5,3cpp,30,1.1928333,1.6678333,0.7236667,1.3118333,-21.3450585
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,6,r188,30,1.1935,1.6311667,0.737,1.2446667,-23.694697
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,7,3cpp,30,1.1698333,1.6033333,0.7285,1.2536667,-21.8087318
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,8,r188,30,1.1761667,1.6556667,0.7286667,1.3423333,-18.9249043
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,9,3cpp,30,1.188,1.8396667,0.7211667,1.3593333,-26.1098025
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,10,r188,30,1.173,1.679,0.7413333,1.2873333,-23.3273774
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,11,3cpp,30,1.1713333,1.6573333,0.7255,1.2936667,-21.9428801
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef.json,2,12,r188,30,1.1738333,1.6338333,0.742,1.3331667,-18.4025298
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,1,r188,30,1.2063333,1.78,0.7096667,1.2571667,-29.3726592
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,2,3cpp,30,1.2438333,1.6691667,0.711,1.2628333,-24.3434848
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,3,r188,30,1.1886667,1.6555,0.7133333,1.2971667,-21.6450216
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,4,3cpp,30,1.1935,1.6948333,0.7053333,1.3035,-23.0897826
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,5,r188,30,1.1975,1.7495,0.7266667,1.3113333,-25.045251
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,6,3cpp,30,1.1993333,1.6603333,0.7206667,1.2875,-22.4553303
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,7,r188,30,1.1796667,1.629,0.7203333,1.2963333,-20.4215265
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,8,3cpp,30,1.2126667,1.6383333,0.7163333,1.357,-17.1719227
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,9,r188,30,1.1823333,1.5725,0.7345,1.2461667,-20.7525172
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,3,10,3cpp,30,1.1918333,1.5811667,0.7236667,1.217,-23.0315168
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,1,3cpp,30,1.3851667,1.9348333,0.743,1.396,-27.8490825
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,2,r188,30,1.2081667,1.7008333,0.7398333,1.2408333,-27.0455659
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,3,3cpp,30,1.2843333,1.7785,0.7365,1.2695,-28.6196232
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,4,r188,30,1.2525,1.7358333,0.7613333,1.3231667,-23.7734037
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,5,3cpp,30,1.2091667,1.6251667,0.7463333,1.233,-24.1308583
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,6,r188,30,1.1551667,1.575,0.7461667,1.2716667,-19.2592592
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,7,3cpp,30,1.1456667,1.5588333,0.7353333,1.2495,-19.8439004
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,8,r188,30,1.1523333,1.6045,0.7481667,1.3218333,-17.6171185
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,9,3cpp,30,1.1421667,1.6661667,0.7445,1.322,-20.6561968
+Stress,WebGL,"1,000 materials",r188,optRC2StressRef2.json,4,10,r188,30,1.1481667,1.7028333,0.7365,1.3106667,-23.0302437
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,1,r188,30,0.1558333,0.2298333,0.114,0.2168333,-5.6562725
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,2,3cpp,30,0.1483333,0.2323333,0.118,0.2256667,-2.8694403
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,3,r188,30,0.1525,0.2135,0.116,0.2493333,16.783763
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,4,3cpp,30,0.1531667,0.2636667,0.1126667,0.2106667,-20.1011375
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,5,r188,30,0.15,0.2145,0.1146667,0.2143333,-0.0777005
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,6,3cpp,30,0.1445,0.2038333,0.1176667,0.2168333,6.3777594
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,7,r188,30,0.1593333,0.2115,0.1166667,0.2081667,-1.576044
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,8,3cpp,30,0.1508333,0.2266667,0.1165,0.2056667,-9.2647058
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,9,r188,30,0.1541667,0.223,0.1203333,0.2048333,-8.1464871
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,10,3cpp,30,0.149,0.2335,0.1151667,0.2023333,-13.3476089
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,11,r188,30,0.1471667,0.2106667,0.1193333,0.211,0.1582272
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,1,12,3cpp,30,0.143,0.1995,0.1175,0.2126667,6.5998331
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,1,3cpp,30,0.1948333,0.2613333,0.1428333,0.2343333,-10.3316327
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,2,r188,30,0.1945,0.2825,0.1378333,0.2376667,-15.8702068
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,3,3cpp,30,0.1878333,0.2516667,0.1361667,0.2385,-5.2317882
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,4,r188,30,0.1843333,0.2573333,0.1306667,0.2711667,5.3756476
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,5,3cpp,30,0.1766667,0.266,0.1331667,0.229,-13.9097743
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,6,r188,30,0.171,0.2338333,0.13,0.227,-2.9223091
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,7,3cpp,30,0.1823333,0.247,0.1305,0.2283333,-7.557355
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,8,r188,30,0.172,0.2723333,0.131,0.2248333,-17.4418603
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,9,3cpp,30,0.1778333,0.2396667,0.1313333,0.2235,-6.74548
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,10,r188,30,0.1866667,0.2468333,0.1323333,0.222,-10.0607698
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,11,3cpp,30,0.1646667,0.2235,0.1251667,0.212,-5.1454143
+Stress,WebGL,100 with shadows,r188,optRC2StressRef.json,2,12,r188,30,0.1671667,0.2355,0.125,0.255,8.2802549
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,1,r188,30,0.1473333,0.2198333,0.1096667,0.208,-5.3828656
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,2,3cpp,30,0.1483333,0.216,0.1261667,0.2156667,-0.1543213
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,3,r188,30,0.1533333,0.221,0.1188333,0.2106667,-4.6757165
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,4,3cpp,30,0.1546667,0.2203333,0.1135,0.2078333,-5.673222
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,5,r188,30,0.1485,0.214,0.1173333,0.2113333,-1.2461061
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,6,3cpp,30,0.1498333,0.2195,0.1146667,0.2138333,-2.5816247
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,7,r188,30,0.1546667,0.2195,0.1153333,0.219,-0.2277902
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,8,3cpp,30,0.1501667,0.2168333,0.1105,0.2115,-2.4596464
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,9,r188,30,0.1466667,0.2106667,0.1125,0.2145,1.8196204
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,3,10,3cpp,30,0.1526667,0.2221667,0.1133333,0.2116667,-4.7261815
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,1,3cpp,30,0.215,0.27,0.1178333,0.2133333,-20.9876542
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,2,r188,30,0.1735,0.227,0.1218333,0.1978333,-12.8487518
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,3,3cpp,30,0.1796667,0.2291667,0.1126667,0.192,-16.2181815
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,4,r188,30,0.1635,0.2178333,0.1135,0.2085,-4.2846213
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,5,3cpp,30,0.1655,0.2176667,0.1133333,0.2008333,-7.7335374
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,6,r188,30,0.1636667,0.2146667,0.1165,0.203,-5.4347825
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,7,3cpp,30,0.1641667,0.2201667,0.1143333,0.199,-9.6139291
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,8,r188,30,0.1586667,0.2106667,0.1161667,0.1953333,-7.2784807
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,9,3cpp,30,0.1631667,0.2196667,0.1128333,0.1985,-9.6358121
+Stress,WebGL,100 with shadows,r188,optRC2StressRef2.json,4,10,r188,30,0.1576667,0.2216667,0.1173333,0.1971667,-11.0526314
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,1,r188,30,0.4411667,0.8306667,0.3766667,0.7175,-13.6235957
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,2,3cpp,30,0.4315,0.7575,0.3755,0.6571667,-13.2453245
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,3,r188,30,0.4261667,0.7351667,0.3751667,0.6825,-7.1639085
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,4,3cpp,30,0.4345,0.6988333,0.3755,0.7051667,0.9062723
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,5,r188,30,0.4321667,0.7371667,0.3775,0.6963333,-5.5392267
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,6,3cpp,30,0.4248333,0.7495,0.3778333,0.6791667,-9.3840337
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,7,r188,30,0.427,0.7103333,0.38,0.7568333,6.5462225
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,8,3cpp,30,0.4276667,0.7471667,0.3761667,0.6825,-8.6549184
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,9,r188,30,0.4245,0.6935,0.3761667,0.7015,1.1535689
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,10,3cpp,30,0.4313333,0.68,0.3836667,0.843,23.9705882
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,11,r188,30,0.4261667,0.7081667,0.3763333,0.7186667,1.4827018
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,1,12,3cpp,30,0.4281667,0.7471667,0.376,0.654,-12.4693286
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,1,3cpp,30,0.5075,0.9151667,0.396,0.7266667,-20.5973411
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,2,r188,30,0.4556667,0.7491667,0.3941667,0.8455,12.858732
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,3,3cpp,30,0.451,0.7443333,0.3945,0.926,24.406628
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,4,r188,30,0.4358333,0.7416667,0.372,0.7226667,-2.5617977
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,5,3cpp,30,0.8916667,1.2768333,0.3886667,0.7673333,-39.9034068
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,6,r188,30,0.5141667,0.8538333,0.4451667,0.817,-4.3138787
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,7,3cpp,30,0.4661667,0.896,0.4443333,0.8596667,-4.0550595
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,8,r188,30,0.4968333,0.85,0.517,0.9665,13.7058823
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,9,3cpp,30,0.7698333,1.185,0.5958333,1.1468333,-3.2208158
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,10,r188,30,0.8153333,1.247,0.7075,1.3031667,4.5041433
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,11,3cpp,30,0.8046667,1.3406667,0.7238333,1.3338333,-0.5096967
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef.json,2,12,r188,30,0.7386667,1.264,0.553,1.0178333,-19.475211
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,1,r188,30,0.4398333,0.8403333,0.3858333,0.705,-16.1047204
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,2,3cpp,30,0.4418333,0.8626667,0.389,0.6606667,-23.4157651
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,3,r188,30,0.4375,0.6791667,0.3826667,0.7778333,14.5276074
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,4,3cpp,30,0.43,0.6853333,0.3781667,0.6673333,-2.6264592
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,5,r188,30,0.4348333,0.7985,0.3846667,0.6693333,-16.1761637
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,6,3cpp,30,0.4203333,0.7671667,0.3813333,0.7958333,3.7366934
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,7,r188,30,0.425,0.7895,0.3981667,0.9075,14.9461684
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,8,3cpp,30,0.4121667,0.8125,0.3721667,0.8103333,-0.2666667
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,9,r188,30,0.4156667,0.771,0.3886667,0.8021667,4.0423691
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,3,10,3cpp,30,0.4321667,0.7725,0.3763333,0.8106667,4.9406689
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,1,3cpp,30,0.4456667,0.7025,0.3895,0.8396667,19.5255042
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,2,r188,30,0.4493333,0.7255,0.3806667,0.6728333,-7.2593613
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,3,3cpp,30,0.4443333,0.702,0.3793333,0.7113333,1.3295347
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,4,r188,30,0.441,0.7433333,0.3745,0.7326667,-1.4349774
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,5,3cpp,30,0.4506667,0.7001667,0.3885,0.7693333,9.8786004
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,6,r188,30,0.4476667,0.7023333,0.3811667,0.7788333,10.8922637
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,7,3cpp,30,0.4458333,0.7791667,0.3763333,0.6656667,-14.5668449
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,8,r188,30,0.4396667,0.8498333,0.3698333,0.8106667,-4.6087469
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,9,3cpp,30,0.4455,0.7431667,0.3855,0.7051667,-5.113254
+Stress,WebGL,500 textured meshes,r188,optRC2StressRef2.json,4,10,r188,30,0.4473333,0.7376667,0.3893333,0.7305,-0.9715319
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,1,r188,30,0.5125,0.7783333,0.3426667,0.7371667,-5.2890792
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,2,3cpp,30,0.5193333,0.8586667,0.341,0.6535,-23.8936336
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,3,r188,30,0.5061667,0.7138333,0.343,0.6663333,-6.6542143
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,4,3cpp,30,0.5161667,0.7235,0.3485,0.7913333,9.3757199
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,5,r188,30,0.5028333,0.7751667,0.3563333,0.6921667,-10.7073748
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,6,3cpp,30,0.5191667,0.7545,0.348,0.6981667,-7.4663132
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,7,r188,30,0.5098333,0.7555,0.3403333,0.7225,-4.3679681
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,8,3cpp,30,0.5245,0.8136667,0.346,0.6465,-20.5448586
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,9,r188,30,0.5188333,0.752,0.3415,0.7795,3.6569151
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,10,3cpp,30,0.5086667,0.7318333,0.3486667,0.6341667,-13.3454793
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,11,r188,30,0.512,0.8125,0.3425,0.8565,5.4153846
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,1,12,3cpp,30,0.5151667,0.731,0.346,0.6545,-10.4651164
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,1,3cpp,30,0.6375,0.9248333,0.4133333,0.7608333,-17.7329249
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,2,r188,30,0.6096667,0.9696667,0.3911667,0.9063333,-6.5314541
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,3,3cpp,30,0.5596667,0.82,0.3831667,0.724,-11.7073172
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,4,r188,30,0.5526667,0.7931667,0.353,0.733,-7.5856273
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,5,3cpp,30,0.5456667,0.8908333,0.3618333,0.82,-7.9513564
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,6,r188,30,0.559,0.8661667,0.3643333,0.7958333,-8.1200693
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,7,3cpp,30,0.5853333,0.8666667,0.3461667,0.8078333,-6.7884615
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,8,r188,30,0.5996667,0.9036667,0.4183333,0.8148333,-9.8303209
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,9,3cpp,30,0.6586667,0.9433333,0.427,0.922,-2.2614842
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,10,r188,30,0.7216667,1.0156667,0.4875,0.9095,-10.4529045
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,11,3cpp,30,0.7353333,1.1098333,0.4756667,0.8936667,-19.477399
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef.json,2,12,r188,30,0.7278333,1.0011667,0.4843333,0.8781667,-12.2856668
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,1,r188,30,0.5143333,0.8673333,0.3363333,0.7065,-18.5434282
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,2,3cpp,30,0.5135,0.7571667,0.3321667,0.6678333,-11.7983712
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,3,r188,30,0.5388333,0.8088333,0.3735,0.7521667,-7.0059756
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,4,3cpp,30,0.5648333,0.883,0.3805,0.7838333,-11.2306532
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,5,r188,30,0.575,1.0053333,0.4073333,0.7518333,-25.2155173
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,6,3cpp,30,0.6335,0.897,0.4033333,0.7708333,-14.0654032
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,7,r188,30,0.6395,0.913,0.4321667,0.8423333,-7.740051
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,8,3cpp,30,0.6296667,0.9765,0.4263333,0.8653333,-11.3841953
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,9,r188,30,0.6811667,1.0116667,0.4695,1.0351667,2.3228995
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,3,10,3cpp,30,0.7245,1.0125,0.4616667,0.8468333,-16.3621399
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,1,3cpp,30,0.5491667,0.8,0.3545,0.7003333,-12.4583334
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,2,r188,30,0.5368333,0.7733333,0.3486667,0.6798333,-12.0905171
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,3,3cpp,30,0.5598333,0.8251667,0.355,0.6601667,-19.9959604
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,4,r188,30,0.5383333,0.8181667,0.3506667,0.7018333,-14.2187818
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,5,3cpp,30,0.5535,0.9058333,0.3631667,0.65,-28.2428703
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,6,r188,30,0.5338333,0.9033333,0.358,0.6858333,-24.0774908
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,7,3cpp,30,0.6773333,0.923,0.367,0.6783333,-26.5077646
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,8,r188,30,0.543,0.8065,0.3631667,0.7283333,-9.6920851
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,9,3cpp,30,0.5471667,0.7651667,0.373,0.7443333,-2.7227182
+Stress,WebGL,500 translucent meshes,r188,optRC2StressRef2.json,4,10,r188,30,0.5476667,0.8296667,0.3593333,0.7338333,-11.5508236
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,1,r188,30,0.0108333,0.3855,0.0066667,0.2241667,-41.8504108
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,2,3cpp,30,0.008,0.1875,0.0061667,0.1941667,3.5555559
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,3,r188,30,0.0061667,0.1916667,0.0058333,0.2241667,16.9565216
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,4,3cpp,30,0.008,0.2316667,0.0055,0.171,-26.1870506
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,5,r188,30,0.0063333,0.1795,0.006,0.2788333,55.3389043
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,6,3cpp,30,0.0076667,0.2033333,0.0143333,0.1913333,-5.9016391
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,7,r188,30,0.0073333,0.1616667,0.0071667,0.1953333,20.8247414
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,8,3cpp,30,0.0068333,0.165,0.0053333,0.1696667,2.8282831
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,9,r188,30,0.0048333,0.1548333,0.0045,0.1775,14.6393967
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,10,3cpp,30,0.0071667,0.1801667,0.0045,0.1868333,3.7002773
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,11,r188,30,0.0061667,0.175,0.005,0.2036667,16.3809527
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,1,12,3cpp,30,0.0071667,0.2113333,0.0055,0.2005,-5.1261832
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,1,3cpp,30,0.0106667,0.2235,0.0098333,0.2525,12.975392
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,2,r188,30,0.0103333,0.2596667,0.0093333,0.2201667,-15.2118101
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,3,3cpp,30,0.0098333,0.2306667,0.0068333,0.2193333,-4.9132948
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,4,r188,30,0.0085,0.1703333,0.0083333,0.221,29.745597
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,5,3cpp,30,0.0098333,0.1975,0.0076667,0.2796667,41.603375
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,6,r188,30,0.0091667,0.188,0.0088333,0.278,47.8723401
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,7,3cpp,30,0.0093333,0.2098333,0.008,0.1923333,-8.3399525
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,8,r188,30,0.0076667,0.1825,0.009,0.2291667,25.5707764
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,9,3cpp,30,0.0101667,0.1936667,0.008,0.2016667,4.1308091
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,10,r188,30,0.009,0.1788333,0.0096667,0.2211667,23.6719481
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,11,3cpp,30,0.0106667,0.2291667,0.0088333,0.2156667,-5.8909091
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef.json,2,12,r188,30,0.0175,0.2326667,0.009,0.229,-1.5759314
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,1,r188,30,0.011,0.265,0.0093333,0.26,-1.8867922
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,2,3cpp,30,0.0101667,0.2343333,0.0098333,0.2445,4.3385488
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,3,r188,30,0.0096667,0.2278333,0.009,0.234,2.7066574
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,4,3cpp,30,0.0091667,0.2175,0.0076667,0.205,-5.7471269
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,5,r188,30,0.0095,0.2003333,0.0083333,0.2168333,8.236273
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,6,3cpp,30,0.01,0.2013333,0.0208333,0.2336667,16.0596021
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,7,r188,30,0.009,0.1963333,0.0078333,0.2115,7.7249578
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,8,3cpp,30,0.0091667,0.1926667,0.009,0.2143333,11.2456743
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,9,r188,30,0.0088333,0.191,0.0093333,0.1993333,4.3630018
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,3,10,3cpp,30,0.0096667,0.1993333,0.0088333,0.1963333,-1.5050163
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,1,3cpp,30,0.0096667,0.214,0.0081667,0.2235,4.4392523
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,2,r188,30,0.0071667,0.1918333,0.0065,0.2093333,9.1225023
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,3,3cpp,30,0.0063333,0.1923333,0.005,0.1953333,1.5597921
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,4,r188,30,0.006,0.1663333,0.0058333,0.1741667,4.7094191
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,5,3cpp,30,0.0065,0.1728333,0.0046667,0.179,3.5679846
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,6,r188,30,0.0063333,0.1791667,0.006,0.1931667,7.8139538
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,7,3cpp,30,0.006,0.1876667,0.0053333,0.1745,-7.0159865
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,8,r188,30,0.0061667,0.167,0.0046667,0.1756667,5.1896212
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,9,3cpp,30,0.0066667,0.1606667,0.0051667,0.1686667,4.9792527
+Stress,WebGL,"20,000 instances",r188,optRC2StressRef2.json,4,10,r188,30,0.0063333,0.1698333,0.0058333,0.1753333,3.2384689
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,1,r188,30,0.2101667,1.2003333,0.1871667,0.2801667,-76.6592614
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,2,3cpp,30,0.2048333,1.1838333,0.1798333,0.2761667,-76.6718288
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,3,r188,30,0.2031667,1.1758333,0.1753333,0.2971667,-74.7271439
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,4,3cpp,30,0.2025,1.1601667,0.1736667,0.2505,-78.4082747
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,5,r188,30,0.2008333,1.2013333,0.1761667,0.2776667,-76.8867924
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,6,3cpp,30,0.2013333,1.1478333,0.1673333,0.2916667,-74.5898069
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,7,r188,30,0.2071667,1.2,0.1733333,0.2971667,-75.2361111
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,8,3cpp,30,0.1996667,1.1763333,0.1758333,0.2716667,-76.905639
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,9,r188,30,0.1978333,1.212,0.1773333,0.2641667,-78.2040704
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,10,3cpp,30,0.1978333,1.2008333,0.1705,0.291,-75.7668286
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,11,r188,30,0.1996667,1.1658333,0.1776667,0.268,-77.0121516
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,1,12,3cpp,30,0.2015,1.1681667,0.1733333,0.245,-79.0269653
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,1,3cpp,30,0.2803333,1.197,0.2455,0.315,-73.6842105
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,2,r188,30,0.2886667,1.256,0.229,0.3258333,-74.0578556
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,3,3cpp,30,0.2746667,1.2348333,0.2175,0.2926667,-76.2990957
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,4,r188,30,0.2695,1.1976667,0.2886667,0.3675,-69.3153354
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,5,3cpp,30,0.3025,1.2065,0.2491667,0.3663333,-69.6366901
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,6,r188,30,0.3461667,1.2155,0.3181667,0.3985,-67.2151379
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,7,3cpp,30,0.3548333,1.2168333,0.2803333,0.3551667,-70.8122175
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,8,r188,30,0.3411667,1.2028333,0.2995,0.4026667,-66.5234863
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,9,3cpp,30,0.4696667,1.2765,0.2843333,0.4093333,-67.9331506
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,10,r188,30,0.4753333,1.261,0.3221667,0.406,-67.8033307
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,11,3cpp,30,0.3758333,1.3156667,0.3371667,0.4446667,-66.2021789
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef.json,2,12,r188,30,0.3971667,1.5956667,0.5283333,1.0096667,-36.7244621
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,1,r188,30,0.4045,1.1878333,0.2573333,0.3828333,-67.7704504
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,2,3cpp,30,0.3185,1.1591667,0.2601667,0.3268333,-71.8044572
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,3,r188,30,0.3075,1.1935,0.2653333,0.353,-70.4231253
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,4,3cpp,30,0.3468333,1.1411667,0.2906667,0.3748333,-67.1534979
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,5,r188,30,0.2998333,1.1353333,0.2576667,0.333,-70.669407
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,6,3cpp,30,0.3275,1.138,0.269,0.3486667,-69.3614529
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,7,r188,30,0.3105,1.1333333,0.2771667,0.358,-68.4117647
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,8,3cpp,30,0.3191667,1.148,0.2878333,0.3628333,-68.394309
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,9,r188,30,0.3223333,1.16,0.2566667,0.3241667,-72.0545977
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,3,10,3cpp,30,0.2913333,1.1376667,0.28,0.348,-69.4110753
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,1,3cpp,30,0.2185,1.1141667,0.1845,0.2565,-76.9783096
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,2,r188,30,0.2146667,1.161,0.1788333,0.2708333,-76.6724088
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,3,3cpp,30,0.2191667,1.1325,0.1756667,0.2618333,-76.8800589
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,4,r188,30,0.2166667,1.1206667,0.1781667,0.2711667,-75.8030933
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,5,3cpp,30,0.2171667,1.1298333,0.1761667,0.2671667,-76.3534445
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,6,r188,30,0.215,1.135,0.1791667,0.2735,-75.9030838
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,7,3cpp,30,0.2151667,1.1373333,0.1756667,0.269,-76.3481829
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,8,r188,30,0.2086667,1.1653333,0.1763333,0.2705,-76.7877575
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,9,3cpp,30,0.2116667,1.1273333,0.1723333,0.2633333,-76.6410409
+Stress,WebGL,Skeletal animation,r188,optRC2StressRef2.json,4,10,r188,30,0.2098333,1.1296667,0.1803333,0.2696667,-76.1286516
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,1,r188,30,0.0608333,0.1903333,0.0375,0.1778333,-6.5674256
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,2,3cpp,30,0.0516667,0.184,0.035,0.1668333,-9.3297104
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,3,r188,30,0.0306667,0.1885,0.0343333,0.173,-8.2228117
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,4,3cpp,30,0.0345,0.1741667,0.0333333,0.189,8.5167469
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,5,r188,30,0.0341667,0.1646667,0.0355,0.1541667,-6.3765187
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,6,3cpp,30,0.035,0.1678333,0.0341667,0.1693333,0.8937435
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,7,r188,30,0.0321667,0.1728333,0.036,0.1663333,-3.7608485
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,8,3cpp,30,0.0318333,0.1695,0.0316667,0.1611667,-4.9164209
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,9,r188,30,0.0305,0.1663333,0.0338333,0.1713333,3.0060115
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,10,3cpp,30,0.0285,0.1493333,0.0338333,0.1508333,1.0044647
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,11,r188,30,0.0316667,0.169,0.0345,0.1631667,-3.4516768
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,1,12,3cpp,30,0.0315,0.1751667,0.0323333,0.155,-11.5128453
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,1,3cpp,30,0.0388333,0.2041667,0.0426667,0.2063333,1.0612245
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,2,r188,30,0.0361667,0.2006667,0.0386667,0.176,-12.2923589
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,3,3cpp,30,0.0326667,0.2056667,0.0431667,0.1813333,-11.8314423
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,4,r188,30,0.0311667,0.196,0.0373333,0.1816667,-7.3129253
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,5,3cpp,30,0.0381667,0.1943333,0.0346667,0.2038333,4.8885082
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,6,r188,30,0.0315,0.205,0.039,0.1766667,-13.8211381
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,7,3cpp,30,0.0345,0.2305,0.033,0.1846667,-19.8843091
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,8,r188,30,0.0318333,0.2373333,0.0355,0.1926667,-18.8202248
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,9,3cpp,30,0.0335,0.2296667,0.033,0.2028333,-11.6835995
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,10,r188,30,0.0315,0.2558333,0.0398333,0.1885,-26.3192183
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,11,3cpp,30,0.0328333,0.243,0.0341667,0.2213333,-8.9163238
+Stress,WebGL,Morph targets,r188,optRC2StressRef.json,2,12,r188,30,0.0308333,0.3123333,0.037,0.2366667,-24.2262541
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,1,r188,30,0.04,0.2326667,0.046,0.2018333,-13.2521488
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,2,3cpp,30,0.0401667,0.2738333,0.0458333,0.2146667,-21.6068169
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,3,r188,30,0.0386667,0.276,0.043,0.2295,-16.8478262
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,4,3cpp,30,0.0395,0.3343333,0.0426667,0.2556667,-23.5294116
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,5,r188,30,0.0363333,0.2785,0.0418333,0.2193333,-21.2447637
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,6,3cpp,30,0.0358333,0.3368333,0.0411667,0.2478333,-26.422563
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,7,r188,30,0.0335,0.3771667,0.0363333,0.2983333,-20.9014583
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,8,3cpp,30,0.0291667,0.2146667,0.0361667,0.1798333,-16.2267083
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,9,r188,30,0.0306667,0.2046667,0.0356667,0.1756667,-14.1693807
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,3,10,3cpp,30,0.0333333,0.209,0.0323333,0.1655,-20.8133968
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,1,3cpp,30,0.0363333,0.1981667,0.0395,0.1851667,-6.5601348
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,2,r188,30,0.0336667,0.1905,0.0401667,0.176,-7.6115486
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,3,3cpp,30,0.0383333,0.2133333,0.0378333,0.1858333,-12.8906248
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,4,r188,30,0.0355,0.2095,0.0395,0.1825,-12.8878282
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,5,3cpp,30,0.0351667,0.1983333,0.0358333,0.1833333,-7.563025
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,6,r188,30,0.03,0.2036667,0.0366667,0.1715,-15.7937807
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,7,3cpp,30,0.0318333,0.2306667,0.0411667,0.1888333,-18.1358381
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,8,r188,30,0.0286667,0.2306667,0.034,0.1865,-19.1473987
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,9,3cpp,30,0.0326667,0.2455,0.0358333,0.194,-20.9775966
+Stress,WebGL,Morph targets,r188,optRC2StressRef2.json,4,10,r188,30,0.0315,0.2295,0.036,0.19,-17.2113286
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,1,r188,30,0.8816667,1.18,0.6416667,0.9716667,-17.6553672
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,2,3cpp,30,0.8968333,1.1561667,0.6268333,0.9846667,-14.8335015
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,3,r188,30,0.8411667,1.1076667,0.6176667,0.9343333,-15.6485104
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,4,3cpp,30,0.865,1.1095,0.6423333,1.0011667,-9.764158
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,5,r188,30,0.8606667,1.1345,0.6308333,0.9353333,-17.5554577
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,6,3cpp,30,0.8535,1.1033333,0.6148333,0.9216667,-16.4652569
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,7,r188,30,0.8351667,1.1186667,0.6173333,0.9541667,-14.705006
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,8,3cpp,30,0.8658333,1.1345,0.6431667,0.9118333,-19.6268547
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,9,r188,30,0.8765,1.1458333,0.6448333,0.93,-18.8363636
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,10,3cpp,30,0.8731667,1.1655,0.632,0.9406667,-19.2907193
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,11,r188,30,0.8748333,1.1491667,0.6385,0.9553333,-16.8672951
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,1,12,3cpp,30,0.8811667,1.1275,0.6488333,0.9741667,-13.5994086
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,1,3cpp,30,0.8903333,1.202,0.6381667,0.9635,-19.8419301
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,2,r188,30,0.9206667,1.2198333,0.7295,1.0758333,-11.8048914
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,3,3cpp,30,1.0738333,1.411,0.7531667,1.0701667,-24.1554454
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,4,r188,30,1.1251667,1.454,0.7696667,1.072,-26.2723521
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,5,3cpp,30,0.9255,1.22,0.7228333,1.0043333,-17.6775956
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,6,r188,30,0.9735,1.2595,0.795,1.0856667,-13.8017732
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,7,3cpp,30,1.2228333,1.6556667,0.7666667,1.2588333,-23.9681901
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,8,r188,30,1.4028333,1.7611667,1.0685,1.5025,-14.6872338
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,9,3cpp,30,1.3858333,1.7368333,0.9676667,1.3536667,-22.0612225
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,10,r188,30,1.4221667,1.761,0.9553333,1.3273333,-24.6261594
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,11,3cpp,30,1.2865,1.6145,0.9555,1.2916667,-19.9958708
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef.json,2,12,r188,30,1.2218333,1.5631667,0.8963333,1.217,-22.145218
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,1,r188,30,0.9505,1.2535,0.6563333,1.0141667,-19.0932057
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,2,3cpp,30,0.8843333,1.1466667,0.6515,0.9238333,-19.4331395
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,3,r188,30,0.8803333,1.1431667,0.6221667,0.9111667,-20.2945035
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,4,3cpp,30,0.8928333,1.1653333,0.6273333,0.9165,-21.3529748
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,5,r188,30,0.8946667,1.1511667,0.6586667,0.9366667,-18.6332705
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,6,3cpp,30,0.8646667,1.1256667,0.6476667,0.9253333,-17.7968612
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,7,r188,30,0.8803333,1.1425,0.6565,0.9275,-18.8183808
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,8,3cpp,30,0.915,1.2076667,0.6646667,0.984,-18.520563
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,9,r188,30,0.905,1.173,0.6498333,0.9291667,-20.7871554
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,3,10,3cpp,30,0.885,1.1528333,0.658,0.9335,-19.0255892
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,1,3cpp,30,0.9443333,1.2146667,0.7166667,1.0575,-12.9390779
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,2,r188,30,0.9013333,1.17,0.6576667,0.957,-18.2051282
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,3,3cpp,30,0.9061667,1.1833333,0.7091667,1.0015,-15.3661971
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,4,r188,30,0.8585,1.1258333,0.6633333,0.9883333,-12.2131754
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,5,3cpp,30,0.869,1.147,0.6758333,1.0031667,-12.5399593
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,6,r188,30,0.8606667,1.126,0.6551667,0.9348333,-16.9775014
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,7,3cpp,30,0.865,1.1281667,0.6561667,0.9418333,-16.5164722
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,8,r188,30,0.8701667,1.1376667,0.6273333,0.9025,-20.670964
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,9,3cpp,30,0.8811667,1.1728333,0.6673333,0.9895,-15.6316612
+Stress,WebGL,"1,000 sprites",r188,optRC2StressRef2.json,4,10,r188,30,0.8533333,1.1438333,0.6515,0.9263333,-19.015008
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,1,r188,30,0.3955,0.9138333,0.1516667,0.315,-65.5298195
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,2,3cpp,30,0.3596667,0.553,0.1508333,0.4033333,-27.0644967
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,3,r188,30,0.3523333,0.5696667,0.156,0.4,-29.7834991
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,4,3cpp,30,0.3518333,0.5398333,0.155,0.3368333,-37.604199
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,5,r188,30,0.354,0.5473333,0.157,0.3411667,-37.6674787
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,6,3cpp,30,0.3506667,0.5381667,0.1535,0.3306667,-38.5568287
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,7,r188,30,0.3506667,0.5683333,0.1571667,0.3448333,-39.3255132
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,8,3cpp,30,0.3518333,0.5415,0.1536667,0.3601667,-33.4872267
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,9,r188,30,0.352,0.574,0.1566667,0.3376667,-41.1730546
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,10,3cpp,30,0.3528333,0.554,0.1523333,0.3866667,-30.2045729
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,11,r188,30,0.3488333,0.5436667,0.1556667,0.3383333,-37.7682403
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,1,12,3cpp,30,0.3521667,0.5551667,0.1536667,0.3276667,-40.9786852
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,1,3cpp,30,0.2431667,0.5605,0.161,0.4025,-28.1891169
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,2,r188,30,0.2203333,0.4506667,0.164,0.3803333,-15.6065087
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,3,3cpp,30,0.2456667,0.49,0.155,0.3978333,-18.8095237
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,4,r188,30,0.2338333,0.4643333,0.1673333,0.5043333,8.614501
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,5,3cpp,30,0.241,0.5201667,0.1888333,0.4318333,-16.9817365
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,6,r188,30,0.2418333,0.5461667,0.1593333,0.4478333,-18.0042721
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,7,3cpp,30,0.2453333,0.4655,0.1633333,0.3505,-24.7046186
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,8,r188,30,0.2451667,0.4633333,0.165,0.479,3.381295
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,9,3cpp,30,0.2303333,0.4461667,0.1696667,0.3926667,-11.9910347
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,10,r188,30,0.2306667,0.484,0.1681667,0.3995,-17.4586779
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,11,3cpp,30,0.2486667,0.556,0.1656667,0.4128333,-25.7494004
+Stress,WebGL,500 lines,r188,optRC2StressRef.json,2,12,r188,30,0.2488333,0.4943333,0.1653333,0.4263333,-13.7559002
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,1,r188,30,0.3643333,0.7448333,0.1633333,0.3436667,-53.8599239
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,2,3cpp,30,0.3648333,0.5566667,0.1628333,0.3525,-36.6766467
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,3,r188,30,0.3498333,0.5393333,0.1536667,0.3648333,-32.3547589
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,4,3cpp,30,0.3358333,0.5758333,0.156,0.4201667,-27.0332851
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,5,r188,30,0.341,0.5685,0.1601667,0.3845,-32.3658752
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,6,3cpp,30,0.3531667,0.546,0.1595,0.3358333,-38.4920635
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,7,r188,30,0.3426667,0.5293333,0.1621667,0.3393333,-35.8942065
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,8,3cpp,30,0.3693333,0.5605,0.1586667,0.3375,-39.7859054
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,9,r188,30,0.358,0.5615,0.1626667,0.3406667,-39.3291778
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,3,10,3cpp,30,0.3575,0.5443333,0.1545,0.3306667,-39.2529087
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,1,3cpp,30,0.2586667,0.5133333,0.1736667,0.4263333,-16.9480518
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,2,r188,30,0.2406667,0.5033333,0.18,0.4493333,-10.7284767
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,3,3cpp,30,0.2375,0.51,0.1681667,0.4585,-10.0980389
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,4,r188,30,0.2615,0.6423333,0.1746667,0.5848333,-8.9517386
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,5,3cpp,30,0.2398333,0.502,0.1933333,0.6421667,27.9216466
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,6,r188,30,0.2448333,0.5068333,0.1688333,0.4393333,-13.3179875
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,7,3cpp,30,0.2458333,0.498,0.1658333,0.4318333,-13.2864791
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,8,r188,30,0.2536667,0.5216667,0.1663333,0.4386667,-15.9105432
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,9,3cpp,30,0.2433333,0.5181667,0.1651667,0.4493333,-13.2840143
+Stress,WebGL,500 lines,r188,optRC2StressRef2.json,4,10,r188,30,0.2476667,0.5323333,0.1645,0.505,-5.1346276
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,1,r188,30,0.1315,0.6286667,0.1165,0.3746667,-40.4029694
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,2,3cpp,30,0.11,0.4545,0.0953333,0.373,-17.9317933
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,3,r188,30,0.126,0.4263333,0.1235,0.3836667,-10.0078186
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,4,3cpp,30,0.0948333,0.4663333,0.1035,0.3875,-16.9049322
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,5,r188,30,0.0825,0.4253333,0.0981667,0.3245,-23.7068964
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,6,3cpp,30,0.0743333,0.4793333,0.0865,0.3483333,-27.3296245
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,7,r188,30,0.0876667,0.4213333,0.113,0.326,-22.6265824
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,8,3cpp,30,0.0615,0.4131667,0.0855,0.3836667,-7.139976
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,9,r188,30,0.0633333,0.4346667,0.1028333,0.3366667,-22.5460123
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,10,3cpp,30,0.0705,0.4691667,0.0986667,0.3546667,-24.4049734
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,11,r188,30,0.0735,0.4418333,0.0828333,0.305,-30.9694454
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,12,3cpp,30,0.0781667,0.4841667,0.081,0.3346667,-30.877797
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,13,r188,30,0.069,0.4385,0.0863333,0.3361667,-23.3371341
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,1,14,3cpp,30,0.0723333,0.4861667,0.078,0.3233333,-33.493315
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,1,3cpp,30,0.1268333,0.451,0.1241667,0.3778333,-16.2232079
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,2,r188,30,0.1085,0.4371667,0.1005,0.3308333,-24.3232939
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,3,3cpp,30,0.1271667,0.4481667,0.0946667,0.3183333,-28.9698773
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,4,r188,30,0.1043333,0.4131667,0.1103333,0.306,-25.9378782
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,5,3cpp,30,0.0725,0.4206667,0.091,0.3553333,-15.5309034
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,6,r188,30,0.0725,0.4113333,0.086,0.3375,-17.9497569
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,7,3cpp,30,0.0773333,0.4085,0.1158333,0.3615,-11.5055079
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,8,r188,30,0.0618333,0.3845,0.1145,0.3861667,0.433463
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,9,3cpp,30,0.0698333,0.3975,0.0841667,0.3283333,-17.4004194
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,10,r188,30,0.0673333,0.4871667,0.092,0.3755,-22.921656
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,11,3cpp,30,0.0641667,0.394,0.0858333,0.3105,-21.1928934
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,12,r188,30,0.0643333,0.4328333,0.0971667,0.3503333,-19.0604545
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,13,3cpp,30,0.0626667,0.4298333,0.0853333,0.3526667,-17.9526946
+Masking,WebGPU,Layer masking,r188,optRC2HDRef.json,2,14,r188,30,0.0645,0.4081667,0.0816667,0.3478333,-14.7815435
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,1,r188,30,0.1323333,0.5358333,0.1131667,0.3111667,-41.9284602
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,2,3cpp,30,0.1198333,0.3978333,0.1063333,0.3293333,-17.2182657
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,3,r188,30,0.1251667,0.3938333,0.1113333,0.356,-9.6064324
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,4,3cpp,30,0.1001667,0.393,0.1026667,0.2953333,-24.8515694
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,5,r188,30,0.0741667,0.422,0.1035,0.3311667,-21.5244865
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,6,3cpp,30,0.0891667,0.4276667,0.0995,0.3366667,-21.2782538
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,7,r188,30,0.0843333,0.4353333,0.1241667,0.3543333,-18.6064319
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,8,3cpp,30,0.065,0.4348333,0.0775,0.2991667,-31.1996933
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,9,r188,30,0.071,0.4386667,0.0943333,0.3138333,-28.4574469
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,10,3cpp,30,0.0678333,0.4456667,0.0913333,0.2993333,-32.8347047
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,11,r188,30,0.0743333,0.4158333,0.0806667,0.3073333,-26.0921843
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,3,12,3cpp,30,0.0645,0.4458333,0.0826667,0.3015,-32.3738319
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,1,3cpp,30,0.127,0.4508333,0.1218333,0.3371667,-25.2125693
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,2,r188,30,0.1113333,0.3903333,0.0966667,0.3391667,-13.1084545
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,3,3cpp,30,0.1281667,0.4135,0.11,0.2921667,-29.3430067
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,4,r188,30,0.0978333,0.4218333,0.1041667,0.3303333,-21.6910312
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,5,3cpp,30,0.0678333,0.3841667,0.0971667,0.3431667,-10.6724514
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,6,r188,30,0.075,0.4288333,0.093,0.3078333,-28.2160899
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,7,3cpp,30,0.0771667,0.4096667,0.1256667,0.376,-8.2180634
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,8,r188,30,0.0561667,0.4106667,0.086,0.3546667,-13.6363639
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,9,3cpp,30,0.0723333,0.4408333,0.1013333,0.3241667,-26.4650284
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,10,r188,30,0.0661667,0.4345,0.1026667,0.3141667,-27.6946683
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,11,3cpp,30,0.0745,0.403,0.0826667,0.329,-18.3622829
+Masking,WebGPU,Layer masking,r188,optRC2HDRef2.json,4,12,r188,30,0.0728333,0.4003333,0.0776667,0.3221667,-19.5253955
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,1,r188,30,0.1666667,0.8615,0.1155,0.788,-8.5316309
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,2,3cpp,30,0.1426667,0.9101667,0.1251667,0.8341667,-8.350119
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,3,r188,30,0.136,0.9263333,0.096,0.8508333,-8.150414
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,4,3cpp,30,0.118,0.9618333,0.0913333,0.8633333,-10.2408594
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,5,r188,30,0.1128333,0.9823333,0.0918333,0.9178333,-6.5659993
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,6,3cpp,30,0.1118333,1.1625,0.1011667,0.9975,-14.1935484
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,7,r188,30,0.1125,1.2668333,0.088,1.3508333,6.6307064
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,8,3cpp,30,0.117,2.0626667,0.0908333,1.6328333,-20.8387201
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,9,r188,30,0.1146667,2.4058333,0.094,2.77,15.1368202
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,10,3cpp,30,0.1088333,2.1818333,0.0858333,2.4431667,11.9776946
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,11,r188,30,0.105,1.8453333,0.0896667,1.682,-8.8511561
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,12,3cpp,30,0.1261667,1.6336667,0.0938333,1.649,0.9385839
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,13,r188,30,0.1105,1.5856667,0.0931667,1.7193333,8.4296826
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,1,14,3cpp,30,0.1093333,1.8558333,0.0946667,1.754,-5.4872025
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,1,3cpp,30,0.1521667,0.834,0.1125,0.7921667,-5.0159871
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,2,r188,30,0.1428333,0.8578333,0.1245,0.7858333,-8.3932389
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,3,3cpp,30,0.148,0.8775,0.1028333,0.7801667,-11.0921177
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,4,r188,30,0.1216667,0.8936667,0.0948333,0.8166667,-8.616188
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,5,3cpp,30,0.1166667,0.9006667,0.0926667,0.7995,-11.2324204
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,6,r188,30,0.116,0.899,0.0983333,0.8195,-8.8431591
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,7,3cpp,30,0.1155,0.9785,0.0931667,0.8496667,-13.1664112
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,8,r188,30,0.1145,1.0155,0.0915,1.0121667,-0.3282455
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,9,3cpp,30,0.116,1.4033333,0.09,1.1706667,-16.5795725
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,10,r188,30,0.1116667,1.7163333,0.094,2.423,41.1730433
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,11,3cpp,30,0.1171667,3.0128333,0.0983333,3.6176667,20.0752337
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,12,r188,30,0.1493333,2.3248333,0.1005,2.0113333,-13.4848377
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,13,3cpp,30,0.1181667,1.8271667,0.0823333,1.8665,2.1526954
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef.json,2,14,r188,30,0.1095,1.611,0.1015,1.5051667,-6.5694185
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,1,r188,30,0.1558333,1.0123333,0.1088333,0.914,-9.7135331
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,2,3cpp,30,0.1525,1.1121667,0.135,0.947,-14.8508917
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,3,r188,30,0.1526667,1.2095,0.1075,1.3043333,7.8407055
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,4,3cpp,30,0.1405,2.2376667,0.1198333,1.6958333,-24.2142112
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,5,r188,30,0.1546667,2.5886667,0.1221667,2.3188333,-10.4236415
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,6,3cpp,30,0.1588333,1.6778333,0.1271667,1.9286667,14.949836
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,7,r188,30,0.1621667,1.6051667,0.1188333,1.3998333,-12.7920257
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,8,3cpp,30,0.1413333,1.3951667,0.1066667,1.3628333,-2.3175248
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,9,r188,30,0.1341667,1.3635,0.1026667,1.2438333,-8.7764332
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,10,3cpp,30,0.1296667,1.2945,0.1008333,1.275,-1.5063731
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,11,r188,30,0.1238333,1.2776667,0.0976667,1.2175,-4.7091051
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,3,12,3cpp,30,0.1356667,1.3025,0.0966667,1.2398333,-4.8112604
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,1,3cpp,30,0.16,0.8696667,0.1096667,0.796,-8.4706785
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,2,r188,30,0.1435,0.8518333,0.1333333,0.8096667,-4.9501076
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,3,3cpp,30,0.1398333,0.9201667,0.112,0.8411667,-8.5854012
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,4,r188,30,0.1186667,0.9041667,0.0935,0.8375,-7.3732719
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,5,3cpp,30,0.1105,0.9475,0.0915,0.852,-10.0791556
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,6,r188,30,0.106,0.9488333,0.0986667,0.9048333,-4.6372738
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,7,3cpp,30,0.117,1.1121667,0.0861667,0.9621667,-13.4871872
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,8,r188,30,0.1121667,1.1586667,0.0945,1.1863333,2.3878021
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,9,3cpp,30,0.1268333,1.6565,0.0995,1.3858333,-16.339672
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,10,r188,30,0.144,1.9511667,0.0963333,2.0528333,5.2105578
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,11,3cpp,30,0.123,1.9708333,0.0998333,2.1586667,9.5306554
+Masking,WebGPU,MRT mask and blur,r188,optRC2HDRef2.json,4,12,r188,30,0.1386667,1.7548333,0.1146667,1.5638333,-10.8842245
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,1,r188,30,0.1416667,0.3388333,0.1421667,0.3598333,6.1977376
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,2,3cpp,30,0.1371667,0.3501667,0.1035,0.2731667,-21.9895288
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,3,r188,30,0.1258333,0.362,0.1121667,0.2903333,-19.7974218
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,4,3cpp,30,0.1296667,0.3403333,0.108,0.2901667,-14.7404508
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,5,r188,30,0.1201667,0.3358333,0.09,0.3471667,3.3746896
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,6,3cpp,30,0.1061667,0.3196667,0.0888333,0.2628333,-17.7789365
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,7,r188,30,0.122,0.3681667,0.1141667,0.3106667,-15.6179266
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,8,3cpp,30,0.1066667,0.3431667,0.0751667,0.284,-17.2413793
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,9,r188,30,0.0991667,0.3153333,0.0845,0.3278333,3.9640592
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,10,3cpp,30,0.1028333,0.3205,0.0958333,0.3086667,-3.6921473
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,11,r188,30,0.1023333,0.3596667,0.0825,0.295,-17.9796105
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,12,3cpp,30,0.11,0.3076667,0.084,0.2931667,-4.7128924
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,13,r188,30,0.0908333,0.3198333,0.0801667,0.2835,-11.3600834
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,1,14,3cpp,30,0.1041667,0.3766667,0.08,0.2938333,-21.9911503
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,1,3cpp,30,0.1458333,0.3426667,0.1345,0.4071667,18.8229572
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,2,r188,30,0.1316667,0.3336667,0.1028333,0.3128333,-6.2437562
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,3,3cpp,30,0.1245,0.3176667,0.1003333,0.317,-0.2098634
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,4,r188,30,0.1301667,0.3381667,0.1033333,0.3066667,-9.3149334
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,5,3cpp,30,0.1113333,0.3708333,0.0901667,0.2988333,-19.4157303
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,6,r188,30,0.1008333,0.3161667,0.0981667,0.298,-5.7459145
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,7,3cpp,30,0.1095,0.3261667,0.0968333,0.321,-1.5840572
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,8,r188,30,0.102,0.334,0.0988333,0.3053333,-8.5828345
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,9,3cpp,30,0.1128333,0.3705,0.0791667,0.2981667,-19.523167
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,10,r188,30,0.1011667,0.318,0.0951667,0.2993333,-5.870021
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,11,3cpp,30,0.097,0.2951667,0.0745,0.3056667,3.5573122
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,12,r188,30,0.1188333,0.3436667,0.0818333,0.3198333,-6.9350146
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,13,3cpp,30,0.107,0.4036667,0.0821667,0.2905,-28.034682
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef.json,2,14,r188,30,0.107,0.3243333,0.0718333,0.2991667,-7.7595066
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,1,r188,30,0.155,0.394,0.1356667,0.2838333,-27.961083
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,2,3cpp,30,0.129,0.4063333,0.0953333,0.3085,-24.0771124
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,3,r188,30,0.121,0.293,0.1071667,0.261,-10.9215021
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,4,3cpp,30,0.1323333,0.2983333,0.0951667,0.2848333,-4.5251394
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,5,r188,30,0.1121667,0.3326667,0.0891667,0.2668333,-19.7895794
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,6,3cpp,30,0.1053333,0.2983333,0.084,0.2853333,-4.3575417
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,7,r188,30,0.1076667,0.342,0.103,0.3298333,-3.5575047
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,8,3cpp,30,0.1201667,0.3528333,0.0908333,0.284,-19.5087385
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,9,r188,30,0.1078333,0.3315,0.0846667,0.2766667,-16.5409752
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,10,3cpp,30,0.1041667,0.2856667,0.0891667,0.3063333,7.2345388
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,11,r188,30,0.0978333,0.3408333,0.0926667,0.2941667,-13.6919313
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,3,12,3cpp,30,0.0975,0.3533333,0.0881667,0.275,-22.1698113
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,1,3cpp,30,0.158,0.327,0.1323333,0.3633333,11.1111115
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,2,r188,30,0.124,0.3021667,0.0926667,0.3026667,0.1654718
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,3,3cpp,30,0.1183333,0.355,0.1108333,0.3053333,-13.9906102
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,4,r188,30,0.1298333,0.3256667,0.1081667,0.3075,-5.5783011
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,5,3cpp,30,0.1075,0.2926667,0.0865,0.2943333,0.5694762
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,6,r188,30,0.0938333,0.3401667,0.1001667,0.2846667,-16.3155318
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,7,3cpp,30,0.1225,0.347,0.1128333,0.2875,-17.1469743
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,8,r188,30,0.1108333,0.3203333,0.0823333,0.2693333,-15.9209154
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,9,3cpp,30,0.1005,0.3016667,0.0758333,0.3055,1.270718
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,10,r188,30,0.1206667,0.3333333,0.0896667,0.285,-14.5000002
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,11,3cpp,30,0.1206667,0.3125,0.0828333,0.353,12.96
+Masking,WebGPU,Stencil clipping,r188,optRC2HDRef2.json,4,12,r188,30,0.1045,0.2881667,0.0821667,0.3445,19.5488725
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,1,r188,30,0.1541667,0.4875,0.0943333,0.4183333,-14.1880341
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,2,3cpp,30,0.1365,0.438,0.1006667,0.3981667,-9.0943683
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,3,r188,30,0.11,0.4453333,0.1025,0.4076667,-8.4580838
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,4,3cpp,30,0.1118333,0.5276667,0.0936667,0.3461667,-34.3967152
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,5,r188,30,0.0956667,0.4641667,0.0903333,0.3365,-27.5044884
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,6,3cpp,30,0.1015,0.4838333,0.074,0.3418333,-29.3489495
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,7,r188,30,0.1155,0.479,0.1261667,0.3925,-18.0584551
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,8,3cpp,30,0.0961667,0.4323333,0.0825,0.3395,-21.4726291
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,9,r188,30,0.1008333,0.5181667,0.077,0.3328333,-35.7671277
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,10,3cpp,30,0.084,0.4453333,0.0808333,0.3921667,-11.9386227
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,11,r188,30,0.0948333,0.4945,0.086,0.3925,-20.6268957
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,12,3cpp,30,0.0861667,0.461,0.0746667,0.4043333,-12.2921183
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,13,r188,30,0.1028333,0.4646667,0.07,0.3601667,-22.4892395
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,1,14,3cpp,30,0.0898333,0.5116667,0.0703333,0.36,-29.6416937
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,1,3cpp,30,0.146,0.4701667,0.0963333,0.3661667,-22.1198157
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,2,r188,30,0.1411667,0.4966667,0.0956667,0.3585,-27.8187918
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,3,3cpp,30,0.1185,0.4941667,0.093,0.334,-32.411467
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,4,r188,30,0.0953333,0.4863333,0.0935,0.4228333,-13.0568881
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,5,3cpp,30,0.0976667,0.4951667,0.0935,0.3673333,-25.8162234
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,6,r188,30,0.0863333,0.4725,0.0741667,0.3436667,-27.2663138
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,7,3cpp,30,0.1111667,0.4811667,0.1056667,0.4135,-14.0630412
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,8,r188,30,0.0871667,0.4588333,0.0775,0.3443333,-24.954595
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,9,3cpp,30,0.1015,0.4616667,0.0825,0.3923333,-15.0180504
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,10,r188,30,0.0916667,0.5298333,0.0915,0.3686667,-30.4183706
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,11,3cpp,30,0.0933333,0.4526667,0.0851667,0.3478333,-23.1590575
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,12,r188,30,0.0855,0.5141667,0.0781667,0.4291667,-16.5316046
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,13,3cpp,30,0.1016667,0.4698333,0.0823333,0.3485,-25.8247605
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef.json,2,14,r188,30,0.1038333,0.4703333,0.084,0.3406667,-27.5690999
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,1,r188,30,0.149,0.4326667,0.0975,0.3428333,-20.762712
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,2,3cpp,30,0.1308333,0.5341667,0.1028333,0.3146667,-41.0920437
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,3,r188,30,0.1163333,0.446,0.0998333,0.4461667,0.0373692
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,4,3cpp,30,0.1148333,0.4693333,0.0906667,0.336,-28.4090911
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,5,r188,30,0.1005,0.4283333,0.0886667,0.4281667,-0.0389105
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,6,3cpp,30,0.1065,0.5175,0.082,0.415,-19.8067632
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,7,r188,30,0.1006667,0.4486667,0.1226667,0.387,-13.7444281
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,8,3cpp,30,0.083,0.532,0.0766667,0.3226667,-39.3483711
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,9,r188,30,0.096,0.4308333,0.0685,0.332,-22.9400385
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,10,3cpp,30,0.093,0.4685,0.082,0.331,-29.3489861
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,11,r188,30,0.0875,0.4728333,0.076,0.3738333,-20.9376101
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,3,12,3cpp,30,0.0911667,0.4558333,0.0738333,0.3598333,-21.060329
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,1,3cpp,30,0.2035,0.4393333,0.1315,0.4668333,6.2594842
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,2,r188,30,0.1928333,0.4888333,0.132,0.4416667,-9.6488239
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,3,3cpp,30,0.1951667,0.4961667,0.1775,0.38,-23.4128316
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,4,r188,30,0.1836667,0.4646667,0.1745,0.372,-19.9426114
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,5,3cpp,30,0.1803333,0.4693333,0.1781667,0.3968333,-15.4474431
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,6,r188,30,0.1771667,0.5228333,0.1871667,0.3926667,-24.8963978
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,7,3cpp,30,0.2236667,0.5056667,0.2103333,0.5078333,0.4284772
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,8,r188,30,0.1663333,0.6471667,0.2501667,0.443,-31.5477725
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,9,3cpp,30,0.5546667,1.1793333,0.2263333,0.4215,-64.2594686
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,10,r188,30,0.3626667,0.8078333,0.142,0.4191667,-48.1122344
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,11,3cpp,30,0.2151667,0.6418333,0.1453333,0.4063333,-36.6917684
+Masking,WebGPU,Clipping planes,r188,optRC2HDRef2.json,4,12,r188,30,0.1781667,0.631,0.1593333,0.4156667,-34.1257264
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,1,r188,30,0.0705,0.4056667,0.0518333,0.4086667,0.7395234
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,2,3cpp,30,0.0228333,0.3796667,0.041,0.4068333,7.1553997
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,3,r188,30,0.0243333,0.3906667,0.0598333,0.4011667,2.6877133
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,4,3cpp,30,0.0203333,0.3866667,0.0446667,0.3935,1.7672412
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,5,r188,30,0.0185,0.4078333,0.0366667,0.377,-7.560278
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,6,3cpp,30,0.0221667,0.3671667,0.0386667,0.393,7.03586
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,7,r188,30,0.0181667,0.4151667,0.0473333,0.403,-2.9305498
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,8,3cpp,30,0.0173333,0.3826667,0.0321667,0.4153333,8.5365853
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,9,r188,30,0.0195,0.3611667,0.0333333,0.4106667,13.7055842
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,10,3cpp,30,0.019,0.4095,0.0303333,0.408,-0.3663005
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,11,r188,30,0.0175,0.4058333,0.037,0.3823333,-5.7905545
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,12,3cpp,30,0.0186667,0.3668333,0.0353333,0.367,0.0454339
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,13,r188,30,0.0201667,0.3845,0.0325,0.3985,3.6410922
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,1,14,3cpp,30,0.0178333,0.3761667,0.0301667,0.3923333,4.2977405
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,1,3cpp,30,0.054,0.3818333,0.0551667,0.3953333,3.5355743
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,2,r188,30,0.0203333,0.4068333,0.0421667,0.4083333,0.3687012
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,3,3cpp,30,0.0233333,0.4045,0.055,0.3801667,-6.0156573
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,4,r188,30,0.0183333,0.386,0.0471667,0.412,6.7357516
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,5,3cpp,30,0.0195,0.3818333,0.0368333,0.3836667,0.4801397
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,6,r188,30,0.0196667,0.374,0.0416667,0.3886667,3.9215686
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,7,3cpp,30,0.0205,0.4005,0.056,0.3658333,-8.6558468
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,8,r188,30,0.0156667,0.3938333,0.0371667,0.4101667,4.1472702
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,9,3cpp,30,0.019,0.3756667,0.0313333,0.397,5.6787931
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,10,r188,30,0.0178333,0.3738333,0.0323333,0.4063333,8.6937137
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,11,3cpp,30,0.0168333,0.378,0.0316667,0.4025,6.4814813
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,12,r188,30,0.0195,0.37,0.0351667,0.39,5.4054054
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,13,3cpp,30,0.018,0.3888333,0.0313333,0.3846667,-1.0715814
+Masking,WebGL,Stencil masking,r188,optRC2HDRef.json,2,14,r188,30,0.0168333,0.3778333,0.03,0.4138333,9.5280104
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,1,r188,30,0.0603333,0.416,0.0506667,0.418,0.4807693
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,2,3cpp,30,0.0233333,0.385,0.0455,0.3988333,3.5930738
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,3,r188,30,0.0223333,0.3853333,0.0555,0.3818333,-0.9083044
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,4,3cpp,30,0.0208333,0.3815,0.0488333,0.3886667,1.8785494
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,5,r188,30,0.02,0.3871667,0.0373333,0.4296667,10.9771847
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,6,3cpp,30,0.0186667,0.36,0.0363333,0.4146667,15.1851854
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,7,r188,30,0.0195,0.3885,0.0493333,0.386,-0.6435005
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,8,3cpp,30,0.0185,0.3848333,0.0435,0.3863333,0.3897793
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,9,r188,30,0.0175,0.3871667,0.0343333,0.3905,0.8609556
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,10,3cpp,30,0.0171667,0.364,0.0303333,0.3728333,2.4267401
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,11,r188,30,0.015,0.3605,0.0335,0.3883333,7.720758
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,3,12,3cpp,30,0.0171667,0.37,0.0298333,0.3636667,-1.7117117
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,1,3cpp,30,0.059,0.4066667,0.0561667,0.3816667,-6.147541
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,2,r188,30,0.0213333,0.3816667,0.0491667,0.3828333,0.3056768
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,3,3cpp,30,0.0241667,0.3751667,0.0558333,0.3845,2.4877829
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,4,r188,30,0.0195,0.3796667,0.0518333,0.389,2.4582965
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,5,3cpp,30,0.0191667,0.379,0.0366667,0.3788333,-0.0439753
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,6,r188,30,0.0188333,0.3776667,0.0433333,0.3811667,0.9267433
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,7,3cpp,30,0.0195,0.383,0.0485,0.3913333,2.1758051
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,8,r188,30,0.0161667,0.3743333,0.037,0.3793333,1.3357082
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,9,3cpp,30,0.0213333,0.3915,0.0303333,0.3815,-2.554278
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,10,r188,30,0.02,0.4183333,0.036,0.4133333,-1.1952192
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,11,3cpp,30,0.0176667,0.378,0.0363333,0.3846667,1.7636683
+Masking,WebGL,Stencil masking,r188,optRC2HDRef2.json,4,12,r188,30,0.031,0.3826667,0.0375,0.392,2.4390241
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,1,r188,30,0.0826667,0.4181667,0.0955,0.4148333,-0.7971305
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,2,3cpp,30,0.078,0.3903333,0.0735,0.4003333,2.561913
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,3,r188,30,0.0685,0.3973333,0.0626667,0.3833333,-3.5234898
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,4,3cpp,30,0.0803333,0.3961667,0.0658333,0.3855,-2.6924694
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,5,r188,30,0.0688333,0.3848333,0.0588333,0.4116667,6.9727155
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,6,3cpp,30,0.0715,0.4525,0.0536667,0.3785,-16.3535913
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,7,r188,30,0.0705,0.4161667,0.065,0.4203333,1.0012014
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,8,3cpp,30,0.0606667,0.4108333,0.0395,0.4073333,-0.8519269
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,9,r188,30,0.0583333,0.3681667,0.063,0.4631667,25.803531
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,10,3cpp,30,0.066,0.4115,0.0533333,0.4178333,1.5390849
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,11,r188,30,0.0618333,0.393,0.0561667,0.441,12.2137407
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,12,3cpp,30,0.06,0.4066667,0.0488333,0.4156667,2.2131146
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,13,r188,30,0.0541667,0.3961667,0.0546667,0.3908333,-1.3462347
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,1,14,3cpp,30,0.0641667,0.3966667,0.0548333,0.4045,1.97479
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,1,3cpp,30,0.0768333,0.4183333,0.0928333,0.4445,6.25498
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,2,r188,30,0.0741667,0.3963333,0.0821667,0.4115,3.826745
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,3,3cpp,30,0.0745,1.0866667,0.0636667,0.391,-64.0184049
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,4,r188,30,0.0808333,0.3871667,0.0758333,0.3998333,3.2716317
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,5,3cpp,30,0.0656667,0.4091667,0.0645,0.4103333,0.2851324
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,6,r188,30,0.0683333,0.3973333,0.0546667,0.4241667,6.7533555
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,7,3cpp,30,0.0926667,0.373,0.0618333,0.3843333,3.0384272
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,8,r188,30,0.0708333,0.4146667,0.0546667,0.4293333,3.5369777
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,9,3cpp,30,0.0651667,0.3713333,0.06,0.4186667,12.7468578
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,10,r188,30,0.0626667,0.3735,0.0478333,0.4246667,13.6992411
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,11,3cpp,30,0.0651667,0.4256667,0.0533333,0.4405,3.4847298
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,12,r188,30,0.0666667,0.3921667,0.0468333,0.409,4.2923926
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,13,3cpp,30,0.0576667,0.3936667,0.0541667,0.3976667,1.0160881
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef.json,2,14,r188,30,0.0656667,0.4015,0.0493333,0.3993333,-0.539643
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,1,r188,30,0.0805,0.4151667,0.1038333,0.3945,-4.9779203
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,2,3cpp,30,0.0973333,0.3936667,0.0866667,0.4023333,2.2015243
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,3,r188,30,0.0853333,0.3881667,0.0765,0.4211667,8.5015026
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,4,3cpp,30,0.1225,0.4341667,0.1043333,0.4566667,5.1823417
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,5,r188,30,0.0913333,0.4121667,0.1031667,0.4066667,-1.3344116
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,6,3cpp,30,0.1725,0.4078333,0.0833333,0.4065,-0.3269309
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,7,r188,30,0.166,0.42,0.122,0.4318333,2.8174602
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,8,3cpp,30,0.1588333,0.4708333,0.1128333,0.45,-4.4247788
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,9,r188,30,0.178,0.476,0.1881667,0.529,11.1344538
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,10,3cpp,30,0.1863333,0.5278333,0.1406667,0.473,-10.3883802
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,11,r188,30,0.2861667,0.6393333,0.2635,0.8176667,27.8936394
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,3,12,3cpp,30,0.3776667,1.1806667,0.1385,0.9028333,-23.531903
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,1,3cpp,30,0.0945,0.3748333,0.0985,0.3901667,4.0907068
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,2,r188,30,0.0766667,0.4001667,0.0818333,0.4053333,1.2911287
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,3,3cpp,30,0.0711667,0.3845,0.0601667,0.4135,7.5422627
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,4,r188,30,0.0911667,0.3788333,0.0681667,0.3968333,4.75143
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,5,3cpp,30,0.0715,0.3833333,0.0513333,0.3903333,1.826087
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,6,r188,30,0.0783333,0.393,0.0538333,0.4,1.7811706
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,7,3cpp,30,0.067,0.404,0.0551667,0.4111667,1.7739274
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,8,r188,30,0.063,0.3803333,0.0526667,0.3911667,2.8483785
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,9,3cpp,30,0.0641667,0.4031667,0.0545,0.4073333,1.0334849
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,10,r188,30,0.0606667,0.3908333,0.0538333,0.3943333,0.8955226
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,11,3cpp,30,0.0706667,0.397,0.063,0.4705,18.513854
+Masking,WebGL,Stencil clipping,r188,optRC2HDRef2.json,4,12,r188,30,0.07,0.3643333,0.0513333,0.3991667,9.5608416
+Demo,WebGL,Night City,r188,demos.json,1,1,r188,20,0.0625,0.94975,0.0525,0.94975,0.0
+Demo,WebGL,Night City,r188,demos.json,1,2,3cpp,20,0.05675,0.97575,0.0645,0.93925,-3.7407124
+Demo,WebGL,Night City,r188,demos.json,1,3,r188,20,0.0595,0.94275,0.048,0.9715,3.0495887
+Demo,WebGL,Night City,r188,demos.json,1,4,3cpp,20,0.063,0.952,0.05375,0.932,-2.1008404
+Demo,WebGL,Night City,r188,demos.json,1,5,r188,20,0.05375,0.94225,0.047,0.90325,-4.1390289
+Demo,WebGL,Night City,r188,demos.json,1,6,3cpp,20,0.061,0.92125,0.048,0.98275,6.6757125
+Demo,WebGL,Night City,r188,demos.json,1,7,r188,20,0.05025,1.0515,0.04375,0.9635,-8.3689966
+Demo,WebGL,Night City,r188,demos.json,1,8,3cpp,20,0.0535,0.97575,0.03825,1.0415,6.7384062
+Demo,WebGL,Night City,r188,demos.json,1,9,r188,20,0.05,0.984,0.044,0.9715,-1.2703254
+Demo,WebGL,Night City,r188,demos.json,1,10,3cpp,20,0.05125,0.95,0.0555,1.0445,9.9473683
+Demo,WebGL,Night City,r188,demos.json,2,1,3cpp,20,0.05425,0.93875,0.0535,0.97225,3.5685753
+Demo,WebGL,Night City,r188,demos.json,2,2,r188,20,0.0525,0.92975,0.0675,0.95275,2.4737832
+Demo,WebGL,Night City,r188,demos.json,2,3,3cpp,20,0.05875,1.016,0.053,0.9815,-3.3956693
+Demo,WebGL,Night City,r188,demos.json,2,4,r188,20,0.0675,1.0025,0.0555,1.07325,7.0573566
+Demo,WebGL,Night City,r188,demos.json,2,5,3cpp,20,0.06675,1.13225,0.0525,1.11625,-1.4131154
+Demo,WebGL,Night City,r188,demos.json,2,6,r188,20,0.07125,1.31125,0.06075,1.7765,35.4814109
+Demo,WebGL,Night City,r188,demos.json,2,7,3cpp,20,0.08025,3.9305,0.0535,2.38675,-39.2761735
+Demo,WebGL,Night City,r188,demos.json,2,8,r188,20,0.0905,6.93825,0.08475,4.5825,-33.9530862
+Demo,WebGL,Night City,r188,demos.json,2,9,3cpp,20,0.12675,1.92625,0.0965,2.44675,27.0214147
+Demo,WebGL,Night City,r188,demos.json,2,10,r188,20,0.15025,1.747,0.14525,1.8365,5.1230681
+Demo,WebGL,Night City,r188,demos.json,3,1,r188,20,0.055,0.93575,0.0525,0.97875,4.5952445
+Demo,WebGL,Night City,r188,demos.json,3,2,3cpp,20,0.06,0.9385,0.07075,0.94125,0.2930207
+Demo,WebGL,Night City,r188,demos.json,3,3,r188,20,0.06325,0.95275,0.056,0.97025,1.8367882
+Demo,WebGL,Night City,r188,demos.json,3,4,3cpp,20,0.08225,0.98725,0.057,0.9975,1.0382374
+Demo,WebGL,Night City,r188,demos.json,3,5,r188,20,0.07325,1.0375,0.067,1.25825,21.2771084
+Demo,WebGL,Night City,r188,demos.json,3,6,3cpp,20,0.103,1.48125,0.077,1.42525,-3.7805907
+Demo,WebGL,Night City,r188,demos.json,3,7,r188,20,0.10275,1.93425,0.104,3.9815,105.8420576
+Demo,WebGL,Night City,r188,demos.json,3,8,3cpp,20,0.139,4.2745,0.09575,7.9165,85.2029477
+Demo,WebGL,Night City,r188,demos.json,3,9,r188,20,0.1455,2.091,0.0995,2.022,-3.2998564
+Demo,WebGL,Night City,r188,demos.json,3,10,3cpp,20,0.139,1.4745,0.13575,1.75325,18.9047135
+Demo,WebGL,Night City,r188,demos.json,4,1,3cpp,20,0.074,0.9615,0.06525,1.05975,10.2184088
+Demo,WebGL,Night City,r188,demos.json,4,2,r188,20,0.08325,1.045,0.103,1.19575,14.4258374
+Demo,WebGL,Night City,r188,demos.json,4,3,3cpp,20,0.103,1.28775,0.0755,1.24825,-3.0673655
+Demo,WebGL,Night City,r188,demos.json,4,4,r188,20,0.12625,1.537,0.14025,2.2175,44.274561
+Demo,WebGL,Night City,r188,demos.json,4,5,3cpp,20,0.30625,5.22425,0.105,4.095,-21.6155429
+Demo,WebGL,Night City,r188,demos.json,4,6,r188,20,0.395,2.75275,0.228,2.10225,-23.6309145
+Demo,WebGL,Night City,r188,demos.json,4,7,3cpp,20,0.29775,1.51375,0.19625,1.796,18.6457474
+Demo,WebGL,Night City,r188,demos.json,4,8,r188,20,0.172,1.42875,0.10875,1.44225,0.9448819
+Demo,WebGL,Night City,r188,demos.json,4,9,3cpp,20,0.15625,1.23525,0.133,1.411,14.227889
+Demo,WebGL,Night City,r188,demos.json,4,10,r188,20,0.128,1.1515,0.2195,1.318,14.4594008
+Demo,WebGL,Glasshouse,r188,demos.json,1,1,r188,20,0.21075,2.36075,0.1525,3.0175,27.8195488
+Demo,WebGL,Glasshouse,r188,demos.json,1,2,3cpp,20,0.36925,12.182,0.15925,7.3245,-39.8744049
+Demo,WebGL,Glasshouse,r188,demos.json,1,3,r188,20,0.816,3.72875,0.258,2.554,-31.5051961
+Demo,WebGL,Glasshouse,r188,demos.json,1,4,3cpp,20,0.8985,2.774,0.35425,2.558,-7.7865898
+Demo,WebGL,Glasshouse,r188,demos.json,1,5,r188,20,0.48025,2.987,0.32425,3.1295,4.7706729
+Demo,WebGL,Glasshouse,r188,demos.json,1,6,3cpp,20,0.7565,3.17,0.25425,2.4985,-21.1829653
+Demo,WebGL,Glasshouse,r188,demos.json,1,7,r188,20,0.476,3.1555,0.29,3.00625,-4.7298368
+Demo,WebGL,Glasshouse,r188,demos.json,1,8,3cpp,20,1.02875,3.35875,0.2205,3.01675,-10.1823595
+Demo,WebGL,Glasshouse,r188,demos.json,1,9,r188,20,0.91525,3.5655,0.41775,3.24875,-8.883747
+Demo,WebGL,Glasshouse,r188,demos.json,1,10,3cpp,20,0.679,3.27725,0.7955,3.1095,-5.1186208
+Demo,WebGL,Glasshouse,r188,demos.json,2,1,3cpp,20,1.58925,3.25225,0.58375,2.816,-13.4137904
+Demo,WebGL,Glasshouse,r188,demos.json,2,2,r188,20,1.82875,4.22225,1.153,5.72925,35.6918705
+Demo,WebGL,Glasshouse,r188,demos.json,2,3,3cpp,20,0.68125,2.10425,0.7195,2.7435,30.3789949
+Demo,WebGL,Glasshouse,r188,demos.json,2,4,r188,20,0.85525,7.73825,0.39025,1.956,-74.7229671
+Demo,WebGL,Glasshouse,r188,demos.json,2,5,3cpp,20,4.05275,6.21175,0.39025,2.60175,-58.1156679
+Demo,WebGL,Glasshouse,r188,demos.json,2,6,r188,20,1.8925,3.72875,1.03875,4.54025,21.7633255
+Demo,WebGL,Glasshouse,r188,demos.json,2,7,3cpp,20,1.0495,2.20775,0.23675,2.29425,3.9180161
+Demo,WebGL,Glasshouse,r188,demos.json,2,8,r188,20,1.9865,3.44,0.40325,2.7185,-20.9738372
+Demo,WebGL,Glasshouse,r188,demos.json,2,9,3cpp,20,0.359,2.32375,0.69725,4.799,106.5196342
+Demo,WebGL,Glasshouse,r188,demos.json,2,10,r188,20,1.32525,3.175,0.37675,3.81625,20.1968504
+Demo,WebGL,Glasshouse,r188,demos.json,3,1,r188,20,0.3495,3.35025,0.211,6.3515,89.582867
+Demo,WebGL,Glasshouse,r188,demos.json,3,2,3cpp,20,0.3745,2.79425,0.2835,4.6515,66.4668516
+Demo,WebGL,Glasshouse,r188,demos.json,3,3,r188,20,0.4595,2.434,0.19875,2.765,13.5990139
+Demo,WebGL,Glasshouse,r188,demos.json,3,4,3cpp,20,0.65825,2.75025,0.1935,2.8945,5.2449777
+Demo,WebGL,Glasshouse,r188,demos.json,3,5,r188,20,0.34075,2.86825,0.679,3.177,10.7644033
+Demo,WebGL,Glasshouse,r188,demos.json,3,6,3cpp,20,0.88225,2.76175,0.25925,3.095,12.0666244
+Demo,WebGL,Glasshouse,r188,demos.json,3,7,r188,20,1.14925,2.8515,0.3075,2.40125,-15.7899352
+Demo,WebGL,Glasshouse,r188,demos.json,3,8,3cpp,20,0.46225,4.0545,0.24475,2.96425,-26.8898755
+Demo,WebGL,Glasshouse,r188,demos.json,3,9,r188,20,0.50275,3.08625,0.267,3.93675,27.5577157
+Demo,WebGL,Glasshouse,r188,demos.json,3,10,3cpp,20,0.4355,3.17875,0.21125,3.2065,0.8729847
+Demo,WebGL,Glasshouse,r188,demos.json,4,1,3cpp,20,0.6215,3.11925,0.206,2.82875,-9.3131362
+Demo,WebGL,Glasshouse,r188,demos.json,4,2,r188,20,0.4855,3.71075,0.2115,3.578,-3.5774439
+Demo,WebGL,Glasshouse,r188,demos.json,4,3,3cpp,20,0.587,3.03475,0.201,3.3305,9.7454486
+Demo,WebGL,Glasshouse,r188,demos.json,4,4,r188,20,0.52125,2.894,0.34625,2.74875,-5.0190048
+Demo,WebGL,Glasshouse,r188,demos.json,4,5,3cpp,20,0.36,2.185,0.2495,3.527,61.4187642
+Demo,WebGL,Glasshouse,r188,demos.json,4,6,r188,20,0.54925,2.5965,0.5435,3.332,28.3265935
+Demo,WebGL,Glasshouse,r188,demos.json,4,7,3cpp,20,1.1545,3.01475,0.204,2.811,-6.7584377
+Demo,WebGL,Glasshouse,r188,demos.json,4,8,r188,20,0.3495,3.18875,0.57525,2.542,-20.2822423
+Demo,WebGL,Glasshouse,r188,demos.json,4,9,3cpp,20,0.332,2.4275,0.3445,2.7825,14.6240989
+Demo,WebGL,Glasshouse,r188,demos.json,4,10,r188,20,0.383,2.8725,0.2155,3.34225,16.3533507

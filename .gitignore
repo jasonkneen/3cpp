@@ -4,3 +4,8 @@ dist/
 .DS_Store
 .env*
 *.log
+
+# Local work logs and agent state
+/bench.md
+/.parallax/
+/.agent/
