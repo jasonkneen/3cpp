@@ -6,6 +6,9 @@ export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
 export * from "./storage-texture.js";
 export {
+  TempNode, ConvertNode, JoinNode, SplitNode, SetNode, FlipNode, ConditionalNode, OperatorNode, MathNode,
+  BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
+  defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
   RTTNode, PassNode, OutputStructNode, MRTNode,
   ComputeNode, ComputeBuiltinNode, StorageBufferNode, StorageArrayElementNode,
   StorageTextureNode, StorageTexture3DNode,

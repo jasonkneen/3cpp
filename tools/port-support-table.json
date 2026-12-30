@@ -152,6 +152,10 @@
       "status": "supported"
     },
     {
+      "name": "BlendMode",
+      "status": "supported"
+    },
+    {
       "name": "BokehPass",
       "status": "supported"
     },
@@ -294,6 +298,10 @@
       "status": "supported"
     },
     {
+      "name": "ConditionalNode",
+      "status": "supported"
+    },
+    {
       "name": "ConeGeometry",
       "status": "supported"
     },
@@ -313,6 +321,10 @@
     },
     {
       "name": "Controls",
+      "status": "supported"
+    },
+    {
+      "name": "ConvertNode",
       "status": "supported"
     },
     {
@@ -600,6 +612,10 @@
       "caveat": "partly checked: driven with real pointer/keyboard events (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
     },
     {
+      "name": "FlipNode",
+      "status": "supported"
+    },
+    {
       "name": "Float16BufferAttribute",
       "status": "supported"
     },
@@ -838,6 +854,10 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "JoinNode",
+      "status": "supported"
+    },
+    {
       "name": "KTXLoader",
       "status": "supported"
     },
@@ -1052,6 +1072,10 @@
       "status": "supported"
     },
     {
+      "name": "MathNode",
+      "status": "supported"
+    },
+    {
       "name": "MathUtils",
       "status": "supported"
     },
@@ -1240,11 +1264,35 @@
       "status": "supported"
     },
     {
+      "name": "NodeAccess",
+      "status": "supported"
+    },
+    {
       "name": "NodeBuilder",
       "status": "supported"
     },
     {
+      "name": "NodeError",
+      "status": "supported"
+    },
+    {
       "name": "NodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "NodeShaderStage",
+      "status": "supported"
+    },
+    {
+      "name": "NodeType",
+      "status": "supported"
+    },
+    {
+      "name": "NodeUpdateType",
+      "status": "supported"
+    },
+    {
+      "name": "NodeUtils",
       "status": "supported"
     },
     {
@@ -1336,6 +1384,10 @@
       "name": "OneMinusSrcColorFactor",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "OperatorNode",
+      "status": "supported"
     },
     {
       "name": "OrbitControls",
@@ -1816,6 +1868,10 @@
       "status": "supported"
     },
     {
+      "name": "SetNode",
+      "status": "supported"
+    },
+    {
       "name": "ShaderChunk",
       "status": "supported"
     },
@@ -1894,6 +1950,10 @@
       "status": "supported"
     },
     {
+      "name": "SplitNode",
+      "status": "supported"
+    },
+    {
       "name": "SpotLight",
       "status": "supported"
     },
@@ -1926,6 +1986,10 @@
     },
     {
       "name": "StackNode",
+      "status": "supported"
+    },
+    {
+      "name": "StackTrace",
       "status": "supported"
     },
     {
@@ -2018,6 +2082,10 @@
       "name": "TangentSpaceNormalMap",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "TempNode",
+      "status": "supported"
     },
     {
       "name": "TetrahedronGeometry",
@@ -2319,6 +2387,14 @@
       "status": "supported"
     },
     {
+      "name": "defaultBuildStages",
+      "status": "supported"
+    },
+    {
+      "name": "defaultShaderStages",
+      "status": "supported"
+    },
+    {
       "name": "error",
       "status": "supported"
     },
@@ -2375,11 +2451,19 @@
       "status": "supported"
     },
     {
+      "name": "shaderStages",
+      "status": "supported"
+    },
+    {
       "name": "submitBlocks",
       "status": "supported"
     },
     {
       "name": "toCreasedNormals",
+      "status": "supported"
+    },
+    {
+      "name": "vectorComponents",
       "status": "supported"
     },
     {
@@ -2395,30 +2479,48 @@
     "ArrayElementNode",
     "AssignNode",
     "AttributeNode",
+    "BlendMode",
     "Break",
     "BufferAttributeNode",
+    "ChainMap",
+    "Color4",
     "ComputeBuiltinNode",
     "ComputeNode",
+    "ConditionalNode",
     "Const",
     "ConstNode",
     "Continue",
+    "ConvertNode",
     "CubeTextureNode",
     "Discard",
+    "FlipNode",
     "Fn",
     "If",
     "InputNode",
+    "JoinNode",
     "Loop",
     "MRTNode",
     "MaterialReferenceNode",
+    "MathNode",
     "Node",
+    "NodeAccess",
     "NodeBuilder",
+    "NodeError",
+    "NodeShaderStage",
+    "NodeType",
+    "NodeUpdateType",
+    "NodeUtils",
+    "OperatorNode",
     "OutputStructNode",
     "PassNode",
     "PropertyNode",
     "RTTNode",
     "ReferenceNode",
+    "SetNode",
     "ShaderNode",
+    "SplitNode",
     "StackNode",
+    "StackTrace",
     "StorageArrayElementNode",
     "StorageBufferAttribute",
     "StorageBufferNode",
@@ -2426,9 +2528,11 @@
     "StorageTexture3DNode",
     "StorageTextureNode",
     "TBNViewMatrix",
+    "TempNode",
     "Texture3DNode",
     "TextureNode",
     "TextureSizeNode",
+    "Three_TSL",
     "UniformArrayNode",
     "UniformGroupNode",
     "UniformNode",
@@ -2449,6 +2553,7 @@
     "attributeArray",
     "batchIndirectIndex",
     "bitAnd",
+    "bitNot",
     "bitOr",
     "bitXor",
     "bool",
@@ -2471,12 +2576,16 @@
     "compileNodes",
     "compute",
     "computeKernel",
+    "convert",
     "cos",
     "cosh",
     "cross",
     "cubeTexture",
     "dFdx",
     "dFdy",
+    "defaultBuildStages",
+    "defaultShaderStages",
+    "defined",
     "degrees",
     "depthPass",
     "diffuseColor",
@@ -2499,9 +2608,14 @@
     "frameGroup",
     "frontFacing",
     "fwidth",
+    "getConstNodeType",
+    "getTextureType",
+    "getTypeFromLength",
     "globalId",
     "greaterThan",
     "greaterThanEqual",
+    "hashArray",
+    "hashString",
     "highpModelNormalViewMatrix",
     "highpModelViewMatrix",
     "instanceIndex",
@@ -2512,6 +2626,7 @@
     "inverseSqrt",
     "inversesqrt",
     "invocationLocalIndex",
+    "isArrayAsParameter",
     "ivec2",
     "ivec3",
     "ivec4",
@@ -2535,9 +2650,11 @@
     "materialReference",
     "materialRoughness",
     "max",
+    "mergeContext",
     "metalness",
     "min",
     "mix",
+    "mixElement",
     "mod",
     "modelNormalMatrix",
     "modelPosition",
@@ -2608,6 +2725,7 @@
     "screenSize",
     "screenUV",
     "select",
+    "shaderStages",
     "sharedUniformGroup",
     "shiftLeft",
     "shiftRight",
@@ -2615,8 +2733,11 @@
     "sin",
     "sinh",
     "smoothstep",
+    "smoothstepElement",
+    "split",
     "sqrt",
     "step",
+    "stepElement",
     "storage",
     "storageElement",
     "storageTexture",
@@ -2632,6 +2753,7 @@
     "textureSize",
     "textureStore",
     "time",
+    "transformDirection",
     "transformNormalToView",
     "trunc",
     "uint",
@@ -2648,6 +2770,7 @@
     "vec2",
     "vec3",
     "vec4",
+    "vectorComponents",
     "vertexColor",
     "vertexIndex",
     "vertexStage",
@@ -2659,7 +2782,8 @@
     "viewportCoordinate",
     "viewportSize",
     "viewportUV",
-    "workgroupId"
+    "workgroupId",
+    "xor"
   ],
   "addons": [
     {

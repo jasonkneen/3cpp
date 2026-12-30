@@ -20,6 +20,7 @@ const expected = {
   samplerScope:[[255,255,0]],
   graph: {first:[[255,0,255],[0,255,255]],second:[[0,0,255],[0,0,255]],compiled:0},
   graphTexture:[r,g],
+  graphTypes:[[77,255,40],[26,51,102]],
   pipeline:{first:[r,[0,0,255]], second:[r,g], linear:[[255,255,0],[255,255,0]], width:48, restored:1},
   areaProbe:[[196,255,0],g,k],
   materials:{normal:[188,188,255],matcap:r,first:r,second:g},

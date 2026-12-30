@@ -214,16 +214,6 @@ export const ColorManagement = {
   define(spaces) {
     Object.assign(this.spaces, spaces);
   },
-  // How much of each linear channel the eye sees as brightness (Rec. 709).
-  getLuminanceCoefficients(target) {
-    return target.fromArray([0.2126, 0.7152, 0.0722]);
-  },
-  colorSpaceToWorking(color, space) {
-    return this.convert(color, space, this.workingColorSpace);
-  },
-  workingToColorSpace(color, space) {
-    return this.convert(color, this.workingColorSpace, space);
-  },
   convert(c, src, dst) {
     if (!this.enabled || src === dst || !src || !dst) return c;
     const from = this.spaces[src],

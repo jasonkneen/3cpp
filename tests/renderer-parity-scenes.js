@@ -261,6 +261,23 @@ export async function measure(T, backend, grab) {
     const second = frame(s,...sample);
     return { first, second, compiled:r.info.programs.length-programs };
   });
+  run("graphTypes", () => {
+    const S = T.TSL, m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    const mix = S.float(.25).mix(.1,.9);
+    const step = S.float(.75).step(.5);
+    const smooth = S.float(.25).smoothstep(0,1);
+    const transform = S.mat4(0,2,0,10, 0,0,1,20, 1,0,0,30, 0,0,0,1);
+    const axis = S.vec3(0,1,0).transformDirection(transform);
+    const left = S.vec3(mix,step.mul(axis.x),smooth);
+    const matrix = S.mat3(0,1,0, 0,0,1, 1,0,0);
+    const limit = S.vec3(.5).lessThan(S.vec3(1,0,1));
+    const edited = S.vec3(.6,.3,.4).setYZ(S.vec2(.1,.5)).flipR();
+    const unit = matrix.transformDirection(S.vec4(4,0,0,.5));
+    const right = limit.select(matrix.mul(edited),S.vec3(unit.z.mul(.2))).mul(unit.w);
+    m.fragmentNode = S.vec4(S.uv().x.lessThan(.5).select(left,right),1);
+    return frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+  });
   run("graphTexture", () => {
     const S = T.TSL;
     const data = new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
