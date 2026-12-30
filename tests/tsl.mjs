@@ -17,6 +17,8 @@ function graph(A) {
     types:["vec2","mat3","vec3","float","mat4","int"].map(t=>[
       A.NodeUtils.getLengthFromType(t),A.NodeUtils.getMemoryLengthFromType(t),
       A.NodeUtils.getAlignmentFromType(t),A.NodeUtils.getTypedArrayFromType(t).name]),
+    constants:["EPSILON","PI","PI2","HALF_PI","INFINITY","TWO_PI"].map(k=>A[k].value),
+    order:A.rotate(A.vec3(1),A.vec3(.5)).setOrder("ZYX").getOrder(),
     bitcast:[A.floatBitsToUint(A.vec2(1)),A.intBitsToFloat(A.ivec3(1))].map(n=>[n.conversionType,n.inputType]),
     packs:[A.packSnorm4x8(A.vec4(1)),A.packHalf2x16(A.vec2(.5)),A.unpackUnorm2x16(A.uint(0))]
       .map(n=>[n.layout,n.encoding]),

@@ -789,7 +789,7 @@ function applyNodes(material, shader, renderer, mrt) {
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode"))
       outputs[key] = { node: material[key], type };
-  const textures = [], link = {};
+  const textures = [], link = { material,renderer };
   const frag = compileNodes(outputs, false, textures, link);
   const last = {};
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};

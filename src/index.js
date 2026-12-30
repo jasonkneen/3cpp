@@ -6,7 +6,7 @@ export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
 export * from "./storage-texture.js";
 export {
-  BitcastNode, BitcountNode, Packed4x8IntegerNode, PackFloatNode, UnpackFloatNode,
+  RotateNode, BitcastNode, BitcountNode, Packed4x8IntegerNode, PackFloatNode, UnpackFloatNode,
   TempNode, ConvertNode, JoinNode, SplitNode, SetNode, FlipNode, ConditionalNode, OperatorNode, MathNode,
   BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,

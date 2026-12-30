@@ -261,6 +261,43 @@ export async function measure(T, backend, grab) {
     const second = frame(s,...sample);
     return { first, second, compiled:r.info.programs.length-programs };
   });
+  run("graphMapping", () => {
+    const S = T.TSL, m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    function color(r,g) {
+      const t = new T.DataTexture(new Uint8Array([r,g,0,255]),1,1);
+      t.needsUpdate = true;
+      return S.texture(t);
+    }
+    const blend = S.triplanarTextures(color(255,0),color(0,255),null,1,S.positionLocal,S.vec3(1,3,0));
+    const cap = S.vec3(S.matcapUV,S.shapeCircle(S.vec2(.5)));
+    m.fragmentNode = S.vec4(S.uv().x.lessThan(.5).select(blend.rgb,cap),1);
+    return frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+  });
+  run("graphMath", () => {
+    const S = T.TSL, m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    const scale = S.mat3(2,0,0,0,3,0,0,0,4);
+    const n = S.transformNormal(S.vec3(2,3,0),scale);
+    const test = n.lengthSq().sub(1).abs().lessThan(.001)
+      .and(S.vec3(1,2,3).greaterThan(0).all()).and(S.vec2(1,0).lessThan(1).any());
+    const left = S.vec3(n.xy,scale.determinant().div(48));
+    const right = S.vec3(S.float(-.125).cbrt().abs(),S.oscTriangle(.125),S.oscSine(.25));
+    const v = S.uv().x.lessThan(.5).select(left,right);
+    m.fragmentNode = S.vec4(test.select(v,S.vec3(0)),1);
+    return frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+  });
+  run("graphUV", () => {
+    const S = T.TSL, m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    const coord = S.rotateUV(S.vec2(.75,.5),S.HALF_PI);
+    const row = S.spritesheetUV(S.vec2(2,4),S.vec2(.5),2);
+    const sphere = S.equirectUV(S.equirectDirection(S.vec2(.3,.7)));
+    const axis = S.rotate(S.vec3(1,0,0),S.vec3(S.HALF_PI,0,S.HALF_PI),"XYZ");
+    const left = S.vec3(coord,axis.z), right = S.vec3(row,sphere.y);
+    m.fragmentNode = S.vec4(S.uv().x.lessThan(.5).select(left,right),1);
+    return frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+  });
   run("graphBits", () => {
     const S = T.TSL, m = new T.MeshBasicNodeMaterial();
     m.outputColorTransform = false;

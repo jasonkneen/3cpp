@@ -743,8 +743,8 @@ export const positionView = input(
 export const positionViewDirection = input(
   "vec3",
   "viewDirection",
-  "normalize(vViewPosition)",
-  "normalize(-" + viewPoint + ")",
+  "(projectionMatrix[3][3]==1.?vec3(0.,0.,1.):normalize(vViewPosition))",
+  "(projectionMatrix[3][3]==1.?vec3(0.,0.,1.):normalize(-" + viewPoint + "))",
 );
 export const normalLocal = input(
   "vec3",
@@ -1411,7 +1411,7 @@ export const screenUV = screenCoordinate.div(screenSize);
 export const viewportSize = screenSize;
 export const viewportCoordinate = screenCoordinate;
 export const viewportUV = screenUV;
-for (const type of ["int","uint","float","bool","vec2","vec3","vec4","ivec2","ivec3","ivec4","uvec2","uvec3","uvec4","mat3","mat4"]) {
+for (const type of ["int","uint","float","bool","vec2","vec3","vec4","ivec2","ivec3","ivec4","uvec2","uvec3","uvec4","bvec2","bvec3","bvec4","mat2","mat3","mat4"]) {
   Node.prototype["to"+type[0].toUpperCase()+type.slice(1)] = function(){return construct(type,this);};
 }
 
