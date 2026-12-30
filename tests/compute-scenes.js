@@ -45,6 +45,16 @@ export async function measure(T, backend, grab) {
   result.packed = Array.from(new Uint32Array(await r.getArrayBufferAsync(words.value)));
   words.value.dispose();
   pack.dispose();
+  const values = S.attributeArray(4,"float");
+  const scale = S.wgslFn("fn doubleIndex(i:u32) -> f32 { let x = f32(i); return x*2.0; }");
+  const addOne = S.glslFn("float offsetIndex(float v){return v+1.0;}");
+  const nativeFunctions = S.Fn(() => {
+    values.element(i).assign(addOne(scale(i)));
+  })().compute(4);
+  r.compute(nativeFunctions);
+  result.functions = Array.from(new Float32Array(await r.getArrayBufferAsync(values.value)));
+  values.value.dispose();
+  nativeFunctions.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);

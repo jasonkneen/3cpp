@@ -283,6 +283,28 @@ export async function measure(T, backend, grab) {
       r.toneMappingExposure = 1;
     }
   });
+  run("graphFunctions", () => {
+    const S = T.TSL, m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    const image = new T.DataTexture(new Uint8Array([51,102,204,255,153,51,102,255]),2,1);
+    image.needsUpdate = true;
+    const sampleMap = S.glslFn(
+      "vec3 readTint(sampler2D tex,vec2 place){return texture(tex,place).rgb;}");
+    const invert = S.glslFn("float invValue(float x){ return 1.0-x; }");
+    const update = S.glslFn(
+      "void setTint(inout vec3 rgb,float factor){rgb.r=invValue(rgb.r);rgb.g*=factor;}",[invert]);
+    const gain = S.wgslFn(`fn brightness(v:vec3<f32>, factor:f32)->vec3f {
+      let scaled = v * factor;
+      let energy = dot(scaled,scaled);
+      return select(scaled,vec3f(1.0),energy>2.0);
+    }`);
+    m.fragmentNode = S.Fn(() => {
+      const rgb = sampleMap({place:S.uv(),tex:S.texture(image)}).toVar();
+      update(rgb,S.expression("0.5","float"));
+      return S.vec4(gain(rgb,.5),1);
+    })();
+    return frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+  });
   run("graphMapping", () => {
     const S = T.TSL, m = new T.MeshBasicNodeMaterial();
     m.outputColorTransform = false;

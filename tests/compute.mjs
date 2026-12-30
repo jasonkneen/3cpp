@@ -16,6 +16,7 @@ try {
   const expected = {
     backend:"webgpu", init:1, length:258, guard:-1, wrong:-1, partial:[512,514],
     left:[r,k], right:[k,r], hostUnchanged:true, positions:true, range:true,
+    functions:[1,3,5,7],
     packed:[0x0080ff7f,0xffff0100,0x7fff8001,0xffff,32514,130051,32,32,
       0xbf800000,0x3f800000,0xbf800000,0x3e800000],
     image:[r,g], load:[b,g], layers:[b,g],

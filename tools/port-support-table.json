@@ -264,6 +264,10 @@
       "status": "supported"
     },
     {
+      "name": "CodeNode",
+      "status": "supported"
+    },
+    {
       "name": "Color",
       "status": "supported"
     },
@@ -593,6 +597,10 @@
       "status": "supported"
     },
     {
+      "name": "ExpressionNode",
+      "status": "supported"
+    },
+    {
       "name": "ExternalTexture",
       "status": "supported"
     },
@@ -671,6 +679,18 @@
       "status": "supported"
     },
     {
+      "name": "FunctionCallNode",
+      "status": "supported"
+    },
+    {
+      "name": "FunctionNode",
+      "status": "supported"
+    },
+    {
+      "name": "FunctionOverloadingNode",
+      "status": "supported"
+    },
+    {
       "name": "GLBufferAttribute",
       "status": "supported"
     },
@@ -683,6 +703,10 @@
       "name": "GLSL3",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "GLSLNodeParser",
+      "status": "supported"
     },
     {
       "name": "GLTFLoader",
@@ -1284,6 +1308,10 @@
       "status": "supported"
     },
     {
+      "name": "NodeFunctionInput",
+      "status": "supported"
+    },
+    {
       "name": "NodeMaterial",
       "status": "supported"
     },
@@ -1433,6 +1461,10 @@
     },
     {
       "name": "Packed4x8IntegerNode",
+      "status": "supported"
+    },
+    {
+      "name": "ParameterNode",
       "status": "supported"
     },
     {
@@ -2520,6 +2552,7 @@
     "Break",
     "BufferAttributeNode",
     "ChainMap",
+    "CodeNode",
     "Color4",
     "ColorSpaceNode",
     "ComputeBuiltinNode",
@@ -2532,8 +2565,12 @@
     "CubeTextureNode",
     "Discard",
     "EPSILON",
+    "ExpressionNode",
     "FlipNode",
     "Fn",
+    "FunctionCallNode",
+    "FunctionNode",
+    "FunctionOverloadingNode",
     "HALF_PI",
     "INFINITY",
     "If",
@@ -2557,6 +2594,7 @@
     "PI2",
     "PackFloatNode",
     "Packed4x8IntegerNode",
+    "ParameterNode",
     "PassNode",
     "PropertyNode",
     "RTTNode",
@@ -2629,6 +2667,7 @@
     "bvec2",
     "bvec3",
     "bvec4",
+    "call",
     "cameraFar",
     "cameraNear",
     "cameraPosition",
@@ -2642,6 +2681,7 @@
     "checker",
     "cineonToneMapping",
     "clamp",
+    "code",
     "color",
     "colorSpaceToWorking",
     "colorToDirection",
@@ -2681,6 +2721,7 @@
     "equirectUV",
     "exp",
     "exp2",
+    "expression",
     "faceDirection",
     "faceForward",
     "faceforward",
@@ -2697,6 +2738,8 @@
     "getTextureType",
     "getTypeFromLength",
     "globalId",
+    "glsl",
+    "glslFn",
     "grayscale",
     "greaterThan",
     "greaterThanEqual",
@@ -2721,6 +2764,7 @@
     "ivec2",
     "ivec3",
     "ivec4",
+    "js",
     "length",
     "lengthSq",
     "lessThan",
@@ -2769,9 +2813,13 @@
     "negateOnBackSide",
     "neutralToneMapping",
     "nodeArray",
+    "nodeImmutable",
     "nodeObject",
+    "nodeObjectAssignable",
     "nodeObjects",
     "nodeProxy",
+    "nodeProxyAssignable",
+    "nodeProxyConstructor",
     "normalGeometry",
     "normalLocal",
     "normalView",
@@ -2792,6 +2840,7 @@
     "oscTriangle",
     "output",
     "outputStruct",
+    "overloadingFn",
     "pack4xI8",
     "pack4xI8Clamp",
     "pack4xU8",
@@ -2803,6 +2852,7 @@
     "packUnorm2x16",
     "packUnorm4x8",
     "parabola",
+    "parameter",
     "pass",
     "passTexture",
     "pcurve",
@@ -2930,6 +2980,8 @@
     "viewportSize",
     "viewportUV",
     "vogelDiskSample",
+    "wgsl",
+    "wgslFn",
     "workgroupId",
     "workingLuminanceCoefficients",
     "workingToColorSpace",

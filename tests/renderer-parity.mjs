@@ -22,6 +22,7 @@ const expected = {
   graphTexture:[r,g],
   toneMapping:{srgb:[188,137,99],linear:[128,64,32],first:[85,51,28],second:[128,85,51],
     compiled:0,bypass:[128,64,32]},
+  graphFunctions:[[102,26,102],[51,13,51]],
   graphMapping:[[64,191,0],[128,128,255]],
   graphMath:[[180,180,128],[128,64,128]],
   graphUV:[[128,191,255],[64,159,179]],

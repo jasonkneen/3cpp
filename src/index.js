@@ -6,6 +6,7 @@ export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
 export * from "./storage-texture.js";
 export {
+  CodeNode, ExpressionNode, FunctionCallNode, FunctionNode, FunctionOverloadingNode, ParameterNode,
   ColorSpaceNode, RendererReferenceNode, RenderOutputNode, ToneMappingNode,
   RotateNode, BitcastNode, BitcountNode, Packed4x8IntegerNode, PackFloatNode, UnpackFloatNode,
   TempNode, ConvertNode, JoinNode, SplitNode, SetNode, FlipNode, ConditionalNode, OperatorNode, MathNode,
@@ -19,6 +20,7 @@ export {
   StackNode, Texture3DNode, TextureNode, TextureSizeNode, UniformArrayNode,
   UniformGroupNode, UniformNode, UserDataNode, VarNode, VaryingNode,
 } from "./tsl.js";
+export { GLSLNodeParser, NodeFunctionInput } from "./shader-function.js";
 export const WebGLRenderer = makeRenderer(connect);
 export { WebGPURenderer } from "#webgpu";
 export * from "./constants.js";

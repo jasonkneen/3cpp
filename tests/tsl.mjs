@@ -47,8 +47,31 @@ assert.equal(reads,1);
 const prev = n.getCacheKey();
 u.needsUpdate = true;
 assert.notEqual(n.getCacheKey(),prev);
+function signature(A) {
+  const parser = new A.GLSLNodeParser();
+  const fn = parser.parseFunction("float adjust(float k){return k*.5;}\n#pragma main\n"+
+    "highp vec3 tint(in vec2 uv, const in float gain, out int count) { count=1; return vec3(uv,gain); }");
+  return {type:fn.type, name:fn.name, precision:fn.precision, header:fn.headerCode,
+    args:fn.inputs.map(input=>({...input})),code:fn.getCode("localName")};
+}
+assert.deepEqual(signature(T).args.map(v=>v.name),["uv","gain","count"]);
+const factor = S.glslFn("float scaleValue(float x){ return x*.5; }");
+const twice = S.glslFn("vec3 adjust(vec3 c, float f){return c*scaleValue(f);}",[factor]);
+const compiled = S.compileNodes({a:{node:twice({f:1,c:S.vec3(.25)})},b:{node:twice(S.vec3(1),2)}});
+assert.equal(compiled.functions.match(/float scaleValue/g).length,1);
+assert.match(compiled.body,/adjust\(vec3\(0.25,0.25,0.25\),1.0\)/);
+assert.throws(()=>twice({f:1}),/Missing argument c/);
+assert.throws(()=>S.glslFn("void mutate(out float x){x=1.;}")(1),/writable/);
+const cycle = S.glsl("const float a = 1.;");
+cycle.setIncludes([cycle]);
+assert.throws(()=>S.compileNodes({a:{node:cycle}}),/Cyclic/);
+const overload = S.overloadingFn([factor,S.glslFn("vec3 scaleVector(vec3 x){return x*.25;}")]);
+assert.equal(overload(S.vec3(.5)).nodeType,"vec3");
+assert.equal(overload(S.float(.25)).nodeType,"float");
 if (process.env.THREE_BUILD) {
   const ref = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.tsl.js")).href);
+  const gpu = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.webgpu.js")).href);
+  assert.deepEqual(signature(T),signature(gpu));
   assert.deepEqual(graph(S),graph(ref));
   console.log("TSL graph behavior matches the reference build.");
 }

@@ -1357,9 +1357,35 @@ export function Fn(fn, layout = null) {
   return invoke;
 }
 export const ShaderNode = Fn;
-export const nodeProxy = (Class, scope, factory) => (...args) => new Class(
-  ...(scope == null ? [] : [scope]), ...args, ...(factory == null ? [] : [factory]),
-);
+export function nodeProxyConstructor(factory,instance) {
+  return new Proxy(factory,{
+    get(target,key) { return key in instance ? Reflect.get(instance,key,instance) : Reflect.get(target,key); },
+    set(target,key,value) { return Reflect.set(instance,key,value,instance); },
+    has(target,key) { return key in instance || key in target; },
+  });
+}
+export function nodeProxy(Class,scope = null,factor = null,settings = {}) {
+  let min = 0, max = Infinity, name = Class.name;
+  const create = (...args) => {
+    if (args.length < min || args.length > max)
+      throw TypeError(name+" expected "+min+(min===max ? "" : " to "+max)+" arguments");
+    const values = args.map(v=>typeof v === "number" || typeof v === "boolean" ? nodeObject(v) : v);
+    const obj = new Class(...(scope == null ? [] : [scope]), ...values,
+      ...(factor == null ? [] : [factor]));
+    return Object.assign(obj,settings);
+  };
+  create.setParameterLength = (a,b = a)=>{ min = a; max = b; return create; };
+  create.setName = value=>{ name = value; return create; };
+  return create;
+}
+export const nodeProxyAssignable = (Class,scope,factor,settings) =>
+  nodeProxy(Class,scope,factor,{...settings,assignable:true});
+export const nodeImmutable = (Class,...args) => new Class(...args);
+export function nodeObjectAssignable(value,hint) {
+  const n = nodeObject(value,hint);
+  n.assignable = true;
+  return n;
+}
 export const nodeObjects = values => Object.fromEntries(Object.entries(values).map(([k,v]) => [k,nodeObject(v)]));
 export const nodeArray = values => values.map(v => nodeObject(v));
 
