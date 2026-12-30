@@ -1,7 +1,7 @@
 import { Box3, Sphere } from "./spatial.js";
 import { bounds, engine, indices, values } from "./engine.js";
 import { Vector2, Vector3, Matrix4, MathUtils } from "./math.js";
-import { Shape } from "./curves.js";
+import { Curve, Shape } from "./curves.js";
 import { StaticDrawUsage, FloatType } from "./constants.js";
 export * from "./curves.js";
 const tau = 2 * Math.PI;
@@ -702,8 +702,9 @@ export class BufferGeometry extends Events {
     // parametric geometries. _transformed opts a geometry back out of this
     // (three's own escape hatch), e.g. when a parameter can't be safely
     // reduced to JSON yet (see TubeGeometry below).
-    if (this.parameters && !this._transformed)
+    if (this.parameters && !this._transformed && !Object.keys(this.morphAttributes).length)
       return Object.assign(data, this.parameters);
+    if (!this.isInstancedBufferGeometry) data.type = "BufferGeometry";
     const d = (data.data = { attributes: {} });
     if (this.isInstancedBufferGeometry) {
       data.isInstancedBufferGeometry = true;
@@ -1238,19 +1239,19 @@ export class ExtrudeGeometry extends BufferGeometry {
     this.parameters = Object.assign({}, source.parameters);
     return this;
   }
-  // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
-  // builds one (step 4): left for that step, not added here as a stub.
-  // Matches three: the base toJSON()'s generic parameters shortcut would
-  // otherwise put the live Shape(s) themselves into the output. Replace
-  // them with uuid references, the way three's own ExtrudeGeometry.toJSON
-  // does.
   toJSON() {
     const data = super.toJSON();
-    const shapes = this.parameters.shapes;
-    data.shapes = Array.isArray(shapes)
-      ? shapes.map((s) => s.uuid)
-      : shapes.uuid;
+    if (!data.data) {
+      data.shapes = [this.parameters.shapes].flat().map(s=>s.uuid);
+      if (data.options?.extrudePath)
+        data.options = {...data.options,extrudePath:data.options.extrudePath.toJSON()};
+    }
     return data;
+  }
+  static fromJSON(data,shapes) {
+    const options = {...data.options};
+    if (options.extrudePath) options.extrudePath = Curve.fromJSON(options.extrudePath);
+    return new ExtrudeGeometry([data.shapes].flat().map(id=>shapes[id]),options);
   }
 }
 export class InterleavedBuffer extends BufferAttribute {
@@ -1472,17 +1473,13 @@ export class ShapeGeometry extends BufferGeometry {
     // Without an index an outline of no area would draw its corners.
     if (!this.index) this.setIndex([]);
   }
-  // fromJSON needs a resolved `shapes` dictionary, the way ObjectLoader
-  // builds one (step 4): left for that step, not added here as a stub.
-  // Matches three: replace the live Shape(s) the parameters shortcut would
-  // otherwise emit with uuid references (three's own ShapeGeometry.toJSON).
   toJSON() {
     const data = super.toJSON();
-    const shapes = this.parameters.shapes;
-    data.shapes = Array.isArray(shapes)
-      ? shapes.map((s) => s.uuid)
-      : shapes.uuid;
+    if (!data.data) data.shapes = [this.parameters.shapes].flat().map(s=>s.uuid);
     return data;
+  }
+  static fromJSON(data,shapes) {
+    return new ShapeGeometry([data.shapes].flat().map(id=>shapes[id]),data.curveSegments);
   }
 }
 export class CircleGeometry extends BufferGeometry {
@@ -1727,6 +1724,13 @@ export class TubeGeometry extends BufferGeometry {
     }
     this._shape(13, [radius, sides, ...rings]);
   }
-  // fromJSON needs a Curves-by-type registry to rebuild `path`, the way
-  // three's own TubeGeometry.fromJSON does: left for step 4/5's curve work.
+  toJSON() {
+    const data = super.toJSON();
+    if (!data.data) data.path = this.parameters.path.toJSON();
+    return data;
+  }
+  static fromJSON(data) {
+    return new TubeGeometry(Curve.fromJSON(data.path),data.tubularSegments,
+      data.radius,data.radialSegments,data.closed);
+  }
 }

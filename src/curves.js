@@ -7,6 +7,35 @@ import { engine } from "./engine.js";
 export class Curve {
   type = "Curve";
   arcLengthDivisions = 200;
+  toJSON() {
+    const data = {metadata:{version:4.7,type:"Curve",generator:"3cpp"}};
+    for (const key of curveFields) {
+      const v = this[key];
+      if (v === undefined) continue;
+      if (key === "curves" || key === "holes") data[key] = v.map(c=>c.toJSON());
+      else if (key === "points") data.points = v.map(p=>p.toArray());
+      else data[key] = v?.toArray ? v.toArray() : v;
+    }
+    return data;
+  }
+  fromJSON(data) {
+    for (const key of curveFields) {
+      if (key === "type" || !Object.hasOwn(this,key) || data[key] === undefined) continue;
+      const v = data[key];
+      if (key === "curves" || key === "holes") this[key] = v.map(Curve.fromJSON);
+      else if (key === "points") this.points = v.map(p => p.length === 3 ?
+        new Vector3().fromArray(p) : new Vector2().fromArray(p));
+      else if (this[key]?.fromArray) this[key].fromArray(v);
+      else this[key] = v;
+    }
+    this.cacheArcLengths = this.cacheLengths = null;
+    return this;
+  }
+  static fromJSON(data) {
+    const Class = curveTypes.get(data.type);
+    if (!Class) throw Error("Unknown curve " + data.type);
+    return new Class().fromJSON(data);
+  }
   // Subclasses override this; everything else is built from it.
   getPoint() {
     throw new Error("Curve: .getPoint() not implemented.");
@@ -919,3 +948,14 @@ export class ShapePath {
     return shapes;
   }
 }
+
+const curveFields = [
+  "type","arcLengthDivisions","v0","v1","v2","v3","points","closed","curveType",
+  "tension","aX","aY","xRadius","yRadius","aStartAngle","aEndAngle","aClockwise",
+  "aRotation","curves","autoClose","currentPoint","holes","uuid",
+];
+const curveTypes = new Map([
+  Curve, LineCurve, LineCurve3, QuadraticBezierCurve, QuadraticBezierCurve3,
+  CubicBezierCurve, CubicBezierCurve3, SplineCurve, EllipseCurve, ArcCurve,
+  CatmullRomCurve3, CurvePath, Path, Shape,
+].map(Class=>[new Class().type, Class]));

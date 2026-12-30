@@ -1,4 +1,5 @@
 import { Texture } from "./render-target.js";
+import { serializeMaterial, serializeObject } from "./serialize.js";
 export { Texture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
   LinearMipmapLinearFilter, UVMapping, ClampToEdgeWrapping } from "./render-target.js";
 import { Box3, Sphere, Layers, Vector4, baseRaycast, meshRaycast } from "./spatial.js";
@@ -909,47 +910,7 @@ export class Object3D extends Events {
   // frustumCulled, up and the two derived matrices above stay plain: nothing
   // in world.hpp's Node backs them yet.
   frustumCulled = true;
-  // Geometries and materials are left to their own toJSON (if they have
-  // one) and referenced by uuid, the way ObjectLoader expects; this file
-  // doesn't own those classes, so it doesn't assume more than that.
-  toJSON(meta = { geometries: {}, materials: {} }) {
-    const isRoot = !meta.root;
-    meta.root = true;
-    const object = { uuid: this.uuid, type: this.type };
-    if (this.name) object.name = this.name;
-    if (Object.keys(this.userData).length) object.userData = this.userData;
-    object.layers = this.layers.mask;
-    object.matrix = Array.from(this.matrix.elements);
-    if (!this.visible) object.visible = false;
-    if (!this.frustumCulled) object.frustumCulled = false;
-    if (!this.matrixAutoUpdate) object.matrixAutoUpdate = false;
-    if (this.pivot !== null) object.pivot = this.pivot.toArray();
-    if (this.renderOrder) object.renderOrder = this.renderOrder;
-    if (this.castShadow) object.castShadow = true;
-    if (this.receiveShadow) object.receiveShadow = true;
-    if (this.geometry) {
-      const g = this.geometry;
-      meta.geometries[g.uuid] ??= g.toJSON?.(meta) ?? { uuid: g.uuid };
-      object.geometry = g.uuid;
-    }
-    if (this.material) {
-      for (const m of [].concat(this.material))
-        meta.materials[m.uuid] ??= m.toJSON(meta);
-      object.material = Array.isArray(this.material)
-        ? this.material.map((m) => m.uuid)
-        : this.material.uuid;
-    }
-    if (this.children.length)
-      object.children = this.children.map((c) => c.toJSON(meta).object);
-    return isRoot
-      ? {
-          metadata: { version: 4.6, type: "Object", generator: "3cpp" },
-          geometries: Object.values(meta.geometries),
-          materials: Object.values(meta.materials),
-          object,
-        }
-      : { object };
-  }
+  toJSON(meta) { return serializeObject(this,meta); }
   // Every new object's own `up` starts as a clone of this (see the field
   // above) -- projects set it once, globally, before creating objects.
   static DEFAULT_UP = new Vector3(0, 1, 0);
@@ -1461,28 +1422,7 @@ export class Material extends Events {
   set needsUpdate(v) {
     if (v) this.version++;
   }
-  // Common fields every material carries; a subclass's own (roughness,
-  // clearcoat, node slots...) ride along as own enumerable properties, since
-  // ObjectLoader only needs enough to round-trip what a scene actually set.
-  toJSON() {
-    const data = { uuid: this.uuid, type: this.type };
-    if (this.name) data.name = this.name;
-    for (const [key, value] of Object.entries(this))
-      if (
-        !(key in data) &&
-        key !== "userData" &&
-        typeof value !== "function" &&
-        !key.startsWith("_") &&
-        !key.startsWith("is")
-      )
-        data[key] = value?.isColor
-          ? value.getHex()
-          : value?.isTexture
-            ? value.uuid
-            : value;
-    if (Object.keys(this.userData).length) data.userData = this.userData;
-    return data;
-  }
+  toJSON(meta) { return serializeMaterial(this,meta); }
 }
 export class MeshBasicMaterial extends Material {
   type = "MeshBasicMaterial";

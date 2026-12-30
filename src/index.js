@@ -74,6 +74,7 @@ export * from "./helpers.js";
 export * from "./cameras.js";
 export * from "./audio.js";
 export { BezierInterpolant } from "./bezier-interpolant.js";
+export { ObjectLoader, BufferGeometryLoader } from "./object-loader.js";
 export { MaterialLoader } from "./material-loader.js";
 export * from "./extra-textures.js";
 export { CSM, CSMShadowNode } from "./csm.js";

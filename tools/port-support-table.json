@@ -196,6 +196,10 @@
       "status": "supported"
     },
     {
+      "name": "BufferGeometryLoader",
+      "status": "supported"
+    },
+    {
       "name": "ByteType",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1251,6 +1255,10 @@
     },
     {
       "name": "Object3D",
+      "status": "supported"
+    },
+    {
+      "name": "ObjectLoader",
       "status": "supported"
     },
     {

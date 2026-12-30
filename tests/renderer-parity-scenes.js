@@ -27,6 +27,15 @@ export async function measure(T, backend, grab) {
     catch (e) { tests[name] = String(e.stack || e).slice(0, 450); }
     finally { r.setRenderTarget(null); }
   };
+  run("loaded", () => {
+    const tex = new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
+    tex.needsUpdate = true;
+    const mesh = new T.Mesh(new T.PlaneGeometry(2,1), new T.MeshBasicMaterial({map:tex}));
+    const s = scene(mesh);
+    s.updateMatrixWorld(true);
+    const doc = JSON.parse(JSON.stringify(s));
+    return frame(new T.ObjectLoader().parse(doc), ...sample);
+  });
   for (const relative of [false, true]) run(relative ? "relative" : "absolute", () => {
     const g = new T.PlaneGeometry(.4, .5).translate(-.5, 0, 0);
     g.morphTargetsRelative = relative;

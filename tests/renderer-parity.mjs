@@ -9,7 +9,7 @@ const w = [255,255,255], k = [0,0,0], r = [255,0,0], g = [0,255,0];
 const lit = [219,219,219];
 const shift = [[w,k],[k,w],[w,k],[w,k]];
 const expected = {
-  relative:shift, absolute:shift,
+  loaded:[r,g], relative:shift, absolute:shift,
   morphCopies: {result:[w,k,k,w],calls:1},
   animated: {rest:[w,k,k],morphed:[k,w,k],bent:[k,k,w],uploads:1},
   mrt:[r,g], volume:[r,g], lut:[r,[0,255,255]],
