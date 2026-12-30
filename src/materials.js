@@ -16,6 +16,9 @@ void main(){
  #include <uv_vertex>
  #include <begin_vertex>
  #include <project_vertex>
+ viewNormal=normalMatrix*objectNormal;
+ vViewPosition=-mvPosition.xyz;
+ baseUV=vMapUv;
 }`;
 // The one place fragments read a draw's own matrix.
 const volumeScale =
@@ -325,6 +328,9 @@ void main(){
 #endif
    rgb+=totalEmissiveRadiance;
  }
+ vec3 outgoingLight=rgb;
+ #include <opaque_fragment>
+ rgb=outgoingLight;
  if(options.z>0.)rgb=mix(rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
  else if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));
  if(diffuseColor.a<options.x)discard;
@@ -335,10 +341,7 @@ const projection = `
  vec4 mv=modelView*vec4(transformed,1.);
  gl_Position=projection*mv;
  gl_PointSize=options.w;
- viewNormal=mat3(normalMatrix)*objectNormal;
- vViewPosition=-mv.xyz;
- vec4 mvPosition=mv;
- baseUV=vMapUv;`;
+ vec4 mvPosition=mv;`;
 
 export const drawFloats = 256;
 // How a program receives the copies of an InstancedMesh. Plain meshes have
@@ -398,7 +401,8 @@ layout(std140) uniform Draw {
         .replace(/\bmodelMatrix\b/g, "objectToWorld")
         .replace(/\bmodelViewMatrix\b/g, "(viewMatrix*objectToWorld)");
     if (!shader.custom)
-      text = text.replace(/\bmodelViewMatrix\b/g, "modelView");
+      text = text.replace(/\bmodelViewMatrix\b/g, "modelView")
+        .replace(/\bprojectionMatrix\b/g, "projection");
     const log = shader.logDepth;
     if (!vert && text.includes("#include <colorspace_fragment>")) {
       text =
@@ -516,7 +520,7 @@ layout(std140) uniform Draw {
         .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
         .replace("#include <project_vertex>", projection)
         .replace(
-          /#include <(common|uv_vertex|begin_vertex|color_fragment|roughnessmap_fragment|metalnessmap_fragment|normal_fragment_maps|emissivemap_fragment)>/g,
+          /#include <(common|opaque_fragment|uv_vertex|begin_vertex|color_fragment|roughnessmap_fragment|metalnessmap_fragment|normal_fragment_maps|emissivemap_fragment)>/g,
           "",
         )
     );
@@ -961,9 +965,13 @@ export function materialPrograms(backend) {
           "float roughnessFactor=emission.w;",
         )
         .replace("#include <aomap_fragment>", "");
-      shader.custom =
-        material.isShaderMaterial ||
-        !shader.vertexShader.includes("#include <project_vertex>");
+      // A projection hook still uses the native varyings and lit fragment.
+      shader.custom = material.isShaderMaterial ||
+        !shader.vertexShader.includes(vertex.trimStart().split("\n", 1)[0]);
+      if (!shader.custom && shader.fragmentShader.includes("inverseTransformDirection(") &&
+          !/vec3\s+inverseTransformDirection\s*\(/.test(shader.fragmentShader))
+        shader.fragmentShader = "vec3 inverseTransformDirection(vec3 d,mat4 m){return normalize((vec4(d,0.)*m).xyz);}" +
+          "\n" + shader.fragmentShader;
       let units;
       if (
         backend.maps &&

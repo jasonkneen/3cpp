@@ -59,9 +59,26 @@ try {
       mesh.customDepthMaterial.depthPacking = mode;
       return sample()[2];
     });
-    return { masked, solid, variants };
+    const mat = new T.MeshStandardMaterial();
+    mat.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>",
+        "vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(transformed,1.);gl_Position=projectionMatrix*mvPosition;");
+      shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+        "outgoingLight=abs(inverseTransformDirection(normal,viewMatrix));");
+    };
+    const instances = new T.InstancedMesh(mesh.geometry, mat, 1);
+    instances.setMatrixAt(0, new T.Matrix4());
+    const target = new T.WebGLRenderTarget(64,64);
+    scene.remove(mesh);
+    scene.add(instances);
+    r.setRenderTarget(target);
+    r.render(scene, eye);
+    const pixel = new Uint8Array(4);
+    r.readRenderTargetPixels(target,32,32,1,1,pixel);
+    return { masked, solid, variants, pixel:Array.from(pixel) };
   });
   const { masked, solid } = result;
+  assert.deepEqual(result.pixel, [0, 0, 255, 255]);
   assert.deepEqual(masked[0], masked[1]);
   assert.notDeepEqual(masked[0], masked[2]);
   // Orthographic depth at z = 5 with near = 0.5 and far = 500.
