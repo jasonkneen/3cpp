@@ -38,7 +38,7 @@ struct Offscreen {
   // Where draws go when it has several samples a pixel, and what it holds.
   // resolve() averages them into `frame`, whose textures can be read.
   GLuint many = 0, colors = 0;
-  bool deep = false;
+  bool deep = false, stencil = false;
   int width = 0, height = 0;
 };
 // A uniform the engine sets itself, with the value the program last received.
@@ -210,12 +210,13 @@ API int activate(int id) {
   glBindBufferBase(GL_UNIFORM_BUFFER, 1, current->lights);
   return 1;
 }
-API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
+API int attachSurface(const char *selector, int aa, int alpha, int preserve, int stencil) {
   EmscriptenWebGLContextAttributes attrs;
   emscripten_webgl_init_context_attributes(&attrs);
   attrs.majorVersion = 2;
   attrs.antialias = aa;
   attrs.alpha = alpha;
+  attrs.stencil = stencil;
   attrs.preserveDrawingBuffer = preserve;
   int id = emscripten_webgl_create_context(selector, &attrs);
   if (id <= 0)
@@ -224,8 +225,8 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve) {
   activate(id);
   return id;
 }
-API int create(const char *selector, int aa, int alpha, int preserve) {
-  int id = attachSurface(selector, aa, alpha, preserve);
+API int create(const char *selector, int aa, int alpha, int preserve, int stencil) {
+  int id = attachSurface(selector, aa, alpha, preserve, stencil);
   if (!id)
     return 0;
   glGenBuffers(1, &current->ubo);
@@ -621,9 +622,10 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                  {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
                  {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
                  {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT},
-                 {GL_RGBA32F, GL_RGBA, GL_FLOAT}};
+                 {GL_RGBA32F, GL_RGBA, GL_FLOAT},
+                 {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8}};
   const auto &f = formats[format];
-  const bool depth = f.format == GL_DEPTH_COMPONENT;
+  const bool depth = f.format == GL_DEPTH_COMPONENT || f.format == GL_DEPTH_STENCIL;
   if (format && !depth &&
       !emscripten_webgl_enable_extension(current->ctx,
                                          "EXT_color_buffer_float"))
@@ -679,7 +681,8 @@ static GLuint resolve() {
   glBindFramebuffer(GL_READ_FRAMEBUFFER, t.many);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.frame);
   glBlitFramebuffer(0, 0, t.width, t.height, 0, 0, t.width, t.height,
-                    GL_COLOR_BUFFER_BIT | (t.deep ? GL_DEPTH_BUFFER_BIT : 0),
+                    GL_COLOR_BUFFER_BIT | (t.deep ? GL_DEPTH_BUFFER_BIT : 0) |
+                        (t.stencil ? GL_STENCIL_BUFFER_BIT : 0),
                     GL_NEAREST);
   glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
   if (scissor)
@@ -748,13 +751,14 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     }
     glDrawBuffers(slots.size(), slots.data());
   }
-  if (depth)
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
-                           textureName(depth), 0);
   // What the depth texture holds, so that its samples can hold the same.
   GLenum deep = 0;
   if (const auto d = current->textures.find(depth); depth)
     deep = d == current->textures.end() ? 0 : d->second.stored;
+  t.stencil = deep == GL_DEPTH24_STENCIL8;
+  const GLenum at = t.stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
+  if (depth)
+    glFramebufferTexture2D(GL_FRAMEBUFFER, at, GL_TEXTURE_2D, textureName(depth), 0);
   const GLenum own = stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24;
   if (t.cube || t.volume || count || !it->second.stored || (depth && !deep))
     samples = 0;
@@ -784,7 +788,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   } else
     samples = 0;
   if (t.many && depth)
-    hold(t.buffer, deep, GL_DEPTH_ATTACHMENT);
+    hold(t.buffer, deep, at);
   else if (!depth && buffer)
     hold(t.buffer, own,
          stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT);
@@ -810,6 +814,11 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
     glDepthMask(GL_TRUE);
     current->state = keep;
   }
+  if (stencil) {
+    glStencilMask(0xff);
+    glClearStencil(0);
+    current->state = keep;
+  }
   glClear((color ? GL_COLOR_BUFFER_BIT : 0) |
           (depth ? GL_DEPTH_BUFFER_BIT : 0) |
           (stencil ? GL_STENCIL_BUFFER_BIT : 0));
@@ -823,6 +832,7 @@ API void reset() {
   glDisable(GL_BLEND);
   glDisable(GL_CULL_FACE);
   glDisable(GL_STENCIL_TEST);
+  glStencilMask(0xff);
   glDisable(GL_POLYGON_OFFSET_FILL);
   glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -991,6 +1001,14 @@ static void setState(unsigned flags, const Raster &raster = {}) {
   } else glDisable(GL_POLYGON_OFFSET_FILL);
   if (flags & AlphaCoverage) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   else glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+  if (flags & StencilTest) {
+    static constexpr GLenum ops[] = {
+        GL_KEEP, GL_ZERO, GL_REPLACE, GL_INCR, GL_DECR, GL_INVERT, GL_INCR_WRAP, GL_DECR_WRAP};
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(raster.writeMask());
+    glStencilFunc(GL_NEVER + raster.compare(), raster.reference, raster.readMask());
+    glStencilOp(ops[raster.fail()], ops[raster.depthFail()], ops[raster.pass()]);
+  } else glDisable(GL_STENCIL_TEST);
   glFrontFace(flags & Flip ? GL_CW : GL_CCW);
   if (flags & Double)
     glDisable(GL_CULL_FACE);

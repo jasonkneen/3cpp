@@ -87,7 +87,7 @@ struct Context {
   wgpu::Queue queue;
   wgpu::Surface surface;
   wgpu::TextureFormat format;
-  bool alpha = false, smooth = false;
+  bool alpha = false, smooth = false, stencil = false;
   unsigned samples = 1;
   int width = 0, height = 0;
   wgpu::Texture sampled, depth;
@@ -119,7 +119,7 @@ struct Context {
   int viewport[4]{}, box[4]{};
   bool scissor = false;
   // A clear waits here for the pass that it starts.
-  bool clearColor = false, clearDepth = false;
+  bool clearColor = false, clearDepth = false, clearStencil = false;
   float clearTo[4]{};
   // What has been recorded and not yet sent.
   wgpu::CommandEncoder commands;
@@ -194,8 +194,28 @@ static bool isCube(const wgpu::Texture &t) {
   return t.GetDimension() == wgpu::TextureDimension::e2D &&
          t.GetDepthOrArrayLayers() == 6;
 }
+static bool hasStencil(wgpu::TextureFormat f) {
+  return f == wgpu::TextureFormat::Depth24PlusStencil8;
+}
+static void configureStencil(wgpu::DepthStencilState &d, const Raster &r) {
+  using Compare = wgpu::CompareFunction;
+  using Op = wgpu::StencilOperation;
+  static constexpr Compare compare[] = {
+      Compare::Never, Compare::Less, Compare::Equal, Compare::LessEqual,
+      Compare::Greater, Compare::NotEqual, Compare::GreaterEqual, Compare::Always};
+  static constexpr Op operations[] = {
+      Op::Keep, Op::Zero, Op::Replace, Op::IncrementClamp,
+      Op::DecrementClamp, Op::Invert, Op::IncrementWrap, Op::DecrementWrap};
+  d.stencilReadMask = r.readMask();
+  d.stencilWriteMask = r.writeMask();
+  d.stencilFront.compare = compare[r.compare()];
+  d.stencilFront.failOp = operations[r.fail()];
+  d.stencilFront.depthFailOp = operations[r.depthFail()];
+  d.stencilFront.passOp = operations[r.pass()];
+  d.stencilBack = d.stencilFront;
+}
 static bool isDepth(wgpu::TextureFormat f) {
-  return f == wgpu::TextureFormat::Depth24Plus ||
+  return hasStencil(f) || f == wgpu::TextureFormat::Depth24Plus ||
          f == wgpu::TextureFormat::Depth32Float;
 }
 // Whether a shader can only read a texture's exact values.
@@ -233,6 +253,13 @@ static void keepTexture(Texture &at, wgpu::Texture data, unsigned how,
   drop(at.data);
   const auto stored = data.GetFormat();
   at = {data, viewOf(data, -1, 0, format, how & ArrayLayers), how, mips, ++serial};
+  // Render passes use both aspects. A sampler can only see depth.
+  if (hasStencil(stored)) {
+    wgpu::TextureViewDescriptor depth;
+    depth.aspect = wgpu::TextureAspect::DepthOnly;
+    depth.format = wgpu::TextureFormat::Depth24Plus;
+    at.view = data.CreateView(&depth);
+  }
   at.shape = data.GetDimension() == wgpu::TextureDimension::e3D ? Form::Solid
              : (how & ArrayLayers)                              ? Form::Array
              : isCube(data)                                     ? Form::Cube
@@ -261,7 +288,7 @@ beginPass(const wgpu::TextureView &color, wgpu::LoadOp load) {
 static bool open();
 static void endPass() {
   auto &c = *current;
-  if (!c.pass && (c.clearColor || c.clearDepth))
+  if (!c.pass && (c.clearColor || c.clearDepth || c.clearStencil))
     open();
   if (c.pass)
     c.pass.End();
@@ -321,6 +348,11 @@ static wgpu::Texture farthest(wgpu::Texture depth) {
   to.depthClearValue = 1;
   to.depthLoadOp = wgpu::LoadOp::Clear;
   to.depthStoreOp = wgpu::StoreOp::Store;
+  if (hasStencil(depth.GetFormat())) {
+    to.stencilClearValue = 0;
+    to.stencilLoadOp = wgpu::LoadOp::Clear;
+    to.stencilStoreOp = wgpu::StoreOp::Store;
+  }
   wgpu::RenderPassDescriptor d;
   d.depthStencilAttachment = &to;
   recording().BeginRenderPass(&d).End();
@@ -335,7 +367,7 @@ API int activate(int id) {
 }
 // Takes over the device and the canvas, which JavaScript has set up.
 API int create(WGPUDevice device, WGPUSurface surface, bool bgra,
-               bool antialias, bool alpha) {
+               bool antialias, bool alpha, bool stencil) {
   static int serial = 0;
   auto &c = contexts[++serial];
   activate(serial);
@@ -345,6 +377,7 @@ API int create(WGPUDevice device, WGPUSurface surface, bool bgra,
   c.format = bgra ? wgpu::TextureFormat::BGRA8Unorm
                   : wgpu::TextureFormat::RGBA8Unorm;
   c.alpha = alpha;
+  c.stencil = stencil;
   c.samples = antialias ? 4 : 1;
   c.smooth = c.device.HasFeature(wgpu::FeatureName::Float32Filterable);
   c.constants.fill({0, 0, 0, 1});
@@ -383,8 +416,9 @@ API void resize(int w, int h) {
   drop(c.depth);
   if (c.samples > 1)
     c.sampled = image(c.format, w, h, drawable, {.samples = c.samples});
-  c.depth = farthest(image(wgpu::TextureFormat::Depth24Plus, w, h, drawable,
-                           {.samples = c.samples}));
+  const auto format = c.stencil ? wgpu::TextureFormat::Depth24PlusStencil8
+                                : wgpu::TextureFormat::Depth24Plus;
+  c.depth = farthest(image(format, w, h, drawable, {.samples = c.samples}));
 }
 // The canvas has a different texture for each frame.
 static wgpu::Texture shown() {
@@ -443,12 +477,17 @@ static bool open() {
     depth.depthClearValue = 1;
     depth.depthLoadOp = c.clearDepth ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
     depth.depthStoreOp = wgpu::StoreOp::Store;
+    if (hasStencil(to.depth.GetFormat())) {
+      depth.stencilClearValue = 0;
+      depth.stencilLoadOp = c.clearStencil ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
+      depth.stencilStoreOp = wgpu::StoreOp::Store;
+    }
     d.depthStencilAttachment = &depth;
   }
   c.pass = recording().BeginRenderPass(&d);
   c.pipeline = nullptr;
   c.vertices = c.indices = nullptr;
-  c.clearColor = c.clearDepth = c.aimed = false;
+  c.clearColor = c.clearDepth = c.clearStencil = c.aimed = false;
   return true;
 }
 static void size(int &w, int &h) {
@@ -600,13 +639,14 @@ static void shrink(const wgpu::Texture &t, wgpu::TextureFormat format) {
       pass.End();
     }
 }
-API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
+API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
                     float a) {
   auto &c = *current;
   if (!c.scissor) {
     if (c.pass)
       endPass();
     c.clearDepth |= depth;
+    c.clearStencil |= stencil;
     if (color) {
       c.clearColor = true;
       const float to[] = {r, g, b, a};
@@ -617,12 +657,13 @@ API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
   // Only the scissor box is cleared, so that has to be drawn.
   const auto to = surface();
   depth &= to.depth != nullptr;
-  if ((!color && !depth) || !open() || !aim(true))
+  stencil = stencil && to.depth && hasStencil(to.depth.GetFormat());
+  if ((!color && !depth && !stencil) || !open() || !aim(true))
     return;
   const unsigned samples = samplesNow();
   auto &made = c.wipers[{unsigned(to.color.GetFormat()),
                          to.depth ? unsigned(to.depth.GetFormat()) : 0, samples,
-                         color, depth}];
+                         color, depth, stencil}];
   if (!made) {
     const auto both = module(R"(
 @vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
@@ -643,6 +684,12 @@ API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
       d.format = to.depth.GetFormat();
       d.depthWriteEnabled = depth;
       d.depthCompare = wgpu::CompareFunction::Always;
+      if (stencil) {
+        d.stencilFront.compare = wgpu::CompareFunction::Always;
+        d.stencilFront.passOp = wgpu::StencilOperation::Zero;
+        d.stencilBack = d.stencilFront;
+        d.stencilWriteMask = 0xff;
+      }
       p.depthStencil = &d;
     }
     p.vertex.module = both;
@@ -915,7 +962,8 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   using F = wgpu::TextureFormat;
   static constexpr F formats[] = {F::RGBA8Unorm, F::RGBA16Float,
                                   F::RG11B10Ufloat, F::Depth24Plus,
-                                  F::Depth32Float, F::RGBA32Float};
+                                  F::Depth32Float, F::RGBA32Float,
+                                  F::Depth24PlusStencil8};
   const auto made = image(formats[format], w, h,
                           readable | drawable | copyable,
                           {.layers = layers ? int(layers) : 1, .solid = layers != 0 && !(how & ArrayLayers),
@@ -953,10 +1001,10 @@ API void dropTarget(unsigned id) {
   c.targets.erase(it);
 }
 // Joins textures into a target. Depth is a texture, a buffer of its own or
-// nothing. The engine draws no stencil, so none is kept. WebGPU can only
+// nothing. Stencil uses the combined depth/stencil attachment. WebGPU can only
 // average colour, so a target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool own, bool, int samples,
+                    bool own, bool stencil, int samples,
                     unsigned count, const unsigned *colors) {
   auto &c = *current;
   const auto it = c.textures.find(color);
@@ -982,9 +1030,8 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   if (depth)
     t.depth = c.textures.at(depth).data;
   else if (own)
-    t.depth =
-        farthest(image(wgpu::TextureFormat::Depth24Plus, w, h, drawable,
-                       {.samples = t.samples}));
+    t.depth = farthest(image(stencil ? F::Depth24PlusStencil8 : F::Depth24Plus,
+                             w, h, drawable, {.samples = t.samples}));
   if (t.depth)
     t.deep = t.depth.GetFormat();
   c.targets[id] = t;
@@ -1142,13 +1189,15 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
   const auto &c = *current;
   const auto *to = c.target ? &c.targets.at(c.target) : nullptr;
   const auto format = to ? to->format : c.format,
-             depth = to ? to->deep : wgpu::TextureFormat::Depth24Plus;
+             depth = to ? to->deep : c.depth.GetFormat();
   const unsigned samples = samplesNow();
   static std::vector<unsigned> key;
   key = {unsigned(format), unsigned(depth), samples,
          flags,            mode + (squares ? 8 : 0),
          layout,           batch ? batch->colors ? 2u : 1u : 0u};
   key.push_back(raster.blend);
+  key.push_back(raster.stencil);
+  key.push_back(raster.masks);
   key.push_back(unsigned(int(raster.units)));
   key.push_back(raster.slopeBits());
   key.push_back(to ? to->extra.size() : 0);
@@ -1248,6 +1297,7 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
       test.depthBias = int(raster.units);
       test.depthBiasSlopeScale = raster.slope;
     }
+    if ((flags & StencilTest) && hasStencil(depth)) configureStencil(test, raster);
     d.depthStencil = &test;
   }
   d.layout = p.layouts[layout].whole;
@@ -1316,6 +1366,7 @@ API void draw(Call *call) {
                             alpha ? v[3] : v[2], v[3]};
     c.pass.SetBlendConstant(&color);
   }
+  if (call->flags & StencilTest) c.pass.SetStencilReference(call->raster.reference);
   if (c.pipeline != pipe.Get()) {
     c.pass.SetPipeline(pipe);
     c.pipeline = pipe.Get();
@@ -1568,7 +1619,7 @@ API void destroy(int id) {
   drop(c.sampled);
   drop(c.depth);
   drop(c.lights);
-  c.clearColor = c.clearDepth = false;
+  c.clearColor = c.clearDepth = c.clearStencil = false;
   submit();
   c.surface.Unconfigure();
   contexts.erase(id);

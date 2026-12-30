@@ -85,6 +85,7 @@ function connect(canvas, opts) {
         format === "bgra8unorm",
         !!opts.antialias,
         !!opts.alpha,
+        !!opts.stencil,
       );
       const { name, activate, ...engineCalls } = drive(
         engine,

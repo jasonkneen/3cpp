@@ -16,6 +16,9 @@ import {
   HalfFloatType,
   FloatType,
   UnsignedIntType,
+  UnsignedInt248Type,
+  DepthStencilFormat,
+  DepthFormat,
   RGBFormat,
   UnsignedInt101111Type,
 } from "./constants.js";
@@ -190,7 +193,7 @@ export function makeRenderer(connect) {
       this.ratio = 1;
       this.width = this.domElement.width;
       this.height = this.domElement.height;
-      this.clearColor = new Color(0);
+      this._clearColor = new Color(0);
       this.alpha = opts.alpha ? 0 : 1;
       this.resources = new Map();
       this.attributes = new WeakMap();
@@ -451,6 +454,8 @@ export function makeRenderer(connect) {
     clear(color = true, depth = true, stencil = true) {
       this.backend.clear(color, depth, this, stencil);
     }
+    clearColor() { this.clear(true,false,false); }
+    clearStencil() { this.clear(false,false,true); }
     clearDepth() {
       this.clear(false, true, false);
     }
@@ -517,8 +522,10 @@ export function makeRenderer(connect) {
         !t.isWebGLRenderTarget ||
         (dt &&
           (cube ||
-            t.stencilBuffer ||
-            ![UnsignedIntType, FloatType].includes(dt.type))) ||
+            (dt.format === DepthStencilFormat
+              ? dt.type !== UnsignedInt248Type
+              : dt.format !== DepthFormat || t.stencilBuffer ||
+                ![UnsignedIntType, FloatType].includes(dt.type)))) ||
         (!packed &&
           t.textures.some(tex => tex.format !== RGBAFormat ||
             ![UnsignedByteType, HalfFloatType, FloatType].includes(tex.type)))
@@ -554,6 +561,7 @@ export function makeRenderer(connect) {
           Object.assign(dt.image, { width: w, height: h });
           depth = attach(
             dt,
+            dt.format === DepthStencilFormat ? "depth24plus-stencil8" :
             dt.type === FloatType ? "depth32float" : "depth24plus",
           );
         }
@@ -607,11 +615,11 @@ export function makeRenderer(connect) {
       }
     }
     setClearColor(c, a = 1) {
-      this.clearColor.set(c);
+      this._clearColor.set(c);
       this.alpha = a;
     }
     getClearColor(c = new Color()) {
-      return c.copy(this.clearColor);
+      return c.copy(this._clearColor);
     }
     getClearAlpha() {
       return this.alpha;
@@ -1177,7 +1185,7 @@ export function makeRenderer(connect) {
           .toArray(d, 60);
       const alpha = scene.background ? 1 : this.alpha,
         bg = this._clearValue(
-          scene.background?.isColor ? scene.background : this.clearColor,
+          scene.background?.isColor ? scene.background : this._clearColor,
           alpha,
         );
       const backend = this.backend;

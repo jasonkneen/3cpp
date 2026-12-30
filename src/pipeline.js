@@ -8,7 +8,7 @@ export function boundPipeline(gl) {
   wasm.specialHTMLTargets[key] = gl.canvas;
   let id;
   try {
-    id = wasm._attachSurface(ptr, false, true, false);
+    id = wasm._attachSurface(ptr, false, true, false, false);
   } finally {
     delete wasm.specialHTMLTargets[key];
     wasm._free(ptr);

@@ -51,7 +51,7 @@ struct Program {
 };
 struct Context {
   int width = 0, height = 0;
-  bool alpha = false, preserve = false, drawn = false;
+  bool alpha = false, preserve = false, drawn = false, stencil = false;
   unsigned samples = 1;
   id<MTLTexture> color = nil, sampled = nil, depth = nil, backdrop = nil;
   id<MTLBuffer> lights = nil;
@@ -159,8 +159,11 @@ static id<MTLTexture> image(MTLPixelFormat format, int w, int h,
   need(made, "Metal is out of memory");
   return made;
 }
+static bool hasStencil(id<MTLTexture> t) {
+  return t.pixelFormat == MTLPixelFormatDepth32Float_Stencil8;
+}
 static bool isDepth(id<MTLTexture> t) {
-  return t.pixelFormat == MTLPixelFormatDepth32Float;
+  return hasStencil(t) || t.pixelFormat == MTLPixelFormatDepth32Float;
 }
 // New textures start out empty, as they do in a browser.
 static void blank(id<MTLTexture> t) {
@@ -174,6 +177,12 @@ static void blank(id<MTLTexture> t) {
       d.depthAttachment.loadAction = MTLLoadActionClear;
       d.depthAttachment.storeAction = MTLStoreActionStore;
       d.depthAttachment.clearDepth = 1;
+      if (hasStencil(t)) {
+        d.stencilAttachment.texture = t;
+        d.stencilAttachment.loadAction = MTLLoadActionClear;
+        d.stencilAttachment.storeAction = MTLStoreActionStore;
+        d.stencilAttachment.clearStencil = 0;
+      }
     } else {
       d.colorAttachments[0].texture = t;
       if (t.textureType == MTLTextureType3D)
@@ -196,11 +205,12 @@ API int activate(int id) {
   current = &it->second;
   return 1;
 }
-API int create(bool antialias, bool alpha, bool preserve) {
+API int create(bool antialias, bool alpha, bool preserve, bool stencil) {
   static int serial = 0;
   auto &c = contexts[++serial];
   c.alpha = alpha;
   c.preserve = preserve;
+  c.stencil = stencil;
   c.samples = antialias ? 4 : 1;
   c.constants.fill({0, 0, 0, 1});
   c.lights = buffer(std::vector<float>(4096).data(), 16384);
@@ -221,8 +231,8 @@ API void resize(int w, int h) {
                   ? image(MTLPixelFormatRGBA8Unorm, w, h, false,
                           MTLTextureType2D, 1, c.samples)
                   : nil;
-  c.depth = image(MTLPixelFormatDepth32Float, w, h, false, MTLTextureType2D, 1,
-                  c.samples);
+  c.depth = image(c.stencil ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatDepth32Float,
+                  w, h, false, MTLTextureType2D, 1, c.samples);
   blank(c.depth);
   if (c.sampled)
     blank(c.sampled);
@@ -238,7 +248,7 @@ static unsigned samplesNow() {
   return many ? unsigned(many.sampleCount) : 1;
 }
 struct Clear {
-  bool color, depth;
+  bool color, depth, stencil;
   float value[4];
 };
 // Starts drawing to the current target, unless that has been done.
@@ -283,6 +293,13 @@ static void open(const Clear *clear = nullptr) {
     d.depthAttachment.storeAction = MTLStoreActionStore;
     d.depthAttachment.clearDepth = 1;
   }
+  if (hasStencil(to.depth)) {
+    d.stencilAttachment.texture = to.depth;
+    d.stencilAttachment.loadAction =
+        clear && clear->stencil ? MTLLoadActionClear : MTLLoadActionLoad;
+    d.stencilAttachment.storeAction = MTLStoreActionStore;
+    d.stencilAttachment.clearStencil = 0;
+  }
   pass = [working() renderCommandEncoderWithDescriptor:d];
   need(pass, "Metal could not start a pass");
   if (!c.target)
@@ -311,9 +328,10 @@ static bool aim(bool whole) {
                        0, 1}];
   return true;
 }
-static id<MTLDepthStencilState> depthState(unsigned flags) {
-  static std::unordered_map<unsigned, id<MTLDepthStencilState>> made;
-  auto &state = made[flags & (NoDepth | NoWrite | DepthMask)];
+static id<MTLDepthStencilState> depthState(unsigned flags, const Raster &raster) {
+  static std::map<std::array<unsigned, 3>, id<MTLDepthStencilState>> made;
+  auto &state = made[{flags & (NoDepth | NoWrite | DepthMask | StencilTest),
+                      raster.stencil, raster.masks}];
   if (!state) {
     auto d = [MTLDepthStencilDescriptor new];
     static constexpr MTLCompareFunction compare[] = {
@@ -324,6 +342,26 @@ static id<MTLDepthStencilState> depthState(unsigned flags) {
                                               : compare[(flags & DepthMask) >> 10];
     // Without a depth test WebGL writes no depth either.
     d.depthWriteEnabled = !(flags & (NoDepth | NoWrite));
+    if (flags & StencilTest) {
+      static constexpr MTLCompareFunction functions[] = {
+          MTLCompareFunctionNever, MTLCompareFunctionLess, MTLCompareFunctionEqual,
+          MTLCompareFunctionLessEqual, MTLCompareFunctionGreater, MTLCompareFunctionNotEqual,
+          MTLCompareFunctionGreaterEqual, MTLCompareFunctionAlways};
+      static constexpr MTLStencilOperation operations[] = {
+          MTLStencilOperationKeep, MTLStencilOperationZero, MTLStencilOperationReplace,
+          MTLStencilOperationIncrementClamp, MTLStencilOperationDecrementClamp,
+          MTLStencilOperationInvert, MTLStencilOperationIncrementWrap,
+          MTLStencilOperationDecrementWrap};
+      auto face = [MTLStencilDescriptor new];
+      face.stencilCompareFunction = functions[raster.compare()];
+      face.stencilFailureOperation = operations[raster.fail()];
+      face.depthFailureOperation = operations[raster.depthFail()];
+      face.depthStencilPassOperation = operations[raster.pass()];
+      face.readMask = raster.readMask();
+      face.writeMask = raster.writeMask();
+      d.frontFaceStencil = face;
+      d.backFaceStencil = face;
+    }
     state = [gpu newDepthStencilStateWithDescriptor:d];
   }
   return state;
@@ -360,12 +398,12 @@ fragment float4 shown(Corner in [[stage_in]],texture2d<float> t [[texture(0)]],c
 })");
   return [made newFunctionWithName:name];
 }
-API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
+API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
                     float a) {
   auto &c = *current;
   const auto to = surface();
-  const Clear clear{color, depth && to.depth, {r, g, b, a}};
-  if (!clear.color && !clear.depth)
+  const Clear clear{color, depth && to.depth, stencil && hasStencil(to.depth), {r, g, b, a}};
+  if (!clear.color && !clear.depth && !clear.stencil)
     return;
   if (!c.scissor) {
     endPass();
@@ -378,7 +416,7 @@ API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
     return;
   const unsigned samples = samplesNow();
   static std::map<std::array<unsigned, 4>, id<MTLRenderPipelineState>> made;
-  auto &state = made[{unsigned(to.color.pixelFormat), to.depth != nil,
+  auto &state = made[{unsigned(to.color.pixelFormat), unsigned(to.depth.pixelFormat),
                       samples, color}];
   if (!state) {
     auto d = [MTLRenderPipelineDescriptor new];
@@ -390,16 +428,19 @@ API void clearFrame(bool color, bool depth, bool, float r, float g, float b,
         color ? MTLColorWriteMaskAll : MTLColorWriteMaskNone;
     if (to.depth)
       d.depthAttachmentPixelFormat = to.depth.pixelFormat;
+    if (hasStencil(to.depth))
+      d.stencilAttachmentPixelFormat = to.depth.pixelFormat;
     state = build(d);
   }
-  static const auto always = [] {
-    auto d = [MTLDepthStencilDescriptor new];
-    d.depthWriteEnabled = YES;
-    return [gpu newDepthStencilStateWithDescriptor:d];
-  }();
+  Raster wipe{};
+  wipe.stencil = 7u | (1u << 9); // Always, Zero on pass
+  wipe.masks = 0xffff;
+  unsigned flags = (clear.depth ? 1u << 10 : NoDepth | NoWrite) |
+                   (clear.stencil ? StencilTest : 0);
   [pass setRenderPipelineState:state];
-  [pass setDepthStencilState:clear.depth ? always
-                                         : depthState(NoDepth | NoWrite)];
+  [pass setDepthStencilState:depthState(flags, wipe)];
+  [pass setStencilReferenceValue:0];
+  [pass setDepthBias:0 slopeScale:0 clamp:0];
   [pass setCullMode:MTLCullModeNone];
   [pass setFragmentBytes:clear.value length:16 atIndex:0];
   [pass drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -620,7 +661,8 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   static constexpr MTLPixelFormat formats[] = {
       MTLPixelFormatRGBA8Unorm, MTLPixelFormatRGBA16Float,
       MTLPixelFormatRG11B10Float, MTLPixelFormatDepth32Float,
-      MTLPixelFormatDepth32Float, MTLPixelFormatRGBA32Float};
+      MTLPixelFormatDepth32Float, MTLPixelFormatRGBA32Float,
+      MTLPixelFormatDepth32Float_Stencil8};
   const auto made = image(formats[format], w, h, cube,
                           (how & ArrayLayers) ? MTLTextureType2DArray :
                           layers ? MTLTextureType3D :
@@ -672,7 +714,7 @@ API void dropTarget(unsigned id) {
 // nothing. The engine draws no stencil, so none is kept. As with WebGPU, a
 // target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool own, bool, int samples,
+                    bool own, bool stencil, int samples,
                     unsigned extras, const unsigned *colors) {
   auto &c = *current;
   const auto it = c.textures.find(color);
@@ -696,8 +738,8 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   if (depth)
     t.depth = c.textures.at(depth).data;
   else if (own) {
-    t.depth = image(MTLPixelFormatDepth32Float, w, h, false,
-                    MTLTextureType2D, 1, count);
+    t.depth = image(stencil ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatDepth32Float,
+                    w, h, false, MTLTextureType2D, 1, count);
     blank(t.depth);
   }
   c.targets[id] = t;
@@ -875,7 +917,7 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
   const unsigned samples = samplesNow(),
                  blend = flags & (Additive | Transparent | NoColor | AlphaCoverage);
   std::array<unsigned, 26> key{unsigned(to.color.pixelFormat),
-                               to.depth != nil,
+                               unsigned(to.depth.pixelFormat),
                                samples,
                                blend,
                                batch ? batch->colors ? 2u : 1u : 0u};
@@ -935,6 +977,8 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
     d.colorAttachments[i+1].pixelFormat = to.extra[i].pixelFormat;
   if (to.depth)
     d.depthAttachmentPixelFormat = to.depth.pixelFormat;
+  if (hasStencil(to.depth))
+    d.stencilAttachmentPixelFormat = to.depth.pixelFormat;
   d.alphaToCoverageEnabled = samples > 1 && (flags & AlphaCoverage);
   const BlendSettings b(raster, flags);
   static constexpr MTLBlendFactor factors[] = {
@@ -980,8 +1024,11 @@ API void draw(Call *call) {
   if (!aim(false))
     return;
   [pass setRenderPipelineState:state];
-  [pass setDepthStencilState:depthState(call->flags)];
   const auto &raster = call->raster;
+  const unsigned flags = hasStencil(surface().depth) ? call->flags : call->flags & ~StencilTest;
+  [pass setDepthStencilState:depthState(flags, raster)];
+  if (flags & StencilTest)
+    [pass setStencilReferenceValue:raster.reference];
   [pass setDepthBias:raster.units slopeScale:raster.slope clamp:0];
   if (BlendSettings(raster, call->flags).usesConstant()) {
     const auto *v = raster.constant;

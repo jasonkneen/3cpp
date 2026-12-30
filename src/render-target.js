@@ -4,7 +4,7 @@ import { MathUtils, Matrix3, Vector2 } from "./math.js";
 import { ImageUtils } from "./image-utils.js";
 import { Events } from "./geometry.js";
 import { Vector4 } from "./spatial.js";
-import { UnsignedIntType } from "./constants.js";
+import { DepthFormat, DepthStencilFormat, UnsignedIntType } from "./constants.js";
 
 export const RGBAFormat = 1023,
   UnsignedByteType = 1009,
@@ -179,10 +179,13 @@ export class Texture extends Events {
 }
 export class DepthTexture extends Texture {
   isDepthTexture = true;
-  constructor(width, height, type = UnsignedIntType) {
-    super({ width, height });
-    this.type = type;
-    this.format = 1026;
+  constructor(width, height, type = UnsignedIntType, mapping, wrapS, wrapT,
+              magFilter = 1003, minFilter = 1003, anisotropy, format = DepthFormat, depth = 1) {
+    if (format !== DepthFormat && format !== DepthStencilFormat)
+      throw new TypeError("DepthTexture requires DepthFormat or DepthStencilFormat");
+    super({ width, height, depth }, mapping, wrapS, wrapT, magFilter, minFilter,
+      format, type, anisotropy);
+    this.compareFunction = null;
     this.flipY = false;
     this.generateMipmaps = false;
   }

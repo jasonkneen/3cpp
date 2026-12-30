@@ -33,6 +33,7 @@ const formats = [
   "depth24plus",
   "depth32float",
   "rgba32float",
+  "depth24plus-stencil8",
 ];
 const KEEP = 0xffffffff,
   NOTHING = 0xfffffffe;
@@ -400,7 +401,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         color,
         depth,
         stencil,
-        ...renderer._clearValue(renderer.clearColor, renderer.alpha).toArray(),
+        ...renderer._clearValue(renderer._clearColor, renderer.alpha).toArray(),
         renderer.alpha,
       );
       wasm._finish();

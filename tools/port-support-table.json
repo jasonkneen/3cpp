@@ -43,8 +43,7 @@
     },
     {
       "name": "AlwaysStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "AmbientLight",
@@ -462,13 +461,11 @@
     },
     {
       "name": "DecrementStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DecrementWrapStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DefaultLoadingManager",
@@ -476,13 +473,11 @@
     },
     {
       "name": "DepthFormat",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DepthStencilFormat",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "DepthTexture",
@@ -564,8 +559,7 @@
     },
     {
       "name": "EqualStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "EquirectangularReflectionMapping",
@@ -725,13 +719,11 @@
     },
     {
       "name": "GreaterEqualStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "GreaterStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "GridHelper",
@@ -783,13 +775,11 @@
     },
     {
       "name": "IncrementStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "IncrementWrapStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "IndirectStorageBufferAttribute",
@@ -874,8 +864,7 @@
     },
     {
       "name": "InvertStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "JoinNode",
@@ -887,8 +876,7 @@
     },
     {
       "name": "KeepStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "KeyframeTrack",
@@ -926,13 +914,11 @@
     },
     {
       "name": "LessEqualStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "LessStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Light",
@@ -1254,8 +1240,7 @@
     },
     {
       "name": "NeverStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "NoBlending",
@@ -1344,8 +1329,7 @@
     },
     {
       "name": "NotEqualStencilFunc",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "NumberKeyframeTrack",
@@ -1831,8 +1815,7 @@
     },
     {
       "name": "ReplaceStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "ReverseSubtractEquation",
@@ -2266,8 +2249,7 @@
     },
     {
       "name": "UnsignedInt248Type",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "UnsignedInt5999Type",
@@ -2406,8 +2388,7 @@
     },
     {
       "name": "ZeroStencilOp",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "baseRaycast",

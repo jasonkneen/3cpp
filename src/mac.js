@@ -9,6 +9,7 @@ export const open = (canvas, opts) => ({
     !!opts.antialias,
     !!opts.alpha,
     !!opts.preserveDrawingBuffer,
+    !!opts.stencil,
   ),
   alpha: !!opts.alpha,
 });

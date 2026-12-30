@@ -13,7 +13,8 @@ export function rasterFlags(m) {
   return (enabled ? 1 : 0) | (!m.depthTest ? 2 : 0) | (!m.depthWrite ? 4 : 0) |
     (m.side === BackSide ? 8 : 0) | (m.side === DoubleSide ? 16 : 0) |
     (m.colorWrite === false ? 128 : 0) | (m.alphaToCoverage ? 256 : 0) |
-    (m.polygonOffset ? 512 : 0) | (((m.depthFunc ?? LessEqualDepth) & 7) << 10);
+    (m.polygonOffset ? 512 : 0) | (((m.depthFunc ?? LessEqualDepth) & 7) << 10) |
+    (m.stencilWrite ? 8192 : 0);
 }
 
 // Each factor is a four-bit index relative to ZeroFactor. The two operations
@@ -44,10 +45,23 @@ function blend(m) {
   }
 }
 
+// Three uses the GL enum values for stencil operations. Normalize only here
+// so all three backends receive the same three-bit operation indices.
+const stencilOps = new Map([7680,0,7681,7682,7683,5386,34055,34056].map((v,i)=>[v,i]));
+function stencilOp(value) {
+  const op = stencilOps.get(value);
+  if (op === undefined) throw RangeError("Invalid stencil operation " + value);
+  return op;
+}
 export function writeRaster(m,flags,u32,f32,at) {
   const factors = flags & 1 ? blend(m) : 0;
   u32[at] = factors;
-  u32[at+1] = u32[at+2] = u32[at+3] = 0;
+  if (flags & 8192) {
+    u32[at+1] = (m.stencilFunc & 7) | (stencilOp(m.stencilFail)<<3) |
+      (stencilOp(m.stencilZFail)<<6) | (stencilOp(m.stencilZPass)<<9);
+    u32[at+2] = (m.stencilFuncMask & 255) | ((m.stencilWriteMask & 255)<<8);
+    u32[at+3] = Math.max(0,Math.min(255,m.stencilRef));
+  } else u32[at+1] = u32[at+2] = u32[at+3] = 0;
   f32[at+4] = m.polygonOffset ? m.polygonOffsetUnits : 0;
   f32[at+5] = m.polygonOffset ? m.polygonOffsetFactor : 0;
   if (m.blending === CustomBlending) {

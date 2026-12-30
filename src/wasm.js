@@ -13,6 +13,7 @@ export function open(canvas, opts) {
     !!opts.antialias,
     !!opts.alpha,
     !!opts.preserveDrawingBuffer,
+    !!opts.stencil,
   );
   delete wasm.specialHTMLTargets[key];
   wasm._free(ptr);

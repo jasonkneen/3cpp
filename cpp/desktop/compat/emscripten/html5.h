@@ -38,6 +38,7 @@ emscripten_webgl_init_context_attributes(EmscriptenWebGLContextAttributes *a) {
 struct Canvas {
   egl::Surface surface;
   unsigned fbo = 0, color = 0, depth = 0;
+  bool stencil = false;
   int width = 0, height = 0;
 };
 inline std::unordered_map<int, Canvas> &desktopContexts() {
@@ -45,9 +46,7 @@ inline std::unordered_map<int, Canvas> &desktopContexts() {
   return ids;
 }
 // (Re)builds a windowed canvas's own framebuffer at a given size, freeing
-// any previous one first. Depth only, no stencil: matches the pbuffer
-// config egl.hpp's createContext asks for, so the two paths' canvases are
-// backed the same way. Leaves the framebuffer binding as it found it.
+// any previous one first. Leaves the framebuffer binding as it found it.
 inline void makeWindowedTarget(Canvas &c, int w, int h) {
   if (c.fbo) {
     glDeleteFramebuffers(1, &c.fbo);
@@ -66,8 +65,8 @@ inline void makeWindowedTarget(Canvas &c, int w, int h) {
                          c.color, 0);
   glGenRenderbuffers(1, &c.depth);
   glBindRenderbuffer(GL_RENDERBUFFER, c.depth);
-  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+  glRenderbufferStorage(GL_RENDERBUFFER, c.stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24, w, h);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, c.stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
                             GL_RENDERBUFFER, c.depth);
   c.width = w;
   c.height = h;
@@ -80,6 +79,7 @@ inline EMSCRIPTEN_WEBGL_CONTEXT_HANDLE emscripten_webgl_create_context(
   static int next = 0;
   const int id = ++next;
   Canvas c;
+  c.stencil = attrs->stencil;
   if (egl::display) {
     c.surface = egl::createContext(attrs->antialias, attrs->alpha);
     c.width = c.surface.width;

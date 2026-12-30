@@ -11,6 +11,12 @@ struct Raster {
   bool operator==(const Raster &other) const {
     return !std::memcmp(this, &other, sizeof(*this));
   }
+  unsigned compare() const { return stencil & 7; }
+  unsigned fail() const { return (stencil >> 3) & 7; }
+  unsigned depthFail() const { return (stencil >> 6) & 7; }
+  unsigned pass() const { return (stencil >> 9) & 7; }
+  unsigned readMask() const { return masks & 255; }
+  unsigned writeMask() const { return (masks >> 8) & 255; }
   unsigned slopeBits() const {
     unsigned out;
     std::memcpy(&out, &slope, sizeof(out));

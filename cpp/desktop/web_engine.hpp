@@ -7,13 +7,13 @@
 #pragma once
 #include "../bindings.hpp"
 #include "qjs_bind.hpp"
-// src/mac.js calls _create the way Metal's own 3-argument create() takes it
+// src/mac.js calls _create the way Metal's own 4-argument create() takes it
 // (no selector: there is one real window, not a chosen canvas); web.cpp's
 // own create() keeps the selector WebGL needs. This gives JS the Metal-shaped
 // call and passes GLES3 an empty one, same as attachSurface already ignores.
-static int desktopCreate(int aa, int alpha, int preserve) {
+static int desktopCreate(int aa, int alpha, int preserve, int stencil) {
   ensureGL(); // main.cpp: the one real GL context, made on first use.
-  return create("", aa, alpha, preserve);
+  return create("", aa, alpha, preserve, stencil);
 }
 // Called with the canvas's size before anything is drawn, as on the Mac. A
 // window has its own size, set by the window system instead (SDL's resize
