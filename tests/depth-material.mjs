@@ -52,7 +52,19 @@ try {
         return Array.from(bytes.slice(offset, offset + 4));
       });
     }
+    const colorTarget = new T.WebGLRenderTarget(64, 64);
+    r.setRenderTarget(colorTarget);
+    const center = () => {
+      const pixel = new Uint8Array(4);
+      r.readRenderTargetPixels(colorTarget, 32, 32, 1, 1, pixel);
+      return Array.from(pixel.slice(0, 3));
+    };
     const masked = sample();
+    const visible = center();
+    mesh.material.colorWrite = false;
+    mesh.material.depthWrite = false;
+    const shadowOnly = sample();
+    const hidden = center();
     mesh.customDepthMaterial.alphaTest = 0;
     const solid = sample();
     const variants = [T.BasicDepthPacking, T.RGDepthPacking, T.RGBDepthPacking].map((mode) => {
@@ -75,9 +87,12 @@ try {
     r.render(scene, eye);
     const pixel = new Uint8Array(4);
     r.readRenderTargetPixels(target,32,32,1,1,pixel);
-    return { masked, solid, variants, pixel:Array.from(pixel) };
+    return { visible, hidden, shadowOnly, masked, solid, variants, pixel:Array.from(pixel) };
   });
   const { masked, solid } = result;
+  assert.deepEqual(result.visible, [255, 255, 255]);
+  assert.deepEqual(result.hidden, [0, 0, 0]);
+  assert.deepEqual(result.shadowOnly, masked);
   assert.deepEqual(result.pixel, [0, 0, 255, 255]);
   assert.deepEqual(masked[0], masked[1]);
   assert.notDeepEqual(masked[0], masked[2]);

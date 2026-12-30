@@ -1103,6 +1103,12 @@ export function makeRenderer(connect) {
             hook(o, "onBeforeRender", g, m, group);
             backend.replace(level, item, o.matrixWorld.elements);
           }
+          // Shadow proxies can cast through a separate depth material while
+          // deliberately writing nothing to the camera's framebuffer.
+          if (m.colorWrite === false && m.depthWrite === false && !m.stencilWrite) {
+            hook(o, "onAfterRender", g, m, group);
+            continue;
+          }
           if (!g.attributes.normal && o.isMesh && !m.isMeshBasicMaterial)
             g.computeVertexNormals();
           const attrs = [
