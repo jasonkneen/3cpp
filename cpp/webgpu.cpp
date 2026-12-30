@@ -738,6 +738,82 @@ static void fillLevel(const wgpu::Texture &t, int level, int w, int h, int d,
   current->queue.WriteTexture(&to, data, size_t(w) * h * d * pixel, &from,
                               &size);
 }
+#include "blocks.hpp"
+
+namespace blocks {
+static wgpu::TextureFormat internal(unsigned format, bool srgb) {
+  using F = wgpu::TextureFormat;
+  using Feature = wgpu::FeatureName;
+  if (format != RGBA) {
+    const auto feature = format - ASTC < 14 ? Feature::TextureCompressionASTC :
+      format == ETC1 || (format >= R11 && format <= ETC2A) ? Feature::TextureCompressionETC2 :
+      Feature::TextureCompressionBC;
+    if (!current->device.HasFeature(feature)) return F::Undefined;
+  }
+  switch (format) {
+  case RGBA: return srgb ? F::RGBA8UnormSrgb : F::RGBA8Unorm;
+  case RGB1: case BC1: return srgb ? F::BC1RGBAUnormSrgb : F::BC1RGBAUnorm;
+  case BC2: return srgb ? F::BC2RGBAUnormSrgb : F::BC2RGBAUnorm;
+  case BC3: return srgb ? F::BC3RGBAUnormSrgb : F::BC3RGBAUnorm;
+  case BC4: return F::BC4RUnorm;
+  case BC4S: return F::BC4RSnorm;
+  case BC5: return F::BC5RGUnorm;
+  case BC5S: return F::BC5RGSnorm;
+  case BC6: return F::BC6HRGBUfloat;
+  case BC6S: return F::BC6HRGBFloat;
+  case BC7: return srgb ? F::BC7RGBAUnormSrgb : F::BC7RGBAUnorm;
+  case ETC1: case ETC2: return srgb ? F::ETC2RGB8UnormSrgb : F::ETC2RGB8Unorm;
+  case ETC2A: return srgb ? F::ETC2RGBA8UnormSrgb : F::ETC2RGBA8Unorm;
+  case R11: return F::EACR11Unorm;
+  case R11S: return F::EACR11Snorm;
+  case RG11: return F::EACRG11Unorm;
+  case RG11S: return F::EACRG11Snorm;
+  case ASTC+0: return srgb ? F::ASTC4x4UnormSrgb : F::ASTC4x4Unorm;
+  case ASTC+1: return srgb ? F::ASTC5x4UnormSrgb : F::ASTC5x4Unorm;
+  case ASTC+2: return srgb ? F::ASTC5x5UnormSrgb : F::ASTC5x5Unorm;
+  case ASTC+3: return srgb ? F::ASTC6x5UnormSrgb : F::ASTC6x5Unorm;
+  case ASTC+4: return srgb ? F::ASTC6x6UnormSrgb : F::ASTC6x6Unorm;
+  case ASTC+5: return srgb ? F::ASTC8x5UnormSrgb : F::ASTC8x5Unorm;
+  case ASTC+6: return srgb ? F::ASTC8x6UnormSrgb : F::ASTC8x6Unorm;
+  case ASTC+7: return srgb ? F::ASTC8x8UnormSrgb : F::ASTC8x8Unorm;
+  case ASTC+8: return srgb ? F::ASTC10x5UnormSrgb : F::ASTC10x5Unorm;
+  case ASTC+9: return srgb ? F::ASTC10x6UnormSrgb : F::ASTC10x6Unorm;
+  case ASTC+10: return srgb ? F::ASTC10x8UnormSrgb : F::ASTC10x8Unorm;
+  case ASTC+11: return srgb ? F::ASTC10x10UnormSrgb : F::ASTC10x10Unorm;
+  case ASTC+12: return srgb ? F::ASTC12x10UnormSrgb : F::ASTC12x10Unorm;
+  case ASTC+13: return srgb ? F::ASTC12x12UnormSrgb : F::ASTC12x12Unorm;
+  default: return F::Undefined;
+  }
+}
+static bool create(unsigned id, unsigned w, unsigned h, unsigned depth,
+                   unsigned levels, unsigned format, unsigned how, bool cube, bool srgb) {
+  const auto code = internal(format, srgb);
+  const auto block = layout(format);
+  if (code == wgpu::TextureFormat::Undefined || w%block.x || h%block.y) return false;
+  wgpu::TextureDescriptor d;
+  d.format = code;
+  d.size = {w,h,cube ? 6u : depth};
+  d.mipLevelCount = levels;
+  d.usage = readable | writable;
+  const auto made = current->device.CreateTexture(&d);
+  keepTexture(current->textures[id], made, how, levels > 1);
+  return true;
+}
+static void write(unsigned id, unsigned level, unsigned slice, unsigned w, unsigned h,
+                  unsigned, const Byte *data, Layout layout) {
+  wgpu::TexelCopyTextureInfo to;
+  to.texture = current->textures.at(id).data;
+  to.mipLevel = level;
+  to.origin.z = slice;
+  wgpu::TexelCopyBufferLayout from;
+  from.bytesPerRow = layout.row(w);
+  from.rowsPerImage = layout.down(h);
+  // The last mips occupy whole physical blocks even at 1 x 1.
+  const wgpu::Extent3D size{layout.across(w)*layout.x,layout.down(h)*layout.y,1};
+  current->queue.WriteTexture(&to,data,layout.size(w,h),&from,&size);
+}
+} // namespace blocks
+
 API void texture(unsigned id, int w, int h, const void *data, bool srgb,
                  unsigned how) {
   const auto format = srgb ? wgpu::TextureFormat::RGBA8UnormSrgb

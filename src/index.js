@@ -34,6 +34,7 @@ export { DragControls } from "./drag-controls.js";
 export { GLTFLoader } from "./gltf.js";
 export { DRACOLoader } from "./draco.js";
 export * from "./textures.js";
+export * from "./compressed.js";
 export { HDRLoader, RGBELoader } from "./hdr.js";
 export { EXRLoader } from "./exr.js";
 export { STLLoader } from "./stl.js";

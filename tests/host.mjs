@@ -6,6 +6,15 @@ import { deflateSync, crc32 } from "node:zlib";
 import { dracoModel, glb } from "./glb.mjs";
 import { onMac } from "./mac.mjs";
 
+// Linux and Windows resolve the GLES entry points through this table.
+{
+  const source = readFileSync("cpp/web.cpp","utf8");
+  const loader = readFileSync("cpp/desktop/compat/gl_loader.hpp","utf8");
+  const calls = new Set([...source.matchAll(/\b(gl[A-Z]\w+)\s*\(/g)].map(m=>m[1]));
+  assert.deepEqual([...calls].filter(name=>!loader.includes("F("+name+",")),[],
+    "GLES function missing from desktop loader");
+}
+
 // Every function that the engines share and JavaScript names must be in the
 // list that the native apps bind, or it only works in a browser.
 {

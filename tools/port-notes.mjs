@@ -24,6 +24,8 @@ export const addonMap = {
     "mergeVertices",
     "toCreasedNormals",
   ],
+  "loaders/DDSLoader": "DDSLoader",
+  "loaders/KTXLoader": "KTXLoader",
   "loaders/GLTFLoader": "GLTFLoader",
   "loaders/DRACOLoader": "DRACOLoader",
   "loaders/HDRLoader": "HDRLoader",

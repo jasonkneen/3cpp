@@ -125,5 +125,15 @@ emscripten_webgl_destroy_context(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE id) {
 inline bool emscripten_webgl_enable_extension(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE,
                                                const char *name) {
   const auto all = (const char *)glGetString(GL_EXTENSIONS);
-  return all && strstr(all, name);
+  // GLES 3 includes ETC2/EAC. Desktop drivers advertise the rest with
+  // their GL extension names instead of the browser aliases.
+  if (!strcmp(name, "WEBGL_compressed_texture_etc")) return true;
+  if (!all) return false;
+  if (!strcmp(name, "WEBGL_compressed_texture_s3tc"))
+    return strstr(all, "GL_EXT_texture_compression_s3tc") != nullptr;
+  if (!strcmp(name, "WEBGL_compressed_texture_s3tc_srgb"))
+    return strstr(all, "GL_EXT_texture_compression_s3tc_srgb") != nullptr;
+  if (!strcmp(name, "WEBGL_compressed_texture_astc"))
+    return strstr(all, "GL_KHR_texture_compression_astc_ldr") != nullptr;
+  return strstr(all, name) != nullptr;
 }

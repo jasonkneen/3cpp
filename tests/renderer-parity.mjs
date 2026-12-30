@@ -12,6 +12,7 @@ const expected = {
   loaded:[r,g], relative:shift, absolute:shift,
   morphCopies: {result:[w,k,k,w],calls:1},
   animated: {rest:[w,k,k],morphed:[k,w,k],bent:[k,k,w],uploads:1},
+  blocks:{levels:[r,g],...(process.env.REQUIRE_BC ? {direct:1} : {}),first:[r,[0,0,255]],changed:[r,g],faces:[[0,0,255],g],fallback:[g]},
   arrayLayers:{first:[r,g], changed:[r,[0,0,255]], dirty:0, graph:[r,[0,0,255]]},
   arrayTarget:[[0,0,255],g],
   mrt:[r,g], volume:[r,g], lut:[r,[0,255,255]],
@@ -50,6 +51,7 @@ try {
     if (backend === "native" && process.env.WEB_ONLY) continue;
     const before = failures.length;
     compare(backend,expected,results);
+    console.log(backend, "BC1 storage", results?.blocks?.direct ? "compressed" : "expanded");
     console.log(backend, Object.keys(expected).length, "render cases,", failures.length-before, "differences");
   }
 } finally {

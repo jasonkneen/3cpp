@@ -847,7 +847,7 @@ function textureResource(value) {
 }
 export class TextureNode extends Node {
   constructor(value = null, coordinate = null, level = null) {
-    const array = !!value?.isDataArrayTexture || !!value?.isArrayTexture;
+    const array = !!value?.isDataArrayTexture || !!value?.isArrayTexture || !!value?.isCompressedArrayTexture;
     const threeD = !!value?.isData3DTexture || !!value?.isStorage3DTexture;
     const cube = !!value?.isCubeTexture;
     const at = coordinate != null ? nodeObject(coordinate) :

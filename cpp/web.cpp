@@ -461,6 +461,64 @@ static void sample(GLenum target, unsigned how) {
   if (target == GL_TEXTURE_3D)
     wrap(GL_TEXTURE_WRAP_R, RepeatR);
 }
+#include "blocks.hpp"
+
+namespace blocks {
+static GLenum internal(unsigned format, bool srgb) {
+  const auto enable = [](const char *ext) {
+    return emscripten_webgl_enable_extension(current->ctx, ext);
+  };
+  if (format == RGBA) return srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+  if (format >= RGB1 && format <= BC3)
+    return enable(srgb ? "WEBGL_compressed_texture_s3tc_srgb"
+                       : "WEBGL_compressed_texture_s3tc") ? (srgb ? 0x8c4c + format - RGB1 : format) : 0;
+  if (format >= BC4 && format <= BC5S)
+    return enable("EXT_texture_compression_rgtc") ? format : 0;
+  if (format >= BC7 && format <= BC6)
+    return enable("EXT_texture_compression_bptc") ? format + (srgb && format == BC7) : 0;
+  if (format - ASTC < 14)
+    return enable("WEBGL_compressed_texture_astc") ? format + (srgb ? 32 : 0) : 0;
+  if (format == ETC1) format = ETC2;
+  if (format >= R11 && format <= ETC2A)
+    return enable("WEBGL_compressed_texture_etc") ? format + (srgb && format >= ETC2) : 0;
+  return 0;
+}
+static bool create(unsigned id, unsigned w, unsigned h, unsigned depth,
+                   unsigned levels, unsigned format, unsigned how, bool cube, bool srgb) {
+  if (format >= RGB1 && format <= BC3 && (w%4 || h%4)) return false;
+  const GLenum code = internal(format, srgb);
+  if (!code) return false;
+  const GLenum target = cube ? GL_TEXTURE_CUBE_MAP :
+                        (how & ArrayLayers) ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+  // TexStorage allocations are immutable, including on a version change.
+  auto &old = current->textures[id];
+  if (old.name && old.owned) glDeleteTextures(1,&old.name);
+  old = {};
+  textureAt(id, target).stored = code;
+  if (target == GL_TEXTURE_2D_ARRAY)
+    glTexStorage3D(target, levels, code, w, h, depth);
+  else glTexStorage2D(target, levels, code, w, h);
+  glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, levels-1);
+  sample(target, how);
+  return true;
+}
+static void write(unsigned id, unsigned level, unsigned slice, unsigned w, unsigned h,
+                  unsigned format, const Byte *data, Layout layout) {
+  const auto &t = current->textures.at(id);
+  edit(t.target, t.name);
+  if (t.target == GL_TEXTURE_2D_ARRAY) {
+    if (format == RGBA)
+      glTexSubImage3D(t.target,level,0,0,slice,w,h,1,GL_RGBA,GL_UNSIGNED_BYTE,data);
+    else glCompressedTexSubImage3D(t.target,level,0,0,slice,w,h,1,t.stored,layout.size(w,h),data);
+  } else {
+    const GLenum target = t.target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X+slice : t.target;
+    if (format == RGBA)
+      glTexSubImage2D(target,level,0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,data);
+    else glCompressedTexSubImage2D(target,level,0,0,w,h,t.stored,layout.size(w,h),data);
+  }
+}
+} // namespace blocks
+
 API void texture(unsigned id, int w, int h, const void *bytes, bool srgb,
                  unsigned how) {
   textureAt(id, GL_TEXTURE_2D);

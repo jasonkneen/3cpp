@@ -1,5 +1,6 @@
 // Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
+import { submitBlocks } from "./compressed.js";
 import { open } from "#engine";
 import {
   MirroredRepeatWrapping,
@@ -63,7 +64,7 @@ export const sampling = (t) =>
   (t?.wrapS === MirroredRepeatWrapping ? 512 : 0) |
   (t?.wrapT === MirroredRepeatWrapping ? 1024 : 0) |
   (t?.wrapR === MirroredRepeatWrapping ? 2048 : 0) |
-  (t?.isDataArrayTexture || t?.isArrayTexture ? 4096 : 0);
+  (t?.isDataArrayTexture || t?.isArrayTexture || t?.isCompressedArrayTexture ? 4096 : 0);
 // Reverses a data texture's rows so row 0 of the GPU upload is the image's
 // bottom row, the convention flipY: true asks for (see dataTexture() below).
 function flipRows(data, w, h, channels) {
@@ -427,6 +428,10 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
       wasm._upload(i, va, v.length / 11, ib, ix.length);
       wasm._free(va);
       wasm._free(ib);
+    },
+    compressedTexture(i,t,srgb,previous) {
+      use();
+      return submitBlocks(wasm,copy,i,t,sampling(t),srgb,previous);
     },
     dataTexture(i, t, previous) {
       const { data, width: w, height: h, depth: d = 1 } = t.image;

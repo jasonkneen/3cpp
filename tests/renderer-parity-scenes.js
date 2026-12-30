@@ -166,6 +166,41 @@ export async function measure(T, backend, grab) {
     rt.dispose();
     return result;
   });
+  run("blocks", () => {
+    const format = T.RGBA_S3TC_DXT1_Format;
+    const block = color => new Uint8Array([color&255,color>>8,0,0,0,0,0,0]);
+    const R = block(0xf800), G = block(0x07e0), B = block(0x001f);
+    const mip = (data,n=4)=>({data,width:n,height:n});
+    const tex = new T.CompressedTexture([mip(R),mip(G,2),mip(B,1)],4,4,format);
+    tex.needsUpdate = true;
+    const output = quad(`uniform sampler2D albedo;
+      void main(){gl_FragColor=textureLod(albedo,vec2(.5),gl_FragCoord.x<48.?0.:1.);}`,
+      {albedo:{value:tex}});
+    const levels = frame(output,...sample);
+    const direct = Number(r.resources.get(tex).slots.get("blocks").count.stored === format);
+    const atlas = new T.CompressedArrayTexture([mip(new Uint8Array([...R,...B]))],4,4,2,format);
+    atlas.needsUpdate = true;
+    const layers = quad(`uniform sampler2DArray colors;
+      void main(){gl_FragColor=texture(colors,vec3(.5,.5,gl_FragCoord.x<48.?0.:1.));}`,
+      {colors:{value:atlas}});
+    const first = frame(layers,...sample);
+    atlas.mipmaps[0].data.set([...B,...G]);
+    atlas.addLayerUpdate(1);
+    atlas.needsUpdate = true;
+    const changed = frame(layers,...sample);
+    const cube = new T.CompressedCubeTexture([B,G,R,G,B,R].map(data=>({width:4,height:4,
+      mipmaps:[mip(data)]})),format);
+    cube.needsUpdate = true;
+    const faces = frame(quad(`uniform samplerCube sky;
+      void main(){gl_FragColor=texture(sky,vec3(gl_FragCoord.x<48.?1.:-1.,0.,0.));}`,
+      {sky:{value:cube}}),...sample);
+    const small = new T.CompressedTexture([mip(G,2)],2,2,format);
+    small.needsUpdate = true;
+    output.children[0].material.uniforms.albedo.value = small;
+    const fallback = frame(output,sample[0]);
+    for (const t of [tex,atlas,cube,small]) t.dispose();
+    return {levels,direct,first,changed,faces,fallback};
+  });
   run("lut", () => {
     const output = quad(`uniform float lookup[5]; uniform vec2 colors[2];
     void main(){int i=gl_FragCoord.x<48.?0:1;

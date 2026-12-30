@@ -448,6 +448,87 @@ static void fillLevel(id<MTLTexture> t, int level, int w, int h, int d,
              destinationLevel:level
             destinationOrigin:MTLOriginMake(0, 0, 0)];
 }
+#include "blocks.hpp"
+
+namespace blocks {
+static MTLPixelFormat internal(unsigned format, bool srgb) {
+  if (format != RGBA) {
+    const bool mobile = format - ASTC < 14 || format == ETC1 ||
+                        (format >= R11 && format <= ETC2A);
+    if (mobile ? ![gpu supportsFamily:MTLGPUFamilyApple2] : !gpu.supportsBCTextureCompression)
+      return MTLPixelFormatInvalid;
+  }
+  switch (format) {
+  case RGBA: return srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+  case RGB1: case BC1: return srgb ? MTLPixelFormatBC1_RGBA_sRGB : MTLPixelFormatBC1_RGBA;
+  case BC2: return srgb ? MTLPixelFormatBC2_RGBA_sRGB : MTLPixelFormatBC2_RGBA;
+  case BC3: return srgb ? MTLPixelFormatBC3_RGBA_sRGB : MTLPixelFormatBC3_RGBA;
+  case BC4: return MTLPixelFormatBC4_RUnorm;
+  case BC4S: return MTLPixelFormatBC4_RSnorm;
+  case BC5: return MTLPixelFormatBC5_RGUnorm;
+  case BC5S: return MTLPixelFormatBC5_RGSnorm;
+  case BC6: return MTLPixelFormatBC6H_RGBUfloat;
+  case BC6S: return MTLPixelFormatBC6H_RGBFloat;
+  case BC7: return srgb ? MTLPixelFormatBC7_RGBAUnorm_sRGB : MTLPixelFormatBC7_RGBAUnorm;
+  case ETC1: case ETC2: return srgb ? MTLPixelFormatETC2_RGB8_sRGB : MTLPixelFormatETC2_RGB8;
+  case ETC2A: return srgb ? MTLPixelFormatEAC_RGBA8_sRGB : MTLPixelFormatEAC_RGBA8;
+  case R11: return MTLPixelFormatEAC_R11Unorm;
+  case R11S: return MTLPixelFormatEAC_R11Snorm;
+  case RG11: return MTLPixelFormatEAC_RG11Unorm;
+  case RG11S: return MTLPixelFormatEAC_RG11Snorm;
+  case ASTC+0: return srgb ? MTLPixelFormatASTC_4x4_sRGB : MTLPixelFormatASTC_4x4_LDR;
+  case ASTC+1: return srgb ? MTLPixelFormatASTC_5x4_sRGB : MTLPixelFormatASTC_5x4_LDR;
+  case ASTC+2: return srgb ? MTLPixelFormatASTC_5x5_sRGB : MTLPixelFormatASTC_5x5_LDR;
+  case ASTC+3: return srgb ? MTLPixelFormatASTC_6x5_sRGB : MTLPixelFormatASTC_6x5_LDR;
+  case ASTC+4: return srgb ? MTLPixelFormatASTC_6x6_sRGB : MTLPixelFormatASTC_6x6_LDR;
+  case ASTC+5: return srgb ? MTLPixelFormatASTC_8x5_sRGB : MTLPixelFormatASTC_8x5_LDR;
+  case ASTC+6: return srgb ? MTLPixelFormatASTC_8x6_sRGB : MTLPixelFormatASTC_8x6_LDR;
+  case ASTC+7: return srgb ? MTLPixelFormatASTC_8x8_sRGB : MTLPixelFormatASTC_8x8_LDR;
+  case ASTC+8: return srgb ? MTLPixelFormatASTC_10x5_sRGB : MTLPixelFormatASTC_10x5_LDR;
+  case ASTC+9: return srgb ? MTLPixelFormatASTC_10x6_sRGB : MTLPixelFormatASTC_10x6_LDR;
+  case ASTC+10: return srgb ? MTLPixelFormatASTC_10x8_sRGB : MTLPixelFormatASTC_10x8_LDR;
+  case ASTC+11: return srgb ? MTLPixelFormatASTC_10x10_sRGB : MTLPixelFormatASTC_10x10_LDR;
+  case ASTC+12: return srgb ? MTLPixelFormatASTC_12x10_sRGB : MTLPixelFormatASTC_12x10_LDR;
+  case ASTC+13: return srgb ? MTLPixelFormatASTC_12x12_sRGB : MTLPixelFormatASTC_12x12_LDR;
+  default: return MTLPixelFormatInvalid;
+  }
+}
+static bool create(unsigned id, unsigned w, unsigned h, unsigned depth,
+                   unsigned levels, unsigned format, unsigned how, bool cube, bool srgb) {
+  const auto code = internal(format, srgb);
+  const auto block = layout(format);
+  if (code == MTLPixelFormatInvalid || w%block.x || h%block.y) return false;
+  auto d = [MTLTextureDescriptor new];
+  d.textureType = cube ? MTLTextureTypeCube :
+                  (how & ArrayLayers) ? MTLTextureType2DArray : MTLTextureType2D;
+  d.pixelFormat = code;
+  d.width = w;
+  d.height = h;
+  d.arrayLength = cube ? 1 : depth;
+  d.mipmapLevelCount = levels;
+  d.storageMode = MTLStorageModePrivate;
+  d.usage = MTLTextureUsageShaderRead;
+  const auto made = [gpu newTextureWithDescriptor:d];
+  if (!made) return false;
+  current->textures[id] = {made, how, levels > 1};
+  return true;
+}
+static void write(unsigned id, unsigned level, unsigned slice, unsigned w, unsigned h,
+                  unsigned, const Byte *data, Layout layout) {
+  const auto to = current->textures.at(id).data;
+  const auto from = buffer(data, layout.size(w,h));
+  [uploading() copyFromBuffer:from
+                 sourceOffset:0
+            sourceBytesPerRow:layout.row(w)
+          sourceBytesPerImage:layout.size(w,h)
+                   sourceSize:MTLSizeMake(w,h,1)
+                    toTexture:to
+             destinationSlice:slice
+             destinationLevel:level
+            destinationOrigin:MTLOriginMake(0,0,0)];
+}
+} // namespace blocks
+
 API void texture(unsigned id, int w, int h, const void *data, bool srgb,
                  unsigned how) {
   const auto made = image(srgb ? MTLPixelFormatRGBA8Unorm_sRGB

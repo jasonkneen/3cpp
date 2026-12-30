@@ -57,6 +57,9 @@ function connect(canvas, opts) {
       device = await adapter.requestDevice({
         requiredFeatures: [
           "float32-filterable",
+          "texture-compression-bc",
+          "texture-compression-etc2",
+          "texture-compression-astc",
           "rg11b10ufloat-renderable",
         ].filter((f) => adapter.features.has(f)),
         requiredLimits: {

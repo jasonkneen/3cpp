@@ -270,6 +270,22 @@
       "status": "supported"
     },
     {
+      "name": "CompressedArrayTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CompressedCubeTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CompressedTexture",
+      "status": "supported"
+    },
+    {
+      "name": "CompressedTextureLoader",
+      "status": "supported"
+    },
+    {
       "name": "ComputeBuiltinNode",
       "status": "supported"
     },
@@ -389,6 +405,10 @@
     },
     {
       "name": "Cylindrical",
+      "status": "supported"
+    },
+    {
+      "name": "DDSLoader",
       "status": "supported"
     },
     {
@@ -812,6 +832,10 @@
       "name": "InvertStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "KTXLoader",
+      "status": "supported"
     },
     {
       "name": "KeepStencilOp",
@@ -2343,6 +2367,10 @@
       "status": "supported"
     },
     {
+      "name": "submitBlocks",
+      "status": "supported"
+    },
+    {
       "name": "toCreasedNormals",
       "status": "supported"
     },
@@ -2694,6 +2722,16 @@
         "mergeVertices",
         "toCreasedNormals"
       ]
+    },
+    {
+      "path": "loaders/DDSLoader",
+      "status": "supported",
+      "exportName": "DDSLoader"
+    },
+    {
+      "path": "loaders/KTXLoader",
+      "status": "supported",
+      "exportName": "KTXLoader"
     },
     {
       "path": "loaders/GLTFLoader",

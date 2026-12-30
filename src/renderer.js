@@ -331,6 +331,12 @@ export function makeRenderer(connect) {
           (t.name || t.id) + ", " + t.image?.width + "x" + t.image?.height + ")");
         return slot.id;
       }
+      if (t?.isCompressedTexture) {
+        const faces = Array.isArray(t.image) && t.image.length === 6;
+        if (!faces && !t.mipmaps?.length) return 0;
+        return this._resource(t,"blocks",t.version,(id,previous)=>
+          this.backend.compressedTexture(id,t,t.colorSpace === SRGBColorSpace,previous?.count)).id;
+      }
       if (t?.isCubeTexture) {
         const faces = Array.isArray(t.image) ? t.image : [];
         // CubeTextureLoader returns its texture before any face has loaded,

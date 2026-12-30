@@ -4,6 +4,7 @@
 #pragma once
 #define SHARED_BINDINGS(BIND) \
   BIND(activate) BIND(area) BIND(arrangeItems) BIND(attachment)               \
+  BIND(blockTexture) BIND(blockLevel)                                         \
   BIND(attribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
   BIND(compileProgram) BIND(constant) BIND(cubeMipmaps) BIND(dataTexture)     \
