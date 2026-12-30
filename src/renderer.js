@@ -331,6 +331,19 @@ export function makeRenderer(connect) {
           (t.name || t.id) + ", " + t.image?.width + "x" + t.image?.height + ")");
         return slot.id;
       }
+      if (this.backend.imageTexture && (t?.isHTMLTexture || t?.isCanvasTexture || t?.isVideoTexture ||
+          (t?.image?.localName === "img" && !t.mipmaps?.length))) {
+        const image = t.isHTMLTexture ? t.canvas : t.image;
+        if (!image || image.complete === false || image.readyState < 2 ||
+            !(image.videoWidth || image.displayWidth || image.naturalWidth || image.width) ||
+            !(image.videoHeight || image.displayHeight || image.naturalHeight || image.height)) return 0;
+        if (t.isVideoTexture && !image.requestVideoFrameCallback && t._frame !== this.info.render.frame) {
+          t._frame = this.info.render.frame;
+          t.update?.();
+        }
+        return this._resource(t,"image",t.source?.version ?? t.version,id =>
+          this.backend.imageTexture(id,t,image,t.colorSpace === SRGBColorSpace)).id;
+      }
       if (t?.isCompressedTexture) {
         const faces = Array.isArray(t.image) && t.image.length === 6;
         if (!faces && !t.mipmaps?.length) return 0;

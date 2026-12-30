@@ -901,9 +901,12 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
   submit();
   fillLevel(t, level, w, h, layers, data, (channels == 3 ? 4 : channels) << kind);
 }
-API void adoptTexture(unsigned id, WGPUTexture foreign) {
+API void adoptTexture(unsigned id, WGPUTexture foreign, unsigned how) {
   auto &t = current->textures[id];
-  keepTexture(t, wgpu::Texture::Acquire(foreign), 0, false);
+  const auto texture = wgpu::Texture::Acquire(foreign);
+  const bool mips = how & GenerateMips;
+  if (mips) shrink(texture, texture.GetFormat());
+  keepTexture(t, texture, how, mips);
   t.foreign = true;
 }
 // Makes an empty texture to draw into. Its format is an entry in this table.

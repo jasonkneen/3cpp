@@ -89,10 +89,11 @@ function flatten(v, out, offset, size) {
 export const connect = (canvas, opts) =>
   drive(native, open(canvas, opts), canvas);
 // `adopt` gives a texture made elsewhere to the engine.
-export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
+export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
   const { wasm, heap, copy, run, scratch, scene } = engine,
     extras = new Map(),
     programs = new Map(),
+    images = new Map(),
     adopted = new WeakMap(),
     call = scratch(),
     pass = scratch();
@@ -429,6 +430,64 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
       wasm._free(va);
       wasm._free(ib);
     },
+    // Upload DOM sources without getImageData or an intermediate WASM copy.
+    imageTexture: (device || wasm.GL) && ((i,t,image,srgb) => {
+      use();
+      const width = image.videoWidth || image.displayWidth || image.naturalWidth || image.width;
+      const height = image.videoHeight || image.displayHeight || image.naturalHeight || image.height;
+      const how = sampling(t) | (t.generateMipmaps ? GenerateMips : 0);
+      let item = images.get(i);
+      if (device) {
+        // Flush earlier readers before replacing their source.
+        if (item) wasm._finish();
+        const format = srgb ? "rgba8unorm-srgb" : "rgba8unorm";
+        const levels = t.generateMipmaps ? 1+Math.floor(Math.log2(Math.max(width,height))) : 1;
+        const key = [width,height,format,levels].join("/");
+        if (item?.key !== key) {
+          item?.dispose();
+          const U = GPUTextureUsage;
+          const gpu = device.createTexture({format,size:[width,height],mipLevelCount:levels,
+            usage:U.COPY_DST|U.TEXTURE_BINDING|U.RENDER_ATTACHMENT});
+          images.set(i,item = {key,gpu,dispose:()=>gpu.destroy()});
+        }
+        device.queue.copyExternalImageToTexture({source:image,flipY:!!t.flipY},
+          {texture:item.gpu,premultipliedAlpha:!!t.premultiplyAlpha},[width,height]);
+        wasm._adoptTexture(i,adopt(item.gpu),how);
+      } else {
+        const gl = canvas.getContext("webgl2");
+        if (!item) {
+          const gpu = gl.createTexture(), handle = adopt(gpu);
+          wasm._adoptTexture(i,handle,false);
+          images.set(i,item = {gpu,dispose:()=>{
+            gl.deleteTexture(gpu);
+            wasm.GL.textures[handle] = null;
+          }});
+        }
+        gl.activeTexture(gl.TEXTURE0);
+        const target = gl.TEXTURE_2D;
+        gl.bindTexture(target,item.gpu);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,!!t.flipY);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,!!t.premultiplyAlpha);
+        try {
+          gl.texImage2D(target,0,srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,image);
+          const wrap = flag => (how&flag) ? gl.REPEAT : (how&(flag<<7)) ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE;
+          const nearest = how&1;
+          gl.texParameteri(target,gl.TEXTURE_WRAP_S,wrap(4));
+          gl.texParameteri(target,gl.TEXTURE_WRAP_T,wrap(8));
+          gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,(how&2) ? gl.NEAREST : gl.LINEAR);
+          const mip = t.generateMipmaps ? how&(MipNearest|MipLinear) : 0;
+          gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,
+            mip === MipLinear ? (nearest ? gl.NEAREST_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_LINEAR) :
+            mip === MipNearest ? (nearest ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_NEAREST) :
+            nearest ? gl.NEAREST : gl.LINEAR);
+          if (t.generateMipmaps) gl.generateMipmap(target);
+        } finally {
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+          wasm._forget();
+        }
+      }
+    }),
     compressedTexture(i,t,srgb,previous) {
       use();
       return submitBlocks(wasm,copy,i,t,sampling(t),srgb,previous);
@@ -767,6 +826,10 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
       if (!texture) extras.delete(i);
       use();
       wasm._release(i, texture);
+      if (texture && images.has(i)) {
+        images.get(i).dispose();
+        images.delete(i);
+      }
     },
     dispose() {
       disposed = true;

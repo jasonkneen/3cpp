@@ -706,6 +706,10 @@
       "status": "supported"
     },
     {
+      "name": "HTMLTexture",
+      "status": "supported"
+    },
+    {
       "name": "HalfFloatType",
       "status": "supported"
     },

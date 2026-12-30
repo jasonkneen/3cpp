@@ -140,10 +140,7 @@ export class CubeTextureLoader extends Loader {
   }
 }
 
-// A live video element re-uploaded as a new frame arrives. Everything else
-// (the actual GPU upload) is renderer.js's ordinary pixels()/texture() path
-// - an HTMLVideoElement is as valid a canvas.drawImage() source as an
-// HTMLImageElement, so needsUpdate alone is enough to pick up a new frame.
+// Invalidate the GPU image when the browser supplies a new frame.
 export class VideoTexture extends Texture {
   isVideoTexture = true;
   generateMipmaps = false;
@@ -161,10 +158,7 @@ export class VideoTexture extends Texture {
   clone() {
     return new this.constructor(this.image).copy(this);
   }
-  // Only needed where requestVideoFrameCallback is unavailable: the renderer
-  // doesn't call this today, so such a browser needs an explicit per-frame
-  // update() call of its own - matches three's own fallback, undocumented
-  // elsewhere, so note it here rather than silently dropping the feature.
+  // Without frame notifications the renderer calls update once per frame.
   update() {
     const video = this.image;
     if (

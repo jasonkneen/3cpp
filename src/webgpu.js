@@ -91,6 +91,7 @@ function connect(canvas, opts) {
         {
           id,
           alpha: !!opts.alpha,
+          device,
           adopt: (texture) => wasm.WebGPU.importJsTexture(texture),
           storageId: (a) => backend.storageId(a),
         },

@@ -35,6 +35,7 @@ export { GLTFLoader } from "./gltf.js";
 export { DRACOLoader } from "./draco.js";
 export * from "./textures.js";
 export * from "./compressed.js";
+export { HTMLTexture } from "./html-texture.js";
 export { HDRLoader, RGBELoader } from "./hdr.js";
 export { EXRLoader } from "./exr.js";
 export { STLLoader } from "./stl.js";
