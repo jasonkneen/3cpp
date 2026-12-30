@@ -1,4 +1,7 @@
-import { Box3, Sphere, Layers, baseRaycast, meshRaycast } from "./spatial.js";
+import { Texture } from "./render-target.js";
+export { Texture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
+  LinearMipmapLinearFilter, UVMapping, ClampToEdgeWrapping } from "./render-target.js";
+import { Box3, Sphere, Layers, Vector4, baseRaycast, meshRaycast } from "./spatial.js";
 import { mat4 } from "gl-matrix";
 import {
   Vector2,
@@ -401,16 +404,11 @@ export const DoubleSide = 2,
   BackSide = 1,
   FrontSide = 0,
   SRGBColorSpace = "srgb",
-  RGBAFormat = 1023,
-  UnsignedByteType = 1009,
   DynamicDrawUsage = 35048,
-  LinearFilter = 1006,
-  LinearMipmapLinearFilter = 1008,
   RepeatWrapping = 1000,
-  UVMapping = 300,
-  ClampToEdgeWrapping = 1001,
   NoColorSpace = "";
 export const ShaderChunk = {
+  shadowmap_vertex: "shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias",
   lights_fragment_begin: "",
   metalnessmap_fragment: `
 #ifdef USE_METALNESSMAP
@@ -1402,10 +1400,43 @@ export class Material extends Events {
     this.emissiveIntensity = 1;
     Object.assign(this, opts);
   }
-  clone() {
-    const m = new this.constructor(this);
-    m.userData = { ...this.userData };
-    return m;
+  copy(source) {
+    for (const [key,value] of Object.entries(source)) {
+      if (["id","_uuid","uuid","version"].includes(key) || key.startsWith("is")) continue;
+      if (key === "userData") this.userData = JSON.parse(JSON.stringify(value));
+      else if (value?.isColor || value?.isVector2 || value?.isVector3 || value?.isVector4 ||
+          value?.isEuler || value?.isMatrix3 || value?.isMatrix4)
+        this[key] = value.clone();
+      else if (Array.isArray(value)) this[key] = value.slice();
+      else this[key] = value;
+    }
+    return this;
+  }
+  clone() { return new this.constructor().copy(this); }
+  fromJSON(json, textures = {}) {
+    const types = {v2:Vector2,v3:Vector3,v4:Vector4,m3:Matrix3,m4:Matrix4};
+    const get = id => textures instanceof Map ? textures.get(id) :
+      Object.hasOwn(textures,id) ? textures[id] : null;
+    for (const [key,value] of Object.entries(json)) {
+      if (["metadata","type","id","version","__proto__","constructor","prototype"].includes(key) ||
+          key.startsWith("is") || typeof this[key] === "function") continue;
+      if (key === "uniforms") {
+        this.uniforms = Object.fromEntries(Object.entries(value).map(([name,u]) => {
+          const Type = Object.hasOwn(types,u.type) && types[u.type];
+          const v = u.type === "t" ? get(u.value) : u.type === "c" ? new Color(u.value) :
+            Type ? new Type().fromArray(u.value) : u.value;
+          return [name,{value:v}];
+        }));
+      } else if (typeof value === "string" && /^(?:map|matcap|.*Map)$/.test(key))
+        this[key] = get(value);
+      else if (this[key]?.isColor) this[key].set(value);
+      else if (Array.isArray(value) && this[key]?.fromArray) this[key].fromArray(value);
+      else if (key === "normalScale" || key === "clearcoatNormalScale")
+        this[key] = Array.isArray(value) ? new Vector2().fromArray(value) : new Vector2(value,value);
+      else if (key === "vertexColors") this[key] = !!value;
+      else this[key] = value;
+    }
+    return this;
   }
   // Colours and vectors keep their own object, and take the new value.
   setValues(values = {}) {
@@ -1461,6 +1492,31 @@ export class MeshBasicMaterial extends Material {
     this.envMapRotation = envMapRotation?.clone() ?? new Euler();
   }
 }
+export class MeshNormalMaterial extends Material {
+  type = "MeshNormalMaterial";
+  isMeshNormalMaterial = true;
+  constructor(opts) {
+    super({normalMap:null,normalScale:new Vector2(1,1),bumpMap:null,bumpScale:1,
+      displacementMap:null,displacementScale:1,displacementBias:0,
+      flatShading:false,fog:false,wireframe:false,wireframeLinewidth:1,...opts});
+  }
+}
+export class MeshMatcapMaterial extends Material {
+  type = "MeshMatcapMaterial";
+  isMeshMatcapMaterial = true;
+  constructor(opts) {
+    super({matcap:null,map:null,normalMap:null,normalScale:new Vector2(1,1),
+      bumpMap:null,bumpScale:1,alphaMap:null,displacementMap:null,displacementScale:1,
+      displacementBias:0,flatShading:false,fog:true,...opts});
+  }
+}
+export class ShadowMaterial extends Material {
+  type = "ShadowMaterial";
+  isShadowMaterial = true;
+  constructor(opts = {}) {
+    super({ color: 0x000000, transparent: true, fog: true, ...opts });
+  }
+}
 export class MeshStandardMaterial extends Material {
   type = "MeshStandardMaterial";
   isMeshStandardMaterial = true;
@@ -1501,6 +1557,11 @@ export class MeshToonMaterial extends Material {
 // Node materials shade from graphs built with the TSL functions. A slot left
 // null falls back to the matching material property.
 const nodeSlots = [
+  "fragmentNode",
+  "mrtNode",
+  "vertexNode",
+  "outputNode",
+  "sizeNode",
   "colorNode",
   "opacityNode",
   "alphaTestNode",
@@ -1531,10 +1592,37 @@ const withNodes = (Base) =>
       for (const key of nodeSlots) this[key] ??= null;
     }
   };
-export class MeshBasicNodeMaterial extends withNodes(MeshBasicMaterial) {}
-export class MeshStandardNodeMaterial extends withNodes(MeshStandardMaterial) {}
-export class MeshPhysicalNodeMaterial extends withNodes(MeshPhysicalMaterial) {}
-export class MeshToonNodeMaterial extends withNodes(MeshToonMaterial) {}
+export class NodeMaterial extends withNodes(Material) {
+  type = "NodeMaterial";
+  constructor(opts) { super({ lights:false, ...opts }); }
+  static [Symbol.hasInstance](value) {
+    return this === NodeMaterial ? !!value?.isNodeMaterial : super[Symbol.hasInstance](value);
+  }
+}
+export class MeshBasicNodeMaterial extends withNodes(MeshBasicMaterial) {
+  type = "MeshBasicNodeMaterial";
+  isMeshBasicNodeMaterial = true;
+}
+export class MeshNormalNodeMaterial extends withNodes(MeshNormalMaterial) {
+  type = "MeshNormalNodeMaterial";
+  isMeshNormalNodeMaterial = true;
+}
+export class MeshMatcapNodeMaterial extends withNodes(MeshMatcapMaterial) {
+  type = "MeshMatcapNodeMaterial";
+  isMeshMatcapNodeMaterial = true;
+}
+export class MeshStandardNodeMaterial extends withNodes(MeshStandardMaterial) {
+  type = "MeshStandardNodeMaterial";
+  isMeshStandardNodeMaterial = true;
+}
+export class MeshPhysicalNodeMaterial extends withNodes(MeshPhysicalMaterial) {
+  type = "MeshPhysicalNodeMaterial";
+  isMeshPhysicalNodeMaterial = true;
+}
+export class MeshToonNodeMaterial extends withNodes(MeshToonMaterial) {
+  type = "MeshToonNodeMaterial";
+  isMeshToonNodeMaterial = true;
+}
 export class MeshLambertMaterial extends Material {
   type = "MeshLambertMaterial";
   isMeshLambertMaterial = true;
@@ -1550,6 +1638,22 @@ export class LineBasicMaterial extends Material {
 export class PointsMaterial extends Material {
   type = "PointsMaterial";
   isPointsMaterial = true;
+}
+export class MeshLambertNodeMaterial extends withNodes(MeshLambertMaterial) {
+  type = "MeshLambertNodeMaterial";
+  isMeshLambertNodeMaterial = true;
+}
+export class MeshPhongNodeMaterial extends withNodes(MeshPhongMaterial) {
+  type = "MeshPhongNodeMaterial";
+  isMeshPhongNodeMaterial = true;
+}
+export class LineBasicNodeMaterial extends withNodes(LineBasicMaterial) {
+  type = "LineBasicNodeMaterial";
+  isLineBasicNodeMaterial = true;
+}
+export class PointsNodeMaterial extends withNodes(PointsMaterial) {
+  type = "PointsNodeMaterial";
+  isPointsNodeMaterial = true;
 }
 class Drawable extends Object3D {
   copy(source, recursive = true) {
@@ -1734,6 +1838,7 @@ export class InstancedMesh extends Mesh {
       at = stride * i;
     this.morphTexture.image.data[at] = base;
     this.morphTexture.image.data.set(influences, at + 1);
+    this.morphTexture.needsUpdate = true;
     return this;
   }
   getMorphAt(i, object) {
@@ -1779,104 +1884,6 @@ export class InstancedMesh extends Mesh {
       );
     }
     this.boundingSphere = new Sphere(new Vector3(), radius);
-  }
-}
-export class Texture extends Events {
-  id = nextObjectId++;
-  get uuid() {
-    return (this._uuid ??= MathUtils.generateUUID());
-  }
-  set uuid(v) {
-    this._uuid = v;
-  }
-  source = { data: null, version: 0 };
-  get image() {
-    return this.source.data;
-  }
-  set image(image) {
-    this.source.data = image;
-  }
-  matrix = new Matrix3();
-  channel = 0;
-  mapping = UVMapping;
-  rotation = 0;
-  matrixAutoUpdate = true;
-  updateMatrix() {
-    const { x: u, y: v } = this.center,
-      { x: s, y: t } = this.repeat,
-      c = Math.cos(this.rotation),
-      r = Math.sin(this.rotation);
-    this.matrix.elements = [
-      s * c,
-      -t * r,
-      0,
-      s * r,
-      t * c,
-      0,
-      u + this.offset.x - s * (c * u + r * v),
-      v + this.offset.y + t * (r * u - c * v),
-      1,
-    ];
-  }
-  clone() {
-    const out = Object.assign(new this.constructor(), this);
-    for (const key of ["repeat", "center", "offset", "matrix"])
-      out[key] = this[key].clone();
-    out.userData = { ...this.userData };
-    return out;
-  }
-  repeat = new Vector2(1, 1);
-  offset = new Vector2();
-  center = new Vector2();
-  userData = {};
-  isTexture = true;
-  minFilter = LinearMipmapLinearFilter;
-  magFilter = LinearFilter;
-  wrapS = ClampToEdgeWrapping;
-  wrapT = ClampToEdgeWrapping;
-  version = 0;
-  format = RGBAFormat;
-  type = UnsignedByteType;
-  flipY = true;
-  constructor(
-    image,
-    mapping,
-    wrapS,
-    wrapT,
-    magFilter,
-    minFilter,
-    format,
-    type,
-    anisotropy,
-    colorSpace,
-  ) {
-    super();
-    this.image = image;
-    this._take({
-      mapping,
-      wrapS,
-      wrapT,
-      magFilter,
-      minFilter,
-      format,
-      type,
-      anisotropy,
-      colorSpace,
-    });
-  }
-  // Sets the options a constructor was given and leaves the rest at their
-  // defaults. A subclass with its own default filters has to call this again,
-  // because its fields are set after this class's constructor has run.
-  _take(options) {
-    for (const name in options)
-      if (options[name] !== undefined) this[name] = options[name];
-  }
-  set needsUpdate(v) {
-    if (!v) return;
-    this.version++;
-    // Baked material clones share the image but have separate transforms.
-    // Invalidate their GPU uploads when the loader replaces a placeholder.
-    this.source.version = (this.source.version ?? 0) + 1;
   }
 }
 export class DataTexture extends Texture {

@@ -87,11 +87,23 @@
       "caveat": "the class exists, but the renderer does not yet draw its multiple viewports"
     },
     {
+      "name": "ArrayElementNode",
+      "status": "supported"
+    },
+    {
       "name": "ArrowHelper",
       "status": "supported"
     },
     {
+      "name": "AssignNode",
+      "status": "supported"
+    },
+    {
       "name": "AttachedBindMode",
+      "status": "supported"
+    },
+    {
+      "name": "AttributeNode",
       "status": "supported"
     },
     {
@@ -176,6 +188,10 @@
       "status": "supported"
     },
     {
+      "name": "BufferAttributeNode",
+      "status": "supported"
+    },
+    {
       "name": "BufferGeometry",
       "status": "supported"
     },
@@ -183,6 +199,14 @@
       "name": "ByteType",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "CSM",
+      "status": "supported"
+    },
+    {
+      "name": "CSMShadowNode",
+      "status": "supported"
     },
     {
       "name": "Cache",
@@ -238,7 +262,23 @@
       "status": "supported"
     },
     {
+      "name": "Compatibility",
+      "status": "supported"
+    },
+    {
+      "name": "ComputeBuiltinNode",
+      "status": "supported"
+    },
+    {
+      "name": "ComputeNode",
+      "status": "supported"
+    },
+    {
       "name": "ConeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "ConstNode",
       "status": "supported"
     },
     {
@@ -253,6 +293,10 @@
     },
     {
       "name": "Controls",
+      "status": "supported"
+    },
+    {
+      "name": "ConvexGeometry",
       "status": "supported"
     },
     {
@@ -274,11 +318,19 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "CubeRenderTarget",
+      "status": "supported"
+    },
+    {
       "name": "CubeTexture",
       "status": "supported"
     },
     {
       "name": "CubeTextureLoader",
+      "status": "supported"
+    },
+    {
+      "name": "CubeTextureNode",
       "status": "supported"
     },
     {
@@ -353,6 +405,10 @@
     },
     {
       "name": "DataUtils",
+      "status": "supported"
+    },
+    {
+      "name": "DecalGeometry",
       "status": "supported"
     },
     {
@@ -492,6 +548,10 @@
     },
     {
       "name": "ExtrudeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "FXAANode",
       "status": "supported"
     },
     {
@@ -642,6 +702,14 @@
       "status": "supported"
     },
     {
+      "name": "ImageUtils",
+      "status": "supported"
+    },
+    {
+      "name": "ImprovedNoise",
+      "status": "supported"
+    },
+    {
       "name": "IncrementStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -650,6 +718,14 @@
       "name": "IncrementWrapStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "IndirectStorageBufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "InputNode",
+      "status": "supported"
     },
     {
       "name": "InstancedBufferAttribute",
@@ -717,6 +793,14 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "InterpolationSamplingMode",
+      "status": "supported"
+    },
+    {
+      "name": "InterpolationSamplingType",
+      "status": "supported"
+    },
+    {
       "name": "InvertStencilOp",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -777,6 +861,10 @@
       "status": "supported"
     },
     {
+      "name": "LightProbe",
+      "status": "supported"
+    },
+    {
       "name": "LightShadow",
       "status": "supported"
     },
@@ -790,6 +878,10 @@
     },
     {
       "name": "LineBasicMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "LineBasicNodeMaterial",
       "status": "supported"
     },
     {
@@ -898,6 +990,10 @@
       "status": "supported"
     },
     {
+      "name": "MRTNode",
+      "status": "supported"
+    },
+    {
       "name": "MapControls",
       "status": "supported",
       "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
@@ -913,8 +1009,11 @@
     },
     {
       "name": "MaterialLoader",
-      "status": "supported",
-      "caveat": "its type dictionary doesn't yet have RawShaderMaterial, ShadowMaterial, MeshNormalMaterial, MeshDepthMaterial, MeshDistanceMaterial or MeshMatcapMaterial (not landed yet); loading a material of one of those types falls back to the same warning and plain Material three gives a genuinely unregistered type"
+      "status": "supported"
+    },
+    {
+      "name": "MaterialReferenceNode",
+      "status": "supported"
     },
     {
       "name": "MathUtils",
@@ -954,13 +1053,41 @@
       "status": "supported"
     },
     {
+      "name": "MeshDistanceMaterial",
+      "status": "supported"
+    },
+    {
       "name": "MeshLambertMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshLambertNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshMatcapMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshMatcapNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshNormalMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "MeshNormalNodeMaterial",
       "status": "supported"
     },
     {
       "name": "MeshPhongMaterial",
       "status": "supported",
       "caveat": "lighting response is approximate, not the real Blinn-Phong model"
+    },
+    {
+      "name": "MeshPhongNodeMaterial",
+      "status": "supported"
     },
     {
       "name": "MeshPhysicalMaterial",
@@ -1073,6 +1200,18 @@
       "status": "supported"
     },
     {
+      "name": "Node",
+      "status": "supported"
+    },
+    {
+      "name": "NodeBuilder",
+      "status": "supported"
+    },
+    {
+      "name": "NodeMaterial",
+      "status": "supported"
+    },
+    {
       "name": "NormalAnimationBlendMode",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1171,6 +1310,10 @@
       "status": "supported"
     },
     {
+      "name": "OutputStructNode",
+      "status": "supported"
+    },
+    {
       "name": "PCFShadowMap",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1182,6 +1325,18 @@
     },
     {
       "name": "PMREMGenerator",
+      "status": "supported"
+    },
+    {
+      "name": "ParametricGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "Pass",
+      "status": "supported"
+    },
+    {
+      "name": "PassNode",
       "status": "supported"
     },
     {
@@ -1226,6 +1381,10 @@
       "status": "supported"
     },
     {
+      "name": "PointsNodeMaterial",
+      "status": "supported"
+    },
+    {
       "name": "PolarGridHelper",
       "status": "supported"
     },
@@ -1238,11 +1397,23 @@
       "status": "supported"
     },
     {
+      "name": "PostProcessing",
+      "status": "supported"
+    },
+    {
       "name": "PropertyBinding",
       "status": "supported"
     },
     {
       "name": "PropertyMixer",
+      "status": "supported"
+    },
+    {
+      "name": "PropertyNode",
+      "status": "supported"
+    },
+    {
+      "name": "QuadMesh",
       "status": "supported"
     },
     {
@@ -1474,11 +1645,23 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "RTTNode",
+      "status": "supported"
+    },
+    {
+      "name": "RawShaderMaterial",
+      "status": "supported"
+    },
+    {
       "name": "Ray",
       "status": "supported"
     },
     {
       "name": "Raycaster",
+      "status": "supported"
+    },
+    {
+      "name": "RectAreaLight",
       "status": "supported"
     },
     {
@@ -1492,12 +1675,24 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "ReferenceNode",
+      "status": "supported"
+    },
+    {
       "name": "ReinhardToneMapping",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "RenderObjectRefreshType",
+      "status": "supported"
+    },
+    {
       "name": "RenderPass",
+      "status": "supported"
+    },
+    {
+      "name": "RenderPipeline",
       "status": "supported"
     },
     {
@@ -1598,6 +1793,10 @@
       "status": "supported"
     },
     {
+      "name": "ShadowMaterial",
+      "status": "supported"
+    },
+    {
       "name": "Shape",
       "status": "supported"
     },
@@ -1628,6 +1827,10 @@
     },
     {
       "name": "SkinnedMesh",
+      "status": "supported"
+    },
+    {
+      "name": "Source",
       "status": "supported"
     },
     {
@@ -1682,6 +1885,10 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "StackNode",
+      "status": "supported"
+    },
+    {
       "name": "StaticCopyUsage",
       "status": "supported"
     },
@@ -1695,6 +1902,38 @@
     },
     {
       "name": "StereoCamera",
+      "status": "supported"
+    },
+    {
+      "name": "Storage3DTexture",
+      "status": "supported"
+    },
+    {
+      "name": "StorageArrayElementNode",
+      "status": "supported"
+    },
+    {
+      "name": "StorageBufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "StorageBufferNode",
+      "status": "supported"
+    },
+    {
+      "name": "StorageInstancedBufferAttribute",
+      "status": "supported"
+    },
+    {
+      "name": "StorageTexture",
+      "status": "supported"
+    },
+    {
+      "name": "StorageTexture3DNode",
+      "status": "supported"
+    },
+    {
+      "name": "StorageTextureNode",
       "status": "supported"
     },
     {
@@ -1745,11 +1984,35 @@
       "status": "supported"
     },
     {
+      "name": "Texture3DNode",
+      "status": "supported"
+    },
+    {
       "name": "TextureLoader",
       "status": "supported"
     },
     {
+      "name": "TextureNode",
+      "status": "supported"
+    },
+    {
+      "name": "TextureSizeNode",
+      "status": "supported"
+    },
+    {
+      "name": "TextureSource",
+      "status": "supported"
+    },
+    {
+      "name": "TextureUtils",
+      "status": "supported"
+    },
+    {
       "name": "Timer",
+      "status": "supported"
+    },
+    {
+      "name": "TimestampQuery",
       "status": "supported"
     },
     {
@@ -1813,6 +2076,30 @@
       "status": "supported"
     },
     {
+      "name": "Uniform",
+      "status": "supported"
+    },
+    {
+      "name": "UniformArrayNode",
+      "status": "supported"
+    },
+    {
+      "name": "UniformGroupNode",
+      "status": "supported"
+    },
+    {
+      "name": "UniformNode",
+      "status": "supported"
+    },
+    {
+      "name": "UniformsGroup",
+      "status": "supported"
+    },
+    {
+      "name": "UniformsLib",
+      "status": "supported"
+    },
+    {
       "name": "UniformsUtils",
       "status": "supported"
     },
@@ -1859,9 +2146,21 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "UserDataNode",
+      "status": "supported"
+    },
+    {
       "name": "VSMShadowMap",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "VarNode",
+      "status": "supported"
+    },
+    {
+      "name": "VaryingNode",
+      "status": "supported"
     },
     {
       "name": "Vector2",
@@ -1888,6 +2187,10 @@
       "status": "supported"
     },
     {
+      "name": "WebGL3DRenderTarget",
+      "status": "supported"
+    },
+    {
       "name": "WebGLCoordinateSystem",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1902,6 +2205,10 @@
     },
     {
       "name": "WebGLRenderer",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLUtils",
       "status": "supported"
     },
     {
@@ -1956,6 +2263,26 @@
       "status": "supported"
     },
     {
+      "name": "createCanvasElement",
+      "status": "supported"
+    },
+    {
+      "name": "error",
+      "status": "supported"
+    },
+    {
+      "name": "fxaa",
+      "status": "supported"
+    },
+    {
+      "name": "getConsoleFunction",
+      "status": "supported"
+    },
+    {
+      "name": "log",
+      "status": "supported"
+    },
+    {
       "name": "mergeGeometries",
       "status": "supported"
     },
@@ -1980,6 +2307,10 @@
       "status": "supported"
     },
     {
+      "name": "radixSort",
+      "status": "supported"
+    },
+    {
       "name": "sRGBEncoding",
       "status": "supported"
     },
@@ -1988,69 +2319,178 @@
       "status": "supported"
     },
     {
+      "name": "setConsoleFunction",
+      "status": "supported"
+    },
+    {
       "name": "toCreasedNormals",
+      "status": "supported"
+    },
+    {
+      "name": "warn",
+      "status": "supported"
+    },
+    {
+      "name": "warnOnce",
       "status": "supported"
     }
   ],
   "tsl": [
+    "ArrayElementNode",
+    "AssignNode",
+    "AttributeNode",
+    "Break",
+    "BufferAttributeNode",
+    "ComputeBuiltinNode",
+    "ComputeNode",
+    "Const",
+    "ConstNode",
+    "Continue",
+    "CubeTextureNode",
+    "Discard",
+    "Fn",
+    "If",
+    "InputNode",
+    "Loop",
+    "MRTNode",
+    "MaterialReferenceNode",
     "Node",
+    "NodeBuilder",
+    "OutputStructNode",
+    "PassNode",
+    "PropertyNode",
+    "RTTNode",
+    "ReferenceNode",
+    "ShaderNode",
+    "StackNode",
+    "StorageArrayElementNode",
+    "StorageBufferAttribute",
+    "StorageBufferNode",
+    "StorageInstancedBufferAttribute",
+    "StorageTexture3DNode",
+    "StorageTextureNode",
     "TBNViewMatrix",
+    "Texture3DNode",
+    "TextureNode",
+    "TextureSizeNode",
+    "UniformArrayNode",
+    "UniformGroupNode",
+    "UniformNode",
+    "UserDataNode",
+    "Var",
+    "VarNode",
+    "VaryingNode",
     "abs",
     "acos",
     "add",
     "and",
+    "append",
     "asin",
+    "assign",
     "atan",
     "atan2",
     "attribute",
+    "attributeArray",
+    "batchIndirectIndex",
     "bitAnd",
     "bitOr",
     "bitXor",
     "bool",
     "buffer",
+    "bufferAttribute",
     "bumpMap",
+    "bvec2",
+    "bvec3",
+    "bvec4",
+    "cameraFar",
+    "cameraNear",
     "cameraPosition",
+    "cameraProjectionMatrix",
+    "cameraProjectionMatrixInverse",
     "cameraViewMatrix",
+    "cameraWorldMatrix",
     "ceil",
     "clamp",
     "color",
     "compileNodes",
+    "compute",
+    "computeKernel",
     "cos",
     "cosh",
     "cross",
+    "cubeTexture",
     "dFdx",
     "dFdy",
     "degrees",
+    "depthPass",
+    "diffuseColor",
     "directionToFaceDirection",
     "distance",
     "div",
     "dot",
+    "dynamicBufferAttribute",
+    "element",
     "equal",
     "exp",
     "exp2",
+    "faceDirection",
     "faceForward",
     "faceforward",
     "float",
     "floatBitsToUint",
     "floor",
     "fract",
+    "frameGroup",
+    "frontFacing",
     "fwidth",
+    "globalId",
     "greaterThan",
     "greaterThanEqual",
+    "highpModelNormalViewMatrix",
+    "highpModelViewMatrix",
+    "instanceIndex",
+    "instancedArray",
+    "instancedBufferAttribute",
+    "instancedDynamicBufferAttribute",
     "int",
     "inverseSqrt",
     "inversesqrt",
+    "invocationLocalIndex",
+    "ivec2",
+    "ivec3",
+    "ivec4",
     "length",
     "lessThan",
     "lessThanEqual",
+    "linearDepth",
+    "localId",
     "log",
     "log2",
+    "logarithmicDepthToViewZ",
+    "mat2",
+    "mat3",
+    "mat4",
+    "materialColor",
+    "materialEmissive",
+    "materialMetalness",
+    "materialNormal",
+    "materialOpacity",
+    "materialPointSize",
+    "materialReference",
+    "materialRoughness",
     "max",
+    "metalness",
     "min",
     "mix",
     "mod",
+    "modelNormalMatrix",
+    "modelPosition",
+    "modelScale",
+    "modelViewMatrix",
+    "modelViewPosition",
     "modelWorldMatrix",
     "modelWorldMatrixInverse",
+    "mrt",
     "mul",
     "mx_cell_noise_float",
     "mx_fractal_noise_float",
@@ -2059,16 +2499,30 @@
     "mx_worley_noise_vec2",
     "negate",
     "negateOnBackSide",
+    "nodeArray",
     "nodeObject",
+    "nodeObjects",
+    "nodeProxy",
+    "normalGeometry",
     "normalLocal",
     "normalView",
     "normalViewGeometry",
     "normalWorld",
+    "normalWorldGeometry",
     "normalize",
     "not",
     "notEqual",
+    "numWorkgroups",
+    "objectGroup",
     "oneMinus",
     "or",
+    "orthographicDepthToViewZ",
+    "output",
+    "outputStruct",
+    "pass",
+    "passTexture",
+    "perspectiveDepthToViewZ",
+    "positionGeometry",
     "positionLocal",
     "positionView",
     "positionViewDirection",
@@ -2077,16 +2531,28 @@
     "pow2",
     "pow3",
     "pow4",
+    "property",
     "radians",
     "reciprocal",
+    "reference",
+    "referenceAttribute",
+    "referenceBuffer",
     "reflect",
     "refract",
     "remap",
     "remapClamp",
+    "renderGroup",
+    "roughness",
     "round",
+    "rtt",
     "sRGBTransferEOTF",
     "saturate",
+    "screenCoordinate",
+    "screenDPR",
+    "screenSize",
+    "screenUV",
     "select",
+    "sharedUniformGroup",
     "shiftLeft",
     "shiftRight",
     "sign",
@@ -2095,21 +2561,49 @@
     "smoothstep",
     "sqrt",
     "step",
+    "storage",
+    "storageElement",
+    "storageTexture",
+    "storageTexture3D",
     "sub",
     "tan",
     "tangentView",
     "tangentWorld",
     "tanh",
     "texture",
+    "texture3D",
+    "textureLoad",
+    "textureSize",
+    "textureStore",
     "time",
     "transformNormalToView",
     "trunc",
     "uint",
     "uniform",
+    "uniformArray",
+    "uniformGroup",
+    "userData",
     "uv",
+    "uvec2",
+    "uvec3",
+    "uvec4",
+    "varying",
+    "varyingProperty",
     "vec2",
     "vec3",
-    "vec4"
+    "vec4",
+    "vertexColor",
+    "vertexIndex",
+    "vertexStage",
+    "viewZToLogarithmicDepth",
+    "viewZToOrthographicDepth",
+    "viewZToPerspectiveDepth",
+    "viewZToReversedOrthographicDepth",
+    "viewZToReversedPerspectiveDepth",
+    "viewportCoordinate",
+    "viewportSize",
+    "viewportUV",
+    "workgroupId"
   ],
   "addons": [
     {
@@ -2161,6 +2655,16 @@
       "path": "utils/SkeletonUtils",
       "status": "supported",
       "exportName": "clone"
+    },
+    {
+      "path": "utils/SortUtils",
+      "status": "supported",
+      "exportName": "radixSort"
+    },
+    {
+      "path": "math/ImprovedNoise",
+      "status": "supported",
+      "exportName": "ImprovedNoise"
     },
     {
       "path": "utils/BufferGeometryUtils",
@@ -2215,6 +2719,57 @@
       "exportName": "EffectComposer"
     },
     {
+      "path": "postprocessing/Pass",
+      "status": "supported",
+      "exportName": [
+        "Pass",
+        "FullScreenQuad"
+      ]
+    },
+    {
+      "path": "csm/CSM",
+      "status": "supported",
+      "exportName": "CSM"
+    },
+    {
+      "path": "csm/CSMShadowNode",
+      "status": "supported",
+      "exportName": "CSMShadowNode"
+    },
+    {
+      "path": "tsl/display/FXAANode",
+      "status": "supported",
+      "exportName": [
+        "FXAANode",
+        "fxaa"
+      ]
+    },
+    {
+      "path": "postprocessing/FXAAPass",
+      "status": "supported",
+      "exportName": "FXAAPass"
+    },
+    {
+      "path": "geometries/ConvexGeometry",
+      "status": "supported",
+      "exportName": "ConvexGeometry"
+    },
+    {
+      "path": "geometries/ParametricGeometry",
+      "status": "supported",
+      "exportName": "ParametricGeometry"
+    },
+    {
+      "path": "geometries/RoundedBoxGeometry",
+      "status": "supported",
+      "exportName": "RoundedBoxGeometry"
+    },
+    {
+      "path": "geometries/DecalGeometry",
+      "status": "supported",
+      "exportName": "DecalGeometry"
+    },
+    {
       "path": "postprocessing/RenderPass",
       "status": "supported",
       "exportName": "RenderPass"
@@ -2255,6 +2810,21 @@
       "exportName": "RoomEnvironment"
     },
     {
+      "path": "libs/fflate.module",
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"fflate\" 0.8.4 - not three.js API, no 3cpp equivalent needed"
+    },
+    {
+      "path": "libs/meshopt_clusterizer.module",
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"meshoptimizer\" 1.3.0 - not three.js API, no 3cpp equivalent needed"
+    },
+    {
+      "path": "libs/meshopt_simplifier.module",
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"meshoptimizer\" 1.3.0 - not three.js API, no 3cpp equivalent needed"
+    },
+    {
       "path": "libs/stats.module",
       "status": "supported",
       "caveat": "vendored from the real npm package \"stats.js\" 0.17.0 - not three.js API, no 3cpp equivalent needed"
@@ -2271,8 +2841,8 @@
     },
     {
       "path": "libs/meshopt_decoder.module",
-      "status": "partial",
-      "caveat": "vendored from the real npm package \"meshoptimizer\" 1.3.0 - not three.js API, no 3cpp equivalent needed; GLTFLoader.setMeshoptDecoder() only stores the decoder it's given - nothing calls it yet, so EXT_meshopt_compression buffers aren't actually decoded until loaders wires that up"
+      "status": "supported",
+      "caveat": "vendored from the real npm package \"meshoptimizer\" 1.3.0 - not three.js API, no 3cpp equivalent needed"
     }
   ],
   "missingAddons": [

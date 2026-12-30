@@ -53,6 +53,11 @@ export function generate(root) {
   // meshoptimizer's own meshopt_decoder.mjs *is* three's meshopt_decoder.module.js
   // (byte-identical but for one stripped comment line) - copy it verbatim.
   const meshoptPkg = packageDir("meshoptimizer");
+  for (const name of ["meshopt_clusterizer", "meshopt_simplifier"])
+    copyFileSync(join(meshoptPkg, name + ".js"), join(libsDir, name + ".module.js"));
+  const fflatePkg = packageDir("fflate");
+  copyFileSync(join(fflatePkg, "esm/browser.js"), join(libsDir, "fflate.module.js"));
+  copyFileSync(join(fflatePkg, "LICENSE"), join(root, "dist/fflate.LICENSE"));
   copyFileSync(join(meshoptPkg, "meshopt_decoder.mjs"), join(libsDir, "meshopt_decoder.module.js"));
   copyFileSync(join(meshoptPkg, "LICENSE.md"), join(root, "dist/meshoptimizer.LICENSE"));
 }

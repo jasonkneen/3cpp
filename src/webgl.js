@@ -20,7 +20,7 @@ const at = {
   probe: 268,
   radiance: 270,
   textures: 274,
-  values: 292,
+  values: 308,
 };
 // What a target can hold, in the order cpp/web.cpp lists them.
 const formats = [
@@ -29,6 +29,7 @@ const formats = [
   "rg11b10ufloat",
   "depth24plus",
   "depth32float",
+  "rgba32float",
 ];
 const KEEP = 0xffffffff,
   NOTHING = 0xfffffffe;
@@ -48,7 +49,7 @@ const mipBits = {
   [NearestMipmapLinearFilter]: MipLinear,
   [LinearMipmapLinearFilter]: MipLinear,
 };
-const sampling = (t) =>
+export const sampling = (t) =>
   (t?.minFilter === NearestFilter ||
   t?.minFilter === NearestMipmapNearestFilter ||
   t?.minFilter === NearestMipmapLinearFilter
@@ -86,7 +87,7 @@ function flatten(v, out, offset, size) {
 export const connect = (canvas, opts) =>
   drive(native, open(canvas, opts), canvas);
 // `adopt` gives a texture made elsewhere to the engine.
-export function drive(engine, { id, alpha, adopt }, canvas) {
+export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
   const { wasm, heap, copy, run, scratch, scene } = engine,
     extras = new Map(),
     programs = new Map(),
@@ -122,6 +123,7 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
   };
   clearCall();
   const setTexture = (unit, texture) => {
+    if (unit >= 32) throw RangeError("Texture unit exceeds draw capacity");
     const { p, u32 } = next();
     u32[p + at.textures + unit] = texture ?? NOTHING;
   };
@@ -347,11 +349,12 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
           formats.indexOf(format),
           cube,
           sampling(texture),
+          texture.isData3DTexture ? texture.image.depth : 0,
         )
       )
         throw Error("Floating point attachments unavailable");
     },
-    makeTarget(i, color, depth, target) {
+    makeTarget(i, color, depth, target, extra = []) {
       use();
       const { width, height, depthBuffer, stencilBuffer, samples } = target;
       if (
@@ -364,6 +367,8 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
           depthBuffer,
           stencilBuffer,
           samples,
+          extra.length,
+          extra.length ? pass.put(Uint32Array.from(extra)) : 0,
         )
       )
         throw Error("Incomplete framebuffer");
@@ -494,7 +499,12 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         wasm._free(p);
       });
     },
-    uniforms(key, values, camera, renderer) {
+    morph(atlas, weights, bones) {
+      if (bones) setTexture(8, bones);
+      if (atlas) setTexture(10, atlas);
+      if (weights) setTexture(9, weights);
+    },
+    uniforms(key, values, camera, renderer, shared, morph) {
       if (!eye) {
         eye = true;
         const world = camera.matrixWorld.elements;
@@ -514,16 +524,21 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       }
       const { params, data } = programs.get(key);
       for (const { name, offset, size } of params) {
-        const v = values[name]?.value;
+        const v = morph?.[name]?.value ?? shared?.[name]?.value ?? values[name]?.value;
         if (v != null) flatten(v, data, offset, size);
       }
     },
     bindSamplers(key, uniforms, resolve) {
-      programs.get(key).samplers.forEach((name, i) => {
+      programs.get(key).samplers.forEach(({ name, unit }) => {
         const value = uniforms[name]?.value;
-        if (!value) throw Error("Unbound texture " + name);
+        if (!value) {
+          // Streaming textures start as null and can become available on
+          // the next draw. Explicitly clear the previous material's binding.
+          setTexture(unit, NOTHING);
+          return;
+        }
         setTexture(
-          1 + i,
+          unit,
           textureId(
             value.isExternalTexture ? value.sourceTexture : resolve(value),
           ),
@@ -574,7 +589,12 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
         .split("\n")) {
         const [name, offset, size] = line.split(" ");
         if (size) params.push({ name, offset: +offset, size: +size });
-        else if (name) samplers.push(name);
+        else if (name) {
+          const unit = Number(offset);
+          if (!Number.isInteger(unit) || unit >= 32)
+            throw RangeError("Sampler unit out of range for " + name);
+          samplers.push({ name, unit });
+        }
       }
       const length = params.reduce((n, p) => Math.max(n, p.offset + p.size), 0);
       programs.set(id, {
@@ -666,6 +686,17 @@ export function drive(engine, { id, alpha, adopt }, canvas) {
       const list = extras.get(mesh) ?? [];
       const version = a.data?.version ?? a.version;
       const single = !!a.isInstancedBufferAttribute && !together;
+      if (storageId && (a.isStorageBufferAttribute || a.isStorageInstancedBufferAttribute)) {
+        if (single || (a.meshPerAttribute ?? 1) !== 1 || !(a.array instanceof Float32Array))
+          throw Error("Storage vertex streams require a float attribute with one value per vertex or instance");
+        const id = storageId(a);
+        if (list[slot]?.storage !== id &&
+            !wasm._storageStream(mesh, slot, id, a.itemSize, a.count, !!a.isInstancedBufferAttribute))
+          throw Error("Invalid storage vertex stream " + slot);
+        list[slot] = {storage:id};
+        extras.set(mesh,list);
+        return;
+      }
       if (
         list[slot]?.a === a &&
         list[slot].version === version &&

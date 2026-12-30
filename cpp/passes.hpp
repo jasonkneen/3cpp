@@ -56,7 +56,7 @@ inline void ensureQuad(unsigned context) {
 // from programInputs the same way webgl.js's compile() does.
 struct Program {
   unsigned id = 0;
-  std::vector<std::string> samplers;
+  std::unordered_map<std::string, unsigned> samplers;
   std::unordered_map<std::string, std::pair<unsigned, unsigned>> params;
   unsigned length = 0; // floats following the Call in memory
 };
@@ -85,11 +85,16 @@ inline Program &compileQuad(unsigned context, const std::string &key,
     if (line.empty())
       continue;
     const size_t sp1 = line.find(' ');
-    if (sp1 == line.npos) {
-      program.samplers.emplace_back(line);
+    if (sp1 == line.npos)
+      throw std::runtime_error("Expected program input name and binding");
+    const size_t sp2 = line.find(' ', sp1 + 1);
+    if (sp2 == line.npos) {
+      const auto unit = std::stoul(std::string(line.substr(sp1 + 1)));
+      if (unit >= units)
+        throw std::runtime_error("Pass sampler exceeds draw capacity");
+      program.samplers.emplace(line.substr(0, sp1), unit);
       continue;
     }
-    const size_t sp2 = line.find(' ', sp1 + 1);
     const unsigned offset = std::stoul(std::string(line.substr(sp1 + 1, sp2 - sp1 - 1))),
                    size = std::stoul(std::string(line.substr(sp2 + 1)));
     program.params[std::string(line.substr(0, sp1))] = {offset, size};
@@ -134,10 +139,11 @@ inline void drawQuad(unsigned context, Program &program, unsigned target,
   call->copies = 1;
   for (auto &t : call->textures)
     t = nothing;
-  for (auto &[name, id] : textures)
-    for (unsigned i = 0; i < program.samplers.size(); i++)
-      if (program.samplers[i] == name)
-        call->textures[1 + i] = id;
+  for (auto &[name, id] : textures) {
+    const auto found = program.samplers.find(name);
+    if (found != program.samplers.end())
+      call->textures[found->second] = id;
+  }
   float *data = reinterpret_cast<float *>(buffer.data() + sizeof(Call));
   for (auto &value : values) {
     const auto found = program.params.find(value.name);

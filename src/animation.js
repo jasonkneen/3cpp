@@ -16,28 +16,29 @@ import {
   AdditiveAnimationBlendMode,
 } from "./constants.js";
 
-export const AnimationUtils = {
-  convertArray(array, type) {
+export class AnimationUtils {
+  static convertArray(array, type) {
     if (!array || array.constructor === type) return array;
     return type.BYTES_PER_ELEMENT
       ? new type(array)
       : Array.prototype.slice.call(array);
-  },
-  isTypedArray: (o) => ArrayBuffer.isView(o) && !(o instanceof DataView),
-  hasTangents: (s) =>
-    s?.inTangents !== undefined && s?.outTangents !== undefined,
-  getKeyframeOrder(times) {
+  }
+  static isTypedArray(o) { return ArrayBuffer.isView(o) && !(o instanceof DataView); }
+  static hasTangents(s) {
+    return s?.inTangents !== undefined && s?.outTangents !== undefined;
+  }
+  static getKeyframeOrder(times) {
     return Array.from(times, (_, i) => i).sort((i, j) => times[i] - times[j]);
-  },
-  sortedArray(values, stride, order) {
+  }
+  static sortedArray(values, stride, order) {
     const result = new values.constructor(values.length);
     for (let i = 0, at = 0; at !== result.length; ++i)
       for (let j = 0, src = order[i] * stride; j !== stride; ++j)
         result[at++] = values[src + j];
     return result;
-  },
+  }
   // AOS -> SOA: `jsonKeys` is [{time, [valuePropertyName]: v}, ...].
-  flattenJSON(jsonKeys, times, values, valuePropertyName) {
+  static flattenJSON(jsonKeys, times, values, valuePropertyName) {
     let i = 1,
       key = jsonKeys[0];
     while (key !== undefined && key[valuePropertyName] === undefined)
@@ -72,9 +73,9 @@ export const AnimationUtils = {
         }
         key = jsonKeys[i++];
       } while (key !== undefined);
-  },
+  }
   // A new clip holding only sourceClip's [startFrame, endFrame) segment.
-  subclip(sourceClip, name, startFrame, endFrame, fps = 30) {
+  static subclip(sourceClip, name, startFrame, endFrame, fps = 30) {
     const clip = sourceClip.clone();
     clip.name = name;
     const tracks = [];
@@ -101,10 +102,10 @@ export const AnimationUtils = {
     const minStartTime = Math.min(...clip.tracks.map((t) => t.times[0]));
     for (const t of clip.tracks) t.shift(-minStartTime);
     return clip.resetDuration();
-  },
+  }
   // Rewrites targetClip's keys to be relative to referenceClip's pose at
   // referenceFrame, and marks it additive.
-  makeClipAdditive(
+  static makeClipAdditive(
     targetClip,
     referenceFrame = 0,
     referenceClip = targetClip,
@@ -161,8 +162,8 @@ export const AnimationUtils = {
     }
     targetClip.blendMode = AdditiveAnimationBlendMode;
     return targetClip;
-  },
-};
+  }
+}
 // Abstract base of every Interpolant: it finds the keyframe interval around
 // `t` and hands the actual blend to a subclass's interpolate_.
 export class Interpolant {

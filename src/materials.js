@@ -1,14 +1,25 @@
+import panelLight from "./shaders/area-light.glsl";
+import probeLight from "./shaders/probe-light.glsl";
+import toneFunctions from "./shaders/tonemapping.glsl";
 // One shader template for every backend. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
 import dfg from "./shaders/dfg.glsl";
 import { radiancePars } from "./environment.js";
 import { compileNodes } from "./tsl.js";
+import { shaderInterface } from "./shader-interface.js";
+import { cascadeShader } from "./cascade-shader.js";
+import { morphVertex } from "./morph.js";
 import { Vector4 } from "./spatial.js";
+import {
+  ShaderChunk, BufferAttribute, InstancedBufferAttribute, InterleavedBuffer,
+  InstancedInterleavedBuffer, InterleavedBufferAttribute,
+} from "./core.js";
 const vertex = `
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in vec2 uv;
+#include <fog_pars_vertex>
 #include <common>
 void main(){
  vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
@@ -16,6 +27,8 @@ void main(){
  #include <uv_vertex>
  #include <begin_vertex>
  #include <project_vertex>
+ #include <worldpos_vertex>
+ #include <fog_vertex>
  viewNormal=normalMatrix*objectNormal;
  vViewPosition=-mvPosition.xyz;
  baseUV=vMapUv;
@@ -159,7 +172,7 @@ void main(){
  #include <logdepthbuf_fragment>
  vec4 diffuseColor=materialColor*vec4(vertexTint,1.)*texture(baseMap,baseUV);
  #include <map_fragment>
- float metalnessFactor=ambient.w;
+ float metalness=ambient.w;
  vec3 totalEmissiveRadiance=emission.rgb;
  float faceDirection=gl_FrontFacing?1.:-1.;
  float roughness=emission.w;
@@ -244,6 +257,7 @@ void main(){
    for(int i=0;i<int(coating.w);i++){
      int k=i*4;
      vec4 source=lights[k], power=lights[k+1], axis=lights[k+2], params=lights[k+3];
+     /*extended_lights*/
      if(source.w==0.){
        indirect+=mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
        continue;
@@ -259,8 +273,8 @@ void main(){
      shade(l,power.rgb*atten);
    }
    vec3 spec=lightSpecular;
-   struct ReflectedLight {vec3 directSpecular;vec3 indirectSpecular;vec3 indirectDiffuse;};
-   ReflectedLight reflectedLight=ReflectedLight(spec,vec3(1.),vec3(1.));
+   struct ReflectedLight {vec3 directDiffuse;vec3 directSpecular;vec3 indirectSpecular;vec3 indirectDiffuse;};
+   ReflectedLight reflectedLight=ReflectedLight(lightDiffuse,spec,vec3(1.),vec3(1.));
    #include <aomap_fragment>
    spec=reflectedLight.directSpecular;
    vec3 indirectDiffuse=sAlbedo*indirect*ambientWeight*indirectAO*reflectedLight.indirectDiffuse;
@@ -292,7 +306,7 @@ void main(){
 #endif
    }
 #endif
-   vec3 diffuseLight=lightDiffuse+indirectDiffuse;
+   vec3 diffuseLight=reflectedLight.directDiffuse+indirectDiffuse;
 #ifdef USE_TRANSMISSION
    {
     mat3 toWorld=transpose(mat3(viewMatrix));
@@ -331,12 +345,14 @@ void main(){
  vec3 outgoingLight=rgb;
  #include <opaque_fragment>
  rgb=outgoingLight;
- if(options.z>0.)rgb=mix(rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
- else if(options.y>fog.w)rgb=mix(rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));
+ #include <fog_fragment>
  if(diffuseColor.a<options.x)discard;
  resultColor=vec4(sun.w>=2.?rgb:toSRGB(rgb),diffuseColor.a);
 }`;
 
+const defaultFog = `
+ if(options.z>0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
+ else if(options.y>fog.w)gl_FragColor.rgb=mix(gl_FragColor.rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));`;
 const projection = `
  vec4 mv=modelView*vec4(transformed,1.);
  gl_Position=projection*mv;
@@ -388,9 +404,11 @@ layout(std140) uniform Draw {
     if (!shader.custom)
       text = text.replace(/\bnormalMatrix\b/g, "mat3(normalMatrix)");
     if (!shader.custom) {
+      if (!vert) text = text.replace(/\bvMapUv\b/g, "baseUV");
       text = text
         .replace(/\bmap\b/g, "baseMap")
         .replace(/\bvColor\b/g, "vertexTint")
+        .replace(/\bvNormal\b/g, "viewNormal")
         .replace(/\bNUM_DIR_LIGHTS\b/g, "1")
         .replace(/directionalLights\[0\]\.direction/g, "direction.xyz");
     }
@@ -415,18 +433,12 @@ layout(std140) uniform Draw {
           "if(sun.w<2.)gl_FragColor.rgb=toSRGB(gl_FragColor.rgb);",
         );
     }
-    if (!vert && text.includes("#include <tonemapping_fragment>")) {
-      text =
-        `uniform float toneMappingExposure;
-      vec3 filmic(vec3 c){
-        c=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777)*c*(toneMappingExposure/.6);
-        c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.432951)+.238081);
-        return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c,0.,1.);
-      }\n` +
-        text.replaceAll(
-          "#include <tonemapping_fragment>",
-          "if(sun.w<2.)gl_FragColor.rgb=filmic(gl_FragColor.rgb);",
-        );
+    if (!vert && /#include <tonemapping(_pars)?_fragment>/.test(text)) {
+      const exposure = "uniform float toneMappingExposure;\n";
+      text = exposure + toneFunctions.replace(/\bexposure\b/g, "toneMappingExposure") + text
+        .replaceAll("#include <tonemapping_pars_fragment>", "")
+        .replaceAll("#include <tonemapping_fragment>",
+          "if(sun.w<2.)gl_FragColor.rgb=ACESFilmicToneMapping(gl_FragColor.rgb);");
     }
     const depthWrite =
       "gl_FragDepth=isOrthographic?gl_FragCoord.z:log2(max(1.e-6,vFragDepth))*logDepthBufFC*.5;";
@@ -457,7 +469,8 @@ layout(std140) uniform Draw {
       : ["viewNormal", "vViewPosition", "vertexTint", "baseUV"]
           .map((name) => varying(name === "baseUV" ? "vec2" : "vec3", name))
           .join("\n");
-    const sampler = vert ? "" : "uniform sampler2D baseMap;\n";
+    const sampler = vert || (shader.custom && !/\b(baseMap|tDiffuse)\b/.test(text))
+      ? "" : "uniform sampler2D baseMap;\n";
     if (vert)
       text = text.replace(
         /attribute\s+(float|vec[234])\s+(\w+)\s*;/g,
@@ -471,8 +484,10 @@ layout(std140) uniform Draw {
       );
     if (shader.custom) {
       const prefix = vert
-        ? vertex.slice(0, vertex.indexOf("#include"))
-        : "layout(location=0) out vec4 resultColor;\n";
+        ? vertex.slice(0, vertex.indexOf("#include")).replace(
+            "in vec3 tint;", shader.vertexColors ? "in vec3 color;" : "in vec3 tint;",
+          )
+        : shader.declaresOutput ? "" : "layout(location=0) out vec4 resultColor;\n";
       const defines = Object.entries(shader.defines ?? {})
         .filter(([, v]) => v !== false)
         .map(([k, v]) => "#define " + k + " " + v + "\n")
@@ -495,7 +510,7 @@ layout(std140) uniform Draw {
       .replace(/\btexture2D\b/g, "texture")
       .replace(/\btextureCube\b/g, "texture");
     let body = text.replace(
-      /varying\s+((?:(?:low|medium|high)p\s+)?(?:vec[234]|mat[234]|float))\s+([^;]+);/g,
+      /varying\s+((?:(?:low|medium|high)p\s+)?(?:[iub]?vec[234]|mat[234]|float|uint|int))\s+([^;]+);/g,
       (_, type, names) =>
         names
           .split(",")
@@ -512,6 +527,7 @@ layout(std140) uniform Draw {
       "layout(std140) uniform LocalLights {vec4 lights[1024];};\n" +
       "precision highp sampler3D;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
       (log ? "#define USE_LOGDEPTHBUF\n" : "") +
+      (shader.useFog ? "#define USE_FOG\n" : "") +
       "uniform mat4 viewMatrix;\nuniform vec3 cameraPosition;\nuniform bool isOrthographic;\n" +
       shared +
       "\n" +
@@ -519,6 +535,7 @@ layout(std140) uniform Draw {
       body
         .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
         .replace("#include <project_vertex>", projection)
+        .replace("#include <worldpos_vertex>", "vec4 worldPosition=modelMatrix*vec4(transformed,1.);")
         .replace(
           /#include <(common|opaque_fragment|uv_vertex|begin_vertex|color_fragment|roughnessmap_fragment|metalnessmap_fragment|normal_fragment_maps|emissivemap_fragment)>/g,
           "",
@@ -546,7 +563,7 @@ function mappedFragment(source, units, flat) {
   units.forEach((unit, i) => {
     if (unit !== i) return;
     header += "uniform mat3 uvTransform" + i + ";\n";
-    if (i) header += "uniform sampler2D detailMap" + i + ";\n";
+    if (i) header += "uniform highp sampler2D detailMap" + i + ";\n";
     sample +=
       "vec2 coord" + i + "=(uvTransform" + i + "*vec3(baseUV,1.)).xy;\n";
     if (i)
@@ -718,6 +735,7 @@ function physicalInputs(m, shader, list) {
 
 // Node slots and the template variable each one drives.
 const nodeTypes = {
+  fragmentNode: "vec4",
   colorNode: "vec4",
   opacityNode: "float",
   alphaTestNode: "float",
@@ -765,19 +783,40 @@ const clock = {
   },
 };
 // Lowers a material's node graph into the template at Three's anchors.
-function applyNodes(material, shader) {
+function applyNodes(material, shader, renderer, mrt) {
   const outputs = {};
+  const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
-    if (material[key] != null) outputs[key] = { node: material[key], type };
-  const textures = [];
-  const frag = compileNodes(outputs, false, textures);
-  const vert = compileNodes(
-    material.positionNode
-      ? { positionNode: { node: material.positionNode, type: "vec3" } }
-      : {},
-    true,
-    textures,
-  );
+    if (material[key] != null && !(struct && key === "fragmentNode"))
+      outputs[key] = { node: material[key], type };
+  const textures = [], link = {};
+  const frag = compileNodes(outputs, false, textures, link);
+  const last = {};
+  if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
+  const declarations = [], writes = [];
+  if (mrt || struct) {
+    const attachments = renderer.getRenderTarget()?.textures ?? [null];
+    for (const [i,t] of attachments.entries()) {
+      const name = t?.name || (i === 0 ? "output" : String(i));
+      const node = struct?.members[i] ?? struct?.get?.(name) ??
+        material.mrtNode?.get(name) ?? mrt?.get(name);
+      if (!node) {
+        if (i === 0) continue;
+        throw Error("No MRT node for attachment " + name);
+      }
+      const key = "nodeAttachment" + i;
+      last[key] = {node,type:"vec4"};
+      if (i) declarations.push("layout(location=" + i + ") out vec4 " + key + ";");
+      writes.push([key,i]);
+    }
+  }
+  const final = compileNodes(last, false, textures, link);
+  const vertexOutputs = {};
+  for (const [key,type] of [["positionNode","vec3"],["vertexNode","vec4"],["sizeNode","float"]])
+    if (material[key] != null) vertexOutputs[key] = { node:material[key],type };
+  for (const [v, name] of link.varyings)
+    if (v.node) vertexOutputs[name] = { node:v.node, type:v.nodeType };
+  const vert = compileNodes(vertexOutputs, true, textures, link);
   const r = frag.results;
   let assign = "";
   if (r.colorNode)
@@ -797,28 +836,66 @@ function applyNodes(material, shader) {
     ["nodePositionWorld", "(modelMatrix*vec4(transformed,1.)).xyz"],
     ["nodeNormalLocal", "normal"],
   ])
-    if (frag.inputs.has(name[4].toLowerCase() + name.slice(5)))
+    if ([frag,final].some(s => s.inputs.has(name[4].toLowerCase() + name.slice(5))))
       varyings.push(["vec3", name, expr]);
-  for (const [name, type] of frag.attributes)
+  const interpolated = new Map([...frag.attributes,...final.attributes]);
+  for (const [name, type] of interpolated)
     varyings.push([type, "nodeAttribute_" + name, name]);
-  const attributes = new Map([...frag.attributes, ...vert.attributes]);
+  for (const [v,name] of link.varyings)
+    varyings.push([v.nodeType, name, vert.results[name]]);
+  const attributes = new Map([...interpolated, ...vert.attributes]);
+  shader.nodeAttributes = new Map();
+  for (const [node,name] of link.buffers) {
+    const data = node.value, size = Number(node.bufferType.at(-1)) || 1;
+    const array = data.array ?? data;
+    let attr;
+    if (node.bufferStride || node.bufferOffset) {
+      const Buffer = node.instanced ? InstancedInterleavedBuffer : InterleavedBuffer;
+      const b = new Buffer(array, node.bufferStride || size);
+      attr = new InterleavedBufferAttribute(b, size, node.bufferOffset, data.normalized);
+    } else if (data.isBufferAttribute && node.instanced === !!data.isInstancedBufferAttribute)
+      attr = data;
+    else {
+      const Buffer = node.instanced ? InstancedBufferAttribute : BufferAttribute;
+      attr = new Buffer(array, size, data.normalized);
+    }
+    shader.nodeAttributes.set(name, attr);
+  }
   let shared = "precision highp int;\n";
-  for (const [type, name] of varyings) shared += `varying ${type} ${name};\n`;
-  if (frag.inputs.has("time") || vert.inputs.has("time")) {
+  for (const [type, name] of varyings)
+    shared += (/^(?:int|uint|[iu]vec)/.test(type) ? "flat " : "") + `varying ${type} ${name};\n`;
+  if ([frag,vert,final].some(s => s.inputs.has("time"))) {
     shared += "uniform float nodeTime;\n";
     shader.uniforms.nodeTime = clock;
   }
-  textures.forEach((value, i) => {
-    shared += `uniform sampler2D nodeTexture${i};\n`;
-    shader.uniforms["nodeTexture" + i] = { value };
+  for (const [node, name] of link.parameters) {
+    shared += "uniform " + node.nodeType + " " + name + (node.count ? "[" + node.count + "]" : "") + ";\n";
+    shader.uniforms[name] = node;
+  }
+  shader.nodeUpdates = [...link.parameters.keys()].filter(node => node.updateType);
+  textures.forEach((node, i) => {
+    shared += `uniform ${node.samplerType} nodeTexture${i};\n`;
+    shader.uniforms["nodeTexture" + i] = node;
   });
+  shader.nodePasses = link.passes;
+  if (material.outputColorTransform === false)
+    shader.fragmentShader = shader.fragmentShader.replace("sun.w>=2.?rgb:toSRGB(rgb)","rgb");
+  let output = r.fragmentNode ? "outgoingLight="+r.fragmentNode+".rgb;diffuseColor.a="+r.fragmentNode+".a;" : "";
+  if (final.results.outputNode || writes.length) {
+    output += "{vec4 nodeOutput=vec4(outgoingLight,diffuseColor.a);\n" + final.body + "\n";
+    if (final.results.outputNode) output += "nodeOutput=" + final.results.outputNode + ";";
+    for (const [key,i] of writes)
+      output += (i ? key : "nodeOutput") + "=" + final.results[key] + ";";
+    output += "outgoingLight=nodeOutput.rgb;diffuseColor.a=nodeOutput.a;}";
+  }
   shader.fragmentShader =
-    shared +
+    declarations.join("\n") + "\n" + shared +
     frag.functions +
+    (frag.functions === final.functions ? "" : final.functions) +
     shader.fragmentShader.replace(
       "#include <emissivemap_fragment>",
       "#include <emissivemap_fragment>\n" + frag.body + "\n" + assign,
-    );
+    ).replace("#include <opaque_fragment>", output + "\n#include <opaque_fragment>");
   shader.vertexShader =
     [...attributes]
       .map(([name, type]) => `attribute ${type} ${name};\n`)
@@ -837,7 +914,9 @@ function applyNodes(material, shader) {
       .replace(
         "#include <project_vertex>",
         "#include <project_vertex>\n" +
-          varyings.map(([, name, expr]) => name + "=" + expr + ";").join(""),
+          (vert.results.vertexNode ? "gl_Position="+vert.results.vertexNode+";" : "") +
+          (vert.results.sizeNode ? "gl_PointSize="+vert.results.sizeNode+";" : "") +
+          varyings.filter(v => v[2]).map(([, name, expr]) => name + "=" + expr + ";").join(""),
       );
   return textures.length;
 }
@@ -902,7 +981,7 @@ float localShadowed(int s,float kind,vec3 delta,vec3 N){
 export function materialPrograms(backend) {
   const caches = [new WeakMap(), new WeakMap(), new WeakMap()],
     variants = new Map();
-  return (material, renderer, d, copies = Plain) => {
+  return (material, renderer, d, copies = Plain, morph = null, fog = null) => {
     // One material can cover plain meshes and copies at the same time.
     const cache = caches[copies];
     let entry = cache.get(material);
@@ -910,6 +989,15 @@ export function materialPrograms(backend) {
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
     );
+    const cascades = renderer._cascades?.count ?? 0;
+    const target = renderer.getRenderTarget();
+    const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;
+    const attachmentNames = mrt || material.mrtNode || material.fragmentNode?.isOutputStructNode
+      ? target?.textures.map(t => t.name).join("\0") : "";
+    const useFog = !!fog && material.fog !== false;
+    if (useFog) lobes.push("FOG");
+    if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
+    if (cascades) lobes.push("CASCADE_" + cascades);
     // Image-based lighting compiles in only while the scene has an environment.
     if (
       renderer._radiance &&
@@ -919,16 +1007,22 @@ export function materialPrograms(backend) {
       lobes.push("RADIANCE");
     if (
       !entry ||
+      entry.morph !== morph?.key ||
+      entry.mrt !== mrt || entry.mrtVersion !== mrt?.version ||
+      entry.attachmentNames !== attachmentNames ||
       entry.version !== material.version ||
       entry.lobes !== lobes.join()
     ) {
       const shader = {
+        useFog,
         uniforms: material.uniforms ?? {},
-        defines: material.defines,
+        vertexColors: material.vertexColors,
+        defines: material.vertexColors
+          ? { USE_COLOR: 1, ...material.defines } : material.defines,
         vertexShader:
           material.vertexShader ??
           (material.map ? "#define USE_MAP\n" : "") + vertex,
-        fragmentShader: material.fragmentShader ?? fragment,
+        fragmentShader: material.fragmentShader ?? "#include <fog_pars_fragment>\n" + fragment,
       };
       if (material.isLineDashedMaterial)
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -949,17 +1043,61 @@ export function materialPrograms(backend) {
               "vec3 f0=specularFactor;specularColor=f0;metalnessFactor=max(max(f0.r,f0.g),f0.b);",
             );
       }
+      if (!material.isShaderMaterial && renderer._lightFeatures) {
+        const area = renderer._lightFeatures & 1, probe = renderer._lightFeatures & 2;
+        shader.fragmentShader = shader.fragmentShader
+          .replace("void main(){", (area ? panelLight : "") + "\n" + (probe ? probeLight : "") + "\nvoid main(){")
+          .replace("/*extended_lights*/",
+            (area ? "if(source.w==4.){shadePanel(source.xyz+vViewPosition,power.xyz,axis.xyz,params.xyz);continue;}\n" : "") +
+            (probe ? "if(source.w==5.){indirect+=probeLight(k,transpose(mat3(viewMatrix))*normal);i+=2;continue;}" : ""));
+      }
+      if (material.isMeshNormalMaterial)
+        shader.fragmentShader = shader.fragmentShader.replace("vec3 outgoingLight=rgb;",
+          "vec3 outgoingLight=normal*.5+.5;");
+      if (material.isMeshMatcapMaterial) {
+        if (material.matcap) {
+          shader.uniforms.matcapLut = {get value() { return material.matcap; }};
+          shader.fragmentShader = "uniform sampler2D matcapLut;\n" + shader.fragmentShader;
+        }
+        shader.fragmentShader = shader.fragmentShader.replace("vec3 outgoingLight=rgb;", `
+          vec3 eyeDirection=normalize(vViewPosition);
+          vec3 tangentX=normalize(vec3(eyeDirection.z,0.,-eyeDirection.x));
+          vec3 tangentY=cross(eyeDirection,tangentX);
+          vec2 capUV=vec2(dot(tangentX,normal),dot(tangentY,normal))*.495+.5;
+          vec3 outgoingLight=diffuseColor.rgb*${material.matcap
+            ? "texture(matcapLut,capUV).rgb" : "vec3(mix(.2,.8,capUV.y))"};`);
+      }
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      const nodeTextures = material.isNodeMaterial
-        ? applyNodes(material, shader)
-        : 0;
+      if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt);
+      // Expose the upstream spelling at the hook boundary. A number of
+      // hooks insert locals by matching the entire main declaration.
+      if (!material.isShaderMaterial) {
+        shader.vertexShader = shader.vertexShader.replace("void main(){", "void main() {");
+        shader.fragmentShader = shader.fragmentShader.replace("void main(){", "void main() {");
+      }
       material.onBeforeCompile(shader, renderer);
+      if (!material.isShaderMaterial) {
+        shader.vertexShader = shader.vertexShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
+        shader.fragmentShader = shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
+      }
       shader.logDepth = renderer.capabilities.logarithmicDepthBuffer;
+      // Resolve chunks after onBeforeCompile so applications can override a
+      // single material or provide a shared atmosphere for the scene.
+      shader.vertexShader = shader.vertexShader.replace(
+        /#include <(fog_pars_vertex|fog_vertex)>/g,
+        (_, key) => useFog ? ShaderChunk[key] ?? "" : "",
+      );
+      shader.fragmentShader = shader.fragmentShader
+        .replaceAll("#include <fog_pars_fragment>", useFog ? ShaderChunk.fog_pars_fragment ?? "" : "")
+        .replaceAll("#include <fog_fragment>", !useFog ? "" :
+          (ShaderChunk.fog_fragment ?? defaultFog)
+            .replace(/gl_FragColor\.rgb/g, material.isShaderMaterial ? "gl_FragColor.rgb" : "rgb"));
       shader.vertexShader = shader.vertexShader
         .replace("#include <begin_vertex>", "vec3 transformed=position;")
         .replace("#include <beginnormal_vertex>", "vec3 objectNormal=normal;");
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <map_fragment>", "")
+        .replace("#include <metalnessmap_fragment>", "float metalnessFactor=metalness;")
         .replace(
           "#include <roughnessmap_fragment>",
           "float roughnessFactor=emission.w;",
@@ -972,11 +1110,12 @@ export function materialPrograms(backend) {
           !/vec3\s+inverseTransformDirection\s*\(/.test(shader.fragmentShader))
         shader.fragmentShader = "vec3 inverseTransformDirection(vec3 d,mat4 m){return normalize((vec4(d,0.)*m).xyz);}" +
           "\n" + shader.fragmentShader;
+      if (material.isShaderMaterial) shaderInterface(material,shader);
       let units;
       if (
         backend.maps &&
         !shader.custom &&
-        (material.map || material.isMeshStandardMaterial)
+        (material.map || material.isMeshStandardMaterial || material.isMeshNormalMaterial || material.isMeshMatcapMaterial)
       ) {
         const maps = mapSlots.map((key) => material[key]);
         units = maps.map((t, i) => (t ? (i ? maps.indexOf(t, 1) : 0) : -1));
@@ -988,8 +1127,6 @@ export function materialPrograms(backend) {
           );
         else units = undefined;
       }
-      if (units && nodeTextures)
-        throw Error("Texture nodes cannot be combined with material maps");
       let made = sources(shader, copies),
         together = copies === AllCopies;
       // Fragments only receive a copy's colour, and copies need five of the
@@ -1006,11 +1143,29 @@ export function materialPrograms(backend) {
         made = sources(shader, OneCopy);
       }
       let { vs, fs, attributes } = made;
+      if (morph) vs = morphVertex(vs, morph, attributes);
+      if (material.isShadowMaterial) {
+        // The receiver contributes opacity only where a shadow map occludes
+        // the light. Keep the common fog, opacity and output transforms.
+        fs = fs.replace(/if\(direction\.w>\.5\)\{[\s\S]*?vec3 outgoingLight=rgb;/, `
+ float sunLight=1.;
+ /*sun_shadow*/
+ for(int i=0;i<int(coating.w);i++){
+   int k=i*4;
+   vec4 source=lights[k],params=lights[k+3];
+   vec3 delta=source.xyz+vViewPosition;
+   float atten=1.;
+   /*light_shadow*/
+   sunLight*=atten;
+ }
+ diffuseColor.a*=1.-sunLight;
+ vec3 outgoingLight=rgb;`);
+      }
       if (backend.shadow && !shader.custom && !material.isMeshBasicMaterial) {
         fs = fs
           .replace(
             "void main(){",
-            `uniform highp sampler2D sunDepth;
+            cascades ? cascadeShader(cascades) : `uniform highp sampler2D sunDepth;
 uniform mat4 sunMatrix;
 uniform vec4 sunParams;
 float shadowVisibility(vec3 pos,vec3 N){
@@ -1094,11 +1249,16 @@ void main(){`,
         });
       }
       entry = {
+        mrt, mrtVersion:mrt?.version, attachmentNames,
+        nodePasses:shader.nodePasses,
+        morph: morph?.key,
         version: material.version,
         lobes: lobes.join(),
         id,
         together,
         attributes,
+        nodeAttributes: shader.nodeAttributes,
+        nodeUpdates: shader.nodeUpdates,
         units,
         values: shader.uniforms,
       };

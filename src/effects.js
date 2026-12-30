@@ -2,6 +2,7 @@ import { Texture, Vector2, NearestFilter } from "./core.js";
 import { HalfFloatType } from "./constants.js";
 import { ShaderPass, RenderPass } from "./passes.js";
 import { WebGLRenderTarget, ShaderMaterial } from "./resources.js";
+import { Node, rtt, texture } from "./tsl.js";
 import fxVertex from "./shaders/FXAAShader.vert";
 import fxFragment from "./shaders/FXAAShader.frag";
 import edgesVertex from "./shaders/SMAAEdgesShader.vert";
@@ -20,6 +21,28 @@ const sampling = () => ({
   tDiffuse: { value: null },
   resolution: { value: new Vector2(1 / 1024, 1 / 512) },
 });
+// The graph and composer entry points share the same edge search.
+const fxHelpers = {
+  code:fxFragment.slice(fxFragment.indexOf("#define EDGE_STEP_COUNT"),
+    fxFragment.lastIndexOf("void main()")),
+};
+export class FXAANode extends Node {
+  constructor(input) {
+    const t = input.isPassNode ? input.getTextureNode() :
+      input.isTexture ? texture(input) : input.isTextureNode ? input : rtt(input);
+    super("vec4", [], s => {
+      if (s.vertex || s.compute) throw Error("FXAA requires a fragment shader");
+      s.functions.add(fxHelpers);
+      const sampler = s.sampler(t.referenceNode ?? t);
+      return "ApplyFXAA(" + sampler + ",1.0/vec2(textureSize(" + sampler + ",0))," +
+        s.build(t.uvNode) + ")";
+    });
+    this.textureNode = t;
+    this.isFXAANode = true;
+  }
+}
+export const fxaa = input => new FXAANode(input);
+
 export const FXAAShader = {
   // Ported projects predate three/addons' own FXAAPass class and commonly
   // still write `new ShaderPass(FXAAShader)` directly: this marker lets

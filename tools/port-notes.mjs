@@ -17,6 +17,8 @@ export const addonMap = {
   "controls/DragControls": "DragControls",
   "controls/TransformControls": "TransformControls",
   "utils/SkeletonUtils": "clone",
+  "utils/SortUtils": "radixSort",
+  "math/ImprovedNoise": "ImprovedNoise",
   "utils/BufferGeometryUtils": [
     "mergeGeometries",
     "mergeVertices",
@@ -30,6 +32,15 @@ export const addonMap = {
   "loaders/STLLoader": "STLLoader",
   "exporters/STLExporter": "STLExporter",
   "postprocessing/EffectComposer": "EffectComposer",
+  "postprocessing/Pass": ["Pass", "FullScreenQuad"],
+  "csm/CSM": "CSM",
+  "csm/CSMShadowNode": "CSMShadowNode",
+  "tsl/display/FXAANode": ["FXAANode", "fxaa"],
+  "postprocessing/FXAAPass": "FXAAPass",
+  "geometries/ConvexGeometry": "ConvexGeometry",
+  "geometries/ParametricGeometry": "ParametricGeometry",
+  "geometries/RoundedBoxGeometry": "RoundedBoxGeometry",
+  "geometries/DecalGeometry": "DecalGeometry",
   "postprocessing/RenderPass": "RenderPass",
   "postprocessing/ShaderPass": "ShaderPass",
   "postprocessing/OutputPass": "OutputPass",
@@ -38,6 +49,12 @@ export const addonMap = {
   "postprocessing/BokehPass": "BokehPass",
   "shaders/FXAAShader": "FXAAShader",
   "environments/RoomEnvironment": "RoomEnvironment",
+};
+
+// Some addons also publish a default class alongside their named helpers.
+export const defaultAddonExports = {
+  "csm/CSMShadowNode": "CSMShadowNode",
+  "tsl/display/FXAANode": "FXAANode",
 };
 
 // vendorLibs: three/addons paths that are three.js's own re-export of a
@@ -50,13 +67,15 @@ export const addonMap = {
 // file itself is correct, but something that's meant to consume it isn't
 // wired up to actually use it yet.
 export const vendorLibs = {
+  "libs/fflate.module": { package: "fflate", version: "0.8.4" },
+  "libs/meshopt_clusterizer.module": { package: "meshoptimizer", version: "1.3.0" },
+  "libs/meshopt_simplifier.module": { package: "meshoptimizer", version: "1.3.0" },
   "libs/stats.module": { package: "stats.js", version: "0.17.0" },
   "libs/lil-gui.module.min": { package: "lil-gui", version: "0.21.0" },
   "libs/tween.module": { package: "@tweenjs/tween.js", version: "25.0.0" },
   "libs/meshopt_decoder.module": {
     package: "meshoptimizer",
     version: "1.3.0",
-    note: "GLTFLoader.setMeshoptDecoder() only stores the decoder it's given - nothing calls it yet, so EXT_meshopt_compression buffers aren't actually decoded until loaders wires that up",
   },
 };
 
@@ -105,13 +124,7 @@ export const caveats = {
     "drawn in one call except for transmissive materials or partially mirrored instances; set needsUpdate after changing instanceMatrix/instanceColor",
   WebGPURenderer:
     "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session",
-  morphTargets:
-    "morph targets are not implemented; geometries with morph attributes render without them",
   XR: "WebXR sessions are not implemented",
-  MaterialLoader:
-    "its type dictionary doesn't yet have RawShaderMaterial, ShadowMaterial, MeshNormalMaterial, MeshDepthMaterial, MeshDistanceMaterial or MeshMatcapMaterial (not landed yet); loading a material of one of those types falls back to the same warning and plain Material three gives a genuinely unregistered type",
-  "Material.fromJSON":
-    "not implemented on any material class, so MaterialLoader.parse() throws instead of silently doing nothing",
   // Only OrbitControls (tests/controls.mjs) and DragControls
   // (tests/controls2.mjs, exact: an orthographic camera makes the dragged
   // position unambiguous) are checked against the precise numbers three's

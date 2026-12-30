@@ -13,9 +13,11 @@ struct Binding {
   // Each texture is followed by its sampler. They come after the draw, light
   // and loose blocks.
   unsigned at;
+  unsigned stages;
 };
 struct Interface {
   std::vector<Binding> samplers;
+  std::map<std::string, std::string> lanes;
   std::vector<Member> members;
   std::string block, flags; // The loose block, and names for its booleans.
   unsigned size = 0;
@@ -143,18 +145,26 @@ static std::string findInterface(const std::string &vertex,
     const unsigned rows = vector || matrix ? digit : 1,
                    align = rows > 2 ? 16 : rows * 4,
                    size = matrix ? digit * 16 : rows * 4;
-    if (!(vector || matrix || whole || type == "float") || (count && align < 16)) {
+    if (!(vector || matrix || whole || type == "float")) {
       wrong = "Unsupported shader uniform " + name;
       return;
     }
-    end = (end + align - 1) / align * align;
+    const unsigned boundary = count ? 16 : align;
+    end = (end + boundary - 1) / boundary * boundary;
     const unsigned stride = (size + 15) / 16 * 16;
     all.members.push_back({name, whole, end, rows, matrix ? digit : 1u,
                            count ? count : 1, 16, stride});
     end += count ? stride * count : size;
-    all.block += (flag ? "uint " + name + "_u" : type + " " + name) +
+    std::string storage = type;
+    // WGSL uniform arrays need a 16-byte stride. The host already writes
+    // std140, so expose each padded element as a vector and select its lanes.
+    if (count && align < 16) {
+      storage = type == "int" ? "ivec4" : whole ? "uvec4" : "vec4";
+      all.lanes[name] = flag ? ".x!=0u" : rows == 1 ? ".x" : ".xy";
+    }
+    all.block += (flag && !count ? "uint " + name + "_u" : storage + " " + name) +
                  (count ? "[" + std::to_string(count) + "]" : "") + ";";
-    if (flag)
+    if (flag && !count)
       all.flags += "#define " + name + " (" + name + "_u!=0u)\n";
   };
   for (const auto *source : {&vertex, &fragment})
@@ -172,9 +182,12 @@ static std::string findInterface(const std::string &vertex,
       }
       if (!std::all_of(names.begin(), names.end(), Reader::part))
         wrong = "Unsupported shader uniform " + names;
-      for (const auto &s : all.samplers)
-        if (s.name == names)
+      const unsigned stage = source == &vertex ? 1 : 2;
+      for (auto &s : all.samplers)
+        if (s.name == names) {
+          s.stages |= stage;
           return true;
+        }
       const auto has = [&](const char *part) {
         return type.find(part) != std::string::npos;
       };
@@ -183,7 +196,7 @@ static std::string findInterface(const std::string &vertex,
                               : has("3D")   ? Form::Solid
                               : has("Cube") ? Form::Cube
                                             : Form::Flat,
-                              unsigned(3 + 2 * all.samplers.size())});
+                              unsigned(3 + 2 * all.samplers.size()), stage});
       return true;
     });
   all.size = std::max(16u, (end + 15) / 16 * 16);
@@ -202,7 +215,6 @@ static std::string withFrame(const char *source) {
 // such parameter becomes two, and so does what every call gives for it.
 static std::string splitSamplers(std::string text) {
   std::map<std::string, std::vector<size_t>> takers;
-  std::string names;
   // Passes the type of a sampler parameter, if one comes next.
   const auto kindAt = [](Reader &r) -> std::string {
     r.gap();
@@ -253,13 +265,8 @@ static std::string splitSamplers(std::string text) {
       at.clear();
       for (size_t i = 0; i < all.size(); ++i) {
         Reader piece{all[i], 0};
-        if (const auto kind = kindAt(piece); !kind.empty()) {
+        if (!kindAt(piece).empty()) {
           at.push_back(i);
-          const auto name = piece.word();
-          const auto line = "#define " + name + " sampler";
-          if (text.find(line) == std::string::npos &&
-              names.find(line) == std::string::npos)
-            names += line + kind + "(" + name + "_t," + name + "_s)\n";
         }
       }
       return false;
@@ -303,7 +310,47 @@ static std::string splitSamplers(std::string text) {
         break;
     }
   }
-  return names.empty() ? text : text.insert(text.find('\n') + 1, names);
+  // A parameter name is local to its function. A global #define for a
+  // common name such as 't' also replaced unrelated arguments and swizzles.
+  // Wait until nested calls have been split before expanding reads.
+  for (const auto &[name, slots] : takers)
+    text = eachWord(text, name.c_str(), [&](Reader &r, std::string &made) {
+      const auto start = r.at;
+      r.gap();
+      if (!r.take("(")) return false;
+      const auto args = pieces(r);
+      r.gap();
+      if (!r.take("{")) return false;
+      const auto begin = r.at;
+      unsigned depth = 1;
+      while (r.at < text.size() && depth) {
+        const char c = text[r.at++];
+        if (c == '{') ++depth;
+        if (c == '}') --depth;
+      }
+      auto body = text.substr(begin, r.at - begin);
+      size_t extra = 0;
+      for (size_t slot : slots) {
+        slot += extra++;
+        if (slot >= args.size()) return false;
+        Reader a{args[slot], 0};
+        a.gap();
+        const auto type = a.word();
+        if (type.compare(0, 7, "texture") || !a.gap()) return false;
+        const auto texture = a.word();
+        if (texture.size() < 3) return false;
+        const auto param = texture.substr(0, texture.size() - 2);
+        body = eachWord(body, param.c_str(), [&](Reader &use, std::string &expr) {
+          if (use.at > param.size() && body[use.at - param.size() - 1] == '.')
+            return false;
+          expr = "sampler" + type.substr(7) + "(" + texture + "," + param + "_s)";
+          return true;
+        });
+      }
+      made = name + text.substr(start, begin - start) + body;
+      return true;
+    });
+  return text;
 }
 // `varyings` numbers what passes between the stages. The vertex stage goes first.
 static std::string toVulkan(std::string text, bool vertex, const Interface &all,
@@ -314,6 +361,24 @@ static std::string toVulkan(std::string text, bool vertex, const Interface &all,
       text.replace(at, from.size(), to);
   };
   swap("#version 300 es", "#version 450");
+  // WGSL has no isnan/isinf builtins. Compare the magnitude bits to
+  // infinity so optimizations cannot fold away a floating point test.
+  for (const auto name : {"isnan", "isinf"}) {
+    if (text.find(name) == std::string::npos)
+      continue;
+    const std::string fn = std::string("check_") + name;
+    text = rename(text, name, fn.c_str());
+    const bool nan = name[2] == 'n';
+    std::string defs = "bool " + fn + "(float x){return (floatBitsToUint(x)&0x7fffffffu)" +
+                       (nan ? ">" : "==") + "0x7f800000u;}\n";
+    for (const auto n : {"2", "3", "4"}) {
+      const auto ty = std::string("vec") + n;
+      defs += "b" + ty + " " + fn + "(" + ty + " x){return " +
+              (nan ? "greaterThan" : "equal") + "(floatBitsToUint(x)&u" +
+              ty + "(0x7fffffffu),u" + ty + "(0x7f800000u));}\n";
+    }
+    text.insert(text.find('\n') + 1, defs);
+  }
   text = eachWord(text, "precision", [](Reader &r, std::string &) {
     if (!r.gap() || r.word().empty() || !r.gap() || r.word().empty())
       return false;
@@ -343,6 +408,22 @@ static std::string toVulkan(std::string text, bool vertex, const Interface &all,
     return true;
   });
   text = rename(text, "gl_FragCoord", "glFragCoord()");
+  for (const auto &[field, suffix] : all.lanes)
+    text = eachWord(text, field.c_str(), [&](Reader &r, std::string &made) {
+      const size_t start = r.at;
+      r.gap();
+      if (!r.take("["))
+        return false;
+      unsigned depth = 1;
+      while (r.at < text.size() && depth) {
+        const char c = text[r.at++];
+        if (c == '[') ++depth;
+        if (c == ']') --depth;
+      }
+      if (depth) return false;
+      made = "(" + field + text.substr(start, r.at - start) + suffix + ")";
+      return true;
+    });
   text.insert(
       text.find('\n') + 1,
       "layout(std140,set=0,binding=2) uniform Loose {" + all.block + "};\n" +

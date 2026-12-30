@@ -4,6 +4,7 @@ import createEngine from "../dist/webgpu.mjs";
 import { reach } from "./native.js";
 import { makeRenderer, webgpu } from "./renderer.js";
 import { drive } from "./webgl.js";
+import { computeBackend } from "./compute-backend.js";
 
 let loading;
 const reads = new Map();
@@ -16,12 +17,12 @@ async function load() {
       fetch(new URL("naga.wasm", import.meta.url)),
     ).then(({ instance }) => instance.exports),
   ]);
-  wasm.translate = (source, length, vertex) => {
+  wasm.translate = (source, length, stage) => {
     const from = naga.reserve(length);
     new Uint8Array(naga.memory.buffer, from, length).set(
       wasm.HEAPU8.subarray(source, source + length),
     );
-    const ok = naga.translate(from, length, vertex);
+    const ok = naga.translate(from, length, stage);
     naga.release(from, length);
     const text = new TextDecoder().decode(
       new Uint8Array(naga.memory.buffer, naga.output(), naga.output_length()),
@@ -58,7 +59,11 @@ function connect(canvas, opts) {
           "float32-filterable",
           "rg11b10ufloat-renderable",
         ].filter((f) => adapter.features.has(f)),
-        requiredLimits: { maxVertexBuffers: adapter.limits.maxVertexBuffers },
+        requiredLimits: {
+          maxVertexBuffers: adapter.limits.maxVertexBuffers,
+          maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
+          maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage,
+        },
       });
       device.addEventListener("uncapturederror", (event) =>
         console.error("3cpp WebGPU: " + event.error.message),
@@ -84,11 +89,16 @@ function connect(canvas, opts) {
           id,
           alpha: !!opts.alpha,
           adopt: (texture) => wasm.WebGPU.importJsTexture(texture),
+          storageId: (a) => backend.storageId(a),
         },
         canvas,
       );
-      Object.assign(backend, engineCalls, {
+      Object.assign(backend, engineCalls, computeBackend(device, engine, activate), {
         activate,
+        dispose() {
+          backend.disposeCompute();
+          engineCalls.dispose();
+        },
         maxTextureSize: device.limits.maxTextureDimension2D,
         // Rows come bottom first. `half` asks for half floats.
         read(x, y, width, height, half) {

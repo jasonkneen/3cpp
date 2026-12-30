@@ -30,7 +30,9 @@ async function webBackend() {
   if (!response.ok) throw Error("Draco decoder HTTP " + response.status);
   const { instance } = await WebAssembly.instantiate(
     await response.arrayBuffer(),
-    {},
+    // Recent standalone Emscripten builds notify the host after a grow.
+    // buffer() below always reads the current memory instead of caching it.
+    { env: { emscripten_notify_memory_growth() {} } },
   );
   const e = instance.exports;
   e._initialize();

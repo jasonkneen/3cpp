@@ -1,15 +1,14 @@
 import packing from "./shaders/packing.glsl";
-import { Vector4 } from "./spatial.js";
+import { WebGLRenderTarget } from "./render-target.js";
+export { DepthTexture, WebGLRenderTarget } from "./render-target.js";
 import {
-  Events,
   DataTexture,
   Texture,
   Vector3,
   Material,
   Object3D,
   PerspectiveCamera,
-  UnsignedByteType,
-  RGBAFormat,
+  Scene,
 } from "./core.js";
 import {
   BasicDepthPacking,
@@ -18,76 +17,17 @@ import {
   RGDepthPacking,
   EquirectangularReflectionMapping,
   HalfFloatType,
-  UnsignedIntType,
 } from "./constants.js";
 import { native } from "./native.js";
 import { radianceFromCube } from "./environment.js";
 
-export class DepthTexture extends Texture {
-  isDepthTexture = true;
-  constructor(width, height, type = UnsignedIntType) {
-    super({ width, height });
-    this.type = type;
-    this.format = 1026;
-    this.flipY = false;
-    this.generateMipmaps = false;
-  }
-}
-export class WebGLRenderTarget extends Events {
-  isRenderTarget = true;
-  isWebGLRenderTarget = true;
-  constructor(width = 1, height = 1, options = {}) {
-    super();
-    this.width = width;
-    this.height = height;
-    this.depth = 1;
-    this.texture = Object.assign(new Texture({ width, height }), {
-      isRenderTargetTexture: true,
-      flipY: false,
-      type: options.type ?? UnsignedByteType,
-      format: options.format ?? RGBAFormat,
-      colorSpace: options.colorSpace ?? "",
-      generateMipmaps: options.generateMipmaps ?? false,
-    });
-    this.viewport = new Vector4(0, 0, width, height);
-    this.scissor = this.viewport.clone();
-    this.scissorTest = false;
-    this.textures = [this.texture];
-    this.depthTexture = options.depthTexture ?? null;
-    this.depthBuffer = options.depthBuffer ?? true;
-    this.stencilBuffer = options.stencilBuffer ?? false;
-    this.samples = options.samples ?? 0;
-  }
-  clone() {
-    const t = new WebGLRenderTarget(this.width, this.height, {
-      ...this.texture,
-      depthBuffer: this.depthBuffer,
-      stencilBuffer: this.stencilBuffer,
-      samples: this.samples,
-      depthTexture: this.depthTexture?.clone(),
-    });
-    t.viewport.copy(this.viewport);
-    t.scissor.copy(this.scissor);
-    t.scissorTest = this.scissorTest;
-    return t;
-  }
-  setSize(width, height, depth = 1) {
-    if (this.width === width && this.height === height && this.depth === depth)
-      return;
-    this.viewport.set(0, 0, width, height);
-    this.scissor.copy(this.viewport);
-    Object.assign(this, { width, height, depth });
-    for (const t of [...this.textures, this.depthTexture])
-      if (t) Object.assign(t.image, { width, height, depth });
-    this.dispose();
-  }
-}
 export class ShaderMaterial extends Material {
   type = "ShaderMaterial";
   isShaderMaterial = true;
   constructor(opts = {}) {
     super({
       uniforms: {},
+      uniformsGroups: [],
       defines: {},
       vertexShader:
         "void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
@@ -109,6 +49,10 @@ export class ShaderMaterial extends Material {
 }
 // Shadow targets consume hardware depth. The color output also supports
 // applications that render a packed depth pass into an ordinary texture.
+export class RawShaderMaterial extends ShaderMaterial {
+  type = "RawShaderMaterial";
+  isRawShaderMaterial = true;
+}
 export class MeshDepthMaterial extends ShaderMaterial {
   type = "MeshDepthMaterial";
   isMeshDepthMaterial = true;
@@ -147,6 +91,45 @@ void main(){
     this.needsUpdate = true;
   }
 }
+export class MeshDistanceMaterial extends ShaderMaterial {
+  type = "MeshDistanceMaterial";
+  isMeshDistanceMaterial = true;
+  constructor({ referencePosition = new Vector3(), nearDistance = 1, farDistance = 1000, ...opts } = {}) {
+    super({
+      map: null,
+      ...opts,
+      uniforms: {
+        referencePosition: { value: referencePosition },
+        nearDistance: { value: nearDistance },
+        farDistance: { value: farDistance },
+      },
+      vertexShader: `varying vec2 depthUV;
+varying vec3 distanceWorld;
+void main(){
+ depthUV=uv;
+ distanceWorld=(modelMatrix*vec4(position,1.)).xyz;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+}`,
+      fragmentShader: packing + `
+uniform vec3 referencePosition;
+uniform float nearDistance;
+uniform float farDistance;
+varying vec2 depthUV;
+varying vec3 distanceWorld;
+void main(){
+ if(texture(baseMap,depthUV).a<options.x)discard;
+ float d=distance(distanceWorld,referencePosition);
+ gl_FragColor=packDepthToRGBA(clamp((d-nearDistance)/max(farDistance-nearDistance,1.e-6),0.,1.));
+}`,
+    });
+  }
+  get referencePosition() { return this.uniforms.referencePosition.value; }
+  set referencePosition(v) { this.uniforms.referencePosition.value = v; }
+  get nearDistance() { return this.uniforms.nearDistance.value; }
+  set nearDistance(v) { this.uniforms.nearDistance.value = v; }
+  get farDistance() { return this.uniforms.farDistance.value; }
+  set farDistance(v) { this.uniforms.farDistance.value = v; }
+}
 export const ShaderLib = {
   backgroundCube: {
     vertexShader:
@@ -183,11 +166,37 @@ export class WebGLCubeRenderTarget extends WebGLRenderTarget {
       image: Array.from({ length: 6 }, () => ({ width: size, height: size })),
     });
   }
+  clear(renderer, color = true, depth = true, stencil = true) {
+    const old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
+    try {
+      for (let i = 0; i < 6; ++i) {
+        renderer.setRenderTarget(this,i);
+        renderer.clear(color,depth,stencil);
+      }
+    } finally {
+      renderer.setRenderTarget(old,face);
+    }
+  }
+  fromEquirectangularTexture(renderer, texture) {
+    const scene = new Scene();
+    scene.background = texture;
+    const changed = this.texture.type !== texture.type;
+    this.texture.type = texture.type;
+    this.texture.colorSpace = texture.colorSpace;
+    this.texture.minFilter = texture.minFilter;
+    this.texture.magFilter = texture.magFilter;
+    if (changed) this.dispose();
+    new CubeCamera(.1,10,this).update(renderer,scene);
+    return this;
+  }
   setSize(size) {
     super.setSize(size, size);
     for (const face of this.texture.image)
       Object.assign(face, { width: size, height: size });
   }
+}
+export class CubeRenderTarget extends WebGLCubeRenderTarget {
+  isCubeRenderTarget = true;
 }
 // Captures a scene's six faces into a WebGLCubeRenderTarget, the way
 // PMREMGenerator.fromScene feeds PMREMGenerator.fromCubemap's GPU filter

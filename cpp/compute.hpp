@@ -1,0 +1,100 @@
+// WebGPU compute uses the same device, texture registry and submission order
+// as raster draws. A JS BufferAttribute owns the imported buffer so readback,
+// compute and multiple mesh streams can all refer to the same allocation.
+API void attachStorage(unsigned id, WGPUBuffer foreign) {
+  current->storage[id] = wgpu::Buffer::Acquire(foreign);
+}
+API void detachStorage(unsigned id) {
+  submit();
+  current->storage.erase(id);
+}
+API bool storageStream(unsigned id, unsigned slot, unsigned storage,
+                       unsigned width, unsigned count, bool copies) {
+  auto &c = *current;
+  if (slot >= 12 || width < 1 || width > 4 || !c.meshes.count(id) ||
+      !c.storage.count(storage))
+    return false;
+  auto &e = c.meshes.at(id).extra[slot];
+  if (!e.storageStride)
+    drop(e.data);
+  // std430 arrays align vec3 elements as if they were vec4.
+  e = {c.storage.at(storage), width, count, copies, width == 3 ? 4u : width};
+  return true;
+}
+
+API bool storageImage(unsigned id, unsigned w, unsigned h, unsigned depth,
+                      unsigned format, unsigned how) {
+  constexpr wgpu::TextureFormat formats[] = {
+      wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureFormat::RGBA16Float,
+      wgpu::TextureFormat::RGBA32Float, wgpu::TextureFormat::R32Float};
+  if (format >= std::size(formats) || !w || !h)
+    return false;
+  Kinds kind;
+  kind.solid = depth != 0;
+  kind.layers = depth ? depth : 1;
+  const auto data = image(formats[format], w, h,
+                          readable | copyable | writable |
+                              wgpu::TextureUsage::StorageBinding,
+                          kind);
+  keepTexture(current->textures[id], data, how, false);
+  return true;
+}
+
+API void makeKernel(unsigned id, const char *source, size_t length, size_t size) {
+  auto &c = *current;
+  char *wgsl = toWGSL(source, length, 2);
+  wgpu::ComputePipelineDescriptor d;
+  d.compute.module = module(wgsl);
+  free(wgsl);
+  auto &k = c.kernels[id];
+  k.pipeline = c.device.CreateComputePipeline(&d);
+  k.params = buffer(nullptr, size, wgpu::BufferUsage::Uniform);
+}
+API void freeKernel(unsigned id) {
+  auto &c = *current;
+  const auto it = c.kernels.find(id);
+  if (it == c.kernels.end())
+    return;
+  drop(it->second.params);
+  c.kernels.erase(it);
+}
+struct ResourceBinding {
+  unsigned slot, kind, id;
+};
+API bool dispatchKernel(unsigned id, const void *params, size_t bytes,
+                        const ResourceBinding *resources, size_t count,
+                        unsigned x, unsigned y, unsigned z) {
+  auto &c = *current;
+  if (!c.kernels.count(id))
+    return false;
+  auto &k = c.kernels.at(id);
+  std::vector<wgpu::BindGroupEntry> entries{bind(0, k.params, bytes)};
+  for (size_t i = 0; i < count; ++i) {
+    const auto [slot, kind, key] = resources[i];
+    if (kind == 0) {
+      if (!c.storage.count(key))
+        return false;
+      const auto &data = c.storage.at(key);
+      entries.push_back(bind(slot, data, data.GetSize()));
+    } else {
+      if (!c.textures.count(key))
+        return false;
+      const auto &t = c.textures.at(key);
+      if (kind == 1)
+        entries.push_back(bind(slot, t.view));
+      else
+        entries.push_back(bind(slot, sampler(t.how, t.mips)));
+    }
+  }
+
+  // Flush earlier render passes before overwriting uniforms or resources.
+  submit();
+  c.queue.WriteBuffer(k.params, 0, params, bytes);
+  auto pass = recording().BeginComputePass();
+  pass.SetPipeline(k.pipeline);
+  pass.SetBindGroup(0, group(k.pipeline.GetBindGroupLayout(0), entries));
+  pass.DispatchWorkgroups(x, y, z);
+  pass.End();
+  submit();
+  return true;
+}

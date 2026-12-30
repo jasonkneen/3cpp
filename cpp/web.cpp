@@ -33,7 +33,7 @@ struct Texture {
 // Textures that draws go to, with a depth buffer if it needs its own.
 struct Offscreen {
   // The cube texture whose faces it draws, if it has one.
-  GLuint frame = 0, buffer = 0, cube = 0;
+  GLuint frame = 0, buffer = 0, cube = 0, volume = 0;
   // Where draws go when it has several samples a pixel, and what it holds.
   // resolve() averages them into `frame`, whose textures can be read.
   GLuint many = 0, colors = 0;
@@ -541,23 +541,26 @@ API GLuint textureName(unsigned id) {
 // Makes an empty texture to draw into. Its format is an entry in this table.
 // Fails if the browser can't draw to it.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
-                    unsigned how) {
+                    unsigned how, unsigned layers) {
   static constexpr struct {
     GLenum stored, format, type;
   } formats[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
                  {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT},
                  {GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV},
                  {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
-                 {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT}};
+                 {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT},
+                 {GL_RGBA32F, GL_RGBA, GL_FLOAT}};
   const auto &f = formats[format];
   const bool depth = f.format == GL_DEPTH_COMPONENT;
   if (format && !depth &&
       !emscripten_webgl_enable_extension(current->ctx,
                                          "EXT_color_buffer_float"))
     return false;
-  const GLenum target = cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+  const GLenum target = layers ? GL_TEXTURE_3D : cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
   textureAt(id, target);
-  for (int i = 0; i < (cube ? 6 : 1); ++i)
+  if (layers)
+    glTexImage3D(target, 0, f.stored, w, h, layers, 0, f.format, f.type, nullptr);
+  else for (int i = 0; i < (cube ? 6 : 1); ++i)
     glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
                  f.stored, w, h, 0, f.format, f.type, nullptr);
   current->textures[id].stored = f.stored;
@@ -620,6 +623,8 @@ API void bindTarget(unsigned id, unsigned face) {
   if (t.cube)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                            GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, 0);
+  if (t.volume)
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.volume, 0, face);
   if (t.many)
     glBindFramebuffer(GL_FRAMEBUFFER, t.many);
 }
@@ -637,7 +642,8 @@ API void dropTarget(unsigned id) {
 // or without stencil, or nothing. More than one sample smooths edges, though
 // a cube's faces only ever get one, as in Three.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool buffer, bool stencil, int samples) {
+                    bool buffer, bool stencil, int samples,
+                    unsigned count, const unsigned *colors) {
   auto &t = current->targets[id];
   const auto it = current->textures.find(color);
   if (it == current->textures.end())
@@ -645,10 +651,24 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   glGenFramebuffers(1, &t.frame);
   if (it->second.target == GL_TEXTURE_CUBE_MAP)
     t.cube = it->second.name;
+  if (it->second.target == GL_TEXTURE_3D)
+    t.volume = it->second.name;
   bindTarget(id, 0);
-  if (!t.cube)
+  if (!t.cube && !t.volume)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
                            it->second.name, 0);
+  if (count) {
+    GLint limit = 0;
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &limit);
+    if (count >= unsigned(limit)) return false;
+    std::vector<GLenum> slots{GL_COLOR_ATTACHMENT0};
+    for (unsigned i=0; i<count; ++i) {
+      slots.push_back(GL_COLOR_ATTACHMENT1 + i);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, slots.back(), GL_TEXTURE_2D,
+                             textureName(colors[i]), 0);
+    }
+    glDrawBuffers(slots.size(), slots.data());
+  }
   if (depth)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
                            textureName(depth), 0);
@@ -657,7 +677,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   if (const auto d = current->textures.find(depth); depth)
     deep = d == current->textures.end() ? 0 : d->second.stored;
   const GLenum own = stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24;
-  if (t.cube || !it->second.stored || (depth && !deep))
+  if (t.cube || t.volume || count || !it->second.stored || (depth && !deep))
     samples = 0;
   // The limit differs from format to format. The highest count comes first.
   for (const GLenum stored : {it->second.stored, depth ? deep : own})

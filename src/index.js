@@ -3,6 +3,17 @@ import { makeRenderer } from "./renderer.js";
 import { connect } from "./webgl.js";
 export * from "./core.js";
 export * as TSL from "./tsl.js";
+export * from "./storage-attributes.js";
+export * from "./storage-texture.js";
+export {
+  RTTNode, PassNode, OutputStructNode, MRTNode,
+  ComputeNode, ComputeBuiltinNode, StorageBufferNode, StorageArrayElementNode,
+  StorageTextureNode, StorageTexture3DNode,
+  Node, NodeBuilder, ArrayElementNode, AssignNode, AttributeNode, BufferAttributeNode,
+  ConstNode, CubeTextureNode, InputNode, MaterialReferenceNode, PropertyNode, ReferenceNode,
+  StackNode, Texture3DNode, TextureNode, TextureSizeNode, UniformArrayNode,
+  UniformGroupNode, UniformNode, UserDataNode, VarNode, VaryingNode,
+} from "./tsl.js";
 export const WebGLRenderer = makeRenderer(connect);
 export { WebGPURenderer } from "#webgpu";
 export * from "./constants.js";
@@ -10,6 +21,7 @@ export * from "./math-extra.js";
 export * from "./spatial.js";
 export * from "./animation.js";
 export * from "./objects.js";
+export { LightProbe, RectAreaLight } from "./lights.js";
 export * from "./resources.js";
 export { Controls } from "./controls.js";
 export { OrbitControls } from "./orbit.js";
@@ -44,10 +56,13 @@ import { mergeWith } from "./weld.js";
 export const mergeVertices = (geometry, tolerance = 1e-4) =>
   mergeWith(wasm, geometry, Math.max(Number.EPSILON, tolerance));
 export * from "./passes.js";
-export const DataUtils = {
-  toHalfFloat: wasm._toHalf,
-  fromHalfFloat: wasm._fromHalf,
-};
+export { RenderPipeline, PostProcessing, QuadMesh } from "./render-pipeline.js";
+export class DataUtils {
+  static toHalfFloat(value) { return wasm._toHalf(value); }
+  static fromHalfFloat(value) { return wasm._fromHalf(value); }
+}
+export * from "./utils.js";
+export * from "./uniforms.js";
 export * from "./skeleton.js";
 export * from "./lines.js";
 export * from "./environment.js";
@@ -61,3 +76,8 @@ export * from "./audio.js";
 export { BezierInterpolant } from "./bezier-interpolant.js";
 export { MaterialLoader } from "./material-loader.js";
 export * from "./extra-textures.js";
+export { CSM, CSMShadowNode } from "./csm.js";
+export * from "./extra-geometry.js";
+export { ImprovedNoise } from "./improved-noise.js";
+export { radixSort } from "./sort-utils.js";
+export { WebGLUtils } from "./webgl-utils.js";

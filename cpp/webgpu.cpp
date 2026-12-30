@@ -21,6 +21,9 @@ struct Mesh {
     wgpu::Buffer data;
     unsigned width = 0, count = 0;
     bool copies = false;
+    // A storage buffer may also be bound as a vertex stream. Its owner
+    // controls its lifetime, even when a mesh changes its attributes.
+    unsigned storageStride = 0;
   } extra[12];
 };
 // Matrices for every copy, then optional colours, in one buffer.
@@ -48,6 +51,7 @@ struct Offscreen {
   // Draws go here when it has several samples a pixel, and end up in `color`.
   wgpu::Texture many;
   unsigned samples = 1;
+  std::vector<wgpu::Texture> extra;
 };
 // A program needs a different layout for each mix of texture kinds it is
 // given: ones to compare, ones that cannot be smoothed, and the rest.
@@ -92,6 +96,12 @@ struct Context {
   wgpu::Buffer lights;
   std::vector<char> lit;
   std::unordered_map<unsigned, Program> programs;
+  struct Kernel {
+    wgpu::ComputePipeline pipeline;
+    wgpu::Buffer params;
+  };
+  std::unordered_map<unsigned, Kernel> kernels;
+  std::unordered_map<unsigned, wgpu::Buffer> storage;
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
@@ -129,8 +139,8 @@ static Context *current;
 
 EM_JS(void, fail, (const char *message), { throw Error(UTF8ToString(message)); })
 // naga is a WebAssembly module of its own. The result is ours to free.
-EM_JS(char *, toWGSL, (const char *source, size_t length, bool vertex),
-      { return Module.translate(source, length, vertex); })
+EM_JS(char *, toWGSL, (const char *source, size_t length, unsigned stage),
+      { return Module.translate(source, length, stage); })
 EM_JS(void, haveRead, (int ticket, const void *pixels, size_t size),
       { Module.haveRead(ticket, pixels, size); })
 
@@ -396,8 +406,12 @@ static bool open() {
   const auto to = surface();
   if (!to.color)
     return false;
-  wgpu::RenderPassColorAttachment color;
-  color.view = viewOf(to.color, 0, c.face);
+  std::vector<wgpu::RenderPassColorAttachment> colors(1 + to.extra.size());
+  auto &color = colors[0];
+  if (to.color.GetDimension() == wgpu::TextureDimension::e3D) {
+    color.view = viewOf(to.color);
+    color.depthSlice = c.face;
+  } else color.view = viewOf(to.color, 0, c.face);
   if (to.many) {
     color.resolveTarget = color.view;
     color.view = viewOf(to.many);
@@ -407,8 +421,15 @@ static bool open() {
   color.storeOp = wgpu::StoreOp::Store;
   color.clearValue = {c.clearTo[0], c.clearTo[1], c.clearTo[2], c.clearTo[3]};
   wgpu::RenderPassDescriptor d;
-  d.colorAttachmentCount = 1;
-  d.colorAttachments = &color;
+  for (size_t i=0; i<to.extra.size(); ++i) {
+    auto &attachment = colors[i+1];
+    attachment.view = viewOf(to.extra[i]);
+    attachment.loadOp = color.loadOp;
+    attachment.storeOp = color.storeOp;
+    attachment.clearValue = color.clearValue;
+  }
+  d.colorAttachmentCount = colors.size();
+  d.colorAttachments = colors.data();
   wgpu::RenderPassDepthStencilAttachment depth;
   if (to.depth) {
     depth.view = viewOf(to.depth);
@@ -793,14 +814,15 @@ API void adoptTexture(unsigned id, WGPUTexture foreign) {
 }
 // Makes an empty texture to draw into. Its format is an entry in this table.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
-                    unsigned how) {
+                    unsigned how, unsigned layers) {
   using F = wgpu::TextureFormat;
   static constexpr F formats[] = {F::RGBA8Unorm, F::RGBA16Float,
                                   F::RG11B10Ufloat, F::Depth24Plus,
-                                  F::Depth32Float};
+                                  F::Depth32Float, F::RGBA32Float};
   const auto made = image(formats[format], w, h,
                           readable | drawable | copyable,
-                          {.cube = cube, .mips = cube});
+                          {.layers = layers ? int(layers) : 1, .solid = layers != 0,
+                           .cube = cube, .mips = cube});
   keepTexture(current->textures[id],
               isDepth(formats[format]) ? farthest(made) : made, how, false);
   return true;
@@ -837,12 +859,15 @@ API void dropTarget(unsigned id) {
 // nothing. The engine draws no stencil, so none is kept. WebGPU can only
 // average colour, so a target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool own, bool, int samples) {
+                    bool own, bool, int samples,
+                    unsigned count, const unsigned *colors) {
   auto &c = *current;
   const auto it = c.textures.find(color);
   if (it == c.textures.end())
     return false;
   Offscreen t{it->second.data};
+  for (unsigned i=0; i<count; ++i)
+    t.extra.push_back(c.textures.at(colors[i]).data);
   t.format = t.color.GetFormat();
   t.width = w;
   t.height = h;
@@ -853,7 +878,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   const bool averaged = f != F::RGBA32Float && f != F::RG32Float &&
                         f != F::R32Float &&
                         t.color.GetDepthOrArrayLayers() == 1;
-  if (samples > 1 && !depth && averaged) {
+  if (samples > 1 && !depth && averaged && !count) {
     t.samples = 4;
     t.many = image(t.format, w, h, drawable, {.samples = t.samples});
   }
@@ -884,7 +909,8 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
   auto &e = current->meshes.at(id).extra[slot];
-  drop(e.data);
+  if (!e.storageStride)
+    drop(e.data);
   e = {};
   if (!data)
     return true;
@@ -983,6 +1009,9 @@ static unsigned layoutFor(Program &p, const std::string &kinds) {
       continue;
     }
     const char kind = kinds[(i - 3) / 2];
+    const auto stages = p.shape.samplers[(i - 3) / 2].stages;
+    if (stages == 1) e.visibility = wgpu::ShaderStage::Vertex;
+    if (stages == 2) e.visibility = wgpu::ShaderStage::Fragment;
     if (i % 2) {
       static constexpr wgpu::TextureViewDimension views[] = {
           wgpu::TextureViewDimension::e2D, wgpu::TextureViewDimension::e3D,
@@ -1021,9 +1050,12 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
   key = {unsigned(format), unsigned(depth), samples,
          flags,            mode + (squares ? 8 : 0),
          layout,           batch ? batch->colors ? 2u : 1u : 0u};
+  key.push_back(to ? to->extra.size() : 0);
+  if (to) for (const auto &extra : to->extra)
+    key.push_back(unsigned(extra.GetFormat()));
   for (const auto &in : p.inputs) {
     const auto *e = batch && in.at >= 11 ? nullptr : &mesh.extra[in.at - 4];
-    key.push_back(!e || !e->data ? 0 : e->width | e->copies << 3);
+    key.push_back(!e || !e->data ? 0 : e->width | e->copies << 3 | e->storageStride << 4);
   }
   auto &made = p.pipelines[key];
   if (made)
@@ -1060,7 +1092,8 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
       add(batch->colors ? 12 : 0, true).push_back(entry(in.at, 3, 0));
     else {
       const auto &e = mesh.extra[in.at - 4];
-      add(e.data ? e.width * 4 : 0, !e.data || e.copies)
+      add(e.data ? (e.storageStride ? e.storageStride : e.width) * 4 : 0,
+          !e.data || e.copies)
           .push_back(entry(in.at, e.data ? e.width : 4, 0));
     }
   }
@@ -1078,14 +1111,17 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
     blend.color.dstFactor = blend.alpha.dstFactor = Factor::One;
   } else
     blend.color.dstFactor = blend.alpha.dstFactor = Factor::OneMinusSrcAlpha;
-  wgpu::ColorTargetState color;
+  std::vector<wgpu::ColorTargetState> colors(1 + (to ? to->extra.size() : 0));
+  auto &color = colors[0];
   color.format = format;
+  if (to) for (size_t i=0; i<to->extra.size(); ++i)
+    colors[i+1].format = to->extra[i].GetFormat();
   if (flags & (Additive | Transparent))
     color.blend = &blend;
   wgpu::FragmentState fragment;
   fragment.module = p.fragment;
-  fragment.targetCount = 1;
-  fragment.targets = &color;
+  fragment.targetCount = colors.size();
+  fragment.targets = colors.data();
   wgpu::DepthStencilState test;
   wgpu::RenderPipelineDescriptor d;
   if (depth != wgpu::TextureFormat::Undefined) {
@@ -1361,7 +1397,8 @@ static void discard(Mesh &m) {
   drop(m.vertices);
   drop(m.indices);
   for (auto &e : m.extra)
-    drop(e.data);
+    if (!e.storageStride)
+      drop(e.data);
 }
 static void discard(Texture &t) {
   if (!t.foreign)
@@ -1400,6 +1437,8 @@ API void destroy(int id) {
     drop(t.data);
   for (auto &chunk : c.chunks)
     drop(chunk.data);
+  for (auto &[_, k] : c.kernels)
+    drop(k.params);
   drop(c.backdrop.data);
   drop(c.sampled);
   drop(c.depth);
@@ -1410,3 +1449,5 @@ API void destroy(int id) {
   contexts.erase(id);
   current = contexts.empty() ? nullptr : &contexts.begin()->second;
 }
+
+#include "compute.hpp"

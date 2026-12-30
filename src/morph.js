@@ -1,0 +1,150 @@
+import { DataTexture, RGBAFormat } from "./core.js";
+import { FloatType } from "./constants.js";
+import { values } from "./engine.js";
+
+// Targets are immutable between attribute version bumps. Cache a packed
+// RGBA32F atlas per geometry. Weight changes never upload the mesh again.
+const atlases = new WeakMap();
+const fields = { position: "position", normal: "normal", color: "tint" };
+function atlasFor(g) {
+  const records = [];
+  for (const field in fields) {
+    const targets = g.morphAttributes[field];
+    if (!targets) continue;
+    targets.forEach((attr, index) => records.push({
+      field, index, attr, version: (attr.data ?? attr).version,
+    }));
+  }
+  if (!records.length) return null;
+  const cached = atlases.get(g);
+  const count = g.attributes.position.count;
+  if (cached && cached.count === count && cached.records.length === records.length &&
+      cached.records.every((r,i) => r.attr === records[i].attr && r.version === records[i].version &&
+        r.index === records[i].index && r.field === records[i].field))
+    return cached;
+  if (cached) cached.dispose();
+  const width = Math.min(count, 2048), rows = Math.ceil(count / width);
+  if (rows * records.length > 8192) throw RangeError("Morph target atlas too large");
+  const data = new Float32Array(4 * width * rows * records.length);
+  for (const [slot, { attr }] of records.entries()) {
+    if (attr.count !== count || attr.itemSize < 3)
+      throw RangeError("Inconsistent morph target vertex count or dimensions");
+    const xyz = values(attr, 3, Float32Array);
+    for (let i=0, j=4*width*rows*slot; i<xyz.length; i+=3,j+=4) {
+      data[j] = xyz[i];
+      data[j+1] = xyz[i+1];
+      data[j+2] = xyz[i+2];
+    }
+  }
+  const texture = new DataTexture(data, width, rows * records.length, RGBAFormat, FloatType);
+  texture.needsUpdate = true;
+  function dispose() {
+    texture.dispose();
+    atlases.delete(g);
+    g.removeEventListener("dispose", dispose);
+  }
+  const layout = records.map(r => fields[r.field] + r.index).join("_");
+  const packed = { count, records, texture, rows, layout, dispose };
+  g.addEventListener("dispose", dispose);
+  atlases.set(g, packed);
+  return packed;
+}
+
+// Morph vertices in bind space, then skin in the vertex stage. Geometry,
+// including joint indices and weights, is immutable between version changes.
+export function morphInputs(o, updated) {
+  const skeleton = o.isSkinnedMesh && o.skeleton;
+  if (!skeleton && !o.morphTargetInfluences?.length && !o.morphTexture) return null;
+  const g = o.geometry;
+  const count = g.attributes.position?.count;
+  if (!count) return null;
+  const atlas = atlasFor(g);
+  if (!atlas && !skeleton) return null;
+  const weights = atlas && o.morphTexture;
+  const relative = g.morphTargetsRelative;
+  const uniforms = {};
+  if (atlas) uniforms.morphRows = { value: atlas.rows };
+  if (weights) uniforms.morphInstance = { value: 0 };
+  else if (atlas) o.morphTargetInfluences.forEach((value,i) => {
+    uniforms["morphWeight" + i] = { value };
+  });
+  if (skeleton) {
+    const { skinIndex, skinWeight } = g.attributes;
+    if ([skinIndex, skinWeight].some(a => a?.itemSize !== 4 || a.count !== count))
+      throw Error("Invalid joint data");
+    if (!skeleton.bones.length) throw Error("Skeleton has no bones");
+    if (updated && !updated.has(skeleton)) {
+      if (!skeleton.boneTexture) skeleton.computeBoneTexture();
+      skeleton.update();
+      updated.add(skeleton);
+    }
+    o.bindMatrixInverse.copy(o.bindMode === "detached" ? o.bindMatrix : o.matrixWorld).invert();
+    uniforms.skinBind = { value: o.bindMatrix };
+    uniforms.skinInverse = { value: o.bindMatrixInverse };
+  }
+  const key = (atlas?.layout ?? "") + (weights ? "_instances" : "") +
+    (relative ? "_relative" : "") + (skeleton ? "_skin" : "");
+  return { atlas, weights, relative, uniforms, key, skeleton };
+}
+
+export function morphVertex(source, { atlas, weights, relative, skeleton }, attributes) {
+  let defs = "", start = "";
+  if (atlas) {
+    defs = "uniform highp sampler2D morphAtlas;\nuniform int morphRows;\n";
+    if (weights) defs += "uniform highp sampler2D morphWeights;\nuniform int morphInstance;\n";
+    start = "int morphWidth=textureSize(morphAtlas,0).x;\n" +
+      "ivec2 morphUV=ivec2(gl_VertexID%morphWidth,gl_VertexID/morphWidth);\n";
+  }
+  const inputs = new Set(), indices = new Set();
+  function writable(name) {
+    const base = "base_" + name;
+    if (!inputs.has(name)) {
+      inputs.add(name);
+      source = source.replace("in vec3 " + name + ";", "in vec3 " + base + ";\nvec3 " + name + ";");
+      start += name + "=" + base + ";\n";
+    }
+    return base;
+  }
+  atlas?.records.forEach(({field,index},slot) => {
+    const name = field === "color" && source.includes("in vec3 color;") ? "color" : fields[field];
+    const base = writable(name), weight = "morphWeight" + index;
+    if (!indices.has(index)) {
+      indices.add(index);
+      if (weights) start += "float " + weight + "=texelFetch(morphWeights,ivec2(" + (index+1) +
+        ",gl_InstanceID+morphInstance),0).r;\n";
+      else defs += "uniform float " + weight + ";\n";
+    }
+    start += name + "+=(texelFetch(morphAtlas,morphUV+ivec2(0," + slot + "*morphRows),0).xyz" +
+      (relative ? "" : "-" + base) + ")*" + weight + ";\n";
+  });
+  if (skeleton) {
+    writable("position");
+    writable("normal");
+    for (const name of ["skinIndex", "skinWeight"]) {
+      if (attributes.some(a => a.name === name)) continue;
+      if (attributes.length === 12) throw RangeError("No free vertex attributes for skinning");
+      defs += "layout(location=" + (4 + attributes.length) + ") in vec4 " + name + ";\n";
+      attributes.push({ name, size: 4 });
+    }
+    defs += `uniform highp sampler2D skinBones;
+uniform mat4 skinBind;
+uniform mat4 skinInverse;
+mat4 bonePose(float index){
+ int w=textureSize(skinBones,0).x;
+ int b=int(index)*4;
+ ivec2 p=ivec2(b%w,b/w);
+ return mat4(texelFetch(skinBones,p,0),texelFetch(skinBones,p+ivec2(1,0),0),
+   texelFetch(skinBones,p+ivec2(2,0),0),texelFetch(skinBones,p+ivec2(3,0),0));
+}
+`;
+    start += `mat4 blendSkin=bonePose(skinIndex.x)*skinWeight.x+
+ bonePose(skinIndex.y)*skinWeight.y+
+ bonePose(skinIndex.z)*skinWeight.z+
+ bonePose(skinIndex.w)*skinWeight.w;
+ mat4 skinTransform=skinInverse*blendSkin*skinBind;
+ position=(skinTransform*vec4(position,1.)).xyz;
+ normal=mat3(skinTransform)*normal;
+`;
+  }
+  return source.replace(/void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/, defs + "void main(){\n" + start);
+}

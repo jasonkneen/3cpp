@@ -2,8 +2,24 @@
 // surface as Three's shading language and the material pipeline lowers them
 // to GLSL ES 3.00 statements inside the shared fragment template.
 import noise from "./shaders/mx_noise.glsl";
+import { WebGLRenderTarget, DepthTexture, Source } from "./render-target.js";
+import { HalfFloatType } from "./constants.js";
+import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
+export { StorageBufferAttribute, StorageInstancedBufferAttribute };
 
 const SIZE = { bool: 1, int: 1, uint: 1, float: 1, vec2: 2, vec3: 3, vec4: 4 };
+for (const n of [2, 3, 4]) {
+  for (const prefix of ["i", "u", "b"]) SIZE[prefix + "vec" + n] = n;
+  SIZE["mat" + n] = n * n;
+}
+const scalarType = type => {
+  if (type.startsWith("ivec")) return "int";
+  if (type.startsWith("uvec")) return "uint";
+  if (type.startsWith("bvec")) return "bool";
+  return SIZE[type] === 1 ? type : "float";
+};
+const vectorType = (base, size) => size === 1 ? base :
+  ({float:"", int:"i", uint:"u", bool:"b"}[base] + "vec" + size);
 const VECTOR = [null, "float", "vec2", "vec3", "vec4"];
 const isInteger = (type) => type === "int" || type === "uint";
 const AXES = { r: "x", g: "y", b: "z", a: "w", s: "x", t: "y", p: "z", q: "w" };
@@ -13,14 +29,26 @@ const handler = {
     if (typeof key === "symbol" || key in target)
       return Reflect.get(target, key, receiver);
     if (/^[xyzw]{1,4}$|^[rgba]{1,4}$|^[stpq]{1,4}$/.test(key))
-      return target.swizzle(key);
+      return receiver.swizzle(key);
+    if (/^\d+$/.test(key)) return receiver.element(+key);
     return undefined;
+  },
+  set(target, key, value, receiver) {
+    if (typeof key === "string" && !(key in target) &&
+        /^(?:[xyzw]{1,4}|[rgba]{1,4}|[stpq]{1,4})$/.test(key)) {
+      receiver.swizzle(key).assign(value);
+      return true;
+    }
+    return Reflect.set(target, key, value, receiver);
   },
 };
 
+let nodeID = 0;
 export class Node {
-  constructor(nodeType, deps, emit, inline = false) {
+  constructor(nodeType = null, deps = [], emit, inline = false) {
     this.isNode = true;
+    this.id = ++nodeID;
+    this.version = 0;
     this.nodeType = nodeType;
     this.deps = deps;
     this.emit = emit;
@@ -32,20 +60,38 @@ export class Node {
     const size = SIZE[this.nodeType];
     if ([...axes].some((c) => "xyzw".indexOf(c) >= size))
       throw Error("Swizzle ." + key + " exceeds " + this.nodeType);
-    const scalar = this.nodeType.startsWith("vec") ? "float" : this.nodeType;
+    const scalar = scalarType(this.nodeType);
     return new Node(
-      axes.length === 1 ? scalar : VECTOR[axes.length],
+      vectorType(scalar, axes.length),
       [this],
-      (b) => (size === 1 ? b.build(this) : b.build(this) + "." + axes),
+      (b) => (size === 1 ? cast(b.build(this), scalar, vectorType(scalar, axes.length)) : b.build(this) + "." + axes),
       true,
     );
   }
-  toVar() {
-    return this;
+  set needsUpdate(value) { if (value) ++this.version; }
+  getNodeType() { return this.nodeType; }
+  addEventListener(type, fn) {
+    const listeners = this.listeners ??= new Map();
+    if (!listeners.has(type)) listeners.set(type, new Set());
+    listeners.get(type).add(fn);
   }
-  toConst() {
-    return this;
+  removeEventListener(type, fn) { this.listeners?.get(type)?.delete(fn); }
+  hasEventListener(type, fn) { return this.listeners?.get(type)?.has(fn) ?? false; }
+  dispatchEvent(event) {
+    for (const fn of [...(this.listeners?.get(event.type) ?? [])])
+      fn.call(this, { ...event, target:this });
   }
+  dispose() { this.dispatchEvent({ type:"dispose" }); }
+  compute(count, size) { return compute(this, count, size); }
+  computeKernel(size) { return computeKernel(this, size); }
+  getSelf() { return this; }
+  toVar(name) { return new VarNode(this, name); }
+  toConst(name) { return new VarNode(this, name, true); }
+  assign(value) { return assign(this, value); }
+  select(yes, no) { return select(this, yes, no); }
+  toVarying(name) { return varying(this, name); }
+  element(index) { return new ArrayElementNode(this, nodeObject(index,"int")); }
+  append() { append(this); return this; }
   convert(types) {
     const wanted = types.split("|");
     if (wanted.includes(this.nodeType)) return this;
@@ -65,15 +111,22 @@ function literal(type, value) {
   const number = /[.e]/.test(text) ? text : text + ".0";
   return value < 0 ? "(" + number + ")" : number;
 }
-const constant = (type, value) =>
-  new Node(type, [], () => literal(type, value), true);
+export class ConstNode extends Node {
+  constructor(value, nodeType = typeof value === "boolean" ? "bool" : "float") {
+    super(nodeType, [], () => literal(nodeType, this.value), true);
+    this.value = value;
+    this.isConstNode = true;
+  }
+}
+const constant = (type, value) => new ConstNode(value, type);
 
 export function nodeObject(value, hint = "float") {
   if (value?.isNode) return value;
   if (typeof value === "number")
     return constant(isInteger(hint) ? hint : "float", value);
   if (typeof value === "boolean") return constant("bool", value);
-  if (Array.isArray(value)) return construct(VECTOR[value.length], ...value);
+  if (Array.isArray(value) || ArrayBuffer.isView(value)) return construct(VECTOR[value.length], ...value);
+  if (value?.isMatrix3 || value?.isMatrix4) return construct(value.isMatrix3 ? "mat3" : "mat4", ...value.elements);
   if (value?.isColor) return construct("vec3", value.r, value.g, value.b);
   if (value?.isVector4)
     return construct("vec4", value.x, value.y, value.z, value.w);
@@ -84,21 +137,21 @@ export function nodeObject(value, hint = "float") {
 
 // Converts an already built expression between value types.
 function cast(expr, from, to) {
-  if (from === to) return expr;
+  if (from === to || !to || to === "void") return expr;
+  if (/^mat/.test(to) || /^mat/.test(from)) return to + "(" + expr + ")";
   const a = SIZE[from],
     b = SIZE[to];
   if (a === 1 && b === 1) return to + "(" + expr + ")";
-  if (a === 1)
-    return to + "(" + (from === "float" ? expr : "float(" + expr + ")") + ")";
-  if (b === 1) return cast(expr + ".x", "float", to);
-  if (b < a) return expr + "." + "xyzw".slice(0, b);
-  if (a === 3) return "vec4(" + expr + ",1.0)";
-  return b === 3 ? "vec3(" + expr + ",0.0)" : "vec4(" + expr + ",0.0,1.0)";
+  if (a === 1) return to + "(" + expr + ")";
+  if (b === 1) return cast(expr + ".x", scalarType(from), to);
+  if (b < a) return cast(expr + "." + "xyzw".slice(0, b), vectorType(scalarType(from), b), to);
+  const tail = Array.from({length:b-a}, (_,i) => a+i===3 ? "1" : "0");
+  return to + "(" + [expr,...tail].join(",") + ")";
 }
 const wide = (nodes) => VECTOR[Math.max(...nodes.map((n) => SIZE[n.nodeType]))];
 
 function construct(type, ...args) {
-  if (!args.length) return constant(type, 0);
+  if (!args.length) args = [type.startsWith("mat") ? 1 : 0];
   const nodes = args.map((a) => nodeObject(a, type));
   if (SIZE[type] === 1) {
     const [value] = nodes;
@@ -122,11 +175,7 @@ function construct(type, ...args) {
       type +
       "(" +
       nodes
-        .map((n) =>
-          isInteger(n.nodeType) || n.nodeType === "bool"
-            ? "float(" + b.build(n) + ")"
-            : b.build(n),
-        )
+        .map((n) => cast(b.build(n), n.nodeType, vectorType(scalarType(type), SIZE[n.nodeType])))
         .join(",") +
       ")",
   );
@@ -138,6 +187,18 @@ export const bool = (...a) => construct("bool", ...a);
 export const vec2 = (...a) => construct("vec2", ...a);
 export const vec3 = (...a) => construct("vec3", ...a);
 export const vec4 = (...a) => construct("vec4", ...a);
+export const ivec2 = (...a) => construct("ivec2", ...a);
+export const ivec3 = (...a) => construct("ivec3", ...a);
+export const ivec4 = (...a) => construct("ivec4", ...a);
+export const uvec2 = (...a) => construct("uvec2", ...a);
+export const uvec3 = (...a) => construct("uvec3", ...a);
+export const uvec4 = (...a) => construct("uvec4", ...a);
+export const bvec2 = (...a) => construct("bvec2", ...a);
+export const bvec3 = (...a) => construct("bvec3", ...a);
+export const bvec4 = (...a) => construct("bvec4", ...a);
+export const mat2 = (...a) => construct("mat2", ...a);
+export const mat3 = (...a) => construct("mat3", ...a);
+export const mat4 = (...a) => construct("mat4", ...a);
 export const color = (...a) =>
   a.length === 1 && typeof a[0] === "number"
     ? construct(
@@ -153,11 +214,17 @@ function operator(symbol, integerOnly = false) {
     const a = nodeObject(first);
     const b = nodeObject(second, a.nodeType);
     let type, left, right;
-    if (isInteger(a.nodeType) && isInteger(b.nodeType)) {
-      type = a.nodeType;
+    if (a.nodeType.startsWith("mat") || b.nodeType.startsWith("mat")) {
+      const matrix = a.nodeType.startsWith("mat") ? a : b;
+      const other = matrix === a ? b : a;
+      type = other.nodeType.startsWith("vec") ? other.nodeType : matrix.nodeType;
+      left = s => s.build(a);
+      right = s => s.build(b);
+    } else if (isInteger(scalarType(a.nodeType)) && isInteger(scalarType(b.nodeType))) {
+      type = vectorType(scalarType(a.nodeType), Math.max(SIZE[a.nodeType],SIZE[b.nodeType]));
       // Shift counts keep their own signedness in GLSL.
       const keep = symbol === "<<" || symbol === ">>";
-      left = (s) => s.build(a);
+      left = (s) => cast(s.build(a), a.nodeType, type);
       right = (s) => (keep ? s.build(b) : cast(s.build(b), b.nodeType, type));
     } else {
       if (integerOnly) throw Error("Operator " + symbol + " needs integers");
@@ -428,8 +495,114 @@ export function remapClamp(value, inLow, inHigh, outLow = 0, outHigh = 1) {
   const t = clamp(div(sub(value, inLow), sub(inHigh, inLow)));
   return add(mul(t, sub(outHigh, outLow)), outLow);
 }
-// Values are fixed when the material compiles, so a uniform is its value.
-export const uniform = (value) => nodeObject(value);
+// Live graph inputs are passed through the renderer's ordinary uniform
+// packer. The graph is cached while the underlying value can change.
+function inferType(value, explicit) {
+  if (explicit === "color") return "vec3";
+  if (explicit) return explicit;
+  if (value?.isMatrix3) return "mat3";
+  if (value?.isMatrix4) return "mat4";
+  if (value?.isColor || value?.isVector3) return "vec3";
+  if (value?.isVector2) return "vec2";
+  if (value?.isVector4) return "vec4";
+  if (typeof value === "boolean") return "bool";
+  if (Array.isArray(value) || ArrayBuffer.isView(value)) return VECTOR[value.length];
+  return "float";
+}
+export class UniformGroupNode extends Node {
+  constructor(name, shared = false, order = 1) {
+    super("void");
+    this.isUniformGroup = true;
+    this.name = name;
+    this.shared = shared;
+    this.order = order;
+  }
+}
+export const uniformGroup = (name, order) => new UniformGroupNode(name, false, order);
+export const sharedUniformGroup = (name, order) => new UniformGroupNode(name, true, order);
+export const objectGroup = uniformGroup("object");
+export const renderGroup = sharedUniformGroup("render");
+export const frameGroup = sharedUniformGroup("frame");
+export class InputNode extends Node {
+  constructor(value, type) {
+    super(inferType(value, type), [], s => s.parameter(this), true);
+    this.value = value;
+    this.isInputNode = true;
+  }
+}
+export class UniformNode extends InputNode {
+  constructor(value, type) {
+    super(value, type);
+    this.isUniformNode = true;
+    this.groupNode = objectGroup;
+    this.name = "";
+  }
+  setName(name) { this.name = name; return this; }
+  label(name) { return this.setName(name); }
+  setGroup(group) { this.groupNode = group; return this; }
+  getGroup() { return this.groupNode; }
+  onRenderUpdate(fn) { this.callback = fn; this.updateType = "render"; return this; }
+  onObjectUpdate(fn) { this.callback = fn; this.updateType = "object"; return this; }
+  onFrameUpdate(fn) { this.callback = fn; this.updateType = "frame"; return this; }
+  update(frame) {
+    if (!this.callback) return;
+    const value = this.callback(frame, this);
+    if (value !== undefined) this.value = value;
+  }
+}
+export class ReferenceNode extends UniformNode {
+  constructor(property, type, object = null, count = null) {
+    super(null, type);
+    this.property = property;
+    this.properties = property.split(".");
+    this.object = object;
+    this.count = count;
+    this.isReferenceNode = true;
+    this.updateType = "object";
+  }
+  updateReference(frame) { return this.object ?? frame.object; }
+  update(frame) {
+    let obj = this.updateReference(frame);
+    for (const key of this.properties) obj = obj?.[key];
+    this.value = obj;
+  }
+}
+export class MaterialReferenceNode extends ReferenceNode {
+  constructor(property, type, material = null) {
+    super(property, type, material);
+    this.isMaterialReferenceNode = true;
+  }
+  updateReference(frame) { return this.object ?? frame.material; }
+}
+export class UserDataNode extends ReferenceNode {
+  updateReference(frame) { return this.object ?? frame.object.userData; }
+}
+export const uniform = (value, type) => new UniformNode(value?.isNode ? value.value : value, type ?? value?.nodeType);
+export const reference = (...args) => new ReferenceNode(...args);
+export const materialReference = (...args) => new MaterialReferenceNode(...args);
+export const userData = (...args) => new UserDataNode(...args);
+export const referenceBuffer = (name, type, count, object) => reference(name, type, object, count);
+export class UniformArrayNode extends UniformNode {
+  constructor(array, type) {
+    super(array, inferType(array[0], type));
+    this.array = array;
+    this.count = array.length;
+    this.isUniformArrayNode = true;
+  }
+}
+export const uniformArray = (...args) => new UniformArrayNode(...args);
+export class ArrayElementNode extends Node {
+  constructor(node, index) {
+    const type = node.count != null || node.isBufferNode ? node.nodeType :
+      node.nodeType.startsWith("mat") ? "vec" + node.nodeType.at(-1) : scalarType(node.nodeType);
+    super(type, [node, index], s => s.build(node) + "[int(" + s.build(index) + ")]", true);
+    this.node = node;
+    this.indexNode = index;
+    this.isArrayElementNode = true;
+  }
+}
+export const element = (node, index) => nodeObject(node).element(index);
+
 export function sRGBTransferEOTF(value) {
   const c = nodeObject(value);
   return new Node(c.nodeType, [c], (s) => {
@@ -601,14 +774,6 @@ const frame = (s) => {
 };
 export const TBNViewMatrix = matrix(3, frame);
 export const tangentView = new Node("vec3", [], (s) => frame(s) + "[0]");
-// Three interpolates the world tangent from the tangent attribute, so
-// geometry without one has no tangent here either.
-const tangentAttribute = attribute("tangent", "vec4");
-export const tangentWorld = new Node(
-  "vec3",
-  [tangentAttribute],
-  (s) => "normalize(mat3(modelMatrix)*" + s.build(tangentAttribute) + ".xyz)",
-);
 // A read-only table of vectors, indexed with element().
 export function buffer(data, type = "vec4", count = data.length / SIZE[type]) {
   const size = SIZE[type];
@@ -636,37 +801,118 @@ export function buffer(data, type = "vec4", count = data.length / SIZE[type]) {
 }
 export const time = input("float", "time", "nodeTime");
 export function uv(index = 0) {
-  if (index) throw Error("Only the first UV set is available");
-  return input("vec2", "uv", "baseUV", "uv");
+  return index ? attribute("uv" + index, "vec2") : input("vec2", "uv", "baseUV", "uv");
 }
-export function attribute(name, type = "vec3") {
-  if (!/^[A-Za-z_]\w*$/.test(name)) throw Error("Invalid attribute name");
-  if (!/^(float|vec[234])$/.test(type))
-    throw Error("Unsupported attribute type " + type);
-  return new Node(
-    type,
-    [],
-    (s) => {
+export class AttributeNode extends Node {
+  constructor(name, type = "vec3") {
+    if (!/^[A-Za-z_]\w*$/.test(name)) throw Error("Invalid attribute name");
+    if (!/^(float|vec[234])$/.test(type)) throw Error("Unsupported attribute type " + type);
+    super(type, [], s => {
       s.attributes.set(name, type);
       return s.vertex ? name : "nodeAttribute_" + name;
-    },
-    true,
-  );
+    }, true);
+    this.attributeName = name;
+    this.isAttributeNode = true;
+  }
 }
-export function texture(value, coordinate) {
-  if (!value?.isTexture) throw TypeError("texture() expects a texture");
-  const at = coordinate ? nodeObject(coordinate) : uv();
-  const node = new Node("vec4", [at], (s) => {
-    const name = s.sampler(value);
-    const coord = s.context.getUV ? s.build(s.context.getUV(at)) : s.build(at);
-    return "texture(" + name + "," + cast(coord, at.nodeType, "vec2") + ")";
-  });
-  node.isTextureNode = true;
-  node.value = value;
-  node.sample = (next) => texture(value, next);
-  return node;
+export const attribute = (...args) => new AttributeNode(...args);
+export const referenceAttribute = (name, type) => attribute(name,type);
+export class BufferAttributeNode extends Node {
+  constructor(value, type = null, stride = 0, offset = 0) {
+    if (value.isStorageBufferNode) value = value.value;
+    const resolved = type ?? VECTOR[value.itemSize];
+    if (!resolved) throw TypeError("Buffer attribute type is required");
+    super(resolved, [], s => {
+      if (!s.buffers.has(this)) s.buffers.set(this, "nodeBuffer" + s.buffers.size);
+      const name = s.buffers.get(this);
+      s.attributes.set(name, resolved);
+      return s.vertex ? name : "nodeAttribute_" + name;
+    }, true);
+    this.value = value;
+    this.bufferType = resolved;
+    this.bufferStride = stride;
+    this.bufferOffset = offset;
+    this.instanced = !!value.isInstancedBufferAttribute;
+    this.isBufferAttributeNode = true;
+  }
+  setInstanced(flag = true) { this.instanced = flag; return this; }
 }
+export const bufferAttribute = (...args) => new BufferAttributeNode(...args);
+export const instancedBufferAttribute = (...args) => bufferAttribute(...args).setInstanced();
+export const dynamicBufferAttribute = bufferAttribute;
+export const instancedDynamicBufferAttribute = instancedBufferAttribute;
 
+function textureResource(value) {
+  return value?.isTextureNode ? value : new TextureNode(value);
+}
+export class TextureNode extends Node {
+  constructor(value = null, coordinate = null, level = null) {
+    const threeD = !!value?.isData3DTexture || !!value?.isStorage3DTexture;
+    const cube = !!value?.isCubeTexture;
+    const at = coordinate != null ? nodeObject(coordinate) :
+      cube ? normalWorld : threeD ? vec3(uv(),.5) : uv(value?.channel ?? 0);
+    super("vec4", [], s => {
+      const source = this.referenceNode || this;
+      const name = s.sampler(source);
+      if (this.sampler && s.compute) s.sampled.add(source);
+      const coord = s.context.getUV ? s.context.getUV(this.uvNode) : this.uvNode;
+      const type = threeD || cube ? "vec3" : "vec2";
+      const level = this.levelNode;
+      const location = cast(s.build(coord), coord.nodeType, this.sampler ? type : "i"+type);
+      if (!this.sampler)
+        return "texelFetch(" + name + "," + location + "," + (level ? "int("+s.build(level)+")":"0") + ")";
+      return level ? "textureLod(" + name + "," + location + ",float(" + s.build(level) + "))"
+        : s.compute ? "textureLod(" + name + "," + location + ",0.0)"
+        : "texture(" + name + "," + location + ")";
+    });
+    this.value = value;
+    this.uvNode = at;
+    this.levelNode = level == null ? null : nodeObject(level);
+    this.isTextureNode = true;
+    this.sampler = true;
+    this.samplerType = cube ? "samplerCube" : threeD ? "sampler3D" : "sampler2D";
+  }
+  clone() {
+    const n = new this.constructor(this.value, this.uvNode, this.levelNode);
+    n.referenceNode = this.referenceNode || this;
+    n.sampler = this.sampler;
+    return n;
+  }
+  sample(coord) { const n = this.clone(); n.uvNode = nodeObject(coord); return n; }
+  uv(coord) { return this.sample(coord); }
+  load(coord) { return this.sample(coord).setSampler(false); }
+  level(value) { const n = this.clone(); n.levelNode = nodeObject(value); return n; }
+  setSampler(value) { this.sampler = value; return this; }
+  size(level) { return textureSize(this, level); }
+}
+export class Texture3DNode extends TextureNode {
+  isTexture3DNode = true;
+}
+export class CubeTextureNode extends TextureNode {
+  isCubeTextureNode = true;
+}
+export const texture = (value, coord, level) => {
+  if (value?.isTextureNode) {
+    const n = coord == null ? value : value.sample(coord);
+    return level == null ? n : n.level(level);
+  }
+  if (!value?.isTexture) throw TypeError("texture() expects a texture");
+  return new TextureNode(value, coord, level);
+};
+export const texture3D = (...args) => new Texture3DNode(...args);
+export const cubeTexture = (...args) => new CubeTextureNode(...args);
+export const textureLoad = (t, p, level = 0) => textureResource(t).load(p).level(level);
+export class TextureSizeNode extends Node {
+  constructor(value, level = 0) {
+    const t = textureResource(value), mip = nodeObject(level,"int");
+    const type = t.samplerType === "sampler3D" ? "uvec3" : "uvec2";
+    super(type, [mip], s => type + "(textureSize(" + s.sampler(t.referenceNode || t) +
+      ",int(" + s.build(mip) + ")))");
+    this.textureNode = t;
+    this.isTextureSizeNode = true;
+  }
+}
+export const textureSize = (...args) => new TextureSizeNode(...args);
 function dependsOnTexture(root) {
   const seen = new Set(),
     stack = [root];
@@ -783,8 +1029,8 @@ vec3 nodePerturbNormal(vec3 surfaceNormal,vec2 dHdxy){
 }`,
 };
 
-class Stage {
-  constructor(vertex, textures) {
+export class NodeBuilder {
+  constructor(vertex = false, textures = [], link = {}) {
     this.vertex = vertex;
     this.lines = [];
     this.names = new Map();
@@ -793,8 +1039,25 @@ class Stage {
     this.functions = new Set();
     this.tables = new Map();
     this.textures = textures;
+    this.link = link;
+    this.parameters = link.parameters ??= new Map();
+    this.varyings = link.varyings ??= new Map();
+    this.buffers = link.buffers ??= new Map();
     this.context = {};
     this.count = 0;
+  }
+  unique(prefix) {
+    return "node_" + prefix + (this.vertex ? "_v" : "_f") + this.count++;
+  }
+  parameter(node) {
+    if (!this.parameters.has(node))
+      this.parameters.set(node, "nodeUniform" + this.parameters.size);
+    return this.parameters.get(node);
+  }
+  varying(node) {
+    if (!this.varyings.has(node))
+      this.varyings.set(node, "nodeVarying" + this.varyings.size);
+    return this.varyings.get(node);
   }
   table(key, type, rows) {
     if (!this.tables.has(key))
@@ -805,9 +1068,13 @@ class Stage {
     return "nodeTable" + [...this.tables.keys()].indexOf(key);
   }
   sampler(value) {
+    if (value.passNode) (this.link.passes ??= new Set()).add(value.passNode);
     let index = this.textures.indexOf(value);
     if (index < 0) index = this.textures.push(value) - 1;
     return "nodeTexture" + index;
+  }
+  helpers() {
+    return [...[...this.functions].map(name => name.code ?? chunks[name]), ...this.tables.values()].join("\n");
   }
   // Emits dependencies first without recursing through long hash chains.
   build(root) {
@@ -850,8 +1117,8 @@ class Stage {
 
 // Lowers named outputs to statements for one shader stage. Returns the body,
 // each output's expression, the surface inputs read and resources to bind.
-export function compileNodes(outputs, vertex = false, textures = []) {
-  const stage = new Stage(vertex, textures);
+export function compileNodes(outputs, vertex = false, textures = [], link = {}) {
+  const stage = new NodeBuilder(vertex, textures, link);
   const results = {};
   for (const [key, { node, type }] of Object.entries(outputs)) {
     const value = nodeObject(node);
@@ -863,9 +1130,592 @@ export function compileNodes(outputs, vertex = false, textures = []) {
     inputs: stage.inputs,
     attributes: stage.attributes,
     textures: stage.textures,
-    functions: [
-      ...[...stage.functions].map((name) => chunks[name]),
-      ...stage.tables.values(),
-    ].join("\n"),
+    parameters: stage.parameters,
+    varyings: stage.varyings,
+    buffers: stage.buffers,
+    functions: stage.helpers(),
   };
 }
+
+// Statement graphs. A function records a fresh block on each invocation.
+// Evaluation stays in the shader, including conditional texture reads.
+let block = null;
+function capture(fn) {
+  const parent = block;
+  block = [];
+  try {
+    const value = fn();
+    return { statements:block, value };
+  } finally { block = parent; }
+}
+function statement(emit) {
+  if (!block) throw Error("A shader statement needs a Fn() block");
+  block.push(emit);
+}
+function emitBlock(s, body, nested = false) {
+  const names = s.names;
+  if (nested) s.names = new Map(names);
+  try { for (const write of body.statements) write(s); }
+  finally { s.names = names; }
+}
+export function append(value) {
+  if (block) statement(s => { s.build(value); });
+  return value;
+}
+export class VarNode extends Node {
+  constructor(value, name = null, readOnly = false) {
+    const node = nodeObject(value);
+    super(node.nodeType, [node], s => {
+      const id = s.unique("local");
+      s.lines.push(node.nodeType + " " + id + "=" + s.build(node) + ";");
+      return id;
+    }, true);
+    this.name = name;
+    this.readOnly = readOnly;
+    this.isVarNode = true;
+    append(this);
+  }
+}
+export const Var = (v, name) => new VarNode(v, name);
+export const Const = (v, name) => new VarNode(v, name, true);
+export class PropertyNode extends Node {
+  constructor(type, name = null, varying = false) {
+    super(type, [], s => {
+      if (varying) return s.varying(this);
+      const id = s.unique("property");
+      s.lines.push(type + " " + id + "=" + type + "(0);");
+      return id;
+    }, true);
+    this.name = name;
+    this.isPropertyNode = true;
+    this.varying = varying;
+    if (!varying) append(this);
+  }
+}
+export const property = (type, name) => new PropertyNode(type, name);
+export const varyingProperty = (type, name) => new PropertyNode(type, name, true);
+export class VaryingNode extends Node {
+  constructor(value, name = null) {
+    const node = nodeObject(value);
+    super(node.nodeType, [], s => s.vertex ? s.build(node) : s.varying(this), true);
+    this.node = node;
+    this.name = name;
+    this.isVaryingNode = true;
+  }
+}
+export const varying = (node, name) => new VaryingNode(node, name);
+export const vertexStage = value => varying(value);
+export class AssignNode extends Node {
+  constructor(target, source, op = "=") {
+    const value = nodeObject(source, target.nodeType);
+    if (target.readOnly) throw Error("Cannot assign to a shader constant");
+    super(target.nodeType, [target, value], s => {
+      const name = s.build(target);
+      s.lines.push(name + op + cast(s.build(value), value.nodeType, target.nodeType) + ";");
+      return name;
+    }, true);
+    this.targetNode = target;
+    this.sourceNode = value;
+    this.isAssignNode = true;
+  }
+}
+export function assign(target, source, op) {
+  const node = new AssignNode(target, source, op);
+  return block ? append(node) && target : node;
+}
+for (const [name, symbol] of Object.entries({add:"+=",sub:"-=",mul:"*=",div:"/=",bitAnd:"&=",bitOr:"|=",bitXor:"^="}))
+  Node.prototype[name+"Assign"] = function(v) { return assign(this,v,symbol); };
+export function If(condition, yes) {
+  const arms = [];
+  const chain = {
+    ElseIf(test, action) {
+      arms.push({ condition:nodeObject(test), body:capture(action) });
+      return chain;
+    },
+    Else(action) { arms.push({body:capture(action)}); return chain; },
+  };
+  chain.ElseIf(condition, yes);
+  statement(s => {
+    for (let i=0; i<arms.length; i++) {
+      const arm = arms[i];
+      if (i) s.lines.push("else {");
+      if (arm.condition) {
+        const value = s.build(arm.condition);
+        s.lines.push("if(" + cast(value, arm.condition.nodeType, "bool") + "){");
+      }
+      emitBlock(s,arm.body,true);
+      if (arm.condition) s.lines.push("}");
+    }
+    for (let i=1; i<arms.length; i++) s.lines.push("}");
+  });
+  return chain;
+}
+export function Discard(condition) {
+  const discard = () => statement(s => s.lines.push("discard;"));
+  if (condition === undefined) discard();
+  else If(condition,discard);
+}
+Node.prototype.discard = function() { Discard(this); return this; };
+export const Break = () => statement(s => s.lines.push("break;"));
+export const Continue = () => statement(s => s.lines.push("continue;"));
+export function Loop(...args) {
+  const callback = args.pop();
+  const variables = {};
+  const loops = args.map((options,i) => {
+    const o = options?.isNode || typeof options === "number" ? {end:options} : options;
+    const type = o.type ?? "int";
+    const counter = new Node(type, [], s => s.unique("iterator"), true);
+    variables[o.name ?? "ijkl"[i]] = counter;
+    const start = nodeObject(o.start ?? 0,type), end = nodeObject(o.end ?? 0,type);
+    const condition = o.condition ?? (o.end == null ? ">=" : "<");
+    if (!["<", ">", "<=", ">=", "!="].includes(condition)) throw Error("Invalid loop comparison");
+    const increment = o.update ?? (condition.startsWith(">") ? "--" : "++");
+    return {counter,type,start,end,condition,increment};
+  });
+  const body = capture(() => callback(variables));
+  statement(s => {
+    for (const {counter,type,start,end,condition,increment} of loops) {
+      const k=s.build(counter), a=s.build(start), b=s.build(end);
+      const step = increment === "++" || increment === "--" ? increment :
+        "+=" + cast(s.build(nodeObject(increment,type)),nodeObject(increment,type).nodeType,type);
+      s.lines.push("for("+type+" "+k+"="+cast(a,start.nodeType,type)+";"+k+condition+cast(b,end.nodeType,type)+";"+k+step+"){");
+    }
+    emitBlock(s,body,true);
+    for (const _ of loops) s.lines.push("}");
+  });
+  return body.value;
+}
+export class StackNode extends Node {
+  constructor(body, result) {
+    super(result?.nodeType ?? "void", [], s => {
+      emitBlock(s,body);
+      return result ? s.build(result) : "";
+    }, true);
+    this.statements = body.statements;
+    this.outputNode = result;
+    this.isStackNode = true;
+  }
+}
+export function Fn(fn, layout = null) {
+  function invoke(...values) {
+    const keyed = values.length === 1 && values[0]?.constructor === Object && !values[0].isNode;
+    const args = keyed ? Object.fromEntries(Object.entries(values[0]).map(([name,v]) => [name,nodeObject(v)])) :
+      values.map(v => nodeObject(v));
+    const body = capture(() => fn(args));
+    const result = body.value == null ? null : nodeObject(body.value);
+    const node = new StackNode(body,result);
+    if (!result && block) append(node);
+    return node;
+  }
+  invoke.isFn = true;
+  invoke.layout = layout;
+  invoke.setLayout = spec => { invoke.layout = spec; return invoke; };
+  return invoke;
+}
+export const ShaderNode = Fn;
+export const nodeProxy = (Class, scope, factory) => (...args) => new Class(
+  ...(scope == null ? [] : [scope]), ...args, ...(factory == null ? [] : [factory]),
+);
+export const nodeObjects = values => Object.fromEntries(Object.entries(values).map(([k,v]) => [k,nodeObject(v)]));
+export const nodeArray = values => values.map(v => nodeObject(v));
+
+export const positionGeometry = positionLocal;
+export const normalGeometry = normalLocal;
+export const normalWorldGeometry = new Node("vec3", [normalViewGeometry], s =>
+  "normalize(transpose(mat3(viewMatrix))*" + s.build(normalViewGeometry) + ")");
+export const modelViewMatrix = matrix(4, () => "modelViewMatrix");
+export const highpModelViewMatrix = modelViewMatrix;
+export const modelNormalMatrix = matrix(3, () => "normalMatrix");
+export const highpModelNormalViewMatrix = modelNormalMatrix;
+export const cameraProjectionMatrix = matrix(4, () => "projectionMatrix");
+export const cameraProjectionMatrixInverse = matrix(4, () => "inverse(projectionMatrix)");
+export const cameraWorldMatrix = matrix(4, () => "inverse(viewMatrix)");
+export const cameraNear = uniform(0).onRenderUpdate(({camera}) => camera.near);
+export const cameraFar = uniform(0).onRenderUpdate(({camera}) => camera.far);
+export const modelPosition = new Node("vec3", [], () => "modelMatrix[3].xyz", true);
+export const modelViewPosition = new Node("vec3", [], () => "modelViewMatrix[3].xyz", true);
+export const modelScale = new Node("vec3", [], () => "vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz))");
+export const frontFacing = input("bool", "frontFacing", "gl_FrontFacing", "true");
+export const faceDirection = input("float","faceDirection","faceDirection","1.");
+export const vertexColor = (index = 0) => index ? attribute("color"+index,"vec4") :
+  input("vec3","vertexColor","vertexTint","tint");
+export const vertexIndex = varying(input("uint","vertexIndex","","uint(gl_VertexID)"));
+const renderInstance = varying(input("uint","instanceIndex","","uint(gl_InstanceID)"));
+export const instanceIndex = new Node("uint", [], s => s.compute ? "nodeIndex" : s.build(renderInstance), true);
+export const batchIndirectIndex = instanceIndex;
+export const diffuseColor = input("vec4","diffuseColor","diffuseColor","materialColor");
+export const output = input("vec4","output","nodeOutput","materialColor");
+export const roughness = input("float","roughness","roughnessFactor","emission.w");
+export const metalness = input("float","metalness","metalnessFactor","ambient.w");
+export const materialColor = materialReference("color","vec3");
+export const materialEmissive = materialReference("emissive","vec3").mul(materialReference("emissiveIntensity","float"));
+export const materialRoughness = materialReference("roughness","float");
+export const materialMetalness = materialReference("metalness","float");
+export const materialOpacity = materialReference("opacity","float");
+export const materialNormal = input("vec3","materialNormal","normal","normal");
+export const materialPointSize = materialReference("size","float");
+export const screenDPR = uniform(1).onRenderUpdate(({renderer}) => renderer.getPixelRatio());
+export const screenSize = uniform([1,1],"vec2").onRenderUpdate(({renderer}) => {
+  const target = renderer.getRenderTarget();
+  return target ? [target.width,target.height] : renderer.getDrawingBufferSize();
+});
+export const screenCoordinate = new Node("vec2", [screenSize], s => "vec2(gl_FragCoord.x," + s.build(screenSize) + ".y-gl_FragCoord.y)");
+export const screenUV = screenCoordinate.div(screenSize);
+export const viewportSize = screenSize;
+export const viewportCoordinate = screenCoordinate;
+export const viewportUV = screenUV;
+for (const type of ["int","uint","float","bool","vec2","vec3","vec4","ivec2","ivec3","ivec4","uvec2","uvec3","uvec4","mat3","mat4"]) {
+  Node.prototype["to"+type[0].toUpperCase()+type.slice(1)] = function(){return construct(type,this);};
+}
+
+// Three interpolates the world tangent from the tangent attribute, so
+// geometry without one has no tangent here either.
+const tangentAttribute = attribute("tangent", "vec4");
+export const tangentWorld = new Node(
+  "vec3",
+  [tangentAttribute],
+  (s) => "normalize(mat3(modelMatrix)*" + s.build(tangentAttribute) + ".xyz)",
+);
+
+// Storage is shared by compute and rendering. Direct indexing by instance or
+// vertex in a draw can use an ordinary vertex stream without a readback.
+function storageType(value) {
+  const base = value.array instanceof Uint32Array ? "uint" :
+    value.array instanceof Int32Array ? "int" : "float";
+  return vectorType(base, value.itemSize);
+}
+export class StorageBufferNode extends InputNode {
+  constructor(value, type = null, count = 0) {
+    const t = type ?? storageType(value);
+    super(value, t);
+    this.bufferType = t;
+    this.bufferCount = count || value.count;
+    this.isBufferNode = this.isStorageBufferNode = true;
+    this.access = "readWrite";
+    this.emit = s => {
+      if (!s.compute) throw Error("Use .toAttribute() for a storage stream in a draw");
+      return s.storageBuffer(this);
+    };
+  }
+  element(index) { return new StorageArrayElementNode(this, nodeObject(index,"uint")); }
+  setAccess(access) { this.access = access; return this; }
+  toReadOnly() { return this.setAccess("readOnly"); }
+  toAttribute() {
+    return this.attributeNode ??= new BufferAttributeNode(this.value, this.bufferType);
+  }
+}
+export class StorageArrayElementNode extends ArrayElementNode {
+  constructor(node, index) {
+    super(node, index);
+    this.deps = [];
+    this.isStorageArrayElementNode = true;
+    this.emit = s => {
+      if (s.compute) return s.build(node) + "[uint(" + s.build(index) + ")]";
+      if (index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex))
+        return s.build(node.toAttribute());
+      throw Error("This storage index requires a compute shader");
+    };
+  }
+}
+export const storage = (...args) => new StorageBufferNode(...args);
+export const storageElement = (value, index) => value.element(index);
+function makeArray(Class, count, type) {
+  const width = SIZE[type];
+  if (!width || width > 4 || scalarType(type) === "bool")
+    throw TypeError("Unsupported storage type " + type);
+  const Type = {float:Float32Array, int:Int32Array, uint:Uint32Array}[scalarType(type)];
+  return storage(new Class(count, width, Type), type);
+}
+export const attributeArray = (count, type = "float") => makeArray(StorageBufferAttribute, count, type);
+export const instancedArray = (count, type = "float") => makeArray(StorageInstancedBufferAttribute, count, type);
+
+export class StorageTextureNode extends TextureNode {
+  constructor(texture, coordinate = null, value = null) {
+    super(texture, coordinate);
+    this.isStorageTextureNode = true;
+    this.storeNode = value == null ? null : nodeObject(value);
+    if (this.storeNode) {
+      this.inline = true;
+      this.nodeType = "void";
+      this.emit = s => {
+        if (!s.compute) throw Error("textureStore needs a compute shader");
+        const name = s.storageImage(this);
+        const at = this.uvNode, v = this.storeNode;
+        const dim = texture.isStorage3DTexture ? "ivec3" : "ivec2";
+        s.lines.push("imageStore(" + name + "," + cast(s.build(at),at.nodeType,dim) +
+          "," + cast(s.build(v),v.nodeType,"vec4") + ");");
+        return "";
+      };
+    } else this.sampler = false;
+  }
+  store(position, value) { return textureStore(this.value, position, value); }
+}
+export class StorageTexture3DNode extends StorageTextureNode {
+  isStorageTexture3DNode = true;
+}
+export const storageTexture = (...args) => new StorageTextureNode(...args);
+export const storageTexture3D = (...args) => new StorageTexture3DNode(...args);
+export function textureStore(resource, coordinate, value) {
+  const t = resource.isTextureNode ? resource.value : resource;
+  return append((t.isStorage3DTexture ? storageTexture3D : storageTexture)(t, coordinate, value));
+}
+
+export class ComputeBuiltinNode extends Node {
+  constructor(type, name) {
+    super(type, [], s => {
+      if (!s.compute) throw Error(name + " is only available in compute shaders");
+      return name;
+    }, true);
+    this.isComputeBuiltinNode = true;
+    this.builtinName = name;
+  }
+}
+export const globalId = new ComputeBuiltinNode("uvec3", "gl_GlobalInvocationID");
+export const localId = new ComputeBuiltinNode("uvec3", "gl_LocalInvocationID");
+export const workgroupId = new ComputeBuiltinNode("uvec3", "gl_WorkGroupID");
+export const numWorkgroups = new ComputeBuiltinNode("uvec3", "gl_NumWorkGroups");
+export const invocationLocalIndex = new ComputeBuiltinNode("uint", "gl_LocalInvocationIndex");
+
+function dimensions(size) {
+  const a = typeof size === "number" ? [size] : Array.from(size);
+  if (a.length < 1 || a.length > 3 || a.some(n => !Number.isSafeInteger(n) || n < 1))
+    throw RangeError("Expected one to three positive integer dimensions");
+  return [a[0], a[1] ?? 1, a[2] ?? 1];
+}
+export class ComputeNode extends Node {
+  constructor(node, workgroupSize = [64]) {
+    super("void", [node], s => s.build(node), true);
+    this.computeNode = node;
+    this.workgroupSize = dimensions(workgroupSize);
+    this.isComputeNode = true;
+    this.name = "";
+    this.count = null;
+    this.dispatchSize = null;
+  }
+  setName(name) { this.name = name; return this; }
+  label(name) { return this.setName(name); }
+  onInit(callback) { this.onInitFunction = callback; return this; }
+}
+export const computeKernel = (node, size) => new ComputeNode(node, size);
+export function compute(node, count, size) {
+  const kernel = computeKernel(node, size);
+  if (typeof count === "number") kernel.count = count;
+  else if (count != null) kernel.dispatchSize = dimensions(count);
+  return kernel;
+}
+
+// Render graph outputs and render-target nodes. Textures remain ordinary
+// renderer resources, so a pass can also feed a non-node material.
+export class OutputStructNode extends Node {
+  constructor(...members) {
+    super("struct");
+    this.members = members.map(v => nodeObject(v));
+    this.isOutputStructNode = true;
+  }
+}
+export const outputStruct = (...members) => new OutputStructNode(...members);
+export class MRTNode extends OutputStructNode {
+  constructor(outputs = {}) {
+    super();
+    this.outputs = Object.fromEntries(Object.entries(outputs).map(([k,v]) => [k,nodeObject(v)]));
+    this.isMRTNode = true;
+  }
+  has(name) { return Object.hasOwn(this.outputs,name); }
+  get(name) { return this.outputs[name]; }
+  merge(other) { return new MRTNode({...this.outputs,...other.outputs}); }
+}
+export const mrt = outputs => new MRTNode(outputs);
+
+export const perspectiveDepthToViewZ = (d,n,f) => div(mul(n,f),sub(mul(sub(f,n),d),f));
+export const viewZToPerspectiveDepth = (z,n,f) => div(mul(add(n,z),f),mul(sub(f,n),z));
+export const orthographicDepthToViewZ = (d,n,f) => sub(mul(d,sub(n,f)),n);
+export const viewZToOrthographicDepth = (z,n,f) => div(add(z,n),sub(n,f));
+export const viewZToReversedOrthographicDepth = (z,n,f) => sub(1,viewZToOrthographicDepth(z,n,f));
+export const viewZToReversedPerspectiveDepth = (z,n,f) => sub(1,viewZToPerspectiveDepth(z,n,f));
+export const viewZToLogarithmicDepth = (z,n,f) => div(log2(div(negate(z),n)),log2(div(f,n)));
+export const logarithmicDepthToViewZ = (d,n,f) => negate(mul(n,pow(div(f,n),d)));
+export const linearDepth = (d = null) => viewZToOrthographicDepth(
+  d == null ? positionView.z : perspectiveDepthToViewZ(d,cameraNear,cameraFar), cameraNear, cameraFar);
+
+class PassTextureNode extends TextureNode {
+  constructor(pass, texture) {
+    super(texture);
+    this.passNode = pass;
+    this.isPassTextureNode = true;
+  }
+  clone() {
+    const n = new PassTextureNode(this.passNode,this.value);
+    n.referenceNode = this.referenceNode || this;
+    n.uvNode = this.uvNode;
+    n.levelNode = this.levelNode;
+    n.sampler = this.sampler;
+    return n;
+  }
+}
+export const passTexture = (pass, texture) => new PassTextureNode(pass,texture);
+
+function targetSize(pass, width, height) {
+  const scale = pass.resolutionScale;
+  return [Math.max(1,Math.round(width*scale)), Math.max(1,Math.round(height*scale))];
+}
+function passTarget(width, height, options) {
+  return new WebGLRenderTarget(width, height, {type:HalfFloatType,...options});
+}
+export class RTTNode extends TextureNode {
+  constructor(node, width = null, height = null, options = {}) {
+    const target = passTarget(width ?? 1,height ?? 1,{depthBuffer:false,...options});
+    super(target.texture);
+    this.node = nodeObject(node);
+    this.renderTarget = target;
+    this.passNode = this;
+    this.isRTTNode = true;
+    this.width = width;
+    this.height = height;
+    this.resolutionScale = 1;
+    this.autoUpdate = true;
+    this.textureNeedsUpdate = true;
+  }
+  get autoResize() { return this.width == null; }
+  setSize(width, height) {
+    this.width = width;
+    this.height = height;
+    if (width != null && height != null)
+      this.renderTarget.setSize(...targetSize(this,width,height));
+    this.textureNeedsUpdate = true;
+    return this;
+  }
+  setResolutionScale(scale) { this.resolutionScale = scale; return this.setSize(this.width,this.height); }
+  getResolutionScale() { return this.resolutionScale; }
+  clone() { return passTexture(this,this.value).sample(this.uvNode); }
+  updateBefore({renderer}) {
+    const {x,y} = renderer.getDrawingBufferSize();
+    const [w,h] = targetSize(this,this.width ?? x,this.height ?? y);
+    if (w !== this.renderTarget.width || h !== this.renderTarget.height) {
+      this.renderTarget.setSize(w,h);
+      this.textureNeedsUpdate = true;
+    }
+    if (!this.autoUpdate && !this.textureNeedsUpdate) return;
+    renderer._renderNodePass(this);
+    this.textureNeedsUpdate = false;
+  }
+  dispose() {
+    this.renderTarget.dispose();
+    this.quadMesh?.dispose();
+    super.dispose();
+  }
+}
+export const rtt = (...args) => new RTTNode(...args);
+
+export class PassNode extends Node {
+  static COLOR = "color";
+  static DEPTH = "depth";
+  constructor(scope, scene, camera, options = {}) {
+    super("vec4",[],s => s.build(scope === PassNode.DEPTH ?
+      this.getLinearDepthNode() : this.getTextureNode()),true);
+    this.isPassNode = true;
+    this.scope = scope;
+    this.scene = scene;
+    this.camera = camera;
+    this.options = options;
+    this.resolutionScale = 1;
+    this.layers = null;
+    this.mrt = null;
+    this.nodes = new Map();
+    this.previousNodes = new Map();
+    const depth = options.depthBuffer === false ? null : new DepthTexture(1,1);
+    this.renderTarget = passTarget(1,1,{depthTexture:depth,...options});
+    this.renderTarget.texture.name = "output";
+    if (this.renderTarget.depthTexture) this.renderTarget.depthTexture.name = "depth";
+    this.nearNode = reference("near","float",camera);
+    this.farNode = reference("far","float",camera);
+  }
+  setMRT(node) {
+    this.mrt = node;
+    for (const key of Object.keys(node?.outputs ?? {})) this.getTexture(key);
+    return this;
+  }
+  getMRT() { return this.mrt; }
+  setLayers(layers) { this.layers = layers; return this; }
+  getLayers() { return this.layers; }
+  setResolutionScale(scale) { this.resolutionScale = scale; return this; }
+  getResolutionScale() { return this.resolutionScale; }
+  setResolution(scale) { return this.setResolutionScale(scale); }
+  getResolution() { return this.getResolutionScale(); }
+  setSize(width,height) {
+    const size = targetSize(this,width,height);
+    this.renderTarget.setSize(...size);
+    this.previousTarget?.setSize(...size);
+    return this;
+  }
+  setScissor(...args) {
+    for (const t of [this.renderTarget,this.previousTarget]) if (t) {
+      t.scissorTest = args[0] != null;
+      if (t.scissorTest) args[0].isVector4 ? t.scissor.copy(args[0]) : t.scissor.set(...args);
+    }
+    return this;
+  }
+  setViewport(...args) {
+    for (const t of [this.renderTarget,this.previousTarget]) if (t)
+      args[0]?.isVector4 ? t.viewport.copy(args[0]) : t.viewport.set(...args);
+    return this;
+  }
+  getTexture(name = "output") {
+    const t = this.renderTarget;
+    if (name === "depth") {
+      if (!t.depthTexture) throw Error("This pass has no depth attachment");
+      return t.depthTexture;
+    }
+    const found = t.textures.find(texture => texture.name === name);
+    if (found) return found;
+    if (t.textures.length >= 8) throw RangeError("Too many pass attachments");
+    for (const target of [t,this.previousTarget]) if (target) {
+      target.dispose();
+      const texture = target.texture.clone();
+      texture.source = new Source({width:target.width,height:target.height});
+      texture.name = name;
+      texture.renderTarget = target;
+      target.textures.push(texture);
+    }
+    return t.textures.at(-1);
+  }
+  getTextureNode(name = "output") {
+    if (!this.nodes.has(name)) this.nodes.set(name,passTexture(this,this.getTexture(name)));
+    return this.nodes.get(name);
+  }
+  getPreviousTexture(name = "output") {
+    this.getTexture(name);
+    this.previousTarget ??= this.renderTarget.clone();
+    return name === "depth" ? this.previousTarget.depthTexture :
+      this.previousTarget.textures.find(t => t.name === name);
+  }
+  getPreviousTextureNode(name = "output") {
+    if (!this.previousNodes.has(name))
+      this.previousNodes.set(name,passTexture(this,this.getPreviousTexture(name)));
+    return this.previousNodes.get(name);
+  }
+  getViewZNode(name = "depth") {
+    const fn = this.camera.isOrthographicCamera ? orthographicDepthToViewZ : perspectiveDepthToViewZ;
+    return fn(this.getTextureNode(name).x,this.nearNode,this.farNode);
+  }
+  getLinearDepthNode(name = "depth") {
+    return viewZToOrthographicDepth(this.getViewZNode(name),this.nearNode,this.farNode);
+  }
+  async compileAsync(renderer) { return renderer.compileAsync(this.scene,this.camera); }
+  updateBefore({renderer}) {
+    const {x,y} = renderer.getDrawingBufferSize();
+    this.setSize(x,y);
+    if (this.previousTarget) {
+      [this.previousTarget,this.renderTarget] = [this.renderTarget,this.previousTarget];
+      for (const [k,n] of this.nodes) n.value = this.getTexture(k);
+      for (const [k,n] of this.previousNodes) n.value = this.getPreviousTexture(k);
+    }
+    renderer._renderNodePass(this);
+  }
+  dispose() {
+    this.renderTarget.dispose();
+    this.previousTarget?.dispose();
+    super.dispose();
+  }
+}
+export const pass = (scene, camera, options) => new PassNode(PassNode.COLOR,scene,camera,options);
+export const depthPass = (scene, camera, options) => new PassNode(PassNode.DEPTH,scene,camera,options);

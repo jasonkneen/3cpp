@@ -34,9 +34,10 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           const void *data);
 // A texture to draw into, then a target joining a colour and a depth texture.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
-                    unsigned how);
+                    unsigned how, unsigned layers = 0);
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool buffer, bool stencil, int samples);
+                    bool buffer, bool stencil, int samples,
+                    unsigned count = 0, const unsigned *colors = nullptr);
 API void cubeMipmaps(unsigned id);
 API void dropTarget(unsigned id);
 API void release(unsigned id, bool texture);

@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { chromium } from "playwright-core";
+import { serve } from "../tools/serve.mjs";
+import { grab, onMac } from "./mac.mjs";
+import { inPage } from "./page.mjs";
+
+const server = serve(), failures = [];
+await once(server,"listening");
+let browser;
+try {
+  browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || "chrome"});
+  const result = await inPage(browser,server,failures,"compute-scenes","measure","WebGPURenderer");
+  const k = [0,0,0], r = [255,0,0], g = [0,255,0], b = [0,0,255];
+  assert.deepEqual(failures,[]);
+  const expected = {
+    backend:"webgpu", init:1, length:258, guard:-1, wrong:-1, partial:[512,514],
+    left:[r,k], right:[k,r], hostUnchanged:true, positions:true, range:true,
+    image:[r,g], load:[b,g],
+  };
+  assert.deepEqual(result,expected);
+  console.log("WebGPU compute passed. Buffer writes, bounds, draw streams, readback and storage images.");
+  if (process.platform === "darwin" && !process.env.WEB_ONLY) {
+    const native = await onMac("compute",`import * as T from "three";
+      import { measure } from "./tests/compute-scenes.js";
+      ${grab}
+      measure(T,"WebGPURenderer",grab).then(report, e => report(String(e) + "\\n" + e.stack));`);
+    assert.deepEqual(native,{...expected,backend:"metal"});
+    console.log("Metal compute matched the same results.");
+  }
+} finally {
+  await browser?.close();
+  server.close();
+}

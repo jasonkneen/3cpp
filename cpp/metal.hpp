@@ -19,7 +19,7 @@ struct Mesh {
   unsigned count = 0;
   struct Extra {
     id<MTLBuffer> data = nil;
-    unsigned width = 0, divisor = 0;
+    unsigned width = 0, divisor = 0, storageStride = 0;
   } extra[12];
 };
 // Matrices for every copy, then optional colours, in one buffer.
@@ -39,6 +39,7 @@ struct Offscreen {
   // Draws go to `many` when there are several samples a pixel, and end up in
   // `color`.
   id<MTLTexture> color = nil, depth = nil, many = nil;
+  std::array<id<MTLTexture>, 7> extra{};
 };
 struct Program {
   id<MTLFunction> vertex = nil, fragment = nil;
@@ -46,7 +47,7 @@ struct Program {
   std::vector<Source> sources[2];
   std::vector<Param> params;
   std::string samplers;
-  std::map<std::array<unsigned, 18>, id<MTLRenderPipelineState>> pipelines;
+  std::map<std::array<unsigned, 25>, id<MTLRenderPipelineState>> pipelines;
 };
 struct Context {
   int width = 0, height = 0;
@@ -54,6 +55,13 @@ struct Context {
   unsigned samples = 1;
   id<MTLTexture> color = nil, sampled = nil, depth = nil, backdrop = nil;
   id<MTLBuffer> lights = nil;
+  struct Kernel {
+    id<MTLComputePipelineState> pipeline = nil;
+    MTLSize group{};
+    std::unordered_map<unsigned, unsigned> samplers;
+  };
+  std::unordered_map<unsigned, Kernel> kernels;
+  std::unordered_map<unsigned, id<MTLBuffer>> storage;
   std::unordered_map<unsigned, Program> programs;
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, Batch> batches;
@@ -130,7 +138,8 @@ static id<MTLBuffer> buffer(const void *data, size_t size) {
 static id<MTLTexture> image(MTLPixelFormat format, int w, int h,
                             bool mips = false, MTLTextureType type =
                                                    MTLTextureType2D,
-                            int layers = 1, unsigned samples = 1) {
+                            int layers = 1, unsigned samples = 1,
+                            bool storage = false) {
   auto d = [MTLTextureDescriptor new];
   d.textureType = samples > 1 ? MTLTextureType2DMultisample : type;
   d.pixelFormat = format;
@@ -143,6 +152,8 @@ static id<MTLTexture> image(MTLPixelFormat format, int w, int h,
   d.storageMode = MTLStorageModePrivate;
   d.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget |
             MTLTextureUsagePixelFormatView;
+  if (storage)
+    d.usage |= MTLTextureUsageShaderWrite;
   id<MTLTexture> made = [gpu newTextureWithDescriptor:d];
   need(made, "Metal is out of memory");
   return made;
@@ -153,7 +164,7 @@ static bool isDepth(id<MTLTexture> t) {
 // New textures start out empty, as they do in a browser.
 static void blank(id<MTLTexture> t) {
   endPass();
-  const int faces = t.textureType == MTLTextureTypeCube ? 6 : 1;
+  const int faces = t.textureType == MTLTextureTypeCube ? 6 : int(t.depth);
   for (int i = 0; i < faces; ++i) {
     auto d = [MTLRenderPassDescriptor renderPassDescriptor];
     if (isDepth(t)) {
@@ -163,7 +174,9 @@ static void blank(id<MTLTexture> t) {
       d.depthAttachment.clearDepth = 1;
     } else {
       d.colorAttachments[0].texture = t;
-      d.colorAttachments[0].slice = i;
+      if (t.textureType == MTLTextureType3D)
+        d.colorAttachments[0].depthPlane = i;
+      else d.colorAttachments[0].slice = i;
       d.colorAttachments[0].loadAction = MTLLoadActionClear;
       // Metal would make it opaque; a browser starts with nothing.
       d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
@@ -241,8 +254,9 @@ static void open(const Clear *clear = nullptr) {
   color.resolveTexture = sampled ? to.color : nil;
   if (sampled)
     color.resolveSlice = face;
-  else
-    color.slice = face;
+  else if (to.color.textureType == MTLTextureType3D)
+    color.depthPlane = c.face;
+  else color.slice = face;
   color.loadAction =
       clear && clear->color ? MTLLoadActionClear : MTLLoadActionLoad;
   color.storeAction = sampled ? MTLStoreActionStoreAndMultisampleResolve
@@ -250,6 +264,13 @@ static void open(const Clear *clear = nullptr) {
   if (clear)
     color.clearColor = MTLClearColorMake(clear->value[0], clear->value[1],
                                          clear->value[2], clear->value[3]);
+  for (size_t i=0; i<to.extra.size() && to.extra[i]; ++i) {
+    auto extra = d.colorAttachments[i+1];
+    extra.texture = to.extra[i];
+    extra.storeAction = MTLStoreActionStore;
+    extra.loadAction = color.loadAction;
+    extra.clearColor = color.clearColor;
+  }
   if (to.depth) {
     d.depthAttachment.texture = to.depth;
     d.depthAttachment.loadAction =
@@ -492,13 +513,15 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
 }
 // Makes an empty texture to draw into. Its format is an entry in this table.
 API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
-                    unsigned how) {
+                    unsigned how, unsigned layers) {
   static constexpr MTLPixelFormat formats[] = {
       MTLPixelFormatRGBA8Unorm, MTLPixelFormatRGBA16Float,
       MTLPixelFormatRG11B10Float, MTLPixelFormatDepth32Float,
-      MTLPixelFormatDepth32Float};
+      MTLPixelFormatDepth32Float, MTLPixelFormatRGBA32Float};
   const auto made = image(formats[format], w, h, cube,
-                          cube ? MTLTextureTypeCube : MTLTextureType2D);
+                          layers ? MTLTextureType3D :
+                          cube ? MTLTextureTypeCube : MTLTextureType2D,
+                          layers ? layers : 1);
   blank(made);
   auto &t = current->textures[id] = {made, how};
   if (isDepth(made)) {
@@ -545,18 +568,22 @@ API void dropTarget(unsigned id) {
 // nothing. The engine draws no stencil, so none is kept. As with WebGPU, a
 // target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
-                    bool own, bool, int samples) {
+                    bool own, bool, int samples,
+                    unsigned extras, const unsigned *colors) {
   auto &c = *current;
   const auto it = c.textures.find(color);
   if (it == c.textures.end())
     return false;
   Offscreen t{it->second.data};
+  if (extras > t.extra.size()) return false;
+  for (unsigned i=0; i<extras; ++i)
+    t.extra[i] = c.textures.at(colors[i]).data;
   const auto f = t.color.pixelFormat;
   // Whole floats can't be averaged, and a cube gets one sample, as in Three.
   const bool averaged =
       f != MTLPixelFormatRGBA32Float && f != MTLPixelFormatRG32Float &&
       f != MTLPixelFormatR32Float && t.color.textureType == MTLTextureType2D;
-  const unsigned count = samples > 1 && !depth && averaged ? 4 : 1;
+  const unsigned count = samples > 1 && !depth && averaged && !extras ? 4 : 1;
   if (count > 1) {
     t.many = image(t.color.pixelFormat, w, h, false, MTLTextureType2D, 1,
                    count);
@@ -741,7 +768,7 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
   const auto to = surface();
   const unsigned samples = samplesNow(),
                  blend = flags & (Additive | Transparent);
-  std::array<unsigned, 18> key{unsigned(to.color.pixelFormat),
+  std::array<unsigned, 25> key{unsigned(to.color.pixelFormat),
                                to.depth != nil,
                                samples,
                                blend,
@@ -749,8 +776,10 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
   for (const unsigned at : p.stages[0].inputs)
     if (at >= 4 && at < 16 && !(batch && at >= 11)) {
       const auto &e = mesh.extra[at - 4];
-      key[5 + at - 4] = e.data ? e.width | e.divisor << 3 : 8u << 28;
+      key[5 + at - 4] = e.data ? e.width | e.divisor << 3 | e.storageStride << 24 : 8u << 28;
     }
+  for (size_t i=0; i<to.extra.size() && to.extra[i]; ++i)
+    key[18+i] = unsigned(to.extra[i].pixelFormat);
   auto &made = p.pipelines[key];
   if (made)
     return made;
@@ -788,12 +817,15 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
     } else {
       const auto &e = mesh.extra[at - 4];
       place(at, at, e.data ? e.width : 4, 0);
-      step(at, e.data ? e.width * 4 : 16, e.data ? int(e.divisor) : -1);
+      step(at, e.data ? (e.storageStride ? e.storageStride : e.width) * 4 : 16,
+           e.data ? int(e.divisor) : -1);
     }
   }
   d.vertexDescriptor = layout;
   auto color = d.colorAttachments[0];
   color.pixelFormat = to.color.pixelFormat;
+  for (size_t i=0; i<to.extra.size() && to.extra[i]; ++i)
+    d.colorAttachments[i+1].pixelFormat = to.extra[i].pixelFormat;
   if (to.depth)
     d.depthAttachmentPixelFormat = to.depth.pixelFormat;
   if (blend) {
@@ -1001,10 +1033,12 @@ API void destroy(int id) {
   contexts.erase(id);
   current = contexts.empty() ? nullptr : &contexts.begin()->second;
 }
+#include "metal-compute.hpp"
 static JSObjectRef engine(JSContextRef js) {
   const auto object = shared::module(js);
 #define BIND(name) shared::bind<name>(js, object, "_" #name);
-  SHARED_BINDINGS(BIND) NATIVE_BINDINGS(BIND) BIND(create) BIND(resize)
+  SHARED_BINDINGS(BIND) NATIVE_BINDINGS(BIND) METAL_COMPUTE_BINDINGS(BIND)
+  BIND(create) BIND(resize)
 #undef BIND
 #define BIND(name) shared::bind<nodes3d::name>(js, object, "_" #name);
   NODE_BINDINGS(BIND)

@@ -1,10 +1,4 @@
-// MaterialLoader from three 0.188's src/loaders/MaterialLoader.js. The
-// material-type dictionary only lists classes this repo already exports;
-// RawShaderMaterial, ShadowMaterial, MeshNormalMaterial,
-// MeshDistanceMaterial and MeshMatcapMaterial (materials' work, not yet
-// landed as of this commit) fall back to the same "unknown type" warning
-// three itself gives an unregistered type, until they're added below --
-// see the MaterialLoader caveat in tools/port-notes.mjs.
+// Material dictionaries use the same deserializers as ObjectLoader.
 import { Loader, FileLoader } from "./loaders.js";
 import {
   Material,
@@ -12,25 +6,27 @@ import {
   MeshStandardMaterial,
   MeshPhysicalMaterial,
   MeshToonMaterial,
+  ShadowMaterial, MeshNormalMaterial, MeshMatcapMaterial,
   MeshLambertMaterial,
   MeshPhongMaterial,
   LineBasicMaterial,
   PointsMaterial,
 } from "./core.js";
 import { LineDashedMaterial, SpriteMaterial } from "./objects.js";
-import { MeshDepthMaterial, ShaderMaterial } from "./resources.js";
+import { MeshDepthMaterial, MeshDistanceMaterial, RawShaderMaterial, ShaderMaterial } from "./resources.js";
 
 const customMaterials = {};
 
 const materialLib = {
   SpriteMaterial,
-  MeshDepthMaterial,
+  MeshDepthMaterial, MeshDistanceMaterial, RawShaderMaterial,
   ShaderMaterial,
   PointsMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   MeshPhongMaterial,
   MeshToonMaterial,
+  ShadowMaterial, MeshNormalMaterial, MeshMatcapMaterial,
   MeshLambertMaterial,
   MeshBasicMaterial,
   LineDashedMaterial,
@@ -80,7 +76,7 @@ export class MaterialLoader extends Loader {
   }
   static createMaterialFromType(type) {
     const lib = { ...materialLib, ...customMaterials };
-    const MaterialType = lib[type];
+    const MaterialType = Object.hasOwn(lib,type) ? lib[type] : undefined;
     if (MaterialType === undefined) {
       console.warn(
         `MaterialLoader: Unknown material type "${type}". Use .registerMaterial() before starting the deserialization process.`,

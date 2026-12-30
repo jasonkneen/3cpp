@@ -692,18 +692,18 @@ export class Path extends CurvePath {
   }
 }
 
-export const ShapeUtils = {
+export class ShapeUtils {
   // The signed area doubled; its sign gives winding direction.
-  area(contour) {
+  static area(contour) {
     const n = contour.length;
     let a = 0;
     for (let p = n - 1, q = 0; q < n; p = q++)
       a += contour[p].x * contour[q].y - contour[q].x * contour[p].y;
     return a * 0.5;
-  },
-  isClockWise(pts) {
+  }
+  static isClockWise(pts) {
     return ShapeUtils.area(pts) < 0;
-  },
+  }
   // Splits a contour-with-holes into triangles, exactly as three's own
   // ShapeUtils.triangulateShape does -- unlike ShapeGeometry's own call into
   // the same C++ earcut (Kind::Flat), this never reverses a contour's
@@ -711,7 +711,7 @@ export const ShapeUtils = {
   // and -- matching three's removeDupEndPts, which pops the point in place
   // -- trims a contour's own repeated closing point from the caller's array
   // too, not only from what gets triangulated.
-  triangulateShape(contour, holes) {
+  static triangulateShape(contour, holes) {
     const numbers = [1 + holes.length];
     for (const c of [contour, ...holes]) {
       if (c.length > 2 && c[c.length - 1].equals(c[0])) c.pop();
@@ -733,8 +733,8 @@ export const ShapeUtils = {
     for (let i = 0; i < index.length; i += 3)
       faces.push([index[i], index[i + 1], index[i + 2]]);
     return faces;
-  },
-};
+  }
+}
 
 // A plain id string, good enough to tell two Shapes apart. Not crypto.
 export class Shape extends Path {

@@ -399,7 +399,7 @@ layout(location=0) out vec4 resultColor;
 void main(){resultColor=textureLod(source,gl_FragCoord.xy*texel,0.);}
 )";
 
-// programInputs() lines are a bare sampler name, or "name offset length" for
+// programInputs() lines are "name unit" for samplers, or "name offset length" for
 // a custom uniform; parses the latter into offset (in floats) by name.
 inline std::unordered_map<std::string, unsigned>
 radianceParamOffsets(const char *text) {

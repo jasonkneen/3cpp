@@ -1,0 +1,85 @@
+// Import the public standalone node entry. It must interoperate with the
+// renderer even when it is a separate bundle.
+const entry = "/3cpp-tsl.js";
+
+export async function measure(T, backend, grab) {
+  const S = globalThis.__metal ? T.TSL : await import(entry);
+  const r = new T[backend]();
+  const n = 257, delta = S.uniform(3);
+  const data = new T.StorageBufferAttribute(n+1,1);
+  data.array.fill(-1);
+  const buffer = S.storage(data, "float", n+1), i = S.instanceIndex;
+  let init = 0;
+  const fill = S.Fn(() => {
+    buffer.element(i).assign(S.float(i).mul(delta));
+  })().compute(n).onInit(() => init++);
+  const update = S.Fn(() => { buffer.element(i).addAssign(delta); })().compute(n,[32]);
+  await r.computeAsync(fill);
+  delta.value = 2;
+  r.compute([fill, update]);
+  const read = new Float32Array(await r.getArrayBufferAsync(data));
+  const result = {
+    backend:r.backend.isWebGPUBackend ? "webgpu" : r.backend.isMetalBackend ? "metal" : null, init,
+    length:read.length, guard:read[n],
+    wrong:read.slice(0,n).findIndex((v,j) => v !== 2*j+2),
+    partial:Array.from(new Float32Array(await r.getArrayBufferAsync(data,null,4*255,8))),
+  };
+  const size = 48;
+  r.setSize(size,size);
+  const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  camera.position.z = 5;
+  function pixels(mesh) {
+    r.render(new T.Scene().add(mesh),camera);
+    const rgba = grab(r,size);
+    return [.25,.75].map(f => {
+      const start = 4*(size*size/2+f*size);
+      return rgba.slice(start,start+3);
+    });
+  }
+  const g = new T.PlaneGeometry(.45,.45);
+  const positions = S.attributeArray(g.attributes.position.count,"vec3");
+  const input = S.storage(new T.StorageBufferAttribute(g.attributes.position.array,3),"vec3").toReadOnly();
+  const shift = S.uniform(-.5);
+  const move = S.Fn(() => {
+    positions.element(i).assign(input.element(i).add(S.vec3(shift,0,0)));
+  })().compute(4);
+  const m = new T.MeshBasicNodeMaterial();
+  m.positionNode = positions.toAttribute();
+  m.colorNode = S.vec3(1,0,0);
+  const sprite = new T.Mesh(g,m);
+  r.compute(move);
+  result.left = pixels(sprite);
+  shift.value = .5;
+  r.compute(move);
+  result.right = pixels(sprite);
+  result.hostUnchanged = positions.value.array.every(v => v === 0);
+  const packed = new Float32Array(await r.getArrayBufferAsync(positions.value));
+  result.positions = packed.length === 12 && packed.every((v,j) =>
+    Math.abs(v - g.attributes.position.array[j] - (j%3 === 0 ? .5 : 0)) < 1e-6);
+  const dest = new ArrayBuffer(20);
+  result.range = await r.getArrayBufferAsync(positions.value, dest, 8,20) === dest &&
+    new Float32Array(dest).every((v,j) => v === packed[j+2]);
+  const dst = new T.StorageTexture(2,2);
+  dst.minFilter = dst.magFilter = T.NearestFilter;
+  const store = S.Fn(() => {
+    const x = S.float(S.globalId.x);
+    S.textureStore(dst,S.globalId.xy,S.vec4(S.float(1).sub(x),x,0,1));
+  })().compute([2,2],[1,1]);
+  r.compute(store);
+  const panel = new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicNodeMaterial());
+  panel.material.colorNode = S.texture(dst).rgb;
+  result.image = pixels(panel);
+  const dst2 = new T.StorageTexture(2,2);
+  dst2.minFilter = dst2.magFilter = T.NearestFilter;
+  const copy = S.Fn(() => {
+    const v = S.textureLoad(dst,S.globalId.xy);
+    S.textureStore(dst2,S.globalId.xy,v.bgra);
+  })().compute([1,1],[2,2]);
+  r.compute(copy);
+  panel.material = new T.MeshBasicMaterial({map:dst2});
+  result.load = pixels(panel);
+  await r.waitForGPU();
+  for (const resource of [dst,dst2,move,data,positions.value,fill]) resource.dispose();
+  r.dispose();
+  return result;
+}

@@ -17,8 +17,13 @@ pub unsafe extern "C" fn release(pointer: *mut u8, length: usize) {
     drop(Vec::from_raw_parts(pointer, 0, length));
 }
 
-fn run(source: &str, vertex: bool) -> Result<String, String> {
-    let stage = if vertex { ShaderStage::Vertex } else { ShaderStage::Fragment };
+fn run(source: &str, stage: u32) -> Result<String, String> {
+    let stage = match stage {
+        0 => ShaderStage::Fragment,
+        1 => ShaderStage::Vertex,
+        2 => ShaderStage::Compute,
+        _ => return Err(format!("Unknown shader stage {stage}")),
+    };
     let module = glsl::Frontend::default()
         .parse(&glsl::Options::from(stage), source)
         .map_err(|e| e.emit_to_string(source))?;
@@ -30,9 +35,9 @@ fn run(source: &str, vertex: bool) -> Result<String, String> {
 
 /// Returns 1 with WGSL in the output, or 0 with the diagnostics there.
 #[no_mangle]
-pub unsafe extern "C" fn translate(pointer: *const u8, length: usize, vertex: u32) -> u32 {
+pub unsafe extern "C" fn translate(pointer: *const u8, length: usize, stage: u32) -> u32 {
     let source = std::str::from_utf8_unchecked(std::slice::from_raw_parts(pointer, length));
-    let (ok, text) = match run(source, vertex != 0) {
+    let (ok, text) = match run(source, stage) {
         Ok(text) => (1, text),
         Err(text) => (0, text),
     };

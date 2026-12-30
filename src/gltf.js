@@ -34,7 +34,7 @@ import {
   LinearMipmapLinearFilter,
 } from "./core.js";
 import { Bone, SkinnedMesh, Skeleton } from "./skeleton.js";
-import { AnimationClip } from "./animation.js";
+import { AnimationClip, PropertyBinding } from "./animation.js";
 import { native, wasm } from "./native.js";
 import { Loader, FileLoader } from "./loaders.js";
 const types = {
@@ -159,7 +159,54 @@ const filterFromGL = {
 // it, and accepts every valid JSON value this needs to as well. A buffer
 // with no uri is the GLB's own BIN chunk; one with a uri is either a
 // data: URI or a separate .bin file next to a plain (non-GLB) .gltf.
-async function unpack(data, fileLoader) {
+// A meshopt file can declare a second, virtual buffer for the uncompressed
+// bytes. Decode views before creating any accessors, so normalized, sparse,
+// interleaved and animated data keep exactly the usual bounds checks.
+async function expandMeshopt(json, data, offset, length, decoder) {
+  const views = json.bufferViews ?? [];
+  const jobs = [];
+  const required = json.extensionsRequired?.includes("EXT_meshopt_compression");
+  let total = length;
+  for (const view of views) {
+    const ext = view.extensions?.EXT_meshopt_compression;
+    if (!ext) continue;
+    if (!decoder || decoder.supported === false) {
+      if (required || json.buffers[view.buffer]?.extensions?.EXT_meshopt_compression?.fallback)
+        throw Error("EXT_meshopt_compression requires setMeshoptDecoder()");
+      continue;
+    }
+    const { count, byteStride, byteLength, byteOffset = 0, buffer, mode, filter = "NONE" } = ext;
+    if (buffer !== 0 || ![count, byteStride, byteLength, byteOffset].every(Number.isSafeInteger) ||
+        count < 1 || byteStride < 1 || byteStride > 256 || byteLength < 1 ||
+        byteOffset < 0 || byteOffset + byteLength > length ||
+        count * byteStride !== view.byteLength ||
+        (view.byteStride != null && view.byteStride !== byteStride) ||
+        !["ATTRIBUTES", "TRIANGLES", "INDICES"].includes(mode) ||
+        (mode === "ATTRIBUTES" ? byteStride % 4 : ![2, 4].includes(byteStride)) ||
+        (mode === "TRIANGLES" && count % 3) ||
+        !["NONE", "OCTAHEDRAL", "QUATERNION", "EXPONENTIAL"].includes(filter))
+      throw RangeError("Invalid EXT_meshopt_compression buffer view");
+    total = Math.ceil(total / 4) * 4;
+    jobs.push({ view, at: total, ext });
+    total += view.byteLength;
+    if (total > 0x7fffffff) throw RangeError("Decoded glTF exceeds the engine buffer limit");
+  }
+  if (!jobs.length) return null;
+  await decoder.ready;
+  const expanded = new Uint8Array(total);
+  expanded.set(new Uint8Array(data, offset, length));
+  for (const { view, at, ext } of jobs) {
+    const bytes = new Uint8Array(data, offset + (ext.byteOffset ?? 0), ext.byteLength);
+    const target = expanded.subarray(at, at + view.byteLength);
+    const args = [ext.count, ext.byteStride, bytes, ext.mode, ext.filter ?? "NONE"];
+    if (decoder.decodeGltfBufferAsync) target.set(await decoder.decodeGltfBufferAsync(...args));
+    else decoder.decodeGltfBuffer(target, ...args);
+    view.buffer = 0;
+    view.byteOffset = at;
+  }
+  return expanded.buffer;
+}
+async function unpack(data, fileLoader, decoder) {
   const { jsonOffset, jsonLen, binOffset, binLen } = openGlb(data);
   let json;
   try {
@@ -169,7 +216,7 @@ async function unpack(data, fileLoader) {
   } catch {
     throw Error("Malformed glTF JSON");
   }
-  if ((json.buffers?.length ?? 0) > 1)
+  if (json.buffers?.slice(1).some(b => !b.extensions?.EXT_meshopt_compression?.fallback))
     throw Error("Expected at most one glTF buffer");
   const bufferDef = json.buffers?.[0];
   let bufData = data,
@@ -185,10 +232,18 @@ async function unpack(data, fileLoader) {
   }
   if (bufferDef && bufLen < bufferDef.byteLength)
     throw RangeError("glTF buffer shorter than its declared byteLength");
+  const rawBuffer = bufData, rawOffset = bufOffset, rawLength = bufLen;
+  const expanded = await expandMeshopt(json, bufData, bufOffset, bufLen, decoder);
+  if (expanded) {
+    bufData = expanded;
+    bufOffset = 0;
+    bufLen = expanded.byteLength;
+  }
   for (const ext of json.extensionsRequired ?? [])
     if (
       ![
         "EXT_texture_webp",
+        "EXT_meshopt_compression",
         "KHR_draco_mesh_compression",
         "KHR_mesh_quantization",
         "KHR_materials_unlit",
@@ -316,9 +371,11 @@ async function unpack(data, fileLoader) {
     json,
     bytes,
     attribute,
+    buffer: () => rawBuffer.slice(rawOffset, rawOffset + rawLength),
     associations: new Map(),
     close() {
       if (binPtr) wasm._free(binPtr);
+      binPtr = 0;
     },
   };
 }
@@ -394,13 +451,41 @@ export class GLTFLoader extends Loader {
     const fileLoader = new FileLoader(this.manager)
       .setPath(path)
       .setResponseType("arraybuffer");
-    const parser = await unpack(data, fileLoader),
+    const parser = await unpack(data, fileLoader, this.meshoptDecoder),
       { json, bytes, attribute, associations } = parser;
     try {
       parser.options = { path, manager: this.manager };
       parser.fileLoader = fileLoader;
-      const plugins = Array.from(this.plugins, (fn) => fn(parser));
       const maps = new Map();
+      const dependencies = new Map();
+      const materials = [], sceneNodes = new Map();
+      // Register extension points before invoking plugins. Keep the public
+      // dependency cache live after parseAsync, including source buffer views.
+      parser.getDependency = async (type, index) => {
+        const key = type + ":" + index;
+        if (!dependencies.has(key)) {
+          let value;
+          if (type === "buffer" && index === 0) value = parser.buffer();
+          else if (type === "bufferView") value = bytes(index).slice().buffer;
+          else if (type === "accessor") {
+            try { value = attribute(index); } finally { parser.close(); }
+          } else if (type === "texture") value = mapOf({ index }, NoColorSpace);
+          else if (type === "material") value = materials[index];
+          else if (type === "node") value = sceneNodes.get(index);
+          if (value == null) throw Error("Unknown glTF dependency " + key);
+          dependencies.set(key, value);
+        }
+        return dependencies.get(key);
+      };
+      parser.loadTextureImage = async (textureIndex, sourceIndex) => {
+        const { data: imageBytes, mimeType } = await imageSource(json.images[sourceIndex]);
+        const bitmap = await createImageBitmap(new Blob([imageBytes], { type: mimeType ?? "" }));
+        const t = new Texture(bitmap);
+        t.flipY = false;
+        associations.set(t, { textures: textureIndex });
+        return t;
+      };
+      const plugins = Array.from(this.plugins, (fn) => fn(parser));
       // metallicRoughness, normal and occlusion carry numeric data, not
       // colour, so unlike baseColor/diffuse/emissive they must stay linear:
       // sRGB-decoding them would apply an unwanted gamma curve to raw values.
@@ -422,15 +507,10 @@ export class GLTFLoader extends Loader {
       // two material slots can point at the same texture index with
       // different transforms or UV sets, so both must be in the cache key.
       async function texture(def, colorSpace = SRGBColorSpace) {
-        const src = json.textures[def.index],
-          image =
-            json.images[src.extensions?.EXT_texture_webp?.source ?? src.source];
-        const { data: imageBytes, mimeType } = await imageSource(image);
-        const bitmap = await createImageBitmap(
-          new Blob([imageBytes], { type: mimeType ?? "" }),
+        const src = json.textures[def.index];
+        const t = await parser.loadTextureImage(
+          def.index, src.extensions?.EXT_texture_webp?.source ?? src.source,
         );
-        const t = new Texture(bitmap);
-        t.flipY = false;
         t.colorSpace = colorSpace;
         const sampler = json.samplers?.[src.sampler];
         if (sampler) {
@@ -468,8 +548,7 @@ export class GLTFLoader extends Loader {
         if (!maps.has(key)) maps.set(key, texture(def, colorSpace));
         return maps.get(key);
       }
-      const materials = await Promise.all(
-        (json.materials ?? []).map(async (m, i) => {
+      const ready = (json.materials ?? []).map(async (m, i) => {
           const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
           const specDef = sg?.specularGlossinessTexture;
           const p = sg
@@ -523,10 +602,12 @@ export class GLTFLoader extends Loader {
                 }
               : {}),
           });
+          if (m.extras) mat.userData = { ...mat.userData, ...m.extras };
           associations.set(mat, { materials: i });
           return mat;
-        }),
-      );
+        });
+      materials.push(...ready);
+      const resolvedMaterials = await Promise.all(ready.map((_, i) => parser.getDependency("material", i)));
       const compressed = new Map();
       for (const mesh of json.meshes ?? [])
         for (const p of mesh.primitives) {
@@ -561,6 +642,7 @@ export class GLTFLoader extends Loader {
           )
             throw Error("Expected static GLB triangles");
           const g = new BufferGeometry();
+          if (p.extras) g.userData = { ...p.extras };
           for (const [key, index] of Object.entries(p.attributes))
             if (names[key])
               g.setAttribute(
@@ -610,7 +692,12 @@ export class GLTFLoader extends Loader {
           }
           if (kind === "triangles" && !g.attributes.normal)
             g.computeVertexNormals();
-          const mat = materials[p.material] ?? new MeshStandardMaterial();
+          const acc = json.accessors[p.attributes.POSITION];
+          if (acc.min && acc.max) {
+            g.computeBoundingBox();
+            g.computeBoundingSphere();
+          }
+          const mat = resolvedMaterials[p.material] ?? new MeshStandardMaterial();
           if (kind === "points")
             return [
               g,
@@ -641,8 +728,16 @@ export class GLTFLoader extends Loader {
       const targets = new Set(
         json.animations?.flatMap((a) => a.channels.map((c) => c.target.node)),
       );
-      const nodeName = (i) =>
-        json.nodes[i].name || (targets.has(i) ? "node_" + i : "");
+      const usedNames = new Set();
+      const namesByIndex = (json.nodes ?? []).map((n, i) => {
+        const base = PropertyBinding.sanitizeNodeName(n.name || (targets.has(i) ? "node_" + i : ""));
+        if (!base) return "";
+        let value = base, suffix = 0;
+        while (usedNames.has(value)) value = base + "_" + ++suffix;
+        usedNames.add(value);
+        return value;
+      });
+      const nodeName = (i) => namesByIndex[i];
       // KHR_lights_punctual: colour is linear (not sRGB, unlike every map
       // above), and a light's own position/rotation come from its node, so
       // the Light itself stays at the origin and is just added as a child.
@@ -696,6 +791,9 @@ export class GLTFLoader extends Loader {
                 bindings.push([part, json.skins[n.skin]]);
               }
               associations.set(part, { meshes: n.mesh, primitives: j });
+              const mesh = json.meshes[n.mesh];
+              part.name = (mesh.name || "mesh_" + n.mesh) + (j ? "_" + j : "");
+              if (mesh.extras) part.userData = { ...mesh.extras };
               // Node-level weights override the mesh's own defaults (glTF
               // 2.0, "weights" §5.26.2); updateMorphTargets builds
               // morphTargetDictionary/Influences from morphAttributes, same
@@ -713,8 +811,11 @@ export class GLTFLoader extends Loader {
             ? parts[0]
             : new Group().add(...parts);
         nodes.set(i, obj);
+        sceneNodes.set(i, obj);
         associations.set(obj, { ...associations.get(obj), nodes: i });
         obj.name = nodeName(i) || json.meshes?.[n.mesh]?.name || "";
+        if (n.name) obj.userData.name = n.name;
+        if (n.extras) obj.userData = { ...obj.userData, ...n.extras };
         if (n.matrix)
           new Matrix4()
             .fromArray(n.matrix)
@@ -735,6 +836,7 @@ export class GLTFLoader extends Loader {
         bindings.length = 0;
         const group = new Group();
         group.name = s.name ?? "";
+        if (s.extras) group.userData = { ...s.extras };
         group.add(...(s.nodes ?? []).map(node));
         group.updateMatrixWorld();
         for (const [part, skin] of bindings) {

@@ -1,4 +1,7 @@
 import { engine, indices, values } from "./engine.js";
+import { writeLight } from "./lights.js";
+import { drawNodePass } from "./render-pipeline.js";
+import { morphInputs } from "./morph.js";
 import {
   ShaderMaterial,
   ShaderLib,
@@ -106,41 +109,17 @@ import {
   UnsignedByteType,
 } from "./core.js";
 
-// What the engine packs into vertices: each attribute, the indices and, for a
-// skinned mesh, its joints. The order follows Planes in cpp/maths.hpp.
-function planes(g, wire, loop, skin) {
-  const { position, normal, color, uv, lineDistance, skinIndex, skinWeight } =
-    g.attributes;
+// Only static attributes are packed. Joints and morph targets are evaluated
+// in the vertex shader on each backend.
+function planes(g, wire, loop) {
+  const { position, normal, color, uv, lineDistance } = g.attributes;
   if (!position) throw Error("Missing position attribute");
-  const n = position.count,
-    index = indices(g);
-  const take = (a, size, fill) =>
-    a ? values(a, size, Float32Array, n, fill) : null;
-  let joints = [null, null, null, 0];
-  if (skin) {
-    if ([skinIndex, skinWeight].some((a) => a?.itemSize !== 4 || a.count !== n))
-      throw Error("Invalid joint data");
-    const palette = skin.palette();
-    if (!palette.length) throw Error("Skeleton has no bones");
-    joints = [
-      values(skinIndex, 4, Uint32Array),
-      values(skinWeight, 4, Float32Array),
-      palette,
-      palette.length / 16,
-    ];
-  }
+  const n = position.count, index = indices(g);
+  const take = (a, size, fill) => a ? values(a, size, Float32Array, n, fill) : null;
   return [
-    n,
-    take(position, 3),
-    take(normal, 3, [0, 0, 1]),
-    take(color, 3, [1, 1, 1]),
-    take(uv, 2),
-    take(lineDistance, 1),
-    index,
-    index?.length ?? n,
-    !!wire,
-    !!loop,
-    ...joints,
+    n, take(position, 3), take(normal, 3, [0, 0, 1]), take(color, 3, [1, 1, 1]),
+    take(uv, 2), take(lineDistance, 1), index, index?.length ?? n,
+    !!wire, !!loop, null, null, null, 0,
   ];
 }
 function pixels(t) {
@@ -260,6 +239,9 @@ export function makeRenderer(connect) {
       this.capabilities = {
         logarithmicDepthBuffer: !!opts.logarithmicDepthBuffer,
         isWebGL2: !this.backend.isWebGPUBackend,
+        // A context extension alone does not make the renderer compatible
+        // with addons that intercept WebGLRenderer's private draw calls.
+        batchedMultiDraw: false,
         getMaxAnisotropy: () => {
           const ext = this.extensions.get("EXT_texture_filter_anisotropic");
           return ext
@@ -304,6 +286,8 @@ export function makeRenderer(connect) {
               this,
               scratch,
               this._copies(o, this.backend.copies),
+              morphInputs(o),
+              scene.fog,
             );
             done.add(m);
           }
@@ -326,12 +310,25 @@ export function makeRenderer(connect) {
       });
     }
     _map(t) {
+      if (t?.isStorageTexture) {
+        if (!this.backend.storageTexture) throw Error("Storage textures require WebGPU");
+        return this._resource(t, "storage", t.version, id => this.backend.storageTexture(id, t)).id;
+      }
       if (t?.isExternalTexture && t.sourceTexture) return t.sourceTexture;
       if (t?.isRenderTargetTexture) {
-        if (this.target?.texture === t || this.target?.depthTexture === t)
+        // A material clone may own a separate texture view. The target owns
+        // the attachment and its lifetime, including after a resize.
+        const owner = t.renderTarget;
+        const attachment = owner?.textures.find(tex => tex.source === t.source) ??
+          (owner?.depthTexture?.source === t.source ? owner.depthTexture : t);
+        if (this.target?.textures.includes(attachment) || this.target?.depthTexture === attachment)
           throw Error("Cannot sample current render target");
-        const slot = this.resources.get(t)?.slots.get("target");
-        if (!slot) throw Error("Render target has not been initialized");
+        // History buffers are often bound on frame zero before their first
+        // render. Allocate them without leaving the caller's framebuffer.
+        if (owner && !this.targets.has(owner)) this.initRenderTarget(owner);
+        const slot = this.resources.get(attachment)?.slots.get("target");
+        if (!slot) throw Error("Render target has not been initialized (" +
+          (t.name || t.id) + ", " + t.image?.width + "x" + t.image?.height + ")");
         return slot.id;
       }
       if (t?.isCubeTexture) {
@@ -449,6 +446,19 @@ export function makeRenderer(connect) {
     getRenderTarget() {
       return this.target;
     }
+    setMRT(mrt) {
+      if (mrt && !mrt.isMRTNode) throw TypeError("Expected an MRTNode");
+      this._mrt = mrt ?? null;
+      return this;
+    }
+    getMRT() { return this._mrt ?? null; }
+    _renderNodePass(pass) { drawNodePass(this, pass); }
+    initRenderTarget(target) {
+      if (this.targets.has(target)) return;
+      const previous = this.target, face = this.cubeFace;
+      this.setRenderTarget(target);
+      this.setRenderTarget(previous, face);
+    }
     getActiveCubeFace() {
       return this.cubeFace ?? 0;
     }
@@ -468,8 +478,10 @@ export function makeRenderer(connect) {
         cube = !!t?.isWebGLCubeRenderTarget;
       if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
         throw RangeError("Invalid cube face");
+      if (t?.isRenderTarget3D && (!Number.isInteger(face) || face < 0 || face >= t.depth))
+        throw RangeError("Invalid render target slice");
       if (t && !this.targets.has(t)) this._makeTarget(t, cube);
-      this.cubeFace = cube ? face : 0;
+      this.cubeFace = cube || t?.isRenderTarget3D ? face : 0;
       this.target = t;
       backend.bindTarget?.(t ? this.targets.get(t).frame : 0, this.cubeFace);
       this._applyViewport();
@@ -489,14 +501,14 @@ export function makeRenderer(connect) {
             t.stencilBuffer ||
             ![UnsignedIntType, FloatType].includes(dt.type))) ||
         (!packed &&
-          (texture.format !== RGBAFormat ||
-            ![UnsignedByteType, HalfFloatType].includes(texture.type)))
+          t.textures.some(tex => tex.format !== RGBAFormat ||
+            ![UnsignedByteType, HalfFloatType, FloatType].includes(tex.type)))
       )
         throw Error("Expected RGBA target with optional depth renderbuffer");
       const frame = this.serial++;
       const free = () => {
         if (this.target === t) this.setRenderTarget(null);
-        this.resources.get(texture)?.free();
+        for (const tex of t.textures) this.resources.get(tex)?.free();
         if (dt) this.resources.get(dt)?.free();
         backend.dropTarget?.(frame);
         t.removeEventListener("dispose", free);
@@ -507,24 +519,26 @@ export function makeRenderer(connect) {
           backend.attachment(id, w, h, format, texture, cube),
         ).id;
       try {
-        const color = attach(
-          texture,
+        const [color, ...extra] = t.textures.map(tex => attach(
+          tex,
           packed
             ? "rg11b10ufloat"
-            : texture.type === HalfFloatType
+            : tex.type === FloatType ? "rgba32float"
+            : tex.type === HalfFloatType
               ? "rgba16float"
               : "rgba8unorm",
-        );
+        ));
         let depth = null;
         if (dt) {
           dt.isRenderTargetTexture = true;
+          dt.renderTarget = t;
           Object.assign(dt.image, { width: w, height: h });
           depth = attach(
             dt,
             dt.type === FloatType ? "depth32float" : "depth24plus",
           );
         }
-        backend.makeTarget?.(frame, color, depth, t);
+        backend.makeTarget?.(frame, color, depth, t, extra);
         this.targets.set(t, { free, color, depth, frame });
       } catch (e) {
         free();
@@ -634,10 +648,45 @@ export function makeRenderer(connect) {
       if (!o.isInstancedMesh) return Plain;
       return batch ? AllCopies : OneCopy;
     }
-    _sunDepth(scene, light, camera) {
+    _cascadeDepth(scene, group, camera) {
+      const { lights, shadowMapSize, cascades } = group;
+      const cols = Math.ceil(Math.sqrt(cascades)), rows = Math.ceil(cascades / cols);
+      const max = this.backend.maxTextureSize ??
+        this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE);
+      const size = Math.min(shadowMapSize, Math.floor(max / cols));
+      const w = cols * size, h = rows * size;
+      const atlas = group.atlas ??= new WebGLRenderTarget(w, h, {
+        depthTexture: new DepthTexture(w, h),
+      });
+      if (this.targets.has(atlas) && atlas.width === w && atlas.height === h &&
+          ((!this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate) ||
+           lights.every(l => !l.shadow.autoUpdate && !l.shadow.needsUpdate))) return;
+      atlas.setSize(w, h);
+      const prev = this.target, face = this.cubeFace, auto = this.autoClear;
+      try {
+        atlas.scissorTest = false;
+        atlas.viewport.set(0, 0, w, h);
+        this.setRenderTarget(atlas);
+        this.clear();
+        this.autoClear = false;
+        atlas.scissorTest = true;
+        lights.forEach((light, i) => {
+          const x = i % cols, y = Math.floor(i / cols);
+          atlas.viewport.set(x * size, y * size, size, size);
+          atlas.scissor.copy(atlas.viewport);
+          this._applyViewport();
+          light.shadow.map = atlas;
+          this._sunDepth(scene, light, camera, true);
+        });
+      } finally {
+        this.autoClear = auto;
+        this.setRenderTarget(prev, face);
+      }
+    }
+    _sunDepth(scene, light, camera, tile = false) {
       const shadow = light.shadow;
       if (
-        shadow.map &&
+        !tile && shadow.map &&
         ((!shadow.autoUpdate && !shadow.needsUpdate) ||
           (this.shadowMap.autoUpdate === false && !this.shadowMap.needsUpdate))
       )
@@ -658,10 +707,12 @@ export function makeRenderer(connect) {
       shadow.map ??= new WebGLRenderTarget(w, h, {
         depthTexture: new DepthTexture(w, h),
       });
-      shadow.map.setSize(w, h);
+      if (!tile) shadow.map.setSize(w, h);
       try {
-        this.setRenderTarget(shadow.map);
-        this.clear();
+        if (!tile) {
+          this.setRenderTarget(shadow.map);
+          this.clear();
+        }
         this.render(
           {
             // As in Three, single-sided casters write their far faces, which
@@ -681,7 +732,7 @@ export function makeRenderer(connect) {
         );
         shadow.needsUpdate = false;
       } finally {
-        this.setRenderTarget(prev, face);
+        if (!tile) this.setRenderTarget(prev, face);
       }
     }
     // Renders every shadowed point and spot light into one depth atlas. A
@@ -786,6 +837,7 @@ export function makeRenderer(connect) {
           if (light.isSpotLight) eye.fov = (360 / Math.PI) * light.angle;
           eye.updateProjectionMatrix();
           const faces = light.isPointLight ? 6 : 1;
+          proxy.pointShadow = light.isPointLight;
           for (let i = 0; i < faces; i++) {
             if (light.isPointLight) {
               eye.up.set(
@@ -857,14 +909,25 @@ export function makeRenderer(connect) {
       if (camera.parent) camera.updateWorldMatrix(true, false);
       else if (camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
       const lighting = this._lighting(scene);
+      let shadowGroups;
+      const groupOf = light => light?.cascadeGroup ?? shadowGroups?.get(light);
       if (this.shadowMap.enabled && this.backend.shadow)
         scene.traverseVisible((o) => {
           if (
             o.castShadow &&
             o.isDirectionalLight &&
             camera.layers.test(o.layers)
-          )
-            this._sunDepth(scene, o, camera);
+          ) {
+            const node = o.shadow.shadowNode ?? o.shadowNode;
+            if (node?.isCSMShadowNode) {
+              const group = node.prepare(camera);
+              (shadowGroups ??= new Map()).set(o,group);
+              this._cascadeDepth(scene,group,camera);
+              o.shadow.needsUpdate = false;
+            } else if (!o.cascadeGroup) this._sunDepth(scene, o, camera);
+            else if (o === o.cascadeGroup.lights[0])
+              this._cascadeDepth(scene, o.cascadeGroup, camera);
+          }
         });
       if (
         this.shadowMap.enabled &&
@@ -895,7 +958,7 @@ export function makeRenderer(connect) {
         found = [],
         ambient = new Color(0),
         dir = new Vector3(0, 1, 0);
-      let sun = null;
+      let sun = null, lightFeatures = 0;
       scene.traverseVisible((o) => {
         if (!camera.layers.test(o.layers)) return;
         if (
@@ -910,10 +973,12 @@ export function makeRenderer(connect) {
         if (o.isAmbientLight)
           ambient.add(o.color.clone().multiplyScalar(o.intensity / Math.PI));
         else if (o.isDirectionalLight) {
+          // Other slices carry only a shadow projection, not additional light.
+          if (o.cascadeGroup && o !== o.cascadeGroup.lights[0]) return;
           if (sun) {
             if (d[79] * 16 + 128 >= d.length)
               throw Error("Local light buffer full");
-            const light = o.castShadow ? sun : o;
+            const light = o.castShadow && !groupOf(sun) ? sun : o;
             const offset = 128 + 16 * d[79]++;
             light
               .getWorldPosition(new Vector3())
@@ -932,6 +997,9 @@ export function makeRenderer(connect) {
             .setFromMatrixPosition(o.matrixWorld)
             .sub(o.target.getWorldPosition(new Vector3()))
             .transformDirection(view);
+        } else if (o.isLightProbe || o.isRectAreaLight) {
+          writeLight(o,view,d);
+          lightFeatures |= o.isRectAreaLight ? 1 : 2;
         } else if (o.isPointLight || o.isSpotLight || o.isHemisphereLight) {
           if (128 + 16 * d[79] >= d.length)
             throw Error("Local light buffer full");
@@ -967,7 +1035,8 @@ export function makeRenderer(connect) {
           }
         } else if (o.isLight) throw Error("Unsupported 3cpp object: " + o.type);
         else if (o.isMesh || o.isLine || o.isPoints) {
-          record(o, found.length, !o.isSkinnedMesh && o.frustumCulled);
+          record(o, found.length, !o.isSkinnedMesh && !o.morphTargetInfluences?.some(Boolean) &&
+            !o.morphTexture && o.frustumCulled);
           found.push(o);
         }
       });
@@ -1007,12 +1076,20 @@ export function makeRenderer(connect) {
           // Only the shadow proxies supply overrideDouble. Normal scene
           // overrides (including picking passes) must take precedence there.
           const m = scene.overrideDouble
-            ? o.customDepthMaterial ??
+            ? (scene.pointShadow ? o.customDistanceMaterial : o.customDepthMaterial) ??
               (own?.side !== 0 ? scene.overrideDouble : scene.overrideMaterial)
             : scene.overrideMaterial ?? own;
           if (!m?.visible) continue;
+          if (m.isMeshDistanceMaterial && scene.pointShadow) {
+            m.referencePosition.copy(camera.position);
+            m.nearDistance = camera.near;
+            m.farDistance = camera.far;
+          }
           if (!(
             m.isMeshBasicMaterial ||
+            m.isNodeMaterial ||
+            m.isShadowMaterial ||
+            m.isMeshNormalMaterial || m.isMeshMatcapMaterial ||
             m.isMeshStandardMaterial ||
             m.isMeshLambertMaterial ||
             m.isMeshPhongMaterial ||
@@ -1056,9 +1133,46 @@ export function makeRenderer(connect) {
           alpha,
         );
       const backend = this.backend;
+      const group = this.shadowMap.enabled && sun?.castShadow ? groupOf(sun) : null;
+      const cascades = group?.uniformsFor(camera) ?? null;
+      const sunShadow = group ? group.lights[0].shadow : sun?.shadow;
+      this._lightFeatures = lightFeatures;
+      this._cascades = cascades;
       this._background = !!scene.background;
       // Set here because the shadow passes above are renders of their own.
       this._radiance = lighting;
+      // Resolve pass dependencies before beginning the outer render pass.
+      // Nested renders get their own C++ placement level and uniform block.
+      const root = !this._nodePasses;
+      const completed = this._nodePasses ??= new Map();
+      let nested = false;
+      try {
+        for (const {o,m} of ordered) {
+          if (!m.isNodeMaterial) continue;
+          const {nodePasses} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog);
+          if (!nodePasses) continue;
+          for (const pass of nodePasses) {
+            if (completed.get(pass)) continue;
+            if (completed.has(pass)) throw Error("Cyclic render pass dependency");
+            completed.set(pass,false);
+            nested = true;
+            depth++;
+            try { pass.updateBefore({renderer:this,scene,camera}); }
+            finally { depth--; }
+            completed.set(pass,true);
+          }
+        }
+      } finally {
+        if (root) this._nodePasses = null;
+        if (nested) {
+          this._radiance = lighting;
+          this._lightFeatures = lightFeatures;
+          this._cascades = cascades;
+          this._background = !!scene.background;
+          if (this.info.autoReset) this.info.reset();
+          backend.lights(lights);
+        }
+      }
       backend.begin(
         this.domElement.width,
         this.domElement.height,
@@ -1074,6 +1188,8 @@ export function makeRenderer(connect) {
           backend.texture(0, 1, 1, new Uint8Array([255, 255, 255, 255]), false);
           this._white = true;
         }
+        const updatedSkeletons = new WeakSet();
+        const updatedNodes = new WeakSet();
         let backdropped = false;
         const { onBeforeRender, onAfterRender } = Object3D.prototype,
           radiance = this._radiance;
@@ -1084,6 +1200,8 @@ export function makeRenderer(connect) {
           backend.forget?.();
           if (stats.frame === frame) return;
           this._radiance = radiance;
+          this._lightFeatures = lightFeatures;
+          this._cascades = cascades;
           backend.lights(lights);
         };
         for (const { o, m, group, item } of ordered) {
@@ -1131,13 +1249,12 @@ export function makeRenderer(connect) {
               ].join(":");
             })
             .join("/");
-          const skin = o.isSkinnedMesh ? o : null;
           const mesh = this._resource(
-            skin ?? g,
+            g,
             wire ? "wire" : o.isLineLoop ? "loop" : "solid",
-            skin ? Symbol() : version,
+            version,
             (id) => {
-              const given = planes(g, wire, o.isLineLoop, skin);
+              const given = planes(g, wire, o.isLineLoop);
               let count;
               if (backend.uploadPlanes)
                 count = backend.uploadPlanes(id, ...given);
@@ -1196,7 +1313,8 @@ export function makeRenderer(connect) {
             ? 3
             : m.isMeshLambertMaterial
               ? 2
-              : +(o.isMesh && !m.isMeshBasicMaterial);
+              : +(o.isMesh && !m.isMeshBasicMaterial && !m.isMeshMatcapMaterial &&
+                  !m.isMeshNormalMaterial && !(m.isNodeMaterial && m.lights === false));
           const ior = m.ior ?? 1.5;
           d[76] = Math.min(
             1,
@@ -1205,19 +1323,30 @@ export function makeRenderer(connect) {
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
           const batch = o.isInstancedMesh && backend.copies?.(o, mesh.id);
+          const morph = morphInputs(o, updatedSkeletons);
           const {
             id: program,
             attributes,
+            nodeAttributes,
+            nodeUpdates,
             units,
             values,
             together: batched,
-          } = this.program(m, this, d, this._copies(o, batch));
+          } = this.program(m, this, d, this._copies(o, batch), morph, fog);
           // One draw covers every copy, rather than one each.
           const together = !!backend.copies && (!o.isInstancedMesh || batched);
-          backend.uniforms?.(program, values, camera, this);
+          if (nodeUpdates?.length) {
+            const frame = { renderer:this, scene, camera, material:m, object:o, frameId:stats.frame, renderId:stats.frame };
+            for (const node of nodeUpdates) {
+              if (node.updateType !== "object" && updatedNodes.has(node)) continue;
+              node.update(frame);
+              updatedNodes.add(node);
+            }
+          }
+          backend.uniforms?.(program, values, camera, this, cascades?.uniforms, morph?.uniforms);
           const sm =
             o.receiveShadow && this.shadowMap.enabled && sun?.castShadow
-              ? sun.shadow
+              ? sunShadow
               : null;
           backend.shadow?.(
             program,
@@ -1228,8 +1357,7 @@ export function makeRenderer(connect) {
           backend.localShadows?.(program, shadows, o.receiveShadow, (t) =>
             this._map(t),
           );
-          if (m.isShaderMaterial || !units)
-            backend.bindSamplers?.(program, values, (t) => this._map(t));
+          backend.bindSamplers?.(program, values, (t) => this._map(t));
           // material.envMap overrides scene.environment with its own atlas
           // (the same one scene-wide lighting uses - see _envLighting),
           // not a separate cube path, so it gets its own cache entry and
@@ -1244,7 +1372,7 @@ export function makeRenderer(connect) {
             ]);
           if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }, slot) => {
-            const a = g.attributes[name] ?? absent(g, name, size);
+            const a = nodeAttributes?.get(name) ?? g.attributes[name] ?? absent(g, name, size);
             if (a?.itemSize !== size)
               throw Error("Expected attribute " + name + " of size " + size);
             backend.attribute(mesh.id, slot, a, together);
@@ -1280,7 +1408,17 @@ export function makeRenderer(connect) {
           const draws = together ? Math.min(1, instances) : instances,
             copies = together ? instances : 1,
             apart = o.isInstancedMesh && !batched;
+          const bones = morph?.skeleton && this._map(morph.skeleton.boneTexture);
+          const atlas = morph?.atlas && this._map(morph.atlas.texture);
+          const weights = morph?.weights && this._map(morph.weights);
           for (let i = 0; i < draws; i++) {
+            if (morph) {
+              backend.morph(atlas, weights, bones);
+              if (weights && apart) {
+                morph.uniforms.morphInstance.value = i;
+                backend.uniforms(program, values, camera, this, cascades?.uniforms, morph.uniforms);
+              }
+            }
             if (!together)
               bindings.forEach((a, slot) => {
                 if (a) backend.instanceValue(slot, a, i);
@@ -1334,20 +1472,38 @@ export const webgpu = (Base) =>
       super(opts);
       this.isWebGLRenderer = false;
       this.isWebGPURenderer = true;
+      this.info.compute = { calls:0 };
     }
     async init() {
-      await this.backend.init?.();
-      this._applyViewport();
-      return this;
+      if (this.disposed) throw Error("Renderer is disposed");
+      if (!this._initializing) {
+        this._initializing = Promise.resolve(this.backend.init?.()).then(() => {
+          this._applyViewport();
+          return this;
+        }).catch(error => { this._initializing = null; throw error; });
+      }
+      return this._initializing;
     }
-    // Three's WebGPU renderer writes extra buffers through an MRT node. 3cpp
-    // draws one colour attachment, so only clearing the setting is accepted.
-    setMRT(mrt) {
-      if (mrt) throw Error("Multiple render targets are not supported");
-      return this;
+    hasInitialized() { return !!this.backend.activate && !this.disposed; }
+    hasFeature(name) { return !!this.backend.device?.features.has(name); }
+    async hasFeatureAsync(name) { await this.init(); return this.hasFeature(name); }
+    compute(nodes, size) {
+      if (!this.hasInitialized()) return this.computeAsync(nodes, size);
+      if (!this.backend.compute) throw Error("Compute requires a WebGPU device");
+      this.backend.compute(this, nodes, size);
     }
-    getMRT() {
-      return null;
+    async computeAsync(nodes, size) {
+      await this.init();
+      this.compute(nodes, size);
+    }
+    async getArrayBufferAsync(attribute, target, offset, count) {
+      await this.init();
+      if (!this.backend.getArrayBufferAsync) throw Error("Storage readback requires a WebGPU device");
+      return this.backend.getArrayBufferAsync(attribute, target, offset, count);
+    }
+    async waitForGPU() {
+      await this.init();
+      await this.backend.waitForGPU?.();
     }
     setOutputRenderTarget(target) {
       this._outputTarget = target ?? null;
@@ -1355,13 +1511,8 @@ export const webgpu = (Base) =>
     getOutputRenderTarget() {
       return this._outputTarget ?? null;
     }
-    initRenderTarget(target) {
-      const previous = this.target,
-        face = this.cubeFace;
-      this.setRenderTarget(target);
-      this.setRenderTarget(previous, face);
-    }
     async renderAsync(scene, camera) {
+      await this.init();
       this.render(scene, camera);
     }
     readRenderTargetPixels() {

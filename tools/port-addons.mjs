@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addonMap, knownMissingAddons } from "./port-notes.mjs";
+import { addonMap, defaultAddonExports, knownMissingAddons } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const bundlePath = join(root, "dist/3cpp.js");
@@ -52,9 +52,12 @@ export function generate(root) {
       missing.push(`${addonPath} -> ${bad.join(", ")}`);
       continue;
     }
+    const bindings = [...names];
+    if (defaultAddonExports[addonPath])
+      bindings.push(defaultAddonExports[addonPath] + " as default");
     writeShim(addonPath, [
       `// Generated from tools/port-notes.mjs. Do not edit by hand.`,
-      `export { ${names.join(", ")} } from "__BUNDLE__";`,
+      `export { ${bindings.join(", ")} } from "__BUNDLE__";`,
     ]);
   }
   for (const addonPath of knownMissingAddons) {

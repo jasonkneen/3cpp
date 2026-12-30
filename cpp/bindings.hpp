@@ -40,3 +40,10 @@
 #define PASS_BINDINGS(BIND) \
   BIND(composePasses) BIND(createBloom) BIND(resizeBloom) BIND(dropBloom)    \
   BIND(createSmaa) BIND(resizeSmaa) BIND(dropSmaa)
+
+// The native Metal backend accepts the same kernels as WebGPU. GLES builds
+// have no compute bindings.
+#define METAL_COMPUTE_BINDINGS(BIND)                                         \
+  BIND(attachStorage) BIND(detachStorage) BIND(storageStream)                 \
+  BIND(storageImage) BIND(makeKernel) BIND(freeKernel) BIND(dispatchKernel)   \
+  BIND(readStorage) BIND(waitStorage)

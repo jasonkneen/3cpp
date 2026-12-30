@@ -1,4 +1,5 @@
-import { Object3D, Mesh, Matrix4, Vector3 } from "./core.js";
+import { Object3D, Mesh, Matrix4, Vector3, DataTexture, RGBAFormat, MathUtils } from "./core.js";
+import { FloatType } from "./constants.js";
 import { engine, values } from "./engine.js";
 import { Box3, Sphere, Vector4 } from "./spatial.js";
 
@@ -7,6 +8,8 @@ export class Bone extends Object3D {
   isBone = true;
 }
 export class Skeleton {
+  uuid = MathUtils.generateUUID();
+  boneTexture = null;
   constructor(bones = [], inverses = []) {
     this.bones = bones.slice();
     this.boneInverses = inverses.length
@@ -14,6 +17,51 @@ export class Skeleton {
       : bones.map((b) => b.matrixWorld.clone().invert());
     if (bones.length !== this.boneInverses.length)
       throw Error("Missing inverse bind matrix");
+    this.boneMatrices = new Float32Array(bones.length * 16);
+  }
+  init() {
+    this.dispose();
+    this.boneMatrices = new Float32Array(this.bones.length * 16);
+    if (!this.boneInverses.length) this.calculateInverses();
+    if (this.bones.length !== this.boneInverses.length)
+      throw Error("Missing inverse bind matrix");
+  }
+  update() {
+    const offset = new Matrix4(), identity = new Matrix4();
+    for (let i = 0; i < this.bones.length; ++i) {
+      offset.multiplyMatrices(this.bones[i]?.matrixWorld ?? identity, this.boneInverses[i]);
+      offset.toArray(this.boneMatrices, i * 16);
+    }
+    if (this.boneTexture) this.boneTexture.needsUpdate = true;
+  }
+  computeBoneTexture() {
+    const size = Math.max(4, Math.ceil(Math.sqrt(this.bones.length * 4) / 4) * 4);
+    const data = new Float32Array(size * size * 4);
+    data.set(this.boneMatrices.subarray(0, data.length));
+    this.dispose();
+    this.boneMatrices = data;
+    this.boneTexture = new DataTexture(data, size, size, RGBAFormat, FloatType);
+    this.boneTexture.needsUpdate = true;
+    return this;
+  }
+  dispose() {
+    this.boneTexture?.dispose();
+    this.boneTexture = null;
+  }
+  toJSON() {
+    return {
+      metadata: { version: 4.6, type: "Skeleton", generator: "Skeleton.toJSON" },
+      uuid: this.uuid,
+      bones: this.bones.map(b => b.uuid),
+      boneInverses: this.boneInverses.map(m => m.toArray()),
+    };
+  }
+  fromJSON(json, bones) {
+    this.uuid = json.uuid;
+    this.bones = json.bones.map(id => bones[id] ?? new Bone());
+    this.boneInverses = json.boneInverses.map(m => new Matrix4().fromArray(m));
+    this.init();
+    return this;
   }
   getBoneByName(name) {
     return this.bones.find((b) => b.name === name);

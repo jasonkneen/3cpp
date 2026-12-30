@@ -25,12 +25,18 @@ export class RenderTarget3D extends WebGLRenderTarget {
         renderTarget: this,
         type: old.type,
         format: old.format,
+        minFilter: old.minFilter,
+        magFilter: old.magFilter,
         colorSpace: old.colorSpace,
         generateMipmaps: old.generateMipmaps,
       }),
     );
     this.texture = this.textures[0];
   }
+}
+
+export class WebGL3DRenderTarget extends RenderTarget3D {
+  isWebGL3DRenderTarget = true;
 }
 
 export class CubeDepthTexture extends DepthTexture {

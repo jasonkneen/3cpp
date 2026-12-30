@@ -25,6 +25,9 @@ export const thirdPartyFiles = {
   "dist/addons/libs/lil-gui.module.min.js": "dist/lil-gui.LICENSE",
   "dist/addons/libs/tween.module.js": "dist/tween.js.LICENSE",
   "dist/addons/libs/meshopt_decoder.module.js": "dist/meshoptimizer.LICENSE",
+  "dist/addons/libs/meshopt_clusterizer.module.js": "dist/meshoptimizer.LICENSE",
+  "dist/addons/libs/meshopt_simplifier.module.js": "dist/meshoptimizer.LICENSE",
+  "dist/addons/libs/fflate.module.js": "dist/fflate.LICENSE",
 };
 
 export function audit(root) {

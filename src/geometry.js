@@ -452,6 +452,7 @@ export class BufferGeometry extends Events {
   copy(source) {
     const g = this;
     g.name = source.name;
+    g.userData = source.userData;
     g.attributes = {};
     for (const [k, v] of Object.entries(source.attributes))
       g.setAttribute(k, v.clone());
@@ -704,19 +705,29 @@ export class BufferGeometry extends Events {
     if (this.parameters && !this._transformed)
       return Object.assign(data, this.parameters);
     const d = (data.data = { attributes: {} });
+    if (this.isInstancedBufferGeometry) {
+      data.isInstancedBufferGeometry = true;
+      if (Number.isFinite(this.instanceCount)) data.instanceCount = this.instanceCount;
+    }
+    if (Number.isFinite(this.drawRange.count)) d.drawRange = {...this.drawRange};
     if (this.morphTargetsRelative) d.morphTargetsRelative = true;
     if (this.index)
       d.index = {
         type: this.index.array.constructor.name,
         array: Array.from(this.index.array),
       };
-    for (const [name, a] of Object.entries(this.attributes))
-      d.attributes[name] = {
-        itemSize: a.itemSize,
-        type: a.array.constructor.name,
-        array: Array.from(a.array),
-        normalized: a.normalized,
-      };
+    const serialize = a => {
+      const item = a.toJSON(d);
+      if (a.isInstancedBufferAttribute) {
+        item.isInstancedBufferAttribute = true;
+        item.meshPerAttribute = a.meshPerAttribute;
+      }
+      if (a.name) item.name = a.name;
+      return item;
+    };
+    for (const [name, a] of Object.entries(this.attributes)) d.attributes[name] = serialize(a);
+    for (const [name, list] of Object.entries(this.morphAttributes))
+      (d.morphAttributes ??= {})[name] = list.map(serialize);
     if (this.groups.length) d.groups = JSON.parse(JSON.stringify(this.groups));
     if (this.boundingSphere) {
       const s = this.boundingSphere;
@@ -1398,11 +1409,21 @@ export class InterleavedBufferAttribute {
       };
     }
     data.interleavedBuffers ??= {};
-    // this.data is an InterleavedBuffer, which inherits BufferAttribute's
-    // toJSON() here rather than three's own stride/arrayBuffer-deduping
-    // version (step 4's ObjectLoader/BufferGeometryLoader work goes deeper
-    // into round-trip JSON; this stays self-consistent for now).
-    data.interleavedBuffers[this.data.uuid] ??= this.data.toJSON(data);
+    const view = this.data;
+    if (!data.interleavedBuffers[view.uuid]) {
+      // Keep the shared stride and one packed buffer for all its views.
+      const key = MathUtils.generateUUID();
+      const bytes = new Uint8Array(view.array.buffer,view.array.byteOffset,view.array.byteLength);
+      const packed = new Uint32Array(Math.ceil(bytes.length/4));
+      new Uint8Array(packed.buffer).set(bytes);
+      (data.arrayBuffers ??= {})[key] = Array.from(packed);
+      data.interleavedBuffers[view.uuid] = {
+        uuid:view.uuid,buffer:key,stride:view.stride,type:view.array.constructor.name,
+        length:view.array.length,usage:view.usage,
+        ...(view.isInstancedInterleavedBuffer ?
+          {isInstancedInterleavedBuffer:true,meshPerAttribute:view.meshPerAttribute} : {}),
+      };
+    }
     return {
       isInterleavedBufferAttribute: true,
       itemSize: this.itemSize,
@@ -1424,7 +1445,7 @@ export class InstancedBufferGeometry extends BufferGeometry {
   isInstancedBufferGeometry = true;
   instanceCount = Infinity;
   copy(source) {
-    Object.assign(this, source.clone());
+    super.copy(source);
     this.instanceCount = source.instanceCount ?? Infinity;
     return this;
   }

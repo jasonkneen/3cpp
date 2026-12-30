@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 using namespace cpp3;
-constexpr unsigned units = 16, keep = ~0u, nothing = ~0u - 1;
+constexpr unsigned units = 32, keep = ~0u, nothing = ~0u - 1;
 // One draw as JavaScript packs it. The material's own values follow.
 struct Call {
   Draw draw;
@@ -29,7 +29,7 @@ struct Call {
 };
 static_assert(offsetof(Call, program) == 1024 &&
               offsetof(Call, probe) == 1072 &&
-              offsetof(Call, textures) == 1096 && sizeof(Call) % 16 == 0);
+              offsetof(Call, textures) == 1096 && sizeof(Call) == 308 * 4);
 // Everything that stays the same for one pass over the scene.
 struct Eye {
   float view[16], position[3], orthographic, exposure, logDepth;
@@ -68,8 +68,7 @@ enum Sampling : unsigned {
   MirrorT = 1024,
   MirrorR = 2048
 };
-// Names declared as "uniform sampler2D name;", sampler3D or samplerCube, in
-// order. The engine's own samplers carry a precision, which keeps them out.
+// User samplers can be declared with or without a precision qualifier.
 static void findSamplers(const std::string &source, std::string &list) {
   const char *space = " \t\r\n";
   for (size_t at = 0; (at = source.find("uniform", at)) != std::string::npos;) {
@@ -77,6 +76,11 @@ static void findSamplers(const std::string &source, std::string &list) {
     size_t type = source.find_first_not_of(space, at);
     if (type == std::string::npos || type == at)
       continue;
+    const auto precision = source.substr(type, source.find_first_of(space, type) - type);
+    if (precision == "highp" || precision == "mediump" || precision == "lowp") {
+      type = source.find_first_not_of(space, type + precision.size());
+      if (type == std::string::npos) continue;
+    }
     size_t typeLen = 9;
     if (source.compare(type, 9, "sampler2D") &&
         source.compare(type, 9, "sampler3D")) {
@@ -106,17 +110,21 @@ struct Samplers {
 };
 static Samplers findUnits(const char *vertex, const char *fragment) {
   Samplers s;
-  findSamplers(vertex, s.own);
-  findSamplers(fragment, s.own);
+  std::string names;
+  findSamplers(vertex, names);
+  findSamplers(fragment, names);
   s.units.push_back({"baseMap", 0});
-  int unit = 1;
-  for (size_t at = 0; at < s.own.size(); ++unit) {
-    const size_t end = s.own.find('\n', at);
-    s.units.push_back({s.own.substr(at, end - at), unit});
-    at = end + 1;
+  if (std::strstr(vertex, "highp sampler2D skinBones;"))
+    s.units.push_back({"skinBones", 8});
+  if (std::strstr(vertex, "highp sampler2D morphAtlas;"))
+    s.units.push_back({"morphAtlas", 10});
+  if (std::strstr(vertex, "highp sampler2D morphWeights;"))
+    s.units.push_back({"morphWeights", 9});
+  for (int i = 1; i < 6; ++i) {
+    const auto name = "detailMap" + std::to_string(i);
+    if (std::strstr(fragment, ("uniform highp sampler2D " + name + ";").c_str()))
+      s.units.push_back({name, i});
   }
-  for (int i = 1; i < 6; ++i)
-    s.units.push_back({"detailMap" + std::to_string(i), i});
   // The engine lights a shader that declares its sampler exactly as below. In
   // any other shader the same names are the material's own.
   const auto lit = [&](const char *declaration, const char *name, int i) {
@@ -130,6 +138,23 @@ static Samplers findUnits(const char *vertex, const char *fragment) {
   s.local = lit("sampler2DShadow localShadowMap;", "localShadowMap", 13);
   s.sun = lit("uniform highp sampler2D sunDepth;", "sunDepth", 14);
   s.probe = lit("uniform highp samplerCube probeMap;", "probeMap", 15);
+  // Assign graph and hook textures around the actual material, skin and
+  // shadow slots. Report each unit explicitly to the draw marshaller.
+  bool taken[units]{};
+  for (const auto &entry : s.units) taken[entry.second] = true;
+  unsigned unit = 1;
+  for (size_t at = 0; at < names.size();) {
+    const size_t end = names.find('\n', at);
+    const auto name = names.substr(at, end - at);
+    at = end + 1;
+    bool reserved = false;
+    for (const auto &entry : s.units) reserved |= entry.first == name;
+    if (reserved) continue;
+    while (unit < units && taken[unit]) ++unit;
+    // JavaScript rejects a program over capacity before the first draw.
+    s.own += name + " " + std::to_string(unit) + "\n";
+    if (unit < units) s.units.push_back({name, int(unit++)});
+  }
   return s;
 }
 // Filters a cube texture for one roughness, one face at a time.
