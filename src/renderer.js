@@ -1004,11 +1004,12 @@ export function makeRenderer(connect) {
         const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
         for (const group of groups) {
           const own = group ? o.material[group.materialIndex] : o.material;
-          const m = scene.overrideMaterial
-            ? scene.overrideDouble && own?.side !== 0
-              ? scene.overrideDouble
-              : scene.overrideMaterial
-            : own;
+          // Only the shadow proxies supply overrideDouble. Normal scene
+          // overrides (including picking passes) must take precedence there.
+          const m = scene.overrideDouble
+            ? o.customDepthMaterial ??
+              (own?.side !== 0 ? scene.overrideDouble : scene.overrideMaterial)
+            : scene.overrideMaterial ?? own;
           if (!m?.visible) continue;
           if (!(
             m.isMeshBasicMaterial ||

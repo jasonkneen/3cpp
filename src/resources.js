@@ -1,3 +1,4 @@
+import packing from "./shaders/packing.glsl";
 import { Vector4 } from "./spatial.js";
 import {
   Events,
@@ -11,6 +12,10 @@ import {
   RGBAFormat,
 } from "./core.js";
 import {
+  BasicDepthPacking,
+  RGBADepthPacking,
+  RGBDepthPacking,
+  RGDepthPacking,
   EquirectangularReflectionMapping,
   HalfFloatType,
   UnsignedIntType,
@@ -100,6 +105,46 @@ export class ShaderMaterial extends Material {
       ]),
     );
     return m;
+  }
+}
+// Shadow targets consume hardware depth. The color output also supports
+// applications that render a packed depth pass into an ordinary texture.
+export class MeshDepthMaterial extends ShaderMaterial {
+  type = "MeshDepthMaterial";
+  isMeshDepthMaterial = true;
+  constructor({ depthPacking = BasicDepthPacking, ...opts } = {}) {
+    super({
+      map: null,
+      ...opts,
+      vertexShader: `varying vec2 depthUV;
+void main(){
+ depthUV=uv;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+}`,
+      fragmentShader: packing + `
+varying vec2 depthUV;
+void main(){
+ if(texture(baseMap,depthUV).a<options.x) discard;
+ float z=gl_FragCoord.z;
+ #if DEPTH_PACKING == ${RGBADepthPacking}
+ gl_FragColor=packDepthToRGBA(z);
+ #elif DEPTH_PACKING == ${RGBDepthPacking}
+ gl_FragColor=vec4(packDepthToRGB(z),1.);
+ #elif DEPTH_PACKING == ${RGDepthPacking}
+ gl_FragColor=vec4(packDepthToRG(z),0.,1.);
+ #else
+ gl_FragColor=vec4(vec3(1.-z),materialColor.a);
+ #endif
+}`,
+    });
+    this.depthPacking = depthPacking;
+  }
+  get depthPacking() {
+    return this.defines.DEPTH_PACKING;
+  }
+  set depthPacking(value) {
+    this.defines = { ...this.defines, DEPTH_PACKING: value };
+    this.needsUpdate = true;
   }
 }
 export const ShaderLib = {

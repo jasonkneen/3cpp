@@ -1,6 +1,6 @@
 // MaterialLoader from three 0.188's src/loaders/MaterialLoader.js. The
 // material-type dictionary only lists classes this repo already exports;
-// RawShaderMaterial, ShadowMaterial, MeshNormalMaterial, MeshDepthMaterial,
+// RawShaderMaterial, ShadowMaterial, MeshNormalMaterial,
 // MeshDistanceMaterial and MeshMatcapMaterial (materials' work, not yet
 // landed as of this commit) fall back to the same "unknown type" warning
 // three itself gives an unregistered type, until they're added below --
@@ -18,12 +18,13 @@ import {
   PointsMaterial,
 } from "./core.js";
 import { LineDashedMaterial, SpriteMaterial } from "./objects.js";
-import { ShaderMaterial } from "./resources.js";
+import { MeshDepthMaterial, ShaderMaterial } from "./resources.js";
 
 const customMaterials = {};
 
 const materialLib = {
   SpriteMaterial,
+  MeshDepthMaterial,
   ShaderMaterial,
   PointsMaterial,
   MeshPhysicalMaterial,
