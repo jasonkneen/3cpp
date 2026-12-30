@@ -152,6 +152,14 @@
       "status": "supported"
     },
     {
+      "name": "BitcastNode",
+      "status": "supported"
+    },
+    {
+      "name": "BitcountNode",
+      "status": "supported"
+    },
+    {
       "name": "BlendMode",
       "status": "supported"
     },
@@ -1420,6 +1428,14 @@
       "status": "supported"
     },
     {
+      "name": "PackFloatNode",
+      "status": "supported"
+    },
+    {
+      "name": "Packed4x8IntegerNode",
+      "status": "supported"
+    },
+    {
       "name": "ParametricGeometry",
       "status": "supported"
     },
@@ -2216,6 +2232,10 @@
       "status": "supported"
     },
     {
+      "name": "UnpackFloatNode",
+      "status": "supported"
+    },
+    {
       "name": "UnrealBloomPass",
       "status": "supported"
     },
@@ -2479,6 +2499,8 @@
     "ArrayElementNode",
     "AssignNode",
     "AttributeNode",
+    "BitcastNode",
+    "BitcountNode",
     "BlendMode",
     "Break",
     "BufferAttributeNode",
@@ -2512,6 +2534,8 @@
     "NodeUtils",
     "OperatorNode",
     "OutputStructNode",
+    "PackFloatNode",
+    "Packed4x8IntegerNode",
     "PassNode",
     "PropertyNode",
     "RTTNode",
@@ -2536,6 +2560,7 @@
     "UniformArrayNode",
     "UniformGroupNode",
     "UniformNode",
+    "UnpackFloatNode",
     "UserDataNode",
     "Var",
     "VarNode",
@@ -2543,6 +2568,8 @@
     "abs",
     "acos",
     "add",
+    "addMethodChaining",
+    "addNodeElement",
     "and",
     "append",
     "asin",
@@ -2556,6 +2583,7 @@
     "bitNot",
     "bitOr",
     "bitXor",
+    "bitcast",
     "bool",
     "buffer",
     "bufferAttribute",
@@ -2579,6 +2607,9 @@
     "convert",
     "cos",
     "cosh",
+    "countLeadingZeros",
+    "countOneBits",
+    "countTrailingZeros",
     "cross",
     "cubeTexture",
     "dFdx",
@@ -2593,6 +2624,8 @@
     "distance",
     "div",
     "dot",
+    "dot4I8Packed",
+    "dot4U8Packed",
     "dynamicBufferAttribute",
     "element",
     "equal",
@@ -2602,6 +2635,7 @@
     "faceForward",
     "faceforward",
     "float",
+    "floatBitsToInt",
     "floatBitsToUint",
     "floor",
     "fract",
@@ -2623,6 +2657,7 @@
     "instancedBufferAttribute",
     "instancedDynamicBufferAttribute",
     "int",
+    "intBitsToFloat",
     "inverseSqrt",
     "inversesqrt",
     "invocationLocalIndex",
@@ -2692,6 +2727,15 @@
     "orthographicDepthToViewZ",
     "output",
     "outputStruct",
+    "pack4xI8",
+    "pack4xI8Clamp",
+    "pack4xU8",
+    "pack4xU8Clamp",
+    "packHalf2x16",
+    "packSnorm2x16",
+    "packSnorm4x8",
+    "packUnorm2x16",
+    "packUnorm4x8",
     "pass",
     "passTexture",
     "perspectiveDepthToViewZ",
@@ -2757,9 +2801,17 @@
     "transformNormalToView",
     "trunc",
     "uint",
+    "uintBitsToFloat",
     "uniform",
     "uniformArray",
     "uniformGroup",
+    "unpack4xI8",
+    "unpack4xU8",
+    "unpackHalf2x16",
+    "unpackSnorm2x16",
+    "unpackSnorm4x8",
+    "unpackUnorm2x16",
+    "unpackUnorm4x8",
     "userData",
     "uv",
     "uvec2",

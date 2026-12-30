@@ -24,6 +24,27 @@ export async function measure(T, backend, grab) {
     wrong:read.slice(0,n).findIndex((v,j) => v !== 2*j+2),
     partial:Array.from(new Float32Array(await r.getArrayBufferAsync(data,null,4*255,8))),
   };
+  // Use exact Uint32 readback, including high bits that cannot round-trip
+  // through a float uniform or a framebuffer color.
+  const words = S.attributeArray(3,"uvec4");
+  const pack = S.Fn(() => {
+    const bytes = S.pack4xI8(S.ivec4(127,-1,-128,0));
+    const mask = S.pack4xU8Clamp(S.uvec4(0,1,255,500));
+    const pair = S.packSnorm2x16(S.vec2(-1,1));
+    const floats = S.packUnorm2x16(S.vec2(1,0));
+    words.element(0).assign(S.uvec4(bytes,mask,pair,floats));
+    words.element(1).assign(S.uvec4(
+      S.dot4I8Packed(bytes,bytes),S.dot4U8Packed(mask,mask),
+      S.countOneBits(S.uint(0xffffffff)),S.countLeadingZeros(S.uint(0))));
+    words.element(2).assign(S.uvec4(
+      S.unpackSnorm2x16(pair).x.floatBitsToUint(),S.unpackUnorm2x16(floats).x.floatBitsToUint(),
+      S.unpackSnorm4x8(S.packSnorm4x8(S.vec4(0,-1,.5,1))).y.floatBitsToUint(),
+      S.uintBitsToFloat(S.uint(0x3e800000)).floatBitsToInt()));
+  })().compute(1);
+  r.compute(pack);
+  result.packed = Array.from(new Uint32Array(await r.getArrayBufferAsync(words.value)));
+  words.value.dispose();
+  pack.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);

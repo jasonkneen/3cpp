@@ -9,21 +9,7 @@ import { HalfFloatType } from "./constants.js";
 import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
 export { StorageBufferAttribute, StorageInstancedBufferAttribute };
 
-const SIZE = { bool: 1, int: 1, uint: 1, float: 1, vec2: 2, vec3: 3, vec4: 4 };
-for (const n of [2, 3, 4]) {
-  for (const prefix of ["i", "u", "b"]) SIZE[prefix + "vec" + n] = n;
-  SIZE["mat" + n] = n * n;
-}
-const scalarType = type => {
-  if (type.startsWith("ivec")) return "int";
-  if (type.startsWith("uvec")) return "uint";
-  if (type.startsWith("bvec")) return "bool";
-  return SIZE[type] === 1 ? type : "float";
-};
-const vectorType = (base, size) => size === 1 ? base :
-  ({float:"", int:"i", uint:"u", bool:"b"}[base] + "vec" + size);
-const VECTOR = [null, "float", "vec2", "vec3", "vec4"];
-const isInteger = (type) => type === "int" || type === "uint";
+import { SIZE, scalarType, vectorType, VECTOR, isInteger } from "./tsl-types.js";
 const AXES = { r: "x", g: "y", b: "z", a: "w", s: "x", t: "y", p: "z", q: "w" };
 
 const handler = {
@@ -678,15 +664,14 @@ export function sRGBTransferEOTF(value) {
     return `mix(pow(${x}*0.9478672986+0.0521327014,${t}(2.4)),${x}*0.0773993808,${t}(lessThanEqual(${x},${t}(0.04045))))`;
   });
 }
-export function floatBitsToUint(value) {
-  const v = nodeObject(value);
-  return new Node(
-    "uint",
-    [v],
-    (s) => "floatBitsToUint(" + cast(s.build(v), v.nodeType, "float") + ")",
-  );
+export function addMethodChaining(name, method) {
+  if (typeof method !== "function") throw TypeError("Expected a node factory for " + name);
+  if (name in Node.prototype) return;
+  Node.prototype[name] = function (...args) { return method(this,...args); };
+  if (!(name+"Assign" in Node.prototype))
+    Node.prototype[name+"Assign"] = function (...args) { return this.assign(method(this,...args)); };
 }
-
+export const addNodeElement = addMethodChaining;
 const chain = {
   ...functions,
   add,
@@ -711,9 +696,7 @@ const chain = {
   not,
 };
 for (const [name, fn] of Object.entries(chain))
-  Node.prototype[name] = function (...args) {
-    return fn(this, ...args);
-  };
+  addMethodChaining(name,fn);
 export const mixElement = (t,a,b)=>mix(a,b,t);
 export const stepElement = (x,edge)=>step(edge,x);
 export const smoothstepElement = (x,a,b)=>smoothstep(a,b,x);
@@ -1096,8 +1079,11 @@ export class NodeBuilder {
     this.names = new Map();
     this.inputs = new Set();
     this.attributes = new Map();
-    this.functions = new Set();
-    this.tables = new Map();
+    // Fragment shading and the final output share one set of declarations.
+    const stage = vertex ? "vertexHelpers" : "fragmentHelpers";
+    const helpers = link[stage] ??= { functions:new Set(), tables:new Map() };
+    this.functions = helpers.functions;
+    this.tables = helpers.tables;
     this.textures = textures;
     this.link = link;
     this.parameters = link.parameters ??= new Map();
@@ -1134,7 +1120,8 @@ export class NodeBuilder {
     return "nodeTexture" + index;
   }
   helpers() {
-    return [...[...this.functions].map(name => name.code ?? chunks[name]), ...this.tables.values()].join("\n");
+    const code = new Set([...this.functions].map(name => name.code ?? chunks[name]));
+    return [...code, ...this.tables.values()].join("\n") + "\n";
   }
   // Emits dependencies first without recursing through long hash chains.
   build(root) {

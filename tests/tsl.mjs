@@ -17,6 +17,9 @@ function graph(A) {
     types:["vec2","mat3","vec3","float","mat4","int"].map(t=>[
       A.NodeUtils.getLengthFromType(t),A.NodeUtils.getMemoryLengthFromType(t),
       A.NodeUtils.getAlignmentFromType(t),A.NodeUtils.getTypedArrayFromType(t).name]),
+    bitcast:[A.floatBitsToUint(A.vec2(1)),A.intBitsToFloat(A.ivec3(1))].map(n=>[n.conversionType,n.inputType]),
+    packs:[A.packSnorm4x8(A.vec4(1)),A.packHalf2x16(A.vec2(.5)),A.unpackUnorm2x16(A.uint(0))]
+      .map(n=>[n.layout,n.encoding]),
     texture:[T.RedFormat,T.RGFormat,T.RGBFormat,T.RGBAFormat].map(format=>
       A.getTextureType({format,type:T.FloatType})),
   };
@@ -26,6 +29,10 @@ assert.deepEqual(graph(S).mix,[.1,.9,.25]);
 assert.deepEqual(graph(S).matrix,[1,4,7,2,5,8,3,6,9]);
 assert.deepEqual(graph(S).texture,["float","vec2","vec3","vec4"]);
 assert.equal(S.Three_TSL.vec3,S.vec3);
+assert.equal(S.floatBitsToInt(S.vec3(1)).nodeType,"ivec3");
+assert.equal(S.uvec4(1).countTrailingZeros().nodeType,"uvec4");
+assert.equal(S.uint(3).unpack4xI8().nodeType,"ivec4");
+assert.match(S.compileNodes({x:{node:S.vec2(.5).floatBitsToUint()}}).body,/uvec2 .*floatBitsToUint/);
 assert(Math.abs(S.color(0x808080).value.r-.2158605)<.00001);
 assert(S.vec3(1,2,3).xy.isSplitNode);
 assert(S.float(1).add(2).isOperatorNode);

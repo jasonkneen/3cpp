@@ -890,8 +890,7 @@ function applyNodes(material, shader, renderer, mrt) {
   }
   shader.fragmentShader =
     declarations.join("\n") + "\n" + shared +
-    frag.functions +
-    (frag.functions === final.functions ? "" : final.functions) +
+    final.functions +
     shader.fragmentShader.replace(
       "#include <emissivemap_fragment>",
       "#include <emissivemap_fragment>\n" + frag.body + "\n" + assign,

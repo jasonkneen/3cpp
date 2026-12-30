@@ -261,6 +261,20 @@ export async function measure(T, backend, grab) {
     const second = frame(s,...sample);
     return { first, second, compiled:r.info.programs.length-programs };
   });
+  run("graphBits", () => {
+    const S = T.TSL, m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    const x = S.uv().x.lessThan(.5).select(S.uint(16),S.uint(0));
+    const counts = S.vec3(x.countLeadingZeros(),x.countTrailingZeros(),x.countOneBits());
+    const bits = S.vec3(.2,.5,.9).floatBitsToUint().uintBitsToFloat();
+    const bytes = S.ivec4(-50,10,100,300).pack4xI8Clamp().unpack4xI8().toVec4();
+    const right = S.vec3(S.unpackHalf2x16(S.packHalf2x16(S.vec2(.25,.75))),bytes.w.div(255));
+    const left = S.unpackUnorm4x8(S.packUnorm4x8(S.vec4(bits,1))).xyz;
+    const ok = x.greaterThan(0).select(
+      counts.equal(S.vec3(27,4,1)), counts.equal(S.vec3(32,32,0)));
+    m.fragmentNode = S.vec4(ok.select(x.greaterThan(0).select(left,right),S.vec3(0)),1);
+    return frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+  });
   run("graphTypes", () => {
     const S = T.TSL, m = new T.MeshBasicNodeMaterial();
     m.outputColorTransform = false;
