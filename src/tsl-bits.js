@@ -157,8 +157,8 @@ export class PackFloatNode extends Node {
       const x = s.build(v);
       if (layout === "2x16") return "pack"+pairFn(encoding)+"("+x+")";
       s.functions.add(packBytes);
-      return encoding === "snorm" ? "nodePackBytes(uvec4(ivec4(round(clamp("+x+",-1.,1.)*127.))))" :
-        "nodePackBytes(uvec4(round(clamp("+x+",0.,1.)*255.)))";
+      return encoding === "snorm" ? "nodePackBytes(uvec4(ivec4(floor(clamp("+x+",-1.,1.)*127.+.5))))" :
+        "nodePackBytes(uvec4(floor(clamp("+x+",0.,1.)*255.+.5)))";
     });
     this.vectorNode = input;
     this.encoding = encoding;

@@ -1,0 +1,42 @@
+// Each case is a public TSL expression run unchanged by 3cpp and the optional
+// r187 reference renderer. Sample an interior pixel in linear color space.
+export async function measure(T,backend,grab) {
+  const S = T.TSL;
+  const r = new T[backend]({ antialias:false, preserveDrawingBuffer:true });
+  await r.init?.();
+  const size = 32;
+  r.setSize(size,size);
+  r.outputColorSpace = T.LinearSRGBColorSpace;
+  const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  camera.position.z = 3;
+  const geo = new T.PlaneGeometry(2,2);
+  const scene = new T.Scene(), mesh = new T.Mesh(geo);
+  scene.add(mesh);
+  const result = {};
+  function check(name,v) {
+    const m = new T.MeshBasicNodeMaterial();
+    m.outputColorTransform = false;
+    m.fragmentNode = S.vec4(v,1);
+    mesh.material = m;
+    r.render(scene,camera);
+    const start = 4*(size/2*size+size/2);
+    result[name] = grab(r,size).slice(start,start+3);
+    m.dispose();
+  }
+  const a = S.float(.3), b = S.float(.8);
+  check("ordering",S.vec3(a.mix(.1,b),b.step(.9),a.smoothstep(.1,.8)));
+  check("edits",S.vec3(.1,.2,.3).setYZ(S.vec2(.25,.7)).flipR());
+  check("normal",S.transformNormal(S.vec3(2,3,0),S.mat3(2,0,0,0,3,0,0,0,4)));
+  check("euler",S.rotate(S.vec3(.5,0,0),S.vec3(S.HALF_PI,0,S.HALF_PI),"XYZ"));
+  check("uv",S.vec3(S.rotateUV(S.vec2(.75,.5),S.HALF_PI),S.spritesheetUV(S.vec2(2,4),S.vec2(.5),S.float(2)).y));
+  check("equirect",S.vec3(S.equirectUV(S.equirectDirection(S.vec2(.3,.7))),S.checker(S.vec2(.1,.9))));
+  check("osc",S.vec3(S.oscSine(a),S.oscTriangle(b),S.oscSquare(a)));
+  check("curve",S.vec3(S.gain(a,S.float(2)),S.parabola(b,S.float(2)),S.sinc(a,S.float(2))));
+  check("bytes",S.unpackUnorm4x8(S.packUnorm4x8(S.vec4(.1,.3,.7,.75))).xyz);
+  check("bits",S.vec3(S.countOneBits(S.uint(0xf0f0f)),S.countLeadingZeros(S.uint(1)),S.countTrailingZeros(S.uint(64))).div(32));
+  check("pcg",S.vec3(S.hash(S.uint(0)),S.hash(S.uint(70)),S.hash(S.uint(4000))));
+  check("ortho",S.vec3(S.matcapUV,S.positionViewDirection.z));
+  geo.dispose();
+  r.dispose();
+  return result;
+}
