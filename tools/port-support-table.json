@@ -2270,6 +2270,10 @@
       "caveat": "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session"
     },
     {
+      "name": "WebXRController",
+      "status": "supported"
+    },
+    {
       "name": "WireframeGeometry",
       "status": "supported"
     },

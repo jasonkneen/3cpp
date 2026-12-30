@@ -538,6 +538,11 @@ export class Raycaster {
   set(o, d) {
     this.ray.set(o, d);
   }
+  setFromXRController(controller) {
+    this.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+    this.ray.direction.set(0,0,-1).transformDirection(controller.matrixWorld);
+    return this;
+  }
   setFromCamera(p, c) {
     c.updateWorldMatrix(true, false);
     const unproject = (z) =>

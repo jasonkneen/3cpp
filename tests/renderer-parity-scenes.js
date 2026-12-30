@@ -27,6 +27,25 @@ export async function measure(T, backend, grab) {
     catch (e) { tests[name] = String(e.stack || e).slice(0, 450); }
     finally { r.setRenderTarget(null); }
   };
+  run("multiView", () => {
+    const left = camera.clone(), right = camera.clone();
+    left.viewport = new T.Vector4(0,0,48,96);
+    right.viewport = new T.Vector4(48,0,48,96);
+    left.layers.set(1);
+    right.layers.set(2);
+    const a = new T.Mesh(new T.PlaneGeometry(1,1),basic(0xff0000));
+    const b = new T.Mesh(a.geometry,basic(0x00ff00));
+    a.layers.set(1);
+    b.layers.set(2);
+    const source = scene(a,b), array = new T.ArrayCamera([left,right]);
+    const start = r.info.render.frame;
+    r.render(source,array);
+    const colors = grab(r,size);
+    const pixel = x=>colors.slice(4*(48*size+x),4*(48*size+x)+3);
+    const calls = r.info.render.calls, frames = r.info.render.frame-start;
+    const restored = frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),basic(0xffffff))),...sample);
+    return {calls,frames,views:[pixel(3),pixel(24),pixel(72),pixel(92)],restored};
+  });
   run("loaded", () => {
     const tex = new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
     tex.needsUpdate = true;

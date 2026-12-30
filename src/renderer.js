@@ -26,20 +26,8 @@ import {
   materialPrograms,
 } from "./materials.js";
 import { radiance, radianceFromCube } from "./environment.js";
-import { BufferAttribute, Events } from "./geometry.js";
-
-// There is no headset support yet. Addons ask whether one is in use, and an
-// app that tries to start a session is told.
-class NoHeadset extends Events {
-  enabled = false;
-  isPresenting = false;
-  getSession() {
-    return null;
-  }
-  async setSession(session) {
-    if (session) throw Error("3cpp can't draw to a headset yet");
-  }
-}
+import { BufferAttribute } from "./geometry.js";
+import { XRManager } from "./xr.js";
 
 // Objects on their way to the engine, 24 numbers each: a world matrix, a
 // bounding sphere and how a sprite faces the camera. See Item in cpp/scene.hpp.
@@ -217,7 +205,7 @@ export function makeRenderer(connect) {
           },
         },
       };
-      this.xr = new NoHeadset();
+      this.xr = new XRManager(this);
       this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
       this.uniform = new Float32Array(128 + 4096);
       this.program = materialPrograms(this.backend);
@@ -426,9 +414,18 @@ export function makeRenderer(connect) {
       const [seen, box] = target
         ? [target.viewport.toArray(), target.scissor.toArray()]
         : [pixels(this.viewport), pixels(this.scissor)];
+      const eye = this._eye?.target === target ? this._eye.viewport : null;
+      const clip = target ? target.scissorTest : this.scissorTest;
+      let scissor = box;
+      if (eye) {
+        const x = Math.max(box[0],eye[0]), y = Math.max(box[1],eye[1]);
+        scissor = clip ? [x, y,
+          Math.max(0,Math.min(box[0]+box[2],eye[0]+eye[2])-x),
+          Math.max(0,Math.min(box[1]+box[3],eye[1]+eye[3])-y)] : eye;
+      }
       this.backend.area?.(
-        [...(view ? view.toArray().map(Math.floor) : seen), ...box],
-        target ? target.scissorTest : this.scissorTest,
+        [...(view ? view.toArray().map(Math.floor) : eye ?? seen), ...scissor],
+        !!eye || clip,
       );
     }
     // Whether the bound target holds linear colour. The output target takes
@@ -620,19 +617,25 @@ export function makeRenderer(connect) {
       this.alpha = a;
     }
     setAnimationLoop(fn) {
-      if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+      if (this.frame !== undefined) this._clock.cancelAnimationFrame(this.frame);
+      this.frame = undefined;
       this.loop = fn;
-      if (fn) {
-        const tick = (time) => {
-          this.frame = requestAnimationFrame(tick);
-          fn(time);
-        };
-        this.frame = requestAnimationFrame(tick);
-      }
+      if (!fn) return;
+      const session = this.xr.getSession();
+      const clock = this._clock = session ?? globalThis;
+      const tick = (time,frame) => {
+        this.frame = clock.requestAnimationFrame(tick);
+        if (!session) return fn(time);
+        this.xr._begin(frame);
+        try { fn(time,frame); }
+        finally { this.xr._finish(); }
+      };
+      this.frame = clock.requestAnimationFrame(tick);
     }
     dispose() {
       if (this.disposed) return;
       this.setAnimationLoop(null);
+      this.xr.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
       this.backend.dispose();
@@ -916,10 +919,33 @@ export function makeRenderer(connect) {
       }
       this.localShadows = state;
     }
+    _renderViews(scene, camera) {
+      const old = this._eye, reset = this.info.autoReset;
+      const start = this.info.render.frame;
+      if (reset) this.info.reset();
+      this.info.autoReset = false;
+      try {
+        for (const eye of camera.cameras) {
+          const viewport = eye.viewport?.toArray().map(Math.floor);
+          this._eye = {target:this.target, viewport};
+          this.info.render.frame = start;
+          this.render(scene,eye);
+        }
+      } finally {
+        this._eye = old;
+        this.info.autoReset = reset;
+        this._applyViewport();
+      }
+    }
     render(scene, camera) {
       if (this.disposed) throw Error("Renderer disposed");
       if (!camera?.isCamera) throw TypeError("Expected a camera");
 
+      if (!this._eye && !depth && !this.target && this.xr.enabled && this.xr.getFrame()) {
+        if (this.xr.cameraAutoUpdate) this.xr.updateCamera(camera);
+        camera = this.xr.getCamera();
+      }
+      if (camera.isArrayCamera) return this._renderViews(scene,camera);
       const sky = scene.background?.isTexture ? scene.background : null;
       if (scene.background && !sky && !scene.background.isColor)
         throw Error("Unsupported background");

@@ -72,10 +72,7 @@ export class StereoCamera {
   }
 }
 
-// Several cameras drawn as one, each into its own `.viewport` rect. The
-// shape three.js's VR/multi-view code expects; wiring an actual multi-pass
-// draw into the renderer is a `frame` change this doesn't make — see the
-// report.
+// Each camera has its own physical-pixel viewport and visibility layers.
 export class ArrayCamera extends PerspectiveCamera {
   isArrayCamera = true;
   cameras = [];
