@@ -525,7 +525,7 @@ layout(std140) uniform Draw {
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
       "layout(std140) uniform LocalLights {vec4 lights[1024];};\n" +
-      "precision highp sampler3D;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
+      "precision highp sampler3D;\nprecision highp sampler2DArray;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
       (log ? "#define USE_LOGDEPTHBUF\n" : "") +
       (shader.useFog ? "#define USE_FOG\n" : "") +
       "uniform mat4 viewMatrix;\nuniform vec3 cameraPosition;\nuniform bool isOrthographic;\n" +

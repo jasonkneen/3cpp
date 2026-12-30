@@ -123,6 +123,49 @@ export async function measure(T, backend, grab) {
     rt.dispose();
     return result;
   });
+  run("arrayLayers", () => {
+    // An array with six layers still has integer layers, never cube directions.
+    const data = new Uint8Array(6 * 4);
+    data.set([255,0,0,255],0);
+    data.set([0,255,0,255],20);
+    const tex = new T.DataArrayTexture(data,1,1,6);
+    tex.needsUpdate = true;
+    const output = quad(`uniform sampler2DArray atlas;
+      void main(){gl_FragColor=texture(atlas,vec3(.5,.5,gl_FragCoord.x<48.?0.:5.));}`,
+      {atlas:{value:tex}});
+    const first = frame(output,...sample);
+    // Dirty both CPU entries but only upload layer 5. Layer 0 must stay red.
+    data.fill(255);
+    data.set([0,0,255,255],20);
+    tex.addLayerUpdate(5);
+    tex.needsUpdate = true;
+    const changed = frame(output,...sample);
+    const dirty = tex.layerUpdates.size;
+    const S = T.TSL;
+    const m = new T.NodeMaterial();
+    m.fragmentNode = S.texture(tex).depth(S.uv().x.greaterThan(.5).select(5,0));
+    const graph = frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),m)),...sample);
+    tex.dispose();
+    return {first,changed,dirty,graph};
+  });
+  run("arrayTarget", () => {
+    const rt = new T.WebGLArrayRenderTarget(8,8,6,{count:2,depthBuffer:false});
+    const source = quad(`layout(location=1) out vec4 aux;
+      uniform vec3 tint;
+      void main(){gl_FragColor=vec4(tint,1.);aux=vec4(tint.grb,1.);}`,
+      {tint:{value:new T.Vector3(1,0,0)}});
+    r.setRenderTarget(rt,5); r.render(source,camera);
+    source.children[0].material.uniforms.tint.value.set(0,0,1);
+    r.setRenderTarget(rt,1); r.render(source,camera);
+    r.setRenderTarget(null);
+    const output = quad(`uniform sampler2DArray a;
+      uniform sampler2DArray b;
+      void main(){gl_FragColor=gl_FragCoord.x<48.?texelFetch(a,ivec3(4,4,1),0):texelFetch(b,ivec3(4,4,5),0);}`,
+      {a:{value:rt.textures[0]},b:{value:rt.textures[1]}});
+    const result = frame(output,...sample);
+    rt.dispose();
+    return result;
+  });
   run("lut", () => {
     const output = quad(`uniform float lookup[5]; uniform vec2 colors[2];
     void main(){int i=gl_FragCoord.x<48.?0:1;

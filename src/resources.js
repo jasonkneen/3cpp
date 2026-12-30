@@ -317,6 +317,30 @@ export class PMREMGenerator {
   }
 }
 
+export class DataArrayTexture extends Texture {
+  isDataArrayTexture = true;
+  layerUpdates = new Set();
+  constructor(data = null, width = 1, height = 1, depth = 1) {
+    super({data, width, height, depth});
+    this.flipY = false;
+    this.generateMipmaps = false;
+    this.unpackAlignment = 1;
+    this.wrapR = this.wrapS;
+    this.minFilter = this.magFilter = 1003;
+  }
+  copy(source) {
+    super.copy(source);
+    this.layerUpdates = new Set(source.layerUpdates);
+    return this;
+  }
+  addLayerUpdate(layer) {
+    if (!Number.isInteger(layer) || layer < 0 || layer >= this.image.depth)
+      throw RangeError("Invalid array texture layer " + layer);
+    this.layerUpdates.add(layer);
+  }
+  clearLayerUpdates() { this.layerUpdates.clear(); }
+}
+
 export class Data3DTexture extends Texture {
   isData3DTexture = true;
   constructor(data = null, width = 1, height = 1, depth = 1) {

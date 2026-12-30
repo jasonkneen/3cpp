@@ -16,7 +16,7 @@ try {
   const expected = {
     backend:"webgpu", init:1, length:258, guard:-1, wrong:-1, partial:[512,514],
     left:[r,k], right:[k,r], hostUnchanged:true, positions:true, range:true,
-    image:[r,g], load:[b,g],
+    image:[r,g], load:[b,g], layers:[b,g],
   };
   assert.deepEqual(result,expected);
   console.log("WebGPU compute passed. Buffer writes, bounds, draw streams, readback and storage images.");

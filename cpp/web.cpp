@@ -34,6 +34,7 @@ struct Texture {
 struct Offscreen {
   // The cube texture whose faces it draws, if it has one.
   GLuint frame = 0, buffer = 0, cube = 0, volume = 0;
+  std::vector<GLuint> extraLayers;
   // Where draws go when it has several samples a pixel, and what it holds.
   // resolve() averages them into `frame`, whose textures can be read.
   GLuint many = 0, colors = 0;
@@ -500,7 +501,8 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
     emscripten_webgl_enable_extension(current->ctx, "OES_texture_float_linear");
   GLenum f, type, s;
   dataFormats(channels, kind, f, type, s);
-  const GLenum target = d ? GL_TEXTURE_3D : GL_TEXTURE_2D;
+  const GLenum target = (how & ArrayLayers) ? GL_TEXTURE_2D_ARRAY
+                         : d ? GL_TEXTURE_3D : GL_TEXTURE_2D;
   textureAt(id, target);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   if (d)
@@ -520,7 +522,7 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           const void *bytes) {
   GLenum f, type, s;
   dataFormats(channels, kind, f, type, s);
-  const GLenum target = d ? GL_TEXTURE_3D : GL_TEXTURE_2D;
+  const GLenum target = current->textures.at(id).target;
   textureAt(id, target);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   if (d)
@@ -533,6 +535,17 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
   // incomplete, since the default MAX_LEVEL still expects every level down
   // to 1x1 to exist.
   glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, level);
+}
+API void dataTextureLayer(unsigned id, int layer, int w, int h, unsigned channels,
+                          unsigned kind, const void *bytes, unsigned how) {
+  GLenum f, type, stored;
+  dataFormats(channels, kind, f, type, stored);
+  edit(GL_TEXTURE_2D_ARRAY, current->textures.at(id).name);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, w, h, 1, f, type, bytes);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  if (how & GenerateMips)
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
 }
 API GLuint textureName(unsigned id) {
   auto it = current->textures.find(id);
@@ -556,7 +569,8 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
       !emscripten_webgl_enable_extension(current->ctx,
                                          "EXT_color_buffer_float"))
     return false;
-  const GLenum target = layers ? GL_TEXTURE_3D : cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+  const GLenum target = (how & ArrayLayers) ? GL_TEXTURE_2D_ARRAY
+                         : layers ? GL_TEXTURE_3D : cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
   textureAt(id, target);
   if (layers)
     glTexImage3D(target, 0, f.stored, w, h, layers, 0, f.format, f.type, nullptr);
@@ -625,6 +639,8 @@ API void bindTarget(unsigned id, unsigned face) {
                            GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, 0);
   if (t.volume)
     glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.volume, 0, face);
+  for (unsigned i = 0; i < t.extraLayers.size(); ++i)
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1 + i, t.extraLayers[i], 0, face);
   if (t.many)
     glBindFramebuffer(GL_FRAMEBUFFER, t.many);
 }
@@ -651,7 +667,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   glGenFramebuffers(1, &t.frame);
   if (it->second.target == GL_TEXTURE_CUBE_MAP)
     t.cube = it->second.name;
-  if (it->second.target == GL_TEXTURE_3D)
+  if (it->second.target == GL_TEXTURE_3D || it->second.target == GL_TEXTURE_2D_ARRAY)
     t.volume = it->second.name;
   bindTarget(id, 0);
   if (!t.cube && !t.volume)
@@ -664,8 +680,12 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     std::vector<GLenum> slots{GL_COLOR_ATTACHMENT0};
     for (unsigned i=0; i<count; ++i) {
       slots.push_back(GL_COLOR_ATTACHMENT1 + i);
-      glFramebufferTexture2D(GL_FRAMEBUFFER, slots.back(), GL_TEXTURE_2D,
-                             textureName(colors[i]), 0);
+      if (t.volume) {
+        t.extraLayers.push_back(textureName(colors[i]));
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, slots.back(), t.extraLayers.back(), 0, 0);
+      } else
+        glFramebufferTexture2D(GL_FRAMEBUFFER, slots.back(), GL_TEXTURE_2D,
+                               textureName(colors[i]), 0);
     }
     glDrawBuffers(slots.size(), slots.data());
   }

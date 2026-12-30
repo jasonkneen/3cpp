@@ -78,7 +78,18 @@ export async function measure(T, backend, grab) {
   r.compute(copy);
   panel.material = new T.MeshBasicMaterial({map:dst2});
   result.load = pixels(panel);
+  const atlas = new T.StorageArrayTexture(2,2,2);
+  const fillLayers = S.Fn(() => {
+    const z = S.float(S.globalId.z);
+    S.textureStore(atlas,S.globalId.xyz,S.vec4(0,z,S.float(1).sub(z),1));
+  })().compute([2,2,2],[1,1,1]);
+  r.compute(fillLayers);
+  panel.material = new T.MeshBasicNodeMaterial();
+  panel.material.colorNode = S.textureLoad(atlas,S.ivec3(0,0,S.uv().x.mul(2))).rgb;
+  result.layers = pixels(panel);
   await r.waitForGPU();
+  atlas.dispose();
+  fillLayers.dispose();
   for (const resource of [dst,dst2,move,data,positions.value,fill]) resource.dispose();
   r.dispose();
   return result;

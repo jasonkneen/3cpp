@@ -6,7 +6,7 @@
 #include <cstring>
 
 // What a sampler reads: a flat, solid or cube texture, or depths to compare.
-enum class Form { Flat, Solid, Cube, Depth };
+enum class Form { Flat, Solid, Cube, Depth, Array, Count };
 // One uniform in that block, laid out as std140 lays it out.
 struct Member {
   std::string name;

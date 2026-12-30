@@ -105,6 +105,7 @@ translate(std::string source, bool vertex,
     const auto &image = msl.get_type(sampler.type_id).image;
     stage.samplers.push_back(
         {at, image.depth            ? Form::Depth
+                                 : image.arrayed             ? Form::Array
                                  : image.dim == spv::Dim3D   ? Form::Solid
                                  : image.dim == spv::DimCube ? Form::Cube
                                                              : Form::Flat});

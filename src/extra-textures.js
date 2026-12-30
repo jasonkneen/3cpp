@@ -6,21 +6,21 @@
 // those already carry everything these three need (a textures array,
 // setSize with a depth argument, and settable mapping/wrapS/wrapT/
 // filter/anisotropy/format defaults).
-import { Data3DTexture, DepthTexture, WebGLRenderTarget } from "./resources.js";
+import { DataArrayTexture, Data3DTexture, DepthTexture, WebGLRenderTarget } from "./resources.js";
 import { VideoTexture } from "./textures.js";
 import { ClampToEdgeWrapping, NearestFilter } from "./core.js";
 import { CubeReflectionMapping, UnsignedIntType, DepthFormat } from "./constants.js";
 
-export class RenderTarget3D extends WebGLRenderTarget {
-  isRenderTarget3D = true;
-  constructor(width = 1, height = 1, depth = 1, options = {}) {
+class LayeredTarget extends WebGLRenderTarget {
+  constructor(TextureClass, width = 1, height = 1, depth = 1, options = {}) {
+    if (!Number.isInteger(depth) || depth < 1) throw RangeError("Invalid render target depth");
     super(width, height, options);
     this.depth = depth;
     // WebGLRenderTarget's own constructor already applied width/height/
     // type/format/colorSpace/generateMipmaps from options to this.texture;
     // carry those same settings onto the 3D texture replacing it.
     this.textures = this.textures.map((old) =>
-      Object.assign(new Data3DTexture(null, width, height, depth), {
+      Object.assign(new TextureClass(null, width, height, depth), {
         isRenderTargetTexture: true,
         renderTarget: this,
         type: old.type,
@@ -33,6 +33,16 @@ export class RenderTarget3D extends WebGLRenderTarget {
     );
     this.texture = this.textures[0];
   }
+}
+
+export class RenderTarget3D extends LayeredTarget {
+  isRenderTarget3D = true;
+  constructor(...args) { super(Data3DTexture, ...args); }
+}
+
+export class WebGLArrayRenderTarget extends LayeredTarget {
+  isWebGLArrayRenderTarget = true;
+  constructor(...args) { super(DataArrayTexture, ...args); }
 }
 
 export class WebGL3DRenderTarget extends RenderTarget3D {

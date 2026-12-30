@@ -145,7 +145,8 @@ static id<MTLTexture> image(MTLPixelFormat format, int w, int h,
   d.pixelFormat = format;
   d.width = w;
   d.height = h;
-  d.depth = layers;
+  d.depth = type == MTLTextureType3D ? layers : 1;
+  d.arrayLength = type == MTLTextureType2DArray ? layers : 1;
   d.sampleCount = samples;
   if (mips)
     d.mipmapLevelCount = 1 + int(std::log2(std::max(w, h)));
@@ -164,7 +165,8 @@ static bool isDepth(id<MTLTexture> t) {
 // New textures start out empty, as they do in a browser.
 static void blank(id<MTLTexture> t) {
   endPass();
-  const int faces = t.textureType == MTLTextureTypeCube ? 6 : int(t.depth);
+  const int faces = t.textureType == MTLTextureTypeCube ? 6 :
+                    t.textureType == MTLTextureType2DArray ? int(t.arrayLength) : int(t.depth);
   for (int i = 0; i < faces; ++i) {
     auto d = [MTLRenderPassDescriptor renderPassDescriptor];
     if (isDepth(t)) {
@@ -249,7 +251,8 @@ static void open(const Clear *clear = nullptr) {
   auto d = [MTLRenderPassDescriptor renderPassDescriptor];
   auto color = d.colorAttachments[0];
   const bool sampled = to.many;
-  const int face = to.color.textureType == MTLTextureTypeCube ? c.face : 0;
+  const int face = to.color.textureType == MTLTextureTypeCube ||
+                   to.color.textureType == MTLTextureType2DArray ? c.face : 0;
   color.texture = sampled ? to.many : to.color;
   color.resolveTexture = sampled ? to.color : nil;
   if (sampled)
@@ -267,6 +270,8 @@ static void open(const Clear *clear = nullptr) {
   for (size_t i=0; i<to.extra.size() && to.extra[i]; ++i) {
     auto extra = d.colorAttachments[i+1];
     extra.texture = to.extra[i];
+    if (extra.texture.textureType == MTLTextureType3D) extra.depthPlane = c.face;
+    else if (extra.texture.textureType == MTLTextureType2DArray) extra.slice = c.face;
     extra.storeAction = MTLStoreActionStore;
     extra.loadAction = color.loadAction;
     extra.clearColor = color.clearColor;
@@ -429,15 +434,17 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
 }
 // Copies pixels into one level of a texture.
 static void fillLevel(id<MTLTexture> t, int level, int w, int h, int d,
-                      const void *data, unsigned pixel) {
+                      const void *data, unsigned pixel, unsigned layer = 0) {
   const auto from = buffer(data, size_t(w) * h * d * pixel);
-  [uploading() copyFromBuffer:from
-                 sourceOffset:0
+  const bool array = t.textureType == MTLTextureType2DArray;
+  for (int i = 0; i < (array ? d : 1); ++i)
+    [uploading() copyFromBuffer:from
+                 sourceOffset:size_t(i) * w * h * pixel
             sourceBytesPerRow:w * pixel
           sourceBytesPerImage:size_t(w) * h * pixel
-                   sourceSize:MTLSizeMake(w, h, d)
+                   sourceSize:MTLSizeMake(w, h, array ? 1 : d)
                     toTexture:t
-             destinationSlice:0
+             destinationSlice:layer + i
              destinationLevel:level
             destinationOrigin:MTLOriginMake(0, 0, 0)];
 }
@@ -491,6 +498,7 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
   if (channels == 3)
     data = pad(data, size_t(w) * h * layers, kind, padded);
   const auto made = image(dataFormat(channels, kind), w, h, mips,
+                          (how & ArrayLayers) ? MTLTextureType2DArray :
                           d ? MTLTextureType3D : MTLTextureType2D, layers);
   fillLevel(made, 0, w, h, layers, data, (channels == 3 ? 4 : channels) * width);
   if (how & GenerateMips)
@@ -499,6 +507,16 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
 }
 // Replaces one generated or uploaded level of a data texture with one the
 // author supplied, the way textureLevel does for an ordinary texture.
+API void dataTextureLayer(unsigned id, int layer, int w, int h, unsigned channels,
+                          unsigned kind, const void *data, unsigned how) {
+  const auto t = current->textures.at(id).data;
+  std::vector<char> padded;
+  if (channels == 3)
+    data = pad(data, size_t(w) * h, kind, padded);
+  fillLevel(t, 0, w, h, 1, data, (channels == 3 ? 4 : channels) << kind, layer);
+  if (how & GenerateMips)
+    [uploading() generateMipmapsForTexture:t];
+}
 API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           unsigned channels, unsigned kind,
                           const void *data) {
@@ -519,6 +537,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
       MTLPixelFormatRG11B10Float, MTLPixelFormatDepth32Float,
       MTLPixelFormatDepth32Float, MTLPixelFormatRGBA32Float};
   const auto made = image(formats[format], w, h, cube,
+                          (how & ArrayLayers) ? MTLTextureType2DArray :
                           layers ? MTLTextureType3D :
                           cube ? MTLTextureTypeCube : MTLTextureType2D,
                           layers ? layers : 1);
@@ -677,10 +696,11 @@ static id<MTLSamplerState> sampler(unsigned how, bool mips, bool compare) {
 }
 // Something of the right kind for a sampler that has been given no texture.
 static id<MTLTexture> empty(Form shape) {
-  static id<MTLTexture> made[4];
+  static id<MTLTexture> made[int(Form::Count)];
   auto &t = made[int(shape)];
   if (!t) {
-    const auto type = shape == Form::Solid  ? MTLTextureType3D
+    const auto type = shape == Form::Array ? MTLTextureType2DArray
+                      : shape == Form::Solid ? MTLTextureType3D
                       : shape == Form::Cube ? MTLTextureTypeCube
                                              : MTLTextureType2D;
     auto d = [MTLTextureDescriptor new];
@@ -719,7 +739,8 @@ static void bindTextures(const Call &call, const Program &p) {
         if (it != c.textures.end())
           t = it->second;
       }
-      const auto type = shape == Form::Solid  ? MTLTextureType3D
+      const auto type = shape == Form::Array ? MTLTextureType2DArray
+                      : shape == Form::Solid ? MTLTextureType3D
                         : shape == Form::Cube ? MTLTextureTypeCube
                                                : MTLTextureType2D;
       const bool compare = shape == Form::Depth;
@@ -917,9 +938,9 @@ API void backdrop(bool target, bool) {
              : [made newTextureViewWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB];
   auto blit = [working() blitCommandEncoder];
   [blit copyFromTexture:from
-            sourceSlice:from.textureType == MTLTextureTypeCube ? c.face : 0
+            sourceSlice:(from.textureType == MTLTextureTypeCube || from.textureType == MTLTextureType2DArray) ? c.face : 0
             sourceLevel:0
-           sourceOrigin:MTLOriginMake(x, y, 0)
+           sourceOrigin:MTLOriginMake(x, y, from.textureType == MTLTextureType3D ? current->face : 0)
              sourceSize:MTLSizeMake(across, up, 1)
               toTexture:made
        destinationSlice:0
@@ -1001,11 +1022,11 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   endPass();
   auto blit = [working() blitCommandEncoder];
   [blit copyFromTexture:from
-                   sourceSlice:from.textureType == MTLTextureTypeCube
+                   sourceSlice:(from.textureType == MTLTextureTypeCube || from.textureType == MTLTextureType2DArray)
                                    ? current->face
                                    : 0
                    sourceLevel:0
-                  sourceOrigin:MTLOriginMake(x, y, 0)
+                  sourceOrigin:MTLOriginMake(x, y, from.textureType == MTLTextureType3D ? current->face : 0)
                     sourceSize:MTLSizeMake(w, h, 1)
                       toBuffer:to
              destinationOffset:0

@@ -193,6 +193,7 @@ static std::string findInterface(const std::string &vertex,
       };
       all.samplers.push_back({names, type,
                               has("Shadow") ? Form::Depth
+                              : has("Array") ? Form::Array
                               : has("3D")   ? Form::Solid
                               : has("Cube") ? Form::Cube
                                             : Form::Flat,
@@ -246,7 +247,7 @@ static std::string splitSamplers(std::string text) {
     }
     return all;
   };
-  for (const auto *type : {"sampler2D", "sampler3D", "samplerCube"})
+  for (const auto *type : {"sampler2D", "sampler3D", "samplerCube", "sampler2DArray"})
     eachWord(text, type, [&](Reader &r, std::string &) {
       // Only a parameter has a name after its type once uniforms are gone.
       const size_t start = r.at;

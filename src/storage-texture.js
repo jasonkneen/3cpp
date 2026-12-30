@@ -14,9 +14,7 @@ export class StorageTexture extends Texture {
   }
 }
 
-export class Storage3DTexture extends StorageTexture {
-  isStorage3DTexture = true;
-  is3DTexture = true;
+class StorageLayers extends StorageTexture {
   constructor(width = 1, height = 1, depth = 1) {
     super(width, height);
     this.image.depth = depth;
@@ -27,4 +25,11 @@ export class Storage3DTexture extends StorageTexture {
     this.image = { width, height, depth };
     this.dispose();
   }
+}
+export class Storage3DTexture extends StorageLayers {
+  isStorage3DTexture = true;
+  is3DTexture = true;
+}
+export class StorageArrayTexture extends StorageLayers {
+  isArrayTexture = true;
 }

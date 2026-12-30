@@ -3,6 +3,7 @@ import * as geometries from "./geometry.js";
 import { Sphere } from "./spatial.js";
 import { Loader, FileLoader, ImageLoader } from "./loaders.js";
 import { CubeTexture, LoaderUtils } from "./textures.js";
+import { DataArrayTexture, Data3DTexture } from "./resources.js";
 import { MaterialLoader } from "./material-loader.js";
 import { AnimationClip } from "./animation.js";
 import { Sprite } from "./objects.js";
@@ -193,7 +194,8 @@ export class ObjectLoader extends Loader {
   parseTextures(items,images) {
     return byID(items,item => {
       const src = images[item.image], data = src?.data;
-      const t = Array.isArray(data) ? new CubeTexture() : data?.data ? new T.DataTexture() : new T.Texture();
+      const t = item.isDataArrayTexture ? new DataArrayTexture() : item.isData3DTexture ? new Data3DTexture()
+        : Array.isArray(data) ? new CubeTexture() : data?.data ? new T.DataTexture() : new T.Texture();
       if (src) t.source = src;
       assignFields(t,item,["uuid","name","mapping","channel","rotation","format","internalFormat",
         "type","colorSpace","minFilter","magFilter","anisotropy","flipY","premultiplyAlpha",

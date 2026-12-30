@@ -30,7 +30,7 @@ API bool storageImage(unsigned id, unsigned w, unsigned h, unsigned depth,
   if (format >= std::size(formats) || !w || !h)
     return false;
   Kinds kind;
-  kind.solid = depth != 0;
+  kind.solid = depth != 0 && !(how & ArrayLayers);
   kind.layers = depth ? depth : 1;
   const auto data = image(formats[format], w, h,
                           readable | copyable | writable |

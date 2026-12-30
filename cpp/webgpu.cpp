@@ -91,7 +91,7 @@ struct Context {
   unsigned samples = 1;
   int width = 0, height = 0;
   wgpu::Texture sampled, depth;
-  Texture backdrop, empty[4];
+  Texture backdrop, empty[int(Form::Count)];
   wgpu::TextureFormat backdropAs{};
   wgpu::Buffer lights;
   std::vector<char> lit;
@@ -207,7 +207,8 @@ static bool isPlain(wgpu::TextureFormat f) {
 }
 static wgpu::TextureView
 viewOf(const wgpu::Texture &t, int level = -1, int face = 0,
-       wgpu::TextureFormat format = wgpu::TextureFormat::Undefined) {
+       wgpu::TextureFormat format = wgpu::TextureFormat::Undefined,
+       bool array = false) {
   wgpu::TextureViewDescriptor d;
   d.format = format;
   if (level >= 0) {
@@ -216,7 +217,9 @@ viewOf(const wgpu::Texture &t, int level = -1, int face = 0,
     d.mipLevelCount = 1;
     d.baseArrayLayer = face;
     d.arrayLayerCount = 1;
-  } else if (isCube(t))
+  } else if (array)
+    d.dimension = wgpu::TextureViewDimension::e2DArray;
+  else if (isCube(t))
     d.dimension = wgpu::TextureViewDimension::Cube;
   return t.CreateView(&d);
 }
@@ -229,8 +232,9 @@ static void keepTexture(Texture &at, wgpu::Texture data, unsigned how,
     at.data = nullptr;
   drop(at.data);
   const auto stored = data.GetFormat();
-  at = {data, viewOf(data, -1, 0, format), how, mips, ++serial};
+  at = {data, viewOf(data, -1, 0, format, how & ArrayLayers), how, mips, ++serial};
   at.shape = data.GetDimension() == wgpu::TextureDimension::e3D ? Form::Solid
+             : (how & ArrayLayers)                              ? Form::Array
              : isCube(data)                                     ? Form::Cube
                                                                 : Form::Flat;
   at.deep = isDepth(stored);
@@ -348,7 +352,7 @@ API int create(WGPUDevice device, WGPUSurface surface, bool bgra,
   c.lights = buffer(c.lit.data(), c.lit.size(), wgpu::BufferUsage::Uniform);
   // What a sampler reads when it has been given no texture.
   const unsigned char black[] = {0, 0, 0, 255};
-  for (const auto form : {Form::Flat, Form::Solid, Form::Cube}) {
+  for (const auto form : {Form::Flat, Form::Solid, Form::Cube, Form::Array}) {
     const bool cube = form == Form::Cube;
     const auto t =
         image(wgpu::TextureFormat::RGBA8Unorm, 1, 1, readable | writable,
@@ -359,7 +363,7 @@ API int create(WGPUDevice device, WGPUSurface surface, bool bgra,
     const wgpu::Extent3D one{1, 1, 1};
     for (to.origin.z = 0; to.origin.z < (cube ? 6 : 1); ++to.origin.z)
       c.queue.WriteTexture(&to, black, 4, &from, &one);
-    keepTexture(c.empty[int(form)], t, 0, false);
+    keepTexture(c.empty[int(form)], t, form == Form::Array ? ArrayLayers : 0, false);
   }
   keepTexture(c.empty[int(Form::Depth)],
               farthest(image(wgpu::TextureFormat::Depth24Plus, 1, 1,
@@ -423,7 +427,10 @@ static bool open() {
   wgpu::RenderPassDescriptor d;
   for (size_t i=0; i<to.extra.size(); ++i) {
     auto &attachment = colors[i+1];
-    attachment.view = viewOf(to.extra[i]);
+    if (to.extra[i].GetDimension() == wgpu::TextureDimension::e3D) {
+      attachment.view = viewOf(to.extra[i]);
+      attachment.depthSlice = c.face;
+    } else attachment.view = viewOf(to.extra[i], 0, c.face);
     attachment.loadOp = color.loadOp;
     attachment.storeOp = color.storeOp;
     attachment.clearValue = color.clearValue;
@@ -581,7 +588,7 @@ static void shrink(const wgpu::Texture &t, wgpu::TextureFormat format) {
     made = cover(both, both, format);
   }
   endPass();
-  for (int face = 0; face < (isCube(t) ? 6 : 1); ++face)
+  for (unsigned face = 0; face < t.GetDepthOrArrayLayers(); ++face)
     for (unsigned level = 1; level < t.GetMipLevelCount(); ++level) {
       const auto pass =
           beginPass(viewOf(t, level, face, format), wgpu::LoadOp::Clear);
@@ -719,10 +726,11 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
     m.plain = ix[i] == i;
 }
 static void fillLevel(const wgpu::Texture &t, int level, int w, int h, int d,
-                      const void *data, unsigned pixel) {
+                      const void *data, unsigned pixel, unsigned slice = 0) {
   wgpu::TexelCopyTextureInfo to;
   to.texture = t;
   to.mipLevel = level;
+  to.origin.z = slice;
   wgpu::TexelCopyBufferLayout from;
   from.bytesPerRow = w * pixel;
   from.rowsPerImage = h;
@@ -785,7 +793,7 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                           readable | writable |
                               (how & GenerateMips ? drawable
                                                   : wgpu::TextureUsage::None),
-                          {.layers = layers, .solid = d > 0, .mips = mips});
+                          {.layers = layers, .solid = d > 0 && !(how & ArrayLayers), .mips = mips});
   fillLevel(made, 0, w, h, layers, data,
             (channels == 3 ? 4 : channels) << kind);
   if (how & GenerateMips)
@@ -794,6 +802,16 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
 }
 // Replaces one generated or uploaded level of a data texture with one the
 // author supplied, the way textureLevel does for an ordinary texture.
+API void dataTextureLayer(unsigned id, int layer, int w, int h, unsigned channels,
+                          unsigned kind, const void *data, unsigned how) {
+  auto &t = current->textures.at(id);
+  std::vector<char> four;
+  if (channels == 3)
+    data = pad(data, size_t(w) * h, kind, four);
+  fillLevel(t.data, 0, w, h, 1, data, (channels == 3 ? 4 : channels) << kind, layer);
+  if (how & GenerateMips)
+    shrink(t.data, t.data.GetFormat());
+}
 API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           unsigned channels, unsigned kind,
                           const void *data) {
@@ -821,7 +839,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                                   F::Depth32Float, F::RGBA32Float};
   const auto made = image(formats[format], w, h,
                           readable | drawable | copyable,
-                          {.layers = layers ? int(layers) : 1, .solid = layers != 0,
+                          {.layers = layers ? int(layers) : 1, .solid = layers != 0 && !(how & ArrayLayers),
                            .cube = cube, .mips = cube});
   keepTexture(current->textures[id],
               isDepth(formats[format]) ? farthest(made) : made, how, false);
@@ -1015,7 +1033,8 @@ static unsigned layoutFor(Program &p, const std::string &kinds) {
     if (i % 2) {
       static constexpr wgpu::TextureViewDimension views[] = {
           wgpu::TextureViewDimension::e2D, wgpu::TextureViewDimension::e3D,
-          wgpu::TextureViewDimension::Cube, wgpu::TextureViewDimension::e2D};
+          wgpu::TextureViewDimension::Cube, wgpu::TextureViewDimension::e2D,
+          wgpu::TextureViewDimension::e2DArray};
       e.texture.viewDimension = views[int(p.shape.samplers[(i - 3) / 2].shape)];
       e.texture.sampleType = kind == 'c' ? wgpu::TextureSampleType::Depth
                              : kind == 'u'

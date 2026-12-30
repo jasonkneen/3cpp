@@ -400,6 +400,10 @@
       "status": "supported"
     },
     {
+      "name": "DataArrayTexture",
+      "status": "supported"
+    },
+    {
       "name": "DataTexture",
       "status": "supported"
     },
@@ -1921,6 +1925,10 @@
       "status": "supported"
     },
     {
+      "name": "StorageArrayTexture",
+      "status": "supported"
+    },
+    {
       "name": "StorageBufferAttribute",
       "status": "supported"
     },
@@ -2196,6 +2204,10 @@
     },
     {
       "name": "WebGL3DRenderTarget",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLArrayRenderTarget",
       "status": "supported"
     },
     {

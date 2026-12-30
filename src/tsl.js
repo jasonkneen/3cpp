@@ -847,6 +847,7 @@ function textureResource(value) {
 }
 export class TextureNode extends Node {
   constructor(value = null, coordinate = null, level = null) {
+    const array = !!value?.isDataArrayTexture || !!value?.isArrayTexture;
     const threeD = !!value?.isData3DTexture || !!value?.isStorage3DTexture;
     const cube = !!value?.isCubeTexture;
     const at = coordinate != null ? nodeObject(coordinate) :
@@ -856,9 +857,13 @@ export class TextureNode extends Node {
       const name = s.sampler(source);
       if (this.sampler && s.compute) s.sampled.add(source);
       const coord = s.context.getUV ? s.context.getUV(this.uvNode) : this.uvNode;
-      const type = threeD || cube ? "vec3" : "vec2";
+      const type = threeD || cube || array ? "vec3" : "vec2";
       const level = this.levelNode;
-      const location = cast(s.build(coord), coord.nodeType, this.sampler ? type : "i"+type);
+      const format = this.sampler ? type : "i"+type;
+      const location = array && this.depthNode
+        ? format + "(" + cast(s.build(coord),coord.nodeType,this.sampler ? "vec2":"ivec2") + "," +
+          s.build(this.depthNode) + ")"
+        : cast(s.build(coord), coord.nodeType, format);
       if (!this.sampler)
         return "texelFetch(" + name + "," + location + "," + (level ? "int("+s.build(level)+")":"0") + ")";
       return level ? "textureLod(" + name + "," + location + ",float(" + s.build(level) + "))"
@@ -870,18 +875,20 @@ export class TextureNode extends Node {
     this.levelNode = level == null ? null : nodeObject(level);
     this.isTextureNode = true;
     this.sampler = true;
-    this.samplerType = cube ? "samplerCube" : threeD ? "sampler3D" : "sampler2D";
+    this.samplerType = array ? "sampler2DArray" : cube ? "samplerCube" : threeD ? "sampler3D" : "sampler2D";
   }
   clone() {
     const n = new this.constructor(this.value, this.uvNode, this.levelNode);
     n.referenceNode = this.referenceNode || this;
     n.sampler = this.sampler;
+    n.depthNode = this.depthNode;
     return n;
   }
   sample(coord) { const n = this.clone(); n.uvNode = nodeObject(coord); return n; }
   uv(coord) { return this.sample(coord); }
   load(coord) { return this.sample(coord).setSampler(false); }
   level(value) { const n = this.clone(); n.levelNode = nodeObject(value); return n; }
+  depth(value) { const n = this.clone(); n.depthNode = nodeObject(value); return n; }
   setSampler(value) { this.sampler = value; return this; }
   size(level) { return textureSize(this, level); }
 }
@@ -905,7 +912,7 @@ export const textureLoad = (t, p, level = 0) => textureResource(t).load(p).level
 export class TextureSizeNode extends Node {
   constructor(value, level = 0) {
     const t = textureResource(value), mip = nodeObject(level,"int");
-    const type = t.samplerType === "sampler3D" ? "uvec3" : "uvec2";
+    const type = t.samplerType === "sampler3D" || t.samplerType === "sampler2DArray" ? "uvec3" : "uvec2";
     super(type, [mip], s => type + "(textureSize(" + s.sampler(t.referenceNode || t) +
       ",int(" + s.build(mip) + ")))");
     this.textureNode = t;
@@ -1441,7 +1448,7 @@ export class StorageTextureNode extends TextureNode {
         if (!s.compute) throw Error("textureStore needs a compute shader");
         const name = s.storageImage(this);
         const at = this.uvNode, v = this.storeNode;
-        const dim = texture.isStorage3DTexture ? "ivec3" : "ivec2";
+        const dim = texture.isStorage3DTexture || texture.isArrayTexture ? "ivec3" : "ivec2";
         s.lines.push("imageStore(" + name + "," + cast(s.build(at),at.nodeType,dim) +
           "," + cast(s.build(v),v.nodeType,"vec4") + ");");
         return "";

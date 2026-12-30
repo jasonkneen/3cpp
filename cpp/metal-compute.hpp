@@ -44,6 +44,7 @@ API bool storageImage(unsigned key, unsigned w, unsigned h, unsigned depth,
   if (format >= std::size(formats) || !w || !h)
     return false;
   const auto data = image(formats[format], w, h, false,
+                          (how & ArrayLayers) ? MTLTextureType2DArray :
                           depth ? MTLTextureType3D : MTLTextureType2D,
                           depth ? depth : 1, 1, true);
   current->textures[key] = {data, how, false};

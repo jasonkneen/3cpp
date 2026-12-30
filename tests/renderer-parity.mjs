@@ -12,6 +12,8 @@ const expected = {
   loaded:[r,g], relative:shift, absolute:shift,
   morphCopies: {result:[w,k,k,w],calls:1},
   animated: {rest:[w,k,k],morphed:[k,w,k],bent:[k,k,w],uploads:1},
+  arrayLayers:{first:[r,g], changed:[r,[0,0,255]], dirty:0, graph:[r,[0,0,255]]},
+  arrayTarget:[[0,0,255],g],
   mrt:[r,g], volume:[r,g], lut:[r,[0,255,255]],
   samplerScope:[[255,255,0]],
   graph: {first:[[255,0,255],[0,255,255]],second:[[0,0,255],[0,0,255]],compiled:0},

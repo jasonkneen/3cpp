@@ -66,7 +66,8 @@ enum Sampling : unsigned {
   // The mirrored kind of each axis, seven bits above its repeat.
   MirrorS = 512,
   MirrorT = 1024,
-  MirrorR = 2048
+  MirrorR = 2048,
+  ArrayLayers = 4096
 };
 // User samplers can be declared with or without a precision qualifier.
 static void findSamplers(const std::string &source, std::string &list) {
@@ -82,7 +83,9 @@ static void findSamplers(const std::string &source, std::string &list) {
       if (type == std::string::npos) continue;
     }
     size_t typeLen = 9;
-    if (source.compare(type, 9, "sampler2D") &&
+    if (!source.compare(type, 14, "sampler2DArray"))
+      typeLen = 14;
+    else if (source.compare(type, 9, "sampler2D") &&
         source.compare(type, 9, "sampler3D")) {
       if (source.compare(type, 11, "samplerCube"))
         continue;

@@ -350,7 +350,7 @@ export function makeRenderer(connect) {
       if (
         this.backend.dataTexture &&
         t?.image?.data &&
-        (t.isData3DTexture ||
+        (t.isData3DTexture || t.isDataArrayTexture ||
           t.image.data.BYTES_PER_ELEMENT !== 1 ||
           t.image.data.length !== 4 * t.image.width * t.image.height ||
           // A plain byte RGBA DataTexture still needs dataTexture's own
@@ -358,8 +358,8 @@ export function makeRenderer(connect) {
           // call has no way to take dataTextureLevel's extra ones.
           t.mipmaps?.length > 1)
       )
-        return this._resource(t, "data", t.version, (id) =>
-          this.backend.dataTexture(id, t),
+        return this._resource(t, "data", t.version, (id, previous) =>
+          this.backend.dataTexture(id, t, previous?.count),
         ).id;
       return t?.image
         ? this._resource(t, "map", t.source?.version ?? t.version, (id) =>
@@ -478,10 +478,10 @@ export function makeRenderer(connect) {
         cube = !!t?.isWebGLCubeRenderTarget;
       if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
         throw RangeError("Invalid cube face");
-      if (t?.isRenderTarget3D && (!Number.isInteger(face) || face < 0 || face >= t.depth))
+      if ((t?.isRenderTarget3D || t?.isWebGLArrayRenderTarget) && (!Number.isInteger(face) || face < 0 || face >= t.depth))
         throw RangeError("Invalid render target slice");
       if (t && !this.targets.has(t)) this._makeTarget(t, cube);
-      this.cubeFace = cube || t?.isRenderTarget3D ? face : 0;
+      this.cubeFace = cube || t?.isRenderTarget3D || t?.isWebGLArrayRenderTarget ? face : 0;
       this.target = t;
       backend.bindTarget?.(t ? this.targets.get(t).frame : 0, this.cubeFace);
       this._applyViewport();
@@ -639,7 +639,7 @@ export function makeRenderer(connect) {
       let item = entry.slots.get(key);
       if (!item || version !== item.version) {
         const id = item?.id ?? this.serial++;
-        item = { id, version, count: upload(id) };
+        item = { id, version, count: upload(id, item) };
         entry.slots.set(key, item);
       }
       return item;

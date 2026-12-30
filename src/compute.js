@@ -85,7 +85,7 @@ class ComputeBuilder extends NodeBuilder {
     const slot = this.bind(node, 1), name = "target" + slot;
     this.slots.set(t, name);
     this.layout.push("layout(" + storageFormats[storageFormat(t)] + ",set=0,binding=" + slot +
-      ") writeonly uniform image" + (t.isStorage3DTexture ? "3D " : "2D ") + name + ";");
+      ") writeonly uniform image" + (t.isArrayTexture ? "2DArray " : t.isStorage3DTexture ? "3D " : "2D ") + name + ";");
     return name;
   }
   sampledTextures() {

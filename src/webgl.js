@@ -62,7 +62,8 @@ export const sampling = (t) =>
   (t?.wrapR === RepeatWrapping ? 16 : 0) |
   (t?.wrapS === MirroredRepeatWrapping ? 512 : 0) |
   (t?.wrapT === MirroredRepeatWrapping ? 1024 : 0) |
-  (t?.wrapR === MirroredRepeatWrapping ? 2048 : 0);
+  (t?.wrapR === MirroredRepeatWrapping ? 2048 : 0) |
+  (t?.isDataArrayTexture || t?.isArrayTexture ? 4096 : 0);
 // Reverses a data texture's rows so row 0 of the GPU upload is the image's
 // bottom row, the convention flipY: true asks for (see dataTexture() below).
 function flipRows(data, w, h, channels) {
@@ -349,7 +350,7 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
           formats.indexOf(format),
           cube,
           sampling(texture),
-          texture.isData3DTexture ? texture.image.depth : 0,
+          texture.isData3DTexture || texture.isDataArrayTexture ? texture.image.depth : 0,
         )
       )
         throw Error("Floating point attachments unavailable");
@@ -427,9 +428,9 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
       wasm._free(va);
       wasm._free(ib);
     },
-    dataTexture(i, t) {
+    dataTexture(i, t, previous) {
       const { data, width: w, height: h, depth: d = 1 } = t.image;
-      const layers = t.isData3DTexture ? d : 0;
+      const layers = t.isData3DTexture || t.isDataArrayTexture ? d : 0;
       const channels = data.length / (w * h * d);
       if (![1, 2, 3, 4].includes(channels))
         throw Error("Unsupported channel count " + channels);
@@ -441,6 +442,21 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
       // Three uploads the whole mipmaps array whenever it isn't empty,
       // whether or not mipmaps[0] is image.data's own array.
       const hasMips = t.mipmaps?.length > 1;
+      const how = sampling(t) | (hasMips ? Mips : t.generateMipmaps ? GenerateMips : 0);
+      const layout = t.isDataArrayTexture ? [w,h,d,channels,kind,how].join("/") : undefined;
+      // A layer update can only reuse an allocation with the same format and dimensions.
+      if (layout && layout === previous && !hasMips && t.layerUpdates.size) {
+        const stride = w * h * channels;
+        let pending = t.layerUpdates.size;
+        for (const layer of t.layerUpdates) {
+          if (!Number.isInteger(layer) || layer < 0 || layer >= d) throw RangeError("Invalid array layer");
+          const p = copy(data.subarray(layer * stride, (layer + 1) * stride));
+          wasm._dataTextureLayer(i, layer, w, h, channels, kind, p, --pending ? 0 : how);
+          wasm._free(p);
+        }
+        t.clearLayerUpdates();
+        return layout;
+      }
       // Unlike the RGBA8 path (pixels() in renderer.js), uploading here skips
       // the canvas, so nothing else has honoured flipY yet - an HDR loader's
       // row-major decode (RGBELoader, EXRLoader, UltraHDRLoader) relies on it.
@@ -454,8 +470,7 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
         channels,
         kind,
         p,
-        sampling(t) |
-          (hasMips ? Mips : t.generateMipmaps ? GenerateMips : 0),
+        how,
       );
       wasm._free(p);
       if (hasMips)
@@ -466,13 +481,15 @@ export function drive(engine, { id, alpha, adopt, storageId }, canvas) {
             level + 1,
             width,
             height,
-            t.isData3DTexture ? depth : 0,
+            t.isDataArrayTexture ? d : t.isData3DTexture ? depth : 0,
             channels,
             kind,
             p,
           );
           wasm._free(p);
         });
+      t.clearLayerUpdates?.();
+      return layout;
     },
     texture(i, w, h, data, srgb, texture) {
       const p = copy(data);

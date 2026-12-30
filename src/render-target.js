@@ -89,13 +89,17 @@ export class Texture extends Events {
     ];
   }
   clone() {
-    const out = new this.constructor();
-    const { id, _uuid, ...fields } = this;
-    Object.assign(out, fields);
+    return new this.constructor().copy(this);
+  }
+  copy(source) {
+    const { id, _uuid, version, ...fields } = source;
+    Object.assign(this, fields);
     for (const key of ["repeat", "center", "offset", "matrix"])
-      out[key] = this[key].clone();
-    out.userData = { ...this.userData };
-    return out;
+      this[key] = source[key].clone();
+    this.userData = { ...source.userData };
+    this.mipmaps = source.mipmaps.slice();
+    this.needsUpdate = true;
+    return this;
   }
   toJSON(meta) {
     const textures = meta && typeof meta === "object" ? (meta.textures ??= Object.create(null)) : null;
@@ -108,6 +112,8 @@ export class Texture extends Events {
       minFilter:this.minFilter,magFilter:this.magFilter,anisotropy:this.anisotropy,flipY:this.flipY,
       generateMipmaps:this.generateMipmaps,premultiplyAlpha:this.premultiplyAlpha,
       unpackAlignment:this.unpackAlignment};
+    if (this.isDataArrayTexture) result.isDataArrayTexture = true;
+    if (this.isData3DTexture) result.isData3DTexture = true;
     if (Object.keys(this.userData).length) result.userData = this.userData;
     if (textures) textures[this.uuid] = result;
     return result;
