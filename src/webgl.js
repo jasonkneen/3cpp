@@ -363,13 +363,14 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           h,
           formats.indexOf(format),
           cube,
-          sampling(texture),
+          sampling(texture) | (texture.generateMipmaps ? GenerateMips : 0) |
+            (texture.mipmaps?.length ? Mips : 0),
           texture.isData3DTexture || texture.isDataArrayTexture ? texture.image.depth : 0,
         )
       )
         throw Error("Floating point attachments unavailable");
     },
-    makeTarget(i, color, depth, target, extra = []) {
+    makeTarget(i, color, depth, target, extra = [], level = 0) {
       use();
       const { width, height, depthBuffer, stencilBuffer, samples } = target;
       if (
@@ -377,13 +378,14 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           i,
           color,
           depth,
-          width,
-          height,
+          Math.max(1,width >> level),
+          Math.max(1,height >> level),
           depthBuffer,
           stencilBuffer,
           samples,
           extra.length,
           extra.length ? pass.put(Uint32Array.from(extra)) : 0,
+          level,
         )
       )
         throw Error("Incomplete framebuffer");

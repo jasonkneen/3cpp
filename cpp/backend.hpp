@@ -40,7 +40,8 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                     unsigned how, unsigned layers = 0);
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
                     bool buffer, bool stencil, int samples,
-                    unsigned count = 0, const unsigned *colors = nullptr);
+                    unsigned count = 0, const unsigned *colors = nullptr,
+                    unsigned level = 0);
 API void cubeMipmaps(unsigned id);
 API void dropTarget(unsigned id);
 API void release(unsigned id, bool texture);

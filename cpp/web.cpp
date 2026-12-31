@@ -30,12 +30,15 @@ struct Texture {
   // How a texture that draws go to keeps its pixels.
   GLenum stored = 0;
   int width = 0, height = 0;
+  unsigned layers = 0, how = 0;
+  bool levels = false;
 };
 // Textures that draws go to, with a depth buffer if it needs its own.
 struct Offscreen {
   // The cube texture whose faces it draws, if it has one.
   GLuint frame = 0, buffer = 0, cube = 0, volume = 0;
   std::vector<GLuint> extraLayers;
+  unsigned level = 0;
   // Where draws go when it has several samples a pixel, and what it holds.
   // resolve() averages them into `frame`, whose textures can be read.
   GLuint many = 0, colors = 0;
@@ -709,17 +712,48 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   else for (int i = 0; i < (cube ? 6 : 1); ++i)
     glTexImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + i : target, 0,
                  f.stored, w, h, 0, f.format, f.type, nullptr);
-  current->textures[id].stored = f.stored;
-  // Only cubeMipmaps gives a target smaller levels, and it sets its own filter.
-  // Asking to blend levels that aren't there makes WebGL read black.
+  auto &t = current->textures[id];
+  t.stored = f.stored;
+  t.width = w;
+  t.height = h;
+  t.layers = layers;
+  t.how = how;
+  // A base-only target must remain complete even with a mip filter.
   sample(target, depth ? NearMin | NearMag : how & ~(MipNearest | MipLinear));
   return true;
 }
+// Allocate the missing levels once, without regenerating over authored ones.
+static void addLevels(unsigned id) {
+  auto &t = current->textures.at(id);
+  if (t.levels) return;
+  textureAt(id, t.target);
+  const GLenum type = t.stored == GL_RGBA32F ? GL_FLOAT :
+                      t.stored == GL_RGBA16F ? GL_HALF_FLOAT :
+                      t.stored == GL_R11F_G11F_B10F ? GL_UNSIGNED_INT_10F_11F_11F_REV :
+                      GL_UNSIGNED_BYTE;
+  const GLenum format = t.stored == GL_R11F_G11F_B10F ? GL_RGB : GL_RGBA;
+  int w = t.width, h = t.height, d = t.layers;
+  for (int level = 1; w > 1 || h > 1 || (t.target == GL_TEXTURE_3D && d > 1); ++level) {
+    w = std::max(1,w/2);
+    h = std::max(1,h/2);
+    if (t.target == GL_TEXTURE_3D) d = std::max(1,d/2);
+    if (d)
+      glTexImage3D(t.target,level,t.stored,w,h,d,0,format,type,nullptr);
+    else if (t.target == GL_TEXTURE_CUBE_MAP)
+      for (int face=0;face<6;++face)
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,level,t.stored,w,h,0,format,type,nullptr);
+    else
+      glTexImage2D(t.target,level,t.stored,w,h,0,format,type,nullptr);
+  }
+  sample(t.target,t.how);
+  t.levels = true;
+}
 API void cubeMipmaps(unsigned id) {
-  textureAt(id, GL_TEXTURE_CUBE_MAP);
-  glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
-  glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
-                  GL_LINEAR_MIPMAP_LINEAR);
+  auto &t = current->textures.at(id);
+  textureAt(id, t.target);
+  glGenerateMipmap(t.target);
+  sample(t.target,t.target == GL_TEXTURE_CUBE_MAP ? t.how | MipLinear : t.how);
+  t.levels = true;
 }
 // Loaded faces arrive in +X, -X, +Y, -Y, +Z, -Z order. Build the mip
 // chain only when all six have been uploaded.
@@ -770,11 +804,11 @@ API void bindTarget(unsigned id, unsigned face) {
   glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
   if (t.cube)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                           GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, 0);
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, t.level);
   if (t.volume)
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.volume, 0, face);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.volume, t.level, face);
   for (unsigned i = 0; i < t.extraLayers.size(); ++i)
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1 + i, t.extraLayers[i], 0, face);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1 + i, t.extraLayers[i], t.level, face);
   if (t.many)
     glBindFramebuffer(GL_FRAMEBUFFER, t.many);
 }
@@ -793,8 +827,13 @@ API void dropTarget(unsigned id) {
 // a cube's faces only ever get one, as in Three.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
                     bool buffer, bool stencil, int samples,
-                    unsigned count, const unsigned *colors) {
+                    unsigned count, const unsigned *colors, unsigned level) {
   auto &t = current->targets[id];
+  t.level = level;
+  if (level) {
+    addLevels(color);
+    for (unsigned i=0; i<count; ++i) addLevels(colors[i]);
+  }
   const auto it = current->textures.find(color);
   if (it == current->textures.end())
     return false;
@@ -806,7 +845,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   bindTarget(id, 0);
   if (!t.cube && !t.volume)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                           it->second.name, 0);
+                           it->second.name, level);
   if (count) {
     GLint limit = 0;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &limit);
@@ -816,10 +855,10 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
       slots.push_back(GL_COLOR_ATTACHMENT1 + i);
       if (t.volume) {
         t.extraLayers.push_back(textureName(colors[i]));
-        glFramebufferTextureLayer(GL_FRAMEBUFFER, slots.back(), t.extraLayers.back(), 0, 0);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, slots.back(), t.extraLayers.back(), level, 0);
       } else
         glFramebufferTexture2D(GL_FRAMEBUFFER, slots.back(), GL_TEXTURE_2D,
-                               textureName(colors[i]), 0);
+                               textureName(colors[i]), level);
     }
     glDrawBuffers(slots.size(), slots.data());
   }
@@ -1390,6 +1429,7 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
   const auto out = current->textures.at(dst).name;
   glBindTexture(GL_TEXTURE_CUBE_MAP, out);
   glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+  current->textures.at(dst).levels = true;
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
   glBindTexture(GL_TEXTURE_CUBE_MAP, current->textures.at(src).name);

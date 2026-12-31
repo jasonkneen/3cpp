@@ -173,14 +173,14 @@ export class WebGLCubeRenderTarget extends WebGLRenderTarget {
     });
   }
   clear(renderer, color = true, depth = true, stencil = true) {
-    const old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
+    const old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     try {
       for (let i = 0; i < 6; ++i) {
         renderer.setRenderTarget(this,i);
         renderer.clear(color,depth,stencil);
       }
     } finally {
-      renderer.setRenderTarget(old,face);
+      renderer.setRenderTarget(old,face,mip);
     }
   }
   fromEquirectangularTexture(renderer, texture) {
@@ -244,14 +244,14 @@ export class CubeCamera extends Object3D {
       this.updateCoordinateSystem();
     }
     const previous = renderer.getRenderTarget(),
-      face = renderer.getActiveCubeFace();
+      face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     try {
       this.updateWorldMatrix(true, true);
       for (let i = 0; i < 6; i++) {
         // The engine exposes the WebGPU camera directions while the shared
         // cube sampler uses GL face order and orientation on all backends.
         const eye = this.children[i], gpu = cs===2001;
-        renderer.setRenderTarget(this.renderTarget,gpu && i<2 ? 1-i : i);
+        renderer.setRenderTarget(this.renderTarget,gpu && i<2 ? 1-i : i,this.activeMipmapLevel);
         if (gpu) {
           eye.projectionMatrix.elements[0] *= -1;
           eye.projectionMatrix.elements[5] *= -1;
@@ -260,11 +260,11 @@ export class CubeCamera extends Object3D {
         try { renderer.render(scene,eye); }
         finally { if (gpu) eye.updateProjectionMatrix(); }
       }
-      if (this.renderTarget.texture.generateMipmaps)
+      if (!this.activeMipmapLevel && this.renderTarget.texture.generateMipmaps)
         renderer.generateCubeMipmaps(this.renderTarget);
       this.renderTarget.texture.needsPMREMUpdate = true;
     } finally {
-      renderer.setRenderTarget(previous, face);
+      renderer.setRenderTarget(previous, face, mip);
     }
   }
 }
@@ -307,7 +307,7 @@ export class PMREMGenerator {
     if (target && (!target.isWebGLCubeRenderTarget || target.texture===source))
       throw TypeError("Expected a separate cube destination");
     const renderer = this.renderer;
-    const saved = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
+    const saved = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
     const dst = target ?? this._cube(size);
     const levels = blur>0 ? 0 : Math.log2(size)-3;
     dst.setSize(size);
@@ -327,7 +327,7 @@ export class PMREMGenerator {
       ok = true;
       return dst;
     } finally {
-      renderer.setRenderTarget(saved,face);
+      renderer.setRenderTarget(saved,face,mip);
       if (!ok && !target) dst.dispose();
     }
   }

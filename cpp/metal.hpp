@@ -149,7 +149,7 @@ static id<MTLTexture> image(MTLPixelFormat format, int w, int h,
   d.arrayLength = type == MTLTextureType2DArray ? layers : 1;
   d.sampleCount = samples;
   if (mips)
-    d.mipmapLevelCount = 1 + int(std::log2(std::max(w, h)));
+    d.mipmapLevelCount = 1 + int(std::log2(std::max({w,h,type == MTLTextureType3D ? layers : 1})));
   d.storageMode = MTLStorageModePrivate;
   d.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget |
             MTLTextureUsagePixelFormatView;
@@ -683,13 +683,15 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
       MTLPixelFormatRG11B10Float, MTLPixelFormatDepth32Float,
       MTLPixelFormatDepth32Float, MTLPixelFormatRGBA32Float,
       MTLPixelFormatDepth32Float_Stencil8};
-  const auto made = image(formats[format], w, h, cube,
+  const bool levels = format != 3 && format != 4 && format != 6 &&
+                      (how & (Mips | GenerateMips));
+  const auto made = image(formats[format], w, h, cube || levels,
                           (how & ArrayLayers) ? MTLTextureType2DArray :
                           layers ? MTLTextureType3D :
                           cube ? MTLTextureTypeCube : MTLTextureType2D,
                           layers ? layers : 1);
   blank(made);
-  auto &t = current->textures[id] = {made, how};
+  auto &t = current->textures[id] = {made, how, levels};
   if (isDepth(made)) {
     t.how = NearMin | NearMag;
     // Depth reads as red alone. Metal would repeat it in green and blue.
@@ -706,7 +708,47 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   }
   return true;
 }
+// Add a mip chain only when requested. Preserve the existing base image and
+// keep already-created framebuffers pointing at the same colour attachment.
+static void addLevels(unsigned key) {
+  auto &c = *current;
+  auto &t = c.textures.at(key);
+  const auto old = t.data;
+  if (old.mipmapLevelCount == 1 && !t.mips) {
+    endPass();
+    const bool volume = old.textureType == MTLTextureType3D;
+    const auto made = image(old.pixelFormat, old.width, old.height, true,
+                            old.textureType, volume ? old.depth : old.arrayLength);
+    auto blit = [working() blitCommandEncoder];
+    const NSUInteger slices = old.textureType == MTLTextureTypeCube ? 6 : old.arrayLength;
+    [blit copyFromTexture:old sourceSlice:0 sourceLevel:0
+                toTexture:made destinationSlice:0 destinationLevel:0
+               sliceCount:slices levelCount:1];
+    [blit endEncoding];
+    for (auto &[_, target] : c.targets) {
+      if (target.color == old) target.color = made;
+      for (auto &extra : target.extra)
+        if (extra == old) extra = made;
+    }
+    t.data = made;
+  }
+  t.mips = true;
+}
+// A single-level view gives viewport, scissor, copies and readback the
+// level's actual dimensions and keeps the original texture available to sample.
+static id<MTLTexture> attachmentView(unsigned key, unsigned level) {
+  if (level) addLevels(key);
+  const auto texture = current->textures.at(key).data;
+  if (!level) return texture;
+  const NSUInteger slices = texture.textureType == MTLTextureTypeCube ? 6 : texture.arrayLength;
+  const auto view = [texture newTextureViewWithPixelFormat:texture.pixelFormat
+                          textureType:texture.textureType levels:NSMakeRange(level,1)
+                          slices:NSMakeRange(0,slices)];
+  need(view, "Cannot create mip attachment view");
+  return view;
+}
 API void cubeMipmaps(unsigned id) {
+  addLevels(id);
   auto &t = current->textures.at(id);
   endPass();
   auto blit = [working() blitCommandEncoder];
@@ -735,15 +777,15 @@ API void dropTarget(unsigned id) {
 // target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
                     bool own, bool stencil, int samples,
-                    unsigned extras, const unsigned *colors) {
+                    unsigned extras, const unsigned *colors, unsigned level) {
   auto &c = *current;
   const auto it = c.textures.find(color);
   if (it == c.textures.end())
     return false;
-  Offscreen t{it->second.data};
+  Offscreen t{attachmentView(color,level)};
   if (extras > t.extra.size()) return false;
   for (unsigned i=0; i<extras; ++i)
-    t.extra[i] = c.textures.at(colors[i]).data;
+    t.extra[i] = attachmentView(colors[i],level);
   const auto f = t.color.pixelFormat;
   // Whole floats can't be averaged, and a cube gets one sample, as in Three.
   const bool averaged =

@@ -15,8 +15,7 @@ export const cameraIndex = uniform(0,"uint").setGroup(renderGroup).onRenderUpdat
 export const cameraViewport = uniform([0,0,1,1],"vec4").setGroup(renderGroup).onRenderUpdate(f=>{
   const bounds = eye(f)?.viewport;
   if (bounds) return bounds;
-  const target = f.renderer.getRenderTarget();
-  const {width,height} = target ?? f.renderer.getDrawingBufferSize();
+  const {width,height} = f.renderer._surfaceSize();
   return [0,0,width,height];
 });
 export const cameraNormalMatrix = uniform(new Matrix3()).setGroup(renderGroup)

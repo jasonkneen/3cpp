@@ -287,7 +287,7 @@ export class EffectComposer {
   render(delta) {
     const now = performance.now(),
       r = this.renderer,
-      old = r.getRenderTarget(), face = r.getActiveCubeFace(),
+      old = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel(),
       savedMask = r._composerMask, backend = r.backend;
     delta ??= (now - (this.previous ?? now)) / 1000;
     this.previous = now;
@@ -373,7 +373,7 @@ export class EffectComposer {
       if (present) this._copy(true);
     } finally {
       r._composerMask = savedMask;
-      r.setRenderTarget(old,face);
+      r.setRenderTarget(old,face,mip);
     }
   }
 }

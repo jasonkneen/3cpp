@@ -22,11 +22,12 @@ export class ScreenNode extends Node {
   update({renderer}) {
     const target=renderer.getRenderTarget();
     if (this.scope==="size") {
-      this.uniformNode.value=target ? [target.width,target.height] : renderer.getDrawingBufferSize();
+      const {width,height}=renderer._surfaceSize();
+      this.uniformNode.value=[width,height];
     } else {
       const eye=renderer._eye;
       this.uniformNode.value=eye?.target===target && eye.viewport ? eye.viewport :
-        target ? target.viewport : renderer.viewport.toArray().map(v=>Math.floor(v*renderer.getPixelRatio()));
+        target ? renderer._mipRect(target.viewport) : renderer.viewport.toArray().map(v=>Math.floor(v*renderer.getPixelRatio()));
     }
   }
   setup() { return this.uniformNode ?? screenCoordinate.div(screenSize); }

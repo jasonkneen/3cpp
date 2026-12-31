@@ -38,8 +38,7 @@ export class ViewportTextureNode extends TextureNode {
     return this.value;
   }
   updateBefore({renderer}) {
-    const target=renderer.getRenderTarget();
-    const size=target ?? renderer.getDrawingBufferSize();
+    const size=renderer._surfaceSize();
     const width=size.width ?? size.x, height=size.height ?? size.y;
     const texture=this.value;
     if (texture.image.width!==width || texture.image.height!==height) {

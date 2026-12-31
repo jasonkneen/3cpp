@@ -355,7 +355,7 @@ export function makeRenderer(connect) {
       const x=Math.floor(rectangle?.x ?? 0), y=Math.floor(rectangle?.y ?? 0);
       const w=rectangle?.isVector4 ? Math.floor(rectangle.z) : width;
       const h=rectangle?.isVector4 ? Math.floor(rectangle.w) : height;
-      const source = this.target ?? this.domElement;
+      const source = this._surfaceSize();
       const limit = this._maxCopySize ??= this.backend.device?.limits.maxTextureDimension2D ??
         this.backend.maxTextureSize ?? this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE);
       if (![x,y,w,h,width,height].every(Number.isSafeInteger) || x<0 || y<0 ||
@@ -481,11 +481,22 @@ export function makeRenderer(connect) {
     getScissorTest() {
       return this.scissorTest;
     }
+    _surfaceSize() {
+      const t = this.target, n = this.getActiveMipmapLevel();
+      if (!t || !n) return t ?? this.domElement;
+      return {width:Math.max(1,t.width >> n),height:Math.max(1,t.height >> n)};
+    }
+    _mipRect(rect) {
+      const out = rect.toArray(), n = this.getActiveMipmapLevel();
+      if (n) for (const axis of [2,3])
+        out[axis] = out[axis] ? Math.max(1,out[axis] >> n) : 0;
+      return out;
+    }
     _applyViewport(view) {
       const { target } = this;
       const pixels = (v) => v.toArray().map((n) => Math.floor(n * this.ratio));
       const [seen, box] = target
-        ? [target.viewport.toArray(), target.scissor.toArray()]
+        ? [this._mipRect(target.viewport), this._mipRect(target.scissor)]
         : [pixels(this.viewport), pixels(this.scissor)];
       const eye = this._eye?.target === target ? this._eye.viewport : null;
       const clip = target ? target.scissorTest : this.scissorTest;
@@ -548,13 +559,14 @@ export function makeRenderer(connect) {
     _renderNodePass(pass) { drawNodePass(this, pass); }
     initRenderTarget(target) {
       if (this.targets.has(target)) return;
-      const previous = this.target, face = this.cubeFace;
+      const previous = this.target, face = this.cubeFace, level = this.mipmapLevel;
       this.setRenderTarget(target);
-      this.setRenderTarget(previous, face);
+      this.setRenderTarget(previous, face, level);
     }
     getActiveCubeFace() {
       return this.cubeFace ?? 0;
     }
+    getActiveMipmapLevel() { return this.mipmapLevel ?? 0; }
     generateCubeMipmaps(t) {
       this.backend.cubeMipmaps(this.targets.get(t).color);
     }
@@ -566,17 +578,35 @@ export function makeRenderer(connect) {
       const { frame, color } = this.targets.get(t);
       return { frame, texture: color };
     }
-    setRenderTarget(t, face = 0) {
+    setRenderTarget(t, face = 0, level = 0) {
       const { backend } = this,
         cube = !!t?.isWebGLCubeRenderTarget;
+      const largest = t ? Math.max(t.width,t.height,t.isRenderTarget3D ? t.depth : 1) : 1;
+      if (!Number.isInteger(level) || level<0 || level>Math.floor(Math.log2(largest)))
+        throw RangeError("Invalid render target mipmap level");
       if (cube && (!Number.isInteger(face) || face < 0 || face > 5))
         throw RangeError("Invalid cube face");
-      if ((t?.isRenderTarget3D || t?.isWebGLArrayRenderTarget) && (!Number.isInteger(face) || face < 0 || face >= t.depth))
+      if ((t?.isRenderTarget3D || t?.isWebGLArrayRenderTarget) && (!Number.isInteger(face) || face < 0 || face >= (t.isRenderTarget3D ? Math.max(1,t.depth >> level) : t.depth)))
         throw RangeError("Invalid render target slice");
       if (t && !this.targets.has(t)) this._makeTarget(t, cube);
+      const data = t && this.targets.get(t);
+      if (level && !data.levels[level]) {
+        // Cache a framebuffer per size. A shared base depth texture cannot
+        // be attached at a different resolution, so this level owns depth.
+        const frame = this.serial++;
+        try {
+          backend.makeTarget?.(frame,data.color,null,t,data.extra,level);
+          data.levels[level] = frame;
+        } catch (error) {
+          backend.dropTarget?.(frame);
+          this.setRenderTarget(this.target,this.cubeFace,this.mipmapLevel);
+          throw error;
+        }
+      }
       this.cubeFace = cube || t?.isRenderTarget3D || t?.isWebGLArrayRenderTarget ? face : 0;
       this.target = t;
-      backend.bindTarget?.(t ? this.targets.get(t).frame : 0, this.cubeFace);
+      this.mipmapLevel = level;
+      backend.bindTarget?.(data ? data.levels[level] : 0, this.cubeFace);
       this._applyViewport();
     }
     // Gives a target its textures and joins them.
@@ -600,12 +630,12 @@ export function makeRenderer(connect) {
             ![UnsignedByteType, HalfFloatType, FloatType].includes(tex.type)))
       )
         throw Error("Expected RGBA target with optional depth renderbuffer");
-      const frame = this.serial++;
+      const frame = this.serial++, levels = [frame];
       const free = () => {
         if (this.target === t) this.setRenderTarget(null);
         for (const tex of t.textures) this.resources.get(tex)?.free();
         if (dt) this.resources.get(dt)?.free();
-        backend.dropTarget?.(frame);
+        for (const id of levels) if (id) backend.dropTarget?.(id);
         t.removeEventListener("dispose", free);
         this.targets.delete(t);
       };
@@ -635,10 +665,10 @@ export function makeRenderer(connect) {
           );
         }
         backend.makeTarget?.(frame, color, depth, t, extra);
-        this.targets.set(t, { free, color, depth, frame });
+        this.targets.set(t, { free, color, extra, depth, frame, levels });
       } catch (e) {
         free();
-        this.setRenderTarget(this.target, this.cubeFace);
+        this.setRenderTarget(this.target, this.cubeFace, this.mipmapLevel);
         throw e;
       }
       t.addEventListener("dispose", free);
@@ -648,16 +678,40 @@ export function makeRenderer(connect) {
     }
     // Rows come bottom first. `out` is bytes, or half floats for a target that
     // holds them.
-    readRenderTargetPixels(t, x, y, w, h, out, face = 0) {
-      const { target, cubeFace } = this;
-      this.setRenderTarget(t, face);
+    _readTarget(t,x,y,w,h,face,index,level,topDown) {
+      const {target,cubeFace,mipmapLevel,backend} = this;
+      level ??= t === target ? this.getActiveMipmapLevel() : 0;
+      face ??= t === target ? this.getActiveCubeFace() : 0;
+      if (!Number.isInteger(index) || !t.textures[index])
+        throw RangeError("Invalid render target texture index");
+      this.setRenderTarget(t,face,level);
+      let temporary;
       try {
-        out.set(
-          this.backend.read(x, y, w, h, t.texture.type === HalfFloatType),
-        );
+        const {width,height}=this._surfaceSize();
+        if (![x,y,w,h].every(Number.isInteger) || x<0 || y<0 || w<1 || h<1 ||
+            x+w>width || y+h>height)
+          throw RangeError("Read exceeds render target level");
+        if (index) {
+          // Select an MRT attachment without rebinding it as a sampler or
+          // copying the image. Release the temporary framebuffer after read.
+          const data=this.targets.get(t);
+          temporary=this.serial++;
+          backend.makeTarget(temporary,data.extra[index-1],null,
+            {width:t.width,height:t.height,depthBuffer:false,stencilBuffer:false,samples:0},[],level);
+          backend.bindTarget(temporary,face);
+        }
+        return backend.read(x,topDown ? height-y-h : y,w,h,t.textures[index].type===HalfFloatType);
       } finally {
-        this.setRenderTarget(target, cubeFace);
+        if (temporary) backend.dropTarget(temporary);
+        this.setRenderTarget(target,cubeFace,mipmapLevel);
       }
+    }
+    readRenderTargetPixels(t,x,y,w,h,out,face,index=0,level) {
+      out.set(this._readTarget(t,x,y,w,h,face,index,level,false));
+    }
+    async readRenderTargetPixelsAsync(t,x,y,w,h,out,face,index=0,level) {
+      out.set(await this._readTarget(t,x,y,w,h,face,index,level,false));
+      return out;
     }
     setPixelRatio(r) {
       this.ratio = r;
@@ -769,7 +823,7 @@ export function makeRenderer(connect) {
           ((!this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate) ||
            lights.every(l => !l.shadow.autoUpdate && !l.shadow.needsUpdate))) return;
       atlas.setSize(w, h);
-      const prev = this.target, face = this.cubeFace, auto = this.autoClear;
+      const prev = this.target, face = this.cubeFace, mip = this.mipmapLevel, auto = this.autoClear;
       try {
         atlas.scissorTest = false;
         atlas.viewport.set(0, 0, w, h);
@@ -787,7 +841,7 @@ export function makeRenderer(connect) {
         });
       } finally {
         this.autoClear = auto;
-        this.setRenderTarget(prev, face);
+        this.setRenderTarget(prev, face, mip);
       }
     }
     _caster(object,material,point) {
@@ -821,7 +875,7 @@ export function makeRenderer(connect) {
       eye.layers.mask = camera.layers.mask;
       shadow.updateMatrices(light);
       const prev = this.target,
-        face = this.cubeFace;
+        face = this.cubeFace, mip = this.mipmapLevel;
       shadow.map ??= new WebGLRenderTarget(w, h, {
         depthTexture: new DepthTexture(w, h),
       });
@@ -834,7 +888,7 @@ export function makeRenderer(connect) {
         this.render(shadowScene(scene,camera),eye);
         shadow.needsUpdate = false;
       } finally {
-        if (!tile) this.setRenderTarget(prev, face);
+        if (!tile) this.setRenderTarget(prev, face, mip);
       }
     }
     // Renders every shadowed point and spot light into one depth atlas. A
@@ -897,7 +951,7 @@ export function makeRenderer(connect) {
         texture: atlas.depthTexture,
       };
       const prev = this.target,
-        face = this.cubeFace,
+        face = this.cubeFace, mip = this.mipmapLevel,
         autoClear = this.autoClear;
       const proxy = shadowScene(scene,camera);
       try {
@@ -953,7 +1007,7 @@ export function makeRenderer(connect) {
         });
       } finally {
         this.autoClear = autoClear;
-        this.setRenderTarget(prev, face);
+        this.setRenderTarget(prev, face, mip);
       }
       this.localShadows = state;
     }
@@ -1666,22 +1720,8 @@ export const webgpu = (Base) =>
     }
     // Rows come back top first, counted from the top, as Three's WebGPU
     // renderer returns them. The engine gives them bottom first.
-    async readRenderTargetPixelsAsync(target, x, y, width, height) {
-      const { target: previous, cubeFace } = this;
-      let reading;
-      this.setRenderTarget(target);
-      try {
-        reading = this.backend.read(
-          x,
-          target.height - y - height,
-          width,
-          height,
-          target.texture.type === HalfFloatType,
-        );
-      } finally {
-        this.setRenderTarget(previous, cubeFace);
-      }
-      const up = await reading,
+    async readRenderTargetPixelsAsync(target, x, y, width, height, index=0, face, level) {
+      const up = await this._readTarget(target,x,y,width,height,face,index,level,true),
         row = 4 * width,
         out = new up.constructor(up.length);
       for (let i = 0; i < height; i++)

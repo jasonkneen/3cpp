@@ -130,12 +130,12 @@ function buildAtlas(renderer, texture, cube, cubeFace, blur = 0) {
   // before mapping (a target can't be _map()'d while it's the current
   // one), and again after - the backend is left with the atlas bound.
   const previous = renderer.getRenderTarget(),
-    face = renderer.getActiveCubeFace();
+    face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
   let ok;
   try {
     renderer.setRenderTarget(atlas);
     renderer.setRenderTarget(scratch);
-    renderer.setRenderTarget(previous, face);
+    renderer.setRenderTarget(previous, face, mip);
     const srcId = renderer._map(texture),
       atlasColor = renderer._map(atlas.texture),
       scratchColor = renderer._map(scratch.texture),
@@ -167,7 +167,7 @@ function buildAtlas(renderer, texture, cube, cubeFace, blur = 0) {
     if (ok) compiledOn.add(renderer);
     if (!ok) throw Error("Could not build the radiance atlas");
   } finally {
-    renderer.setRenderTarget(previous, face);
+    renderer.setRenderTarget(previous, face, mip);
     scratch.dispose();
     if (!ok) atlas.dispose();
   }

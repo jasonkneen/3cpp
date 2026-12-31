@@ -60,7 +60,7 @@ export class PostProcessing extends RenderPipeline {}
 
 // Restore state in reverse order even when the inner shader fails to build.
 export function drawNodePass(renderer,pass) {
-  const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
+  const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
   const mrt = renderer.getMRT(), autoClear = renderer.autoClear;
   const layerMask = pass.camera?.layers.mask;
   try {
@@ -82,6 +82,6 @@ export function drawNodePass(renderer,pass) {
     if (pass.camera) pass.camera.layers.mask = layerMask;
     renderer.autoClear = autoClear;
     renderer.setMRT(mrt);
-    renderer.setRenderTarget(target,face);
+    renderer.setRenderTarget(target,face,mip);
   }
 }

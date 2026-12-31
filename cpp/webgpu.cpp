@@ -53,6 +53,7 @@ struct Offscreen {
   wgpu::Texture many;
   unsigned samples = 1;
   std::vector<wgpu::Texture> extra;
+  unsigned level = 0;
 };
 // A program needs a different layout for each mix of texture kinds it is
 // given: ones to compare, ones that cannot be smoothed, and the rest.
@@ -182,7 +183,8 @@ static wgpu::Texture image(wgpu::TextureFormat format, int w, int h,
   d.dimension =
       s.solid ? wgpu::TextureDimension::e3D : wgpu::TextureDimension::e2D;
   d.sampleCount = s.samples;
-  d.mipLevelCount = s.mips ? 1 + int(std::log2(std::max(w, h))) : 1;
+  d.mipLevelCount = s.mips
+      ? 1 + int(std::log2(std::max({w,h,s.solid ? s.layers : 1}))) : 1;
   d.usage = usage;
   if (s.other != wgpu::TextureFormat::Undefined) {
     d.viewFormats = &s.other;
@@ -236,7 +238,8 @@ viewOf(const wgpu::Texture &t, int level = -1, int face = 0,
   wgpu::TextureViewDescriptor d;
   d.format = format;
   if (level >= 0) {
-    d.dimension = wgpu::TextureViewDimension::e2D;
+    d.dimension = t.GetDimension() == wgpu::TextureDimension::e3D
+                      ? wgpu::TextureViewDimension::e3D : wgpu::TextureViewDimension::e2D;
     d.baseMipLevel = level;
     d.mipLevelCount = 1;
     d.baseArrayLayer = face;
@@ -247,16 +250,16 @@ viewOf(const wgpu::Texture &t, int level = -1, int face = 0,
     d.dimension = wgpu::TextureViewDimension::Cube;
   return t.CreateView(&d);
 }
+static unsigned textureSerial = 0;
 static void keepTexture(Texture &at, wgpu::Texture data, unsigned how,
                         bool mips,
                         wgpu::TextureFormat format =
                             wgpu::TextureFormat::Undefined) {
-  static unsigned serial = 0;
   if (at.foreign)
     at.data = nullptr;
   drop(at.data);
   const auto stored = data.GetFormat();
-  at = {data, viewOf(data, -1, 0, format, how & ArrayLayers), how, mips, ++serial};
+  at = {data, viewOf(data, -1, 0, format, how & ArrayLayers), how, mips, ++textureSerial};
   // Render passes use both aspects. A sampler can only see depth.
   if (hasStencil(stored)) {
     wgpu::TextureViewDescriptor depth;
@@ -452,9 +455,9 @@ static bool open() {
   std::vector<wgpu::RenderPassColorAttachment> colors(1 + to.extra.size());
   auto &color = colors[0];
   if (to.color.GetDimension() == wgpu::TextureDimension::e3D) {
-    color.view = viewOf(to.color);
+    color.view = viewOf(to.color, to.level);
     color.depthSlice = c.face;
-  } else color.view = viewOf(to.color, 0, c.face);
+  } else color.view = viewOf(to.color, to.level, c.face);
   if (to.many) {
     color.resolveTarget = color.view;
     color.view = viewOf(to.many);
@@ -467,9 +470,9 @@ static bool open() {
   for (size_t i=0; i<to.extra.size(); ++i) {
     auto &attachment = colors[i+1];
     if (to.extra[i].GetDimension() == wgpu::TextureDimension::e3D) {
-      attachment.view = viewOf(to.extra[i]);
+      attachment.view = viewOf(to.extra[i], to.level);
       attachment.depthSlice = c.face;
-    } else attachment.view = viewOf(to.extra[i], 0, c.face);
+    } else attachment.view = viewOf(to.extra[i], to.level, c.face);
     attachment.loadOp = color.loadOp;
     attachment.storeOp = color.storeOp;
     attachment.clearValue = color.clearValue;
@@ -996,18 +999,50 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                                   F::RG11B10Ufloat, F::Depth24Plus,
                                   F::Depth32Float, F::RGBA32Float,
                                   F::Depth24PlusStencil8};
+  const bool levels = !isDepth(formats[format]) && (how & (Mips | GenerateMips));
   const auto made = image(formats[format], w, h,
                           readable | drawable | copyable,
                           {.layers = layers ? int(layers) : 1, .solid = layers != 0 && !(how & ArrayLayers),
-                           .cube = cube, .mips = cube});
+                           .cube = cube, .mips = cube || levels});
   keepTexture(current->textures[id],
-              isDepth(formats[format]) ? farthest(made) : made, how, false);
+              isDepth(formats[format]) ? farthest(made) : made, how, levels);
   return true;
 }
+// Textures with an authored chain or automatic mip generation already
+// have all levels. For a late explicit mip draw, promote the base image
+// once on the GPU and update every framebuffer holding that allocation.
+static void addLevels(unsigned id) {
+  auto &c = *current;
+  auto &t = c.textures.at(id);
+  if (t.mips) return;
+  const auto old = t.data;
+  if (old.GetMipLevelCount() == 1) {
+    endPass();
+    const auto layers = old.GetDepthOrArrayLayers();
+    const auto made = image(old.GetFormat(), old.GetWidth(), old.GetHeight(),
+                            readable | drawable | writable | copyable,
+                            {.layers = int(layers), .solid = t.shape == Form::Solid,
+                             .cube = t.shape == Form::Cube, .mips = true});
+    wgpu::TexelCopyTextureInfo from, to;
+    from.texture = old;
+    to.texture = made;
+    const wgpu::Extent3D size{old.GetWidth(),old.GetHeight(),layers};
+    recording().CopyTextureToTexture(&from,&to,&size);
+    for (auto &[_, target] : c.targets) {
+      if (target.color.Get() == old.Get()) target.color = made;
+      for (auto &extra : target.extra)
+        if (extra.Get() == old.Get()) extra = made;
+    }
+    keepTexture(t,made,t.how,true);
+  } else {
+    t.mips = true;
+    t.serial = ++textureSerial;
+  }
+}
 API void cubeMipmaps(unsigned id) {
+  addLevels(id);
   auto &t = current->textures.at(id);
   shrink(t.data, t.data.GetFormat());
-  t.mips = true;
 }
 // Draws go to this target, or to the canvas if there is no such target.
 API void bindTarget(unsigned id, unsigned face) {
@@ -1037,12 +1072,17 @@ API void dropTarget(unsigned id) {
 // average colour, so a target whose depth is read gets one sample a pixel.
 API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
                     bool own, bool stencil, int samples,
-                    unsigned count, const unsigned *colors) {
+                    unsigned count, const unsigned *colors, unsigned level) {
   auto &c = *current;
+  if (level) {
+    addLevels(color);
+    for (unsigned i=0; i<count; ++i) addLevels(colors[i]);
+  }
   const auto it = c.textures.find(color);
   if (it == c.textures.end())
     return false;
   Offscreen t{it->second.data};
+  t.level = level;
   for (unsigned i=0; i<count; ++i)
     t.extra.push_back(c.textures.at(colors[i]).data);
   t.format = t.color.GetFormat();
@@ -1554,6 +1594,7 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
   if (!depth && c.target) {
     wgpu::TexelCopyTextureInfo src, dst;
     src.texture = from;
+    src.mipLevel = c.targets.at(c.target).level;
     src.origin = {unsigned(x), unsigned(y), c.face};
     dst.texture = to.data;
     dst.origin.y = offsetY;
@@ -1612,7 +1653,9 @@ API void backdrop(bool target, bool) {
                     : format == F::RGBA8Unorm ? F::RGBA8UnormSrgb
                     : format == F::BGRA8Unorm ? F::BGRA8UnormSrgb
                                               : format;
-  const int *v = c.viewport, w = from.GetWidth(), h = from.GetHeight(),
+  int w, h;
+  size(w,h);
+  const int *v = c.viewport,
             x = std::clamp(v[0], 0, w - 1), y = std::clamp(v[1], 0, h - 1),
             across = std::clamp(v[2], 1, w - x), up = std::clamp(v[3], 1, h - y);
   auto &to = c.backdrop;
@@ -1627,6 +1670,7 @@ API void backdrop(bool target, bool) {
   }
   wgpu::TexelCopyTextureInfo source, copy;
   source.texture = from;
+  source.mipLevel = c.target ? c.targets.at(c.target).level : 0;
   source.origin = {unsigned(x), unsigned(c.target ? y : h - y - up),
                    c.target ? c.face : 0};
   copy.texture = to.data;
@@ -1691,7 +1735,7 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, int ticket) {
     return false;
   const auto from = c.targets.at(c.target).color;
   if (from.GetFormat() != formats[kind] || x < 0 || y < 0 || w < 1 || h < 1 ||
-      x + w > int(from.GetWidth()) || y + h > int(from.GetHeight()))
+      x + w > c.targets.at(c.target).width || y + h > c.targets.at(c.target).height)
     return false;
   const size_t row = size_t(w) * (kind ? 8 : 4), stride = (row + 255) / 256 * 256;
   wgpu::BufferDescriptor d;
@@ -1701,6 +1745,7 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, int ticket) {
   endPass();
   wgpu::TexelCopyTextureInfo source;
   source.texture = from;
+  source.mipLevel = c.targets.at(c.target).level;
   source.origin = {unsigned(x), unsigned(y), c.face};
   wgpu::TexelCopyBufferInfo to;
   to.buffer = held;
