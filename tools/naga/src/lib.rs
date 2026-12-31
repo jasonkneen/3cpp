@@ -40,6 +40,10 @@ fn run(source: &str, stage: u32) -> Result<String, String> {
     } else {
         valid::Capabilities::empty()
     };
+    if stage != ShaderStage::Compute {
+        caps |=
+            valid::Capabilities::LINEAR_INTERPOLATION | valid::Capabilities::MULTISAMPLED_SHADING;
+    }
     if stage == ShaderStage::Vertex {
         if let Some(count) = source
             .lines()

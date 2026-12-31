@@ -32,8 +32,12 @@ translate(std::string source, bool vertex,
   static const std::string was = "#version 300 es";
   const bool subgroups = source.find("GL_KHR_shader_subgroup_") != std::string::npos;
   const bool distances = vertex && source.find("gl_ClipDistance") != std::string::npos;
+  const bool interpolation = source.find("noperspective ") != std::string::npos ||
+                             source.find("sample out ") != std::string::npos ||
+                             source.find("sample in ") != std::string::npos;
   if (!source.compare(0, was.size(), was))
-    source.replace(0, was.size(), subgroups || distances ? "#version 450" : "#version 310 es");
+    source.replace(0, was.size(), subgroups || distances || interpolation
+                                     ? "#version 450" : "#version 310 es");
   // Rows are stored bottom first, as in WebGL, but Metal counts points down.
   static const std::string point = "gl_PointCoord",
                            turned = "vec2(gl_PointCoord.x,1.-gl_PointCoord.y)";

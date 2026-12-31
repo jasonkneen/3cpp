@@ -993,8 +993,17 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const interpolated = new Map([...frag.attributes,...final.attributes]);
   for (const [name, type] of interpolated)
     varyings.push([type, "nodeAttribute_" + name, name]);
-  for (const [v,name] of link.varyings)
-    varyings.push([v.nodeType, name, vert.results[name]]);
+  const weights=new Set();
+  for (const [v,name] of link.varyings) {
+    const mode=link.interpolation?.get(name);
+    const weight=mode?.weight;
+    if (weight && !weights.has(weight)) {
+      weights.add(weight);
+      varyings.push(["float",weight,"gl_Position.w",mode.qualifier]);
+    }
+    const expr=vert.results[name];
+    varyings.push([v.nodeType,name,weight ? "("+expr+")*gl_Position.w" : expr,mode?.qualifier]);
+  }
   const attributes = new Map([...interpolated, ...vert.attributes]);
   shader.nodeAttributes = new Map();
   for (const [node,name] of link.buffers) {
@@ -1006,8 +1015,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     shader.nodeAttributes.set(name,node.getObjectAttribute());
   }
   let shared = "precision highp int;\n";
-  for (const [type, name] of varyings)
-    shared += (/^(?:int|uint|[iu]vec)/.test(type) ? "flat " : "") + `varying ${type} ${name};\n`;
+  for (const [type, name, , qualifier] of varyings)
+    shared += (qualifier ?? (/^(?:int|uint|[iu]vec)/.test(type) ? "flat " : "")) + `varying ${type} ${name};\n`;
   const precision=node=>/^(?:low|medium|high)$/.test(node.precision) ? node.precision+"p " : "";
   for (const [node, name] of link.parameters) {
     const type=node.isUniformArrayNode ? node.bufferType : node.nodeType;

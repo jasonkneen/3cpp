@@ -1600,7 +1600,19 @@ export class NodeBuilder extends BuilderFlow {
       ["is"+kind+"Uniform"]:true,getValue:()=>uniform.value,getType:()=>uniform.type};
   }
   getVaryingFromNode(node,name=null,type=node.getNodeType(this),interpolation=null,sampling=null) {
-    return this.getDataFromNode(node,"any").varying ??= new NodeVarying(name ?? this.varying(node),type,interpolation,sampling);
+    const data=this.getDataFromNode(node,"any");
+    if (data.varying) return data.varying;
+    // Named varyings are shared across the fragment and output graphs.
+    if (name && node.isVaryingNode) {
+      const table=this.link.namedVaryings ??= new Map();
+      if (table.has(name)) return data.varying=table.get(name);
+      if (!/^[a-zA-Z_][A-Za-z0-9_]*$/.test(name) || name.startsWith("gl_"))
+        throw TypeError("Invalid varying name "+name);
+      this.varyings.set(node,name);
+    }
+    const varying=new NodeVarying(name ?? this.varying(node),type,interpolation,sampling);
+    if (name && node.isVaryingNode) this.link.namedVaryings.set(name,varying);
+    return data.varying=varying;
   }
   getVarFromNode(node,name=null,type=node.getNodeType(this),stage=this.shaderStage,readOnly=false,local=false,key="variable") {
     return this.getDataFromNode(node,stage)[key] ??= new NodeVar(name ?? this.unique("var"),type,readOnly,null,local);
@@ -1989,13 +2001,62 @@ export class PropertyNode extends Node {
 }
 export const property = (type, name) => new PropertyNode(type, name);
 export const varyingProperty = (type, name) => new PropertyNode(type, name, true);
+// GLSL ES 3.00 has no noperspective. Interpolate value*w and w using
+// identical sample locations, then divide in the fragment. WebGPU and
+// Metal can carry the interpolation qualifiers directly.
+function interpolationMode(v,backend) {
+  const type=v.interpolationType ?? "perspective", sampling=v.interpolationSampling;
+  const integer=/^(?:int|uint|[iu]vec)/.test(v.type);
+  if (type==="flat" || integer) return {qualifier:"flat "};
+  if (!["perspective","linear","smooth","noperspective"].includes(type) ||
+      ![null,"center","centroid","sample"].includes(sampling))
+    throw TypeError("Unsupported interpolation for "+v.name);
+  const linear=type==="linear" || type==="noperspective";
+  const es=!(backend?.isWebGPUBackend || backend?.isMetalBackend || backend?.name==="Metal");
+  const location=sampling==="centroid" ? "centroid " : sampling==="sample" && !es ? "sample " : "";
+  const qualifier=(linear && !es ? "noperspective " : "smooth ")+location;
+  const weight=linear && es ? (location ? "cpp3CentroidW" : "cpp3LinearW") : null;
+  return {qualifier,weight};
+}
 export class VaryingNode extends Node {
   constructor(value, name = null) {
     const node = nodeObject(value);
-    super(node.nodeType, [], s => s.vertex ? s.build(node) : s.varying(this), true);
+    super(node.nodeType, [], s => this.generate(s), true);
     this.node = node;
     this.name = name;
     this.isVaryingNode = true;
+    this.global = true;
+    this.interpolationType = this.interpolationSampling = null;
+  }
+  getHash(builder) { return this.name || super.getHash(builder); }
+  generateNodeType(builder) { return this.node.getNodeType(builder); }
+  setInterpolation(type,sampling=null) {
+    this.interpolationType=type;
+    this.interpolationSampling=sampling;
+    return this;
+  }
+  setupVarying(builder) {
+    const data=builder.getNodeProperties(this);
+    if (!data.varying) {
+      data.node=this.node;
+      data.varying=builder.getVaryingFromNode(this,this.name,this.getNodeType(builder),
+        this.interpolationType,this.interpolationSampling);
+    }
+    if (builder.shaderStage==="fragment") data.varying.needsInterpolation=true;
+    return data.varying;
+  }
+  generate(builder) {
+    const node=this.node;
+    if (builder.vertex || (builder.context.inlineVaryings && !node.isIndexNode &&
+        (!node.isAttributeNode || node.getContextAttribute(builder)))) return builder.build(node);
+    const v=this.setupVarying(builder);
+    if (v.interpolationType || v.interpolationSampling) {
+      const modes=builder.link.interpolation ??= new Map();
+      if (!modes.has(v.name)) modes.set(v.name,interpolationMode(v,builder.renderer?.backend));
+      const weight=modes.get(v.name).weight;
+      if (weight) return "("+v.name+"/"+weight+")";
+    }
+    return v.name;
   }
 }
 export const varying = (node, name) => new VaryingNode(node, name);

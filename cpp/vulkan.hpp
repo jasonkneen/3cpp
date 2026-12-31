@@ -452,13 +452,14 @@ static std::string toVulkan(std::string text, bool vertex, const Interface &all,
   std::string copies;
   text = eachStatement(text, [&](Reader &r, std::string &made) {
     const auto indent = spaces(r);
-    std::string flat;
-    const size_t from = r.at;
-    if (r.take("flat")) {
-      r.gap();
-      flat = r.text.substr(from, r.at - from);
+    std::string qualifiers;
+    auto way = r.word();
+    while (way == "flat" || way == "smooth" || way == "noperspective" ||
+           way == "centroid" || way == "sample") {
+      if (!r.gap()) return false;
+      qualifiers += way + " ";
+      way = r.word();
     }
-    const auto way = r.word();
     if (way != (vertex ? "out" : "in") || !r.gap())
       return false;
     auto type = r.word();
@@ -495,7 +496,7 @@ static std::string toVulkan(std::string text, bool vertex, const Interface &all,
       if (known == varyings.end())
         known = varyings.insert(known, each);
       made += indent + "layout(location=" +
-              std::to_string(known - varyings.begin()) + ") " + flat + way +
+              std::to_string(known - varyings.begin()) + ") " + qualifiers + way +
               " " + part + " " + each + ";";
       const auto whole = name + "[" + std::to_string(i) + "]";
       if (count)
