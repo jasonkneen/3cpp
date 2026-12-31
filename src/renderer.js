@@ -962,9 +962,13 @@ export function makeRenderer(connect) {
     }
     // Renders every shadowed point and spot light into one depth atlas. A
     // point light takes six tiles, three across and two down.
-    _localDepth(scene, camera) {
+    _localDepth(scene, camera, explicit=null) {
+      // An explicit TSL light outside the scene uses its own image. Never
+      // clear the scene atlas while evaluating nested pass dependencies.
+      const owner=explicit ?? this;
       const casters = [];
-      scene.traverseVisible((o) => {
+      if (explicit) casters.push(explicit.light);
+      else scene.traverseVisible((o) => {
         if (
           o.castShadow &&
           (o.isPointLight || o.isSpotLight) &&
@@ -973,8 +977,7 @@ export function makeRenderer(connect) {
         )
           casters.push(o);
       });
-      this.localShadows = null;
-      if (!casters.length) return;
+      if (!casters.length) return null;
       const limit = Math.min(
         8192,
         this.backend.maxTextureSize ??
@@ -988,7 +991,7 @@ export function makeRenderer(connect) {
           shelf = 0;
         width = 0;
         blocks = casters.map((light) => {
-          const size = Math.max(1, Math.floor(light.shadow.mapSize.x * scale)),
+          const size = Math.max(1, Math.floor((explicit?.shadow ?? light.shadow).mapSize.x * scale)),
             w = size * (light.isPointLight ? 3 : 1),
             h = size * (light.isPointLight ? 2 : 1);
           if (x + w > limit) {
@@ -1005,36 +1008,54 @@ export function makeRenderer(connect) {
         height = y + shelf;
         if (width <= limit && height <= limit) break;
       }
-      const atlas = (this.shadowAtlas ??= new WebGLRenderTarget(width, height, {
+      const atlas = (owner.shadowAtlas ??= new WebGLRenderTarget(width, height, {
         depthTexture: new DepthTexture(width, height),
       }));
-      if (atlas.width !== width || atlas.height !== height)
+      if (atlas.width !== width || atlas.height !== height) {
         atlas.setSize(width, height);
+        atlas._shadowTiles=null;
+      }
+      // A frozen light may sit next to a moving one. Preserve its depth
+      // rectangle until explicitly refreshed or displaced by a repack.
+      const tiles=new WeakMap();
+      let updates=0;
+      for (const block of blocks) {
+        const shadow=explicit?.shadow ?? block.light.shadow;
+        const prior=atlas._shadowTiles?.get(shadow);
+        block.update=!prior || prior.x!==block.x || prior.y!==block.y || prior.size!==block.size ||
+          (this.shadowMap.autoUpdate || this.shadowMap.needsUpdate) && (shadow.autoUpdate || shadow.needsUpdate);
+        if (block.update) updates++;
+        tiles.set(shadow,block);
+      }
       const state = {
+        target:atlas,
         slots: new Map(),
         tile: new Float32Array(32),
         range: new Float32Array(32),
         filter: new Float32Array(32),
         matrix: new Float32Array(128),
-        axes: new Float32Array(54),
+        axes: atlas._shadowAxes ??= new Float32Array(54),
         texture: atlas.depthTexture,
       };
       const prev = this.target,
         face = this.cubeFace, mip = this.mipmapLevel,
         autoClear = this.autoClear;
       const proxy = shadowScene(scene,camera);
+      const whole=updates===blocks.length;
       try {
-        atlas.scissorTest = false;
-        atlas.viewport.set(0, 0, width, height);
-        this.setRenderTarget(atlas);
-        this.clear();
-        this.autoClear = false;
-        atlas.scissorTest = true;
-        blocks.forEach(({ light, size, x, y }, slot) => {
-          const shadow = light.shadow,
+        if (updates) {
+          atlas.scissorTest = false;
+          atlas.viewport.set(0, 0, width, height);
+          this.setRenderTarget(atlas);
+          if (whole) this.clear();
+          this.autoClear = false;
+          atlas.scissorTest = true;
+        }
+        blocks.forEach(({ light, size, x, y, update }, slot) => {
+          const shadow = explicit?.shadow ?? light.shadow,
             eye = shadow.camera;
           eye.layers.mask = camera.layers.mask;
-          const faces = light.isPointLight ? 6 : 1;
+          const faces = !update ? 0 : light.isPointLight ? 6 : 1;
           proxy.pointShadow = light.isPointLight;
           for (let i = 0; i < faces; i++) {
             shadow.updateMatrices(light,i);
@@ -1053,9 +1074,10 @@ export function makeRenderer(connect) {
             );
             atlas.scissor.copy(atlas.viewport);
             this._applyViewport();
+            if (!whole) this.clear();
             this.render(proxy, eye);
           }
-          shadow.needsUpdate = false;
+          if (update) shadow.needsUpdate = false;
           state.slots.set(light, slot);
           state.tile.set(
             [x / width, y / height, size / width, size / height],
@@ -1076,9 +1098,10 @@ export function makeRenderer(connect) {
         });
       } finally {
         this.autoClear = autoClear;
-        this.setRenderTarget(prev, face, mip);
+        if (updates) this.setRenderTarget(prev, face, mip);
       }
-      this.localShadows = state;
+      atlas._shadowTiles=tiles;
+      return state;
     }
     _renderViews(scene, camera) {
       const old = this._eye, reset = this.info.autoReset;
@@ -1104,7 +1127,7 @@ export function makeRenderer(connect) {
       // Preserve the outer pass when an update hook renders a nested view.
       const frame = this._nodeDepth++ ? Object.create(previous) : previous;
       frame.renderId = ++this._renderId;
-      frame.shadowDepths=null;
+      frame.localShadows=frame.shadowDepths=null;
       frame.scene = scene;
       frame.camera = camera;
       frame.object = frame.material = frame.compute = null;
@@ -1114,7 +1137,7 @@ export function makeRenderer(connect) {
     _leaveFrame(previous) {
       this._nodeDepth--;
       const frame = this.nodeFrame;
-      frame.shadowDepths=null;
+      frame.localShadows=frame.shadowDepths=null;
       frame.scene = frame.camera = frame.object = frame.material = frame.compute = null;
       this.nodeFrame = previous;
     }
@@ -1131,7 +1154,11 @@ export function makeRenderer(connect) {
         try { return this._renderScene(scene,camera); }
         finally { inspector.finishRender(uid); }
       }
-      finally { this.lighting.finishRender(scene); this._leaveFrame(previous); }
+      finally {
+        this.lighting.finishRender(scene);
+        this._leaveFrame(previous);
+        if (!this._nodeDepth && this.shadowMap.enabled) this.shadowMap.needsUpdate=false;
+      }
     }
     _renderScene(scene, camera) {
       if (this.disposed) throw Error("Renderer disposed");
@@ -1171,13 +1198,8 @@ export function makeRenderer(connect) {
               this._cascadeDepth(scene, o.cascadeGroup, camera);
           }
         });
-      if (
-        this.shadowMap.enabled &&
-        this.backend.localShadows &&
-        !scene.shadowView && !scene.overrideMaterial
-      )
-        this._localDepth(scene, camera);
-      const shadows = this.localShadows;
+      const shadows=this.nodeFrame.localShadows=this.shadowMap.enabled && this.backend.localShadows &&
+        !scene.shadowView && !scene.overrideMaterial ? this._localDepth(scene,camera) : null;
       const view = camera.matrixWorldInverse, projection = renderProjection(camera);
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();

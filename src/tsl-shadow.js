@@ -1,5 +1,5 @@
 import {
-  Node, Fn, float, vec3, vec4, property, texture, uniform, renderGroup, mix, positionWorld,
+  Node, Fn, float, vec2, vec3, vec4, property, texture, uniform, renderGroup, mix, positionWorld,
   normalWorld, viewZToLogarithmicDepth,
 } from "./tsl-core.js";
 import { DepthTexture, LinearFilter, WebGLRenderTarget } from "./render-target.js";
@@ -66,8 +66,21 @@ export class ShadowNode extends ShadowBaseNode {
     this.depthLayer=0;
     this._depth=texture(new DepthTexture(1,1));
     this._depth.passNode=this;
+    this._local=light.isPointLight || light.isSpotLight;
+    if (this._local) {
+      this._tile=uniform([0,0,1,1],"vec4").setGroup(renderGroup);
+      this._inset=uniform(0).setGroup(renderGroup);
+      if (light.isSpotLight) this._depth.shadowUV=uv=>{
+        const clamped=uv.clamp(this._inset,this._inset.oneMinus());
+        return this.atlasUV(vec2(clamped.x,clamped.y.oneMinus()));
+      };
+    }
     this._matrix=uniform(this.shadow.matrix,"mat4").setGroup(renderGroup)
       .onRenderUpdate(()=>this.shadow.matrix);
+  }
+  atlasUV(face) {
+    const p=this._tile.xy.add(face.mul(this._tile.zw));
+    return vec2(p.x,p.y.oneMinus());
   }
   getShadowFilterFn(type) {
     return type===BasicShadowMap ? BasicShadowFilter : type===VSMShadowMap ? VSMShadowFilter : PCFShadowFilter;
@@ -117,13 +130,23 @@ export class ShadowNode extends ShadowBaseNode {
     })();
   }
   renderShadow({renderer,scene,camera}) {
+    if (this._local) return renderer._localDepth(scene,camera,this);
     renderer._sunDepth(scene,this.light,camera,false,this.shadow);
   }
   updateShadow(frame) {
     // Reuse the renderer's depth pass when the light belongs to the scene.
     // Explicit graphs can also supply a light outside that scene.
-    if (!frame.shadowDepths?.has(this.shadow)) this.renderShadow(frame);
-    this.shadowMap=this.shadow.map;
+    if (this._local) {
+      const active=frame.localShadows;
+      const state=this.light.shadow===this.shadow && active?.slots.has(this.light) ? active : this.renderShadow(frame);
+      const start=4*state.slots.get(this.light);
+      this._tile.value=state.tile.subarray(start,start+4);
+      this._inset.value=state.filter[start+2];
+      this.shadowMap=state.target;
+    } else {
+      if (!frame.shadowDepths?.has(this.shadow)) this.renderShadow(frame);
+      this.shadowMap=this.shadow.map;
+    }
     this._depth.value=this.shadowMap.depthTexture;
   }
   updateBefore(frame) {
@@ -131,7 +154,8 @@ export class ShadowNode extends ShadowBaseNode {
   }
   dispose() {
     this.disposeShadowMaterial();
-    this.shadowMap=null;
+    this.shadowAtlas?.dispose();
+    this.shadowAtlas=this.shadowMap=null;
     super.dispose();
   }
 }

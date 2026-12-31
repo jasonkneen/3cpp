@@ -4,6 +4,7 @@ import {
   smoothstep, vec2, vec4, positionWorld, texture, remap,
 } from "./tsl-core.js";
 import { shadow } from "./tsl-shadow.js";
+import { pointShadow } from "./tsl-point-shadow.js";
 import { directPointLight, getShIrradianceAt } from "./tsl-lighting.js";
 import { lightPosition, lightViewPosition, lightTargetDirection, lightProjectionUV, lightShadowMatrix } from "./tsl-objects.js";
 
@@ -76,7 +77,7 @@ export class AnalyticLightNode extends LightingNode {
   }
   setup(builder) {
     this.colorNode=this.baseColorNode ?? this.colorNode;
-    if (this.light.castShadow && this.light.isDirectionalLight) {
+    if (this.light.castShadow && this.light.shadow) {
       if (builder.object?.receiveShadow && builder.renderer.shadowMap.enabled) this.setupShadow(builder);
     } else this.disposeShadow();
     const lights=builder.lightsNode;
@@ -141,6 +142,7 @@ export class LightProbeNode extends AnalyticLightNode {
 
 export class PointLightNode extends AnalyticLightNode {
   static get type() { return "PointLightNode"; }
+  setupShadowNode() { return this.light.isPointLight ? pointShadow(this.light) : super.setupShadowNode(); }
   constructor(light=null) {
     super(light);
     this.cutoffDistanceNode=parameter(0);

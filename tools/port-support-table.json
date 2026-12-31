@@ -1719,6 +1719,10 @@
       "status": "supported"
     },
     {
+      "name": "PointShadowNode",
+      "status": "supported"
+    },
+    {
       "name": "PointUVNode",
       "status": "supported"
     },
@@ -2974,6 +2978,7 @@
     "PassNode",
     "PointLightNode",
     "PointShadowFilter",
+    "PointShadowNode",
     "PointUVNode",
     "PropertyNode",
     "QuadMesh",
@@ -3464,6 +3469,7 @@
     "pcurve",
     "perspectiveDepthToViewZ",
     "pmremTexture",
+    "pointShadow",
     "pointUV",
     "pointWidth",
     "positionGeometry",

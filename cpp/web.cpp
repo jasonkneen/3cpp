@@ -75,7 +75,8 @@ struct Program {
 struct Context {
   GLint maxAnisotropy = -1;
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = 0;
-  GLuint ubo = 0, lights = 0;
+  GLuint ubo = 0, lights = 0, localSampler = 0;
+  bool comparing = false;
   std::unordered_map<unsigned, Program> programs;
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, Batch> batches;
@@ -1081,12 +1082,24 @@ API void setLocal(const Local *local, unsigned texture) {
   current->local = *local;
   current->localTexture = texture;
   ++current->localSerial;
-  edit(GL_TEXTURE_2D, textureName(texture));
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE,
-                  GL_COMPARE_REF_TO_TEXTURE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+  // Graphs can read the raw depth of the very same atlas. Keep the
+  // comparison state on the classic lighting unit, never on the image.
+  auto &sampler = current->localSampler;
+  if (!sampler) {
+    glGenSamplers(1, &sampler);
+    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glSamplerParameteri(sampler, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+  }
+}
+static void compareLocal(bool enabled) {
+  if (current->comparing == enabled)
+    return;
+  glBindSampler(13, enabled ? current->localSampler : 0);
+  current->comparing = enabled;
 }
 static void sendPass(Program &p, const Call &call) {
   const auto &c = *current;
@@ -1190,8 +1203,9 @@ API void draw(Call *call) {
   sendParams(p, reinterpret_cast<const float *>(call + 1));
   if (p.sunParams.location >= 0)
     call->textures[14] = call->sun ? c.sunTexture : nothing;
-  if (call->local && p.localOn.location >= 0)
-    call->textures[13] = c.localTexture;
+  compareLocal(call->local && p.localOn.location >= 0);
+  if (p.localOn.location >= 0)
+    call->textures[13] = call->local ? c.localTexture : nothing;
   for (unsigned i = 0; i < units; ++i) {
     const unsigned id = call->textures[i];
     if (id == keep)
@@ -1223,6 +1237,7 @@ API void draw(Call *call) {
     glDrawElements(modes[call->mode], call->size, GL_UNSIGNED_INT, offset);
 }
 API void finish() {
+  compareLocal(false);
   setClipDistances(0);
   useUnit(0);
 }
@@ -1442,6 +1457,7 @@ API void destroy(int id) {
   glDeleteFramebuffers(1, &current->copyFrame);
   glDeleteFramebuffers(1, &current->cropFrame);
   glDeleteRenderbuffers(1, &current->cropBuffer);
+  glDeleteSamplers(1, &current->localSampler);
   glDeleteTextures(1, &current->backdrop);
   glDeleteTextures(1, &current->decoded);
   glDeleteFramebuffers(1, &current->decodeBuffer);

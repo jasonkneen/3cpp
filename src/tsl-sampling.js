@@ -10,6 +10,7 @@ export function textureExpression(s,node,coord) {
   const cast = sampler ? dimension : "i"+dimension;
   const lod = levelNode ? levelNode.build(s,"float") : "0.0";
   const size = dimension+"(textureSize("+name+",int("+lod+"))"+(layer?".xy":"")+")";
+  if (base.shadowUV) coord=base.shadowUV(coord);
   let p = coord.build(s,cast);
   if (offsetNode) {
     if (cube) throw Error("A cubemap does not have a texel offset");
