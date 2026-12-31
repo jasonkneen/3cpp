@@ -62,6 +62,33 @@ export async function measure(T, backend, grab) {
     blank.needsUpdate = true;
     out.blank = sample(blank);
     blank.dispose();
+
+    // Two material clones still refer to one source when the application
+    // supplies the next pose and releases its CPU buffer during the upload.
+    const shared=new T.DataTexture(new Float32Array([1,0,0,1]),1,1,T.RGBAFormat,T.FloatType);
+    const release=t=>{t.image.data=null;};
+    shared.needsUpdate=true;
+    shared.onUpdate=release;
+    const start=uploads;
+    r.initTexture(shared);
+    const sibling=shared.clone();
+    sibling.onUpdate=release;
+    out.sibling=sample(sibling);
+    sibling.image.data=new Float32Array([0,1,0,1]);
+    sibling.needsUpdate=true;
+    out.newPose=sample(sibling);
+    const bound=sibling.clone();
+    r.backend.createTexture?.(bound);
+    r.backend.updateTexture?.(bound);
+    out.bound=sample(bound);
+    bound.dispose();
+    const third=sibling.clone();
+    out.latest=sample(third);
+    sibling.dispose();
+    out.original=sample(shared);
+    third.dispose();
+    shared.dispose();
+    out.shares=[uploads-start,r.info.memory.textures-before];
   } finally {
     r.backend.dataTexture=send;
     tex.dispose(); clone?.dispose(); material.dispose(); g.dispose(); r.dispose();

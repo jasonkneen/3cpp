@@ -482,7 +482,7 @@ export function makeRenderer(connect) {
           (image.height && image.height !== item.height) ||
           (image.depth && image.depth !== item.depth)))) return;
       if (!slots?.has(item.key)) {
-        item.refs++;
+        item.users.add(t);
         this._resourceEntry(t).slots.set(item.key, item);
         this.backend._recordTexture?.(t, item.id, {
           width:item.width, height:item.height, depth:item.depth,
@@ -990,7 +990,8 @@ export function makeRenderer(connect) {
         const free = () => {
           for (const item of slots.values()) {
             if (item.resident) {
-              if (--item.refs) continue;
+              item.users.delete(obj);
+              if (item.users.size) continue;
               item.resident.delete(item);
             }
             this.backend.release(item.id, !!obj.isTexture);
@@ -1006,29 +1007,40 @@ export function makeRenderer(connect) {
       }
       return entry;
     }
-    _resource(obj, key, version, upload, image) {
+    _resource(obj, key, version, upload, image, force=false) {
       const entry = this._resourceEntry(obj);
       let item = entry.slots.get(key);
-      if (!item || version !== item.version) {
-        // An edit to a shared view may change its format or sampling state.
-        // Detach it without invalidating other views still using the old data.
-        const shared = item?.refs > 1;
-        const id = item && !shared ? item.id : this.serial++;
-        const count = upload(id, shared ? undefined : item);
-        if (item?.resident && !--item.refs) item.resident.delete(item);
-        item = { id, version, count };
-        if ((key === "data" || key === "map") && version !== -1 && obj.source) {
-          image ??= obj.image;
-          if (image?.data?.length) {
+      if (!item || force || version !== item.version || (item.source && item.source!==obj.source)) {
+        const data=(key==="data" || key==="map") && version!==-1 && obj.source;
+        if (data) image ??= obj.image;
+        const pixels=data && image?.data?.length;
+        const shared=item?.users?.size>1;
+        // An update to the shared Source replaces its pixels for every
+        // compatible clone. A view-specific upload or a new Source detaches.
+        const replace=shared && pixels && image===obj.image &&
+          item.source===obj.source && item.view===textureView(obj);
+        const reuse=item && (!shared || replace);
+        const id=reuse ? item.id : this.serial++;
+        const count=upload(id,reuse ? item : undefined);
+        if (replace) {
+          Object.assign(item,{version,count,width:image.width,height:image.height,depth:image.depth ?? 1});
+          for (const user of item.users) this.backend._recordTexture?.(user,id);
+        } else {
+          if (item?.resident) {
+            item.users.delete(obj);
+            if (!item.users.size) item.resident.delete(item);
+          }
+          item = { id, version, count };
+          if (pixels) {
             let resident = this._residentSources.get(obj.source);
             if (!resident) this._residentSources.set(obj.source, resident = new Set());
-            Object.assign(item, {resident, key, refs:1, view:textureView(obj),
-              width:image.width, height:image.height, depth:image.depth ?? 1});
+            Object.assign(item, {resident, key, source:obj.source, users:new Set([obj]),
+              view:textureView(obj),width:image.width,height:image.height,depth:image.depth ?? 1});
             resident.add(item);
           }
+          entry.slots.set(key, item);
+          if (obj.isTexture && key!=="capture" && version!==-1) this.backend._recordTexture?.(obj,id);
         }
-        entry.slots.set(key, item);
-        if (obj.isTexture && key!=="capture" && version!==-1) this.backend._recordTexture?.(obj,id);
         if (obj.isTexture && key!=="target" && version!==-1) obj.onUpdate?.(obj);
       }
       return item;
