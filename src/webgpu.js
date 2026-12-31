@@ -101,6 +101,20 @@ export async function connectGPU(canvas,opts) {
   );
   Object.assign(backend, engineCalls, computeBackend(device, engine, activate), {
     activate,
+    startTimestamp(kind,index) { activate(); wasm._startTimestamp(kind,index); },
+    stopTimestamp(kind) { activate(); wasm._stopTimestamp(kind); },
+    readTimestamps(kind,count) {
+      activate();
+      const ticket=reads.size ? Math.max(...reads.keys())+1 : 1;
+      return new Promise((resolve,reject)=>{
+        reads.set(ticket,bytes=>bytes.length===count*8 ?
+          resolve(new Float64Array(bytes.buffer)) : reject(Error("Cannot map GPU timestamps")));
+        if (!wasm._readTimestamps(kind,count,ticket)) {
+          reads.delete(ticket);
+          reject(Error("Cannot resolve active timestamp queries"));
+        }
+      });
+    },
     programWGSL(vertex,fragment) {
       const vs=wasm.stringToNewUTF8(vertex),fs=wasm.stringToNewUTF8(fragment);
       try {

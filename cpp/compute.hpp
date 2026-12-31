@@ -93,7 +93,9 @@ API bool dispatchKernel(unsigned id, const void *params, size_t bytes,
   // Flush earlier render passes before overwriting uniforms or resources.
   submit();
   c.queue.WriteBuffer(k.params, 0, params, bytes);
-  auto pass = recording().BeginComputePass();
+  wgpu::ComputePassDescriptor descriptor;
+  descriptor.timestampWrites = c.timing[1].writes();
+  auto pass = recording().BeginComputePass(&descriptor);
   pass.SetPipeline(k.pipeline);
   pass.SetBindGroup(0, group(k.pipeline.GetBindGroupLayout(0), entries));
   pass.DispatchWorkgroups(x, y, z);

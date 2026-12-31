@@ -3,6 +3,7 @@ import { makeRenderer, webgpu } from "./renderer.js";
 import { connect } from "./webgl.js";
 import { connectGPU, nativeGPU } from "#webgpu";
 import { WebGLCoordinateSystem, WebGPUCoordinateSystem } from "./constants.js";
+import { TimestampQueryPool } from "./gpu-time.js";
 import { Color4 } from "./tsl-utils.js";
 
 const glFeatures={
@@ -99,6 +100,34 @@ export class Backend {
   updateScissor() { this.renderer._applyViewport(); }
   setScissorTest(value) { this.renderer.setScissorTest(value); }
   destroyCanvasTarget(target) { this.removeCanvas?.(target.domElement);this.delete(target); }
+  get hasTimestamp() {
+    return !!(this.disjoint || this.isMetalBackend || this.device?.features.has("timestamp-query"));
+  }
+  updateTimeStampUID(context) {
+    const compute=Array.isArray(context) || context.isComputeNode;
+    const id=Array.isArray(context) ? context.map(node=>node.id).join(",") : context.id;
+    const info=this.renderer.info;
+    const prefix=compute ? "c:"+info.compute.frameCalls : "r:"+info.render.frameCalls;
+    this.get(context).timestampUID=prefix+":"+id+":f"+info.frame;
+  }
+  getTimestampUID(context) { return this.get(context).timestampUID; }
+  getTimestampFrames(type) { return this.timestampQueryPool[type]?.getTimestampFrames() ?? []; }
+  _getQueryPool(uid) { return this.timestampQueryPool[uid.startsWith("c:") ? "compute" : "render"]; }
+  getTimestamp(uid) { return this._getQueryPool(uid)?.getTimestamp(uid) ?? 0; }
+  hasTimestampQuery(uid) { return this._getQueryPool(uid)?.hasTimestampQuery(uid) ?? false; }
+  _time(type,context,uid) {
+    if (!this.trackTimestamp || !this.hasTimestamp) return null;
+    this.get(context).timestampUID=uid;
+    const pool=this.timestampQueryPool[type] ??= new TimestampQueryPool(this,type);
+    return pool.begin(uid,this.renderer.info.frame);
+  }
+  async resolveTimestampsAsync(type="render") {
+    const pool=this.timestampQueryPool[type];
+    if (!this.trackTimestamp || !pool) return;
+    const duration=await pool.resolveQueriesAsync();
+    this.renderer.info[type].timestamp=duration;
+    return duration;
+  }
   getOcclusionData(context) {
     const views=this.get(context).occlusionData ??= new WeakMap();
     if (!views.has(context.camera)) views.set(context.camera,{});
@@ -134,6 +163,8 @@ export class WebGLBackend extends Backend {
     this._install(connect(this.getDomElement(),this.parameters));
     this.gl=this.parameters.context ?? this.domElement.getContext?.("webgl2") ?? null;
     this.extensions=renderer.extensions;
+    this.disjoint=this.gl?.getExtension?.("EXT_disjoint_timer_query_webgl2") ?? null;
+    this.trackTimestamp &&= this.hasTimestamp;
     this.capabilities=new WebGLCapabilities(this);
   }
   getContext() { return this.gl; }
@@ -167,9 +198,10 @@ export class WebGPUBackend extends Backend {
     await super.init(renderer);
     if (this.activate) return;
     this._install(await connectGPU(renderer.domElement,this.parameters));
+    this.trackTimestamp &&= this.hasTimestamp;
     this.compatibilityMode=this.device ? !this.device.features.has("core-features-and-limits") : false;
   }
-  hasFeature(name) { return super.hasFeature(gpuFeatures[name] ?? name); }
+  hasFeature(name) { return name==="timestamp-query" ? this.hasTimestamp : super.hasFeature(gpuFeatures[name] ?? name); }
   hasCompatibility(name) {
     return super.hasCompatibility(name) && !/Android/.test(globalThis.navigator?.userAgent ?? "");
   }
@@ -180,6 +212,7 @@ export class Renderer extends webgpu(makeRenderer((canvas,options)=>options.back
     const options={alpha:true,...backend.parameters,...parameters};
     options.antialias=options.samples>0 || !!options.antialias;
     Object.assign(backend.parameters,options);
+    backend.trackTimestamp=options.trackTimestamp===true;
     super({...options,backend,canvas:backend.getDomElement()});
     this._getFallback=options.getFallback;
   }

@@ -1222,6 +1222,13 @@ export function makeRenderer(connect) {
       // Preserve the outer pass when an update hook renders a nested view.
       const frame = this._nodeDepth++ ? Object.create(previous) : previous;
       frame.renderId = ++this._renderId;
+      if (this.isRenderer) {
+        if (this.info.frame!==frame.frameId) {
+          this.info.frame=frame.frameId;
+          this.info.render.frameCalls=this.info.compute.frameCalls=0;
+        }
+        this.info[scene ? "render" : "compute"].frameCalls++;
+      }
       frame.localShadows=frame.shadowDepths=null;
       frame.scene = scene;
       frame.camera = camera;
@@ -1243,13 +1250,16 @@ export function makeRenderer(connect) {
       this.lighting.beginRender(scene);
       const inspector = this.inspector;
       try {
-        if (inspector.beginRender === InspectorBase.prototype.beginRender &&
+        if (!this.backend.trackTimestamp && inspector.beginRender === InspectorBase.prototype.beginRender &&
             inspector.finishRender === InspectorBase.prototype.finishRender)
           return this._renderScene(scene,camera);
-        const uid = "r:"+this.nodeFrame.renderId+":"+scene.id+":f"+this.nodeFrame.frameId;
-        inspector.beginRender(uid,scene,camera,this.target);
-        try { return this._renderScene(scene,camera); }
-        finally { inspector.finishRender(uid); }
+        const uid = "r:"+(this.info.render.frameCalls ?? this.nodeFrame.renderId)+":"+scene.id+":f"+this.nodeFrame.frameId;
+        const timing=this.backend._time?.("render",scene,uid);
+        try {
+          inspector.beginRender(uid,scene,camera,this.target);
+          try { return this._renderScene(scene,camera); }
+          finally { inspector.finishRender(uid); }
+        } finally { timing?.end(); }
       }
       finally {
         this.lighting.finishRender(scene);
@@ -2024,7 +2034,9 @@ export const webgpu = (Base) =>
       this.stencil=!!opts.stencil;
       this.logarithmicDepthBuffer=!!opts.logarithmicDepthBuffer;
       this._outputBufferType=opts.outputBufferType ?? HalfFloatType;
-      this.info.compute={calls:0};
+      this.info.frame=0;
+      Object.assign(this.info.render,{frameCalls:0,timestamp:0});
+      this.info.compute={calls:0,frameCalls:0,timestamp:0};
       Object.assign(this.info.memory,{readbackBuffers:0,readbackBuffersSize:0});
     }
     get highPrecision() {
@@ -2092,20 +2104,27 @@ export const webgpu = (Base) =>
     }
     hasFeature(name) { return this.backend.hasFeature(name); }
     async hasFeatureAsync(name) { await this.init(); return this.hasFeature(name); }
+    async resolveTimestampsAsync(type="render") {
+      await this.init();
+      return this.backend.resolveTimestampsAsync(type);
+    }
     compute(nodes, size) {
       if (!this.hasInitialized()) return this.computeAsync(nodes, size);
       if (!this.backend.compute) throw Error("Compute requires a WebGPU device");
       const previous = this._enterFrame();
       const inspector = this.inspector;
       try {
-        if (inspector.beginCompute === InspectorBase.prototype.beginCompute &&
+        if (!this.backend.trackTimestamp && inspector.beginCompute === InspectorBase.prototype.beginCompute &&
             inspector.finishCompute === InspectorBase.prototype.finishCompute)
           return this.backend.compute(this,nodes,size);
         const ids = Array.isArray(nodes) ? nodes.map(n=>n.id).join(",") : nodes.id;
-        const uid = "c:"+this.nodeFrame.renderId+":"+ids+":f"+this.nodeFrame.frameId;
-        inspector.beginCompute(uid,nodes);
-        try { this.backend.compute(this,nodes,size); }
-        finally { inspector.finishCompute(uid); }
+        const uid = "c:"+this.info.compute.frameCalls+":"+ids+":f"+this.nodeFrame.frameId;
+        const timing=this.backend._time("compute",nodes,uid);
+        try {
+          inspector.beginCompute(uid,nodes);
+          try { this.backend.compute(this,nodes,size); }
+          finally { inspector.finishCompute(uid); }
+        } finally { timing?.end(); }
       }
       finally { this._leaveFrame(previous); }
     }

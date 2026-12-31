@@ -49,4 +49,5 @@
 #define METAL_COMPUTE_BINDINGS(BIND)                                         \
   BIND(attachStorage) BIND(detachStorage) BIND(storageStream)                 \
   BIND(storageImage) BIND(makeKernel) BIND(freeKernel) BIND(dispatchKernel)   \
+  BIND(startTimestamp) BIND(stopTimestamp) BIND(readTimestamps)               \
   BIND(readStorage) BIND(waitStorage)

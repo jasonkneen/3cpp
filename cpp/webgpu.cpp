@@ -94,6 +94,24 @@ struct CanvasSurface {
   int width = 0, height = 0;
   wgpu::Texture sampled, depth;
 };
+// Timestamp each actual render/compute pass, including passes split by
+// readback, masking, MSAA resolution or a nested render. The public call
+// receives the sum of its passes under the inspector's original id.
+struct Timings {
+  static constexpr unsigned limit = 2048;
+  wgpu::QuerySet set;
+  wgpu::Buffer resolved, read;
+  std::vector<unsigned> active, owners;
+  wgpu::PassTimestampWrites marks;
+  const wgpu::PassTimestampWrites *writes() {
+    if (active.empty() || owners.size()>=limit/2) return nullptr;
+    marks.querySet = set;
+    marks.beginningOfPassWriteIndex = owners.size()*2;
+    marks.endOfPassWriteIndex = owners.size()*2+1;
+    owners.push_back(active.back());
+    return &marks;
+  }
+};
 struct Visibility {
   wgpu::QuerySet set;
   wgpu::Buffer resolved, read;
@@ -102,6 +120,7 @@ struct Visibility {
   std::vector<uint64_t> values;
 };
 struct Context : CanvasSurface {
+  Timings timing[2];
   std::map<unsigned,std::shared_ptr<Visibility>> queries;
   std::vector<std::shared_ptr<Visibility>> freeQueries;
   wgpu::QuerySet visibility;
@@ -579,6 +598,7 @@ static bool open() {
     }
     d.depthStencilAttachment = &depth;
   }
+  d.timestampWrites = c.timing[0].writes();
   d.occlusionQuerySet = c.visibility;
   c.pass = recording().BeginRenderPass(&d);
   c.pipeline = nullptr;
@@ -1746,6 +1766,59 @@ API void draw(Call *call) {
     c.indices = m.indices.Get();
   }
   c.pass.DrawIndexed(call->size, call->copies, call->first);
+}
+API void startTimestamp(unsigned type,unsigned index) {
+  auto &t = current->timing[type];
+  if (!type && current->pass) endPass();
+  if (!t.set) {
+    wgpu::QuerySetDescriptor d;
+    d.type = wgpu::QueryType::Timestamp;
+    d.count = Timings::limit;
+    t.set = current->device.CreateQuerySet(&d);
+    using U = wgpu::BufferUsage;
+    const auto bytes = Timings::limit*sizeof(uint64_t);
+    t.resolved = buffer(nullptr,bytes,U::QueryResolve|U::CopySrc);
+    t.read = buffer(nullptr,bytes,U::MapRead);
+  }
+  t.active.push_back(index);
+}
+API void stopTimestamp(unsigned type) {
+  if (!type) endPass();
+  current->timing[type].active.pop_back();
+}
+API bool readTimestamps(unsigned type,unsigned count,int ticket) {
+  auto &t = current->timing[type];
+  if (!t.active.empty() || !t.set) return false;
+  if (t.owners.empty()) {
+    const std::vector<double> empty(count);
+    haveRead(ticket,empty.data(),count*sizeof(double));
+    return true;
+  }
+  endPass();
+  const auto bytes = t.owners.size()*2*sizeof(uint64_t);
+  recording().ResolveQuerySet(t.set,0,t.owners.size()*2,t.resolved,0);
+  recording().CopyBufferToBuffer(t.resolved,0,t.read,0,bytes);
+  submit();
+  const auto read = t.read;
+  std::vector<unsigned> owners;
+  owners.swap(t.owners);
+  read.MapAsync(wgpu::MapMode::Read,0,bytes,wgpu::CallbackMode::AllowSpontaneous,
+    [read,owners=std::move(owners),ticket,count,bytes](wgpu::MapAsyncStatus status,wgpu::StringView) {
+      if (status!=wgpu::MapAsyncStatus::Success) {
+        haveRead(ticket,nullptr,0);
+        return;
+      }
+      std::vector<uint64_t> stamps(owners.size()*2);
+      read.ReadMappedRange(0,stamps.data(),bytes);
+      read.Unmap();
+      std::vector<double> values(count);
+      for (size_t i=0;i<owners.size();++i) {
+        const auto start = stamps[2*i], stop = stamps[2*i+1];
+        if (stop>=start && owners[i]<count) values[owners[i]] += double(stop-start)/1e6;
+      }
+      haveRead(ticket,values.data(),count*sizeof(double));
+    });
+  return true;
 }
 // Reuse a query set and its two buffers only after the device has finished
 // writing them. No synchronous readback or polling of individual pixels.

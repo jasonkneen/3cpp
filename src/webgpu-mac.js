@@ -13,9 +13,22 @@ export function connectGPU(canvas, opts) {
     ...context, storageId:a => backend.storageId(a),
   },canvas);
   const {dispose} = backend;
+  let closed=false;
   return Object.assign(backend,computeBackend(null,native,backend.activate),{
     isMetalBackend:true,
+    startTimestamp(kind,index) { backend.activate(); native.wasm._startTimestamp(kind,index); },
+    stopTimestamp(kind) { backend.activate(); native.wasm._stopTimestamp(kind); },
+    async readTimestamps(kind,count) {
+      const result=new Float64Array(count);
+      while (!closed) {
+        backend.activate();
+        if (native.run("readTimestamps",[kind,count,result],1)) return result;
+        await new Promise(done=>setTimeout(done,1));
+      }
+      return null;
+    },
     dispose() {
+      closed=true;
       backend.disposeCompute();
       dispose();
     },

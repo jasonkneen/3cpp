@@ -11,6 +11,8 @@
 #include "nodes3d.hpp"
 #import <Metal/Metal.h>
 #include <array>
+#include <atomic>
+#include <memory>
 #include <map>
 
 constexpr unsigned Copies = 16, Tints = 17;
@@ -53,7 +55,13 @@ struct Visibility {
   id<MTLBuffer> flags = nil;
   id<MTLCommandBuffer> commands = nil;
 };
+struct TimedCommand {
+  unsigned index;
+  std::shared_ptr<std::atomic<double>> duration;
+};
 struct Context {
+  std::vector<std::pair<unsigned,unsigned>> activeTimes;
+  std::vector<TimedCommand> timings[2], resolving[2];
   std::map<unsigned,Visibility> queries;
   id<MTLBuffer> visibility = nil;
   std::vector<id<MTLBuffer>> freeQueries;
@@ -127,6 +135,15 @@ static void submit(bool wait = false) {
     return;
   const auto sent = work;
   work = nil;
+  if (current && !current->activeTimes.empty()) {
+    const auto [type,index] = current->activeTimes.back();
+    auto time = std::make_shared<std::atomic<double>>(-1.);
+    current->timings[type].push_back({index,time});
+    [sent addCompletedHandler:^(id<MTLCommandBuffer> done) {
+      const double seconds = done.GPUEndTime-done.GPUStartTime;
+      time->store(seconds>0 ? seconds*1000. : 0.);
+    }];
+  }
   [sent commit];
   if (wait) {
     [sent waitUntilCompleted];
@@ -208,8 +225,10 @@ API int activate(int id) {
   const auto it = contexts.find(id);
   if (it == contexts.end())
     return 0;
-  if (current != &it->second)
-    endPass();
+  if (current != &it->second) {
+    if ((current && !current->activeTimes.empty()) || !it->second.activeTimes.empty()) submit();
+    else endPass();
+  }
   current = &it->second;
   return 1;
 }
@@ -1157,6 +1176,29 @@ API void draw(Call *call) {
                   indexBuffer:m.indices
             indexBufferOffset:size_t(call->first) * 4
                 instanceCount:call->copies];
+}
+// Isolate timed scopes only when requested. Completed handlers retain one
+// number instead of the command buffer and all of its textures and meshes.
+API void startTimestamp(unsigned type,unsigned index) {
+  submit();
+  current->activeTimes.emplace_back(type,index);
+}
+API void stopTimestamp(unsigned) {
+  submit();
+  current->activeTimes.pop_back();
+}
+API bool readTimestamps(unsigned type,unsigned count,double *out) {
+  auto &c = *current;
+  auto &pending = c.resolving[type];
+  if (pending.empty()) pending.swap(c.timings[type]);
+  std::fill_n(out,count,0.);
+  for (const auto &entry : pending) {
+    const auto time = entry.duration->load();
+    if (time<0) return false;
+    if (entry.index<count) out[entry.index] += time;
+  }
+  pending.clear();
+  return true;
 }
 API void beginOcclusion(unsigned key, unsigned index, unsigned capacity) {
   auto &c = *current;
