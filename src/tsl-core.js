@@ -1365,6 +1365,7 @@ export class NodeBuilder {
     return this.object?._batchOwner ? "("+this.getInstanceIndex()+"+uint(extra[2].y))" : "0u";
   }
   isAvailable(feature) {
+    if (feature==="float32Filterable") return !!this.renderer?.hasFeature?.("float32-filterable");
     if (feature==="clipDistance") return !!clipDriver(this.renderer);
     if (feature==="storageBuffer" || feature==="indirectStorageBuffer")
       return this.compute || !!this.renderer?.backend?.isWebGPUBackend || this.renderer?.backend?.name==="Metal";

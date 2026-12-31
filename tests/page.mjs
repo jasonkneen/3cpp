@@ -15,6 +15,9 @@ export async function inPage(browser, server, failures, module, run, backend, re
       path: resolve("tests" + new URL(route.request().url()).pathname),
     }),
   );
+  // Both programs evaluate the same raw coefficient table in the LTC test.
+  if (reference && module==="panel-scenes")
+    await page.route("**/ggx.ltc",route=>route.fulfill({path:resolve("src/data/ggx.ltc")}));
   // The external reference is confined to a separate test page. Never copy it
   // into dist, expose it on the HTTP server or import it in the engine.
   if (reference) await page.route(/\/three\.(?:webgpu|tsl|core|module)\.js$/, route =>

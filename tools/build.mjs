@@ -19,6 +19,7 @@ const bundle = {
     ".vert": "text",
     ".frag": "text",
     ".glsl": "text",
+    ".ltc": "base64",
     ".png": "dataurl",
   },
 };
@@ -38,6 +39,7 @@ await build({
 });
 await import("./tsl-entry.mjs");
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
+copyFileSync("tools/licenses/ltc.LICENSE", "dist/ltc.LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
 copyFileSync("cpp/earcut.LICENSE", "dist/earcut.LICENSE");
 // Draco's decoder (cpp/draco/) links straight into the native apps;

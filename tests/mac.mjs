@@ -22,6 +22,7 @@ export const bundling = {
     ".vert": "text",
     ".frag": "text",
     ".glsl": "text",
+    ".ltc": "base64",
     ".png": "dataurl",
   },
   alias: sceneAliases,

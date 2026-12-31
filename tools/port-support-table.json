@@ -2032,6 +2032,18 @@
       "status": "supported"
     },
     {
+      "name": "RectAreaLightNode",
+      "status": "supported"
+    },
+    {
+      "name": "RectAreaLightTexturesLib",
+      "status": "supported"
+    },
+    {
+      "name": "RectAreaLightUniformsLib",
+      "status": "supported"
+    },
+    {
       "name": "RedFormat",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -3649,6 +3661,16 @@
     "xor"
   ],
   "addons": [
+    {
+      "path": "lights/RectAreaLightTexturesLib",
+      "status": "supported",
+      "exportName": "RectAreaLightTexturesLib"
+    },
+    {
+      "path": "lights/RectAreaLightUniformsLib",
+      "status": "supported",
+      "exportName": "RectAreaLightUniformsLib"
+    },
     {
       "path": "controls/OrbitControls",
       "status": "supported",

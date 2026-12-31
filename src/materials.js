@@ -843,7 +843,7 @@ export function selectedLights(material,renderer) {
   if (material.lightsNode) return material.lightsNode;
   const scene=renderer.nodeFrame.scene;
   const lights=renderer.lighting.getNode(scene);
-  if (material.envNode || (material.isMeshStandardMaterial && scene?.environmentNode) ||
+  if (material.envNode || (material.isMeshStandardMaterial && (scene?.environmentNode || lights.hasAreaLight)) ||
       (!material.isMeshBasicMaterial && lights.requiresNodes)) return lights;
   return null;
 }

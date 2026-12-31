@@ -46,6 +46,7 @@ window.results=counts;`,
   },
   loader: {
     ".glsl": "text",
+    ".ltc": "base64",
     ".vert": "text",
     ".frag": "text",
     ".png": "dataurl",

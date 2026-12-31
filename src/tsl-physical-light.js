@@ -1,5 +1,5 @@
 import {
-  Node, normalView, positionViewDirection, diffuseColor,
+  Node, mat3, positionView, normalView, positionViewDirection, diffuseColor,
   roughness, metalness, vec3, float, mix,
 } from "./tsl-core.js";
 import {
@@ -9,7 +9,7 @@ import {
 } from "./tsl-material.js";
 import {
   BRDF_Lambert, BRDF_GGX, BRDF_Sheen, F_Schlick, Schlick_to_F0, BRDF_EON, EON_DirectionalAlbedo,
-  diffuseContribution, DFGLUT, getRoughness, EnvironmentBRDF,
+  diffuseContribution, DFGLUT, getRoughness, EnvironmentBRDF, LTC_Uv, LTC_Evaluate,
 } from "./tsl-lighting.js";
 import { LightingModel } from "./tsl-light-graph.js";
 
@@ -101,6 +101,22 @@ export class PhysicalLightingModel extends LightingModel {
       BRDF_Lambert({diffuseColor:diffuseContribution});
     reflectedLight.directDiffuse.addAssign(irradiance.mul(diffuse,f.oneMinus()));
     reflectedLight.directSpecular.addAssign(irradiance.mul(brdf,this.multiScatteringCompensation));
+  }
+  directRectArea({lightColor,lightPosition:p,halfWidth:u,halfHeight:v,reflectedLight,ltc_1,ltc_2}) {
+    const bounds={p0:p.add(u).sub(v),p1:p.sub(u).sub(v),p2:p.sub(u).add(v),p3:p.add(u).add(v),
+      P:positionView,V:positionViewDirection};
+    const integrate=(N,mInv)=>LTC_Evaluate({...bounds,N,mInv}).mul(lightColor);
+    const specular=(N,width,f0,f90)=>{
+      const uv=LTC_Uv({N,V:bounds.V,roughness:width});
+      const t=ltc_1.sample(uv), response=ltc_2.sample(uv);
+      const inverse=mat3(vec3(t.x,0,t.y),vec3(0,1,0),vec3(t.z,0,t.w));
+      const fresnel=f0.mul(response.x).add(f90.sub(f0).mul(response.y));
+      return integrate(N,inverse).mul(fresnel);
+    };
+    reflectedLight.directDiffuse.addAssign(integrate(normalView,mat3()).mul(diffuseContribution));
+    reflectedLight.directSpecular.addAssign(specular(normalView,this.width,specularColorBlended,specularF90));
+    if (this.clearcoat)
+      this.clearcoatSpecularDirect.addAssign(specular(clearcoatNormalView,this.coatWidth,coatF0,coatF90));
   }
   indirect(builder) {
     this.indirectDiffuse(builder);

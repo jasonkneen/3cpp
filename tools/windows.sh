@@ -159,6 +159,7 @@ if [ -f "$ROOT/cpp/desktop/CMakeLists.txt" ]; then
   cp "$ROOT/dist/3cpp.exe" "$DIST/3cpp.exe"
   cp "$ROOT/dist/host.js" "$ROOT/dist/scene.js" "$DIST/"
   cp "$ROOT/dist/THREE-LICENSE" "$DIST/three-LICENSE.txt"
+  cp "$ROOT/tools/licenses/ltc.LICENSE" "$DIST/ltc-LICENSE.txt"
   cp "$ROOT/dist/gl-matrix.LICENSE" "$DIST/gl-matrix-LICENSE.txt"
   cp "$ROOT/dist/earcut.LICENSE" "$DIST/earcut-LICENSE.txt"
   [ -d "$ROOT/dist/assets" ] && cp -r "$ROOT/dist/assets" "$DIST/"

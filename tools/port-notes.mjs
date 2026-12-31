@@ -8,6 +8,8 @@
 // matched after stripping a "three/addons/" or "three/examples/jsm/" prefix and
 // the ".js" suffix.
 export const addonMap = {
+  "lights/RectAreaLightTexturesLib": "RectAreaLightTexturesLib",
+  "lights/RectAreaLightUniformsLib": "RectAreaLightUniformsLib",
   "controls/OrbitControls": "OrbitControls",
   "controls/MapControls": "MapControls",
   "controls/TrackballControls": "TrackballControls",

@@ -47,6 +47,7 @@ export * from "./tsl-light-sources.js";
 export { EnvironmentNode, BasicEnvironmentNode } from "./tsl-light-environment.js";
 export { PhysicalLightingModel } from "./tsl-physical-light.js";
 export { LightsNode, LightingContextNode, Lighting, LightingModel, PhongLightingModel } from "./tsl-light-graph.js";
+export { RectAreaLightNode, RectAreaLightTexturesLib, RectAreaLightUniformsLib } from "./rect-area.js";
 export { LightProbe, RectAreaLight, IESSpotLight, ProjectorLight } from "./lights.js";
 export * from "./resources.js";
 export { Controls } from "./controls.js";

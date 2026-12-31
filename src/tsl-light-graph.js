@@ -100,16 +100,18 @@ export class LightsNode extends Node {
   setLights(lights) {
     this._lights=lights;
     this.requiresNodes=lights.some(projected);
+    this.hasAreaLight=lights.some(light=>light.isRectAreaLight);
     return this;
   }
   addLight(light) {
     this._lights.push(light);
     if (projected(light)) this.requiresNodes=true;
+    if (light.isRectAreaLight) this.hasAreaLight=true;
   }
   customCacheKey() {
     const keys=[];
     for (const light of this.getBuiltinLights())
-      keys.push(light.id,light.version ?? 0,+!!light.castShadow,light.map?.id ?? -1,light.iesMap?.id ?? -1,light.colorNode?.id ?? -1);
+      keys.push(light.id,light.version ?? 0,light._lightNode?.version ?? 0,+!!light.castShadow,light.map?.id ?? -1,light.iesMap?.id ?? -1,light.colorNode?.id ?? -1);
     return hashArray(keys);
   }
   getHash(builder) {
