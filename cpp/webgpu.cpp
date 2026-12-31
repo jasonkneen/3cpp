@@ -147,6 +147,7 @@ struct Context : CanvasSurface {
   std::unordered_map<unsigned, wgpu::Buffer> storage;
   DrawStorage::Inputs storageInputs{};
   std::unordered_map<unsigned, Mesh> meshes;
+  std::unordered_map<unsigned, Mesh::Extra> attributes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
   std::unordered_map<unsigned, Offscreen> targets;
@@ -1327,17 +1328,21 @@ API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
 API void forget() {}
 API void reset() {}
 API bool attribute(unsigned id, unsigned slot, unsigned width,
-                   const float *data, unsigned count, unsigned divisor) {
+                   const float *data, unsigned count, unsigned divisor, unsigned stream) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
   auto &mesh = current->meshes.at(id);
   mesh.points.clear();
   auto &e = mesh.extra[slot];
-  if (!e.storageStride)
-    drop(e.data);
-  e = {};
-  if (!data)
+  if (!stream) {
+    e = {};
     return true;
+  }
+  auto &saved = current->attributes[stream];
+  if (!data) {
+    e = saved;
+    return bool(e.data);
+  }
   std::vector<float> repeated;
   if (divisor > 1) {
     // WebGPU moves on with every copy, so each value is repeated instead.
@@ -1349,10 +1354,19 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
     data = repeated.data();
     count *= divisor;
   }
-  e = {buffer(data, size_t(width) * count * sizeof(float),
-              wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage),
-       width, count, divisor > 0};
+  drop(saved.data);
+  saved = {buffer(data, size_t(width) * count * sizeof(float),
+                  wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage),
+           width, count, divisor > 0};
+  e = saved;
   return true;
+}
+API void dropAttribute(unsigned stream) {
+  auto &attributes = current->attributes;
+  if (auto it = attributes.find(stream); it != attributes.end()) {
+    drop(it->second.data);
+    attributes.erase(it);
+  }
 }
 API int uploadCopies(unsigned id, const float *matrices, unsigned count,
                      const float *colors, unsigned tints) {
@@ -2190,9 +2204,7 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, int ticket) {
 static void discard(Mesh &m) {
   drop(m.vertices);
   drop(m.indices);
-  for (auto &e : m.extra)
-    if (!e.storageStride)
-      drop(e.data);
+  // Extra streams are borrowed from the attribute and storage registries.
 }
 static void discard(Texture &t) {
   if (!t.foreign)
@@ -2224,6 +2236,8 @@ API void destroy(int id) {
     discard(m);
   for (auto &[_, b] : c.batches)
     drop(b.data);
+  for (auto &[_, stream] : c.attributes)
+    drop(stream.data);
   for (auto &[_, t] : c.textures)
     discard(t);
   for (auto &[_, t] : c.targets)

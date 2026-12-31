@@ -6,7 +6,7 @@
   BIND(activate) BIND(area) BIND(arrangeItems) BIND(attachment)               \
   BIND(beginOcclusion) BIND(endOcclusion) BIND(resolveOcclusion) BIND(pollOcclusion) \
   BIND(blockTexture) BIND(blockLevel)                                         \
-  BIND(attribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
+  BIND(attribute) BIND(dropAttribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
   BIND(compileProgram) BIND(constant) BIND(copyFramebuffer) BIND(copyImage) BIND(cubeFace)    \
   BIND(cubeMipmaps) BIND(dataTexture)                                         \

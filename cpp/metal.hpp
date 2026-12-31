@@ -81,6 +81,7 @@ struct Context {
   DrawStorage::Inputs storageInputs{};
   std::unordered_map<unsigned, Program> programs;
   std::unordered_map<unsigned, Mesh> meshes;
+  std::unordered_map<unsigned, Mesh::Extra> attributes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
   std::unordered_map<unsigned, Offscreen> targets;
@@ -878,15 +879,21 @@ API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
 API void forget() {}
 API void reset() {}
 API bool attribute(unsigned id, unsigned slot, unsigned width,
-                   const float *data, unsigned count, unsigned divisor) {
+                   const float *data, unsigned count, unsigned divisor, unsigned stream) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
   auto &e = current->meshes.at(id).extra[slot];
-  e = {};
+  if (!stream) {
+    e = {};
+    return true;
+  }
+  auto &saved = current->attributes[stream];
   if (data)
-    e = {buffer(data, size_t(width) * count * sizeof(float)), width, divisor};
-  return true;
+    saved = {buffer(data, size_t(width) * count * sizeof(float)), width, divisor};
+  e = saved;
+  return e.data != nil;
 }
+API void dropAttribute(unsigned stream) { current->attributes.erase(stream); }
 API int uploadCopies(unsigned id, const float *matrices, unsigned count,
                      const float *colors, unsigned tints) {
   const size_t size = size_t(count) * 64;

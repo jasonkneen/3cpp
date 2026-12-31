@@ -14,8 +14,12 @@ API int compileProgram(unsigned key, const char *vertex, const char *fragment);
 API const char *programInputs(unsigned key);
 API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
                 unsigned ni);
+// stream identifies the BufferAttribute independently of the mesh or shader.
+// Data updates its contents. A null pointer rebinds an existing stream,
+// or selects a per-draw constant when stream is zero.
 API bool attribute(unsigned id, unsigned slot, unsigned width,
-                   const float *data, unsigned count, unsigned divisor);
+                   const float *data, unsigned count, unsigned divisor, unsigned stream);
+API void dropAttribute(unsigned stream);
 API int uploadCopies(unsigned id, const float *matrices, unsigned count,
                      const float *colors, unsigned tints);
 API void dropCopies(unsigned id);

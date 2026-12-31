@@ -23,8 +23,6 @@ API bool storageStream(unsigned id, unsigned slot, unsigned storage,
   auto &e = mesh.extra[slot];
   if (e.data.Get() != c.storage.at(storage).Get())
     mesh.points.clear();
-  if (!e.storageStride)
-    drop(e.data);
   // std430 arrays align vec3 elements as if they were vec4.
   e = {c.storage.at(storage), width, count, copies, width == 3 ? 4u : width};
   return true;

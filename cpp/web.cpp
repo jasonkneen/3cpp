@@ -16,7 +16,6 @@
 struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
-  GLuint extra[12]{};
   bool copiesBound = false;
 };
 // Matrices for every copy, then optional colours, in one buffer.
@@ -82,6 +81,7 @@ struct Context {
   bool comparing = false;
   std::unordered_map<unsigned, Program> programs;
   std::unordered_map<unsigned, Mesh> meshes;
+  std::unordered_map<unsigned, GLuint> attributes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
   std::unordered_map<unsigned, Offscreen> targets;
@@ -1053,30 +1053,39 @@ static void unbindCopies(Mesh &m) {
 }
 
 API bool attribute(unsigned id, unsigned slot, unsigned width,
-                   const float *data, unsigned count, unsigned divisor) {
+                   const float *data, unsigned count, unsigned divisor, unsigned stream) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
   auto &m = current->meshes.at(id);
   useArray(m.vao);
   if (slot >= 7)
     unbindCopies(m);
-  auto &vbo = m.extra[slot];
-  if (!data) {
+  if (!stream) {
     glDisableVertexAttribArray(4 + slot);
     return true;
   }
-  if (!vbo)
+  auto &vbo = current->attributes[stream];
+  if (!vbo) {
+    if (!data) return false;
     glGenBuffers(1, &vbo);
+  }
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, width * count * sizeof(float), data,
-               GL_STATIC_DRAW);
+  if (data)
+    glBufferData(GL_ARRAY_BUFFER, size_t(width) * count * sizeof(float), data,
+                 GL_STATIC_DRAW);
   glEnableVertexAttribArray(slot + 4);
   glVertexAttribPointer(slot + 4, width, GL_FLOAT, GL_FALSE, 0, nullptr);
   glVertexAttribDivisor(slot + 4, divisor);
   return true;
 }
-// The associated storage attribute owns this buffer. Do not put it in
-// Mesh::extra, which is deleted when the geometry is disposed.
+API void dropAttribute(unsigned stream) {
+  auto &attributes = current->attributes;
+  if (auto it = attributes.find(stream); it != attributes.end()) {
+    glDeleteBuffers(1, &it->second);
+    attributes.erase(it);
+  }
+}
+// The associated storage attribute owns this buffer.
 API bool bindFeedbackStream(unsigned id, unsigned slot, GLuint buffer,
                          unsigned width, unsigned divisor) {
   if (!buffer || slot >= 12 || width < 1 || width > 4 ||
@@ -1630,7 +1639,6 @@ API void release(unsigned id, bool texture) {
   } else {
     auto &m = current->meshes[id];
     current->array = keep;
-    glDeleteBuffers(12, m.extra);
     glDeleteVertexArrays(1, &m.vao);
     glDeleteBuffers(1, &m.vbo);
     glDeleteBuffers(1, &m.ibo);
@@ -1642,6 +1650,8 @@ API void destroy(int id) {
     return;
   while (!current->meshes.empty())
     release(current->meshes.begin()->first, 0);
+  while (!current->attributes.empty())
+    dropAttribute(current->attributes.begin()->first);
   while (!current->batches.empty())
     dropCopies(current->batches.begin()->first);
   while (!current->targets.empty())

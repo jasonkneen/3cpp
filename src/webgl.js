@@ -1,5 +1,6 @@
 // Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
+import { attributeStreams } from "./attribute-streams.js";
 import { textureRegions } from "./texture-regions.js";
 import { writeRaster } from "./raster.js";
 import { submitBlocks } from "./compressed.js";
@@ -190,8 +191,10 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
   };
   // Many games drop an InstancedMesh without disposing it.
   const lost = new FinalizationRegistry(dropCopies);
+  const streams = attributeStreams(wasm,copy,use);
   return {
     ...scene,
+    attributeStats: streams.stats,
     textureHandle: wasm.GL && handle,
     _feedbackTexture(t) {
       use();
@@ -891,31 +894,9 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         extras.set(mesh,list);
         return;
       }
-      if (
-        list[slot]?.a === a &&
-        list[slot].version === version &&
-        list[slot].single === single
-      )
-        return;
-      const array = single
-        ? null
-        : a.array instanceof Float32Array && !a.data
-          ? a.array
-          : Float32Array.from({ length: a.count * a.itemSize }, (_, i) =>
-              a.getComponent(Math.floor(i / a.itemSize), i % a.itemSize),
-            );
-      const ptr = array ? copy(array) : 0;
-      try {
-        const divisor = instanced
-          ? (a.meshPerAttribute ?? a.data?.meshPerAttribute ?? 1)
-          : 0;
-        if (!wasm._attribute(mesh, slot, a.itemSize, ptr, a.count, divisor))
-          throw Error("Invalid shader attribute slot " + slot);
-      } finally {
-        if (ptr) wasm._free(ptr);
-      }
-      list[slot] = { a, version, single };
-      extras.set(mesh, list);
+      const divisor = instanced ? a.meshPerAttribute ?? a.data?.meshPerAttribute ?? 1 : 0;
+      extras.set(mesh,list);
+      streams.bind(list,mesh,slot,a,single,divisor);
     },
     instanceValue(slot, a, i) {
       const idx = Math.floor(i / (a.meshPerAttribute ?? a.data?.meshPerAttribute ?? 1));
@@ -936,7 +917,10 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       return out;
     },
     release(i, texture) {
-      if (!texture) extras.delete(i);
+      if (!texture) {
+        streams.release(extras.get(i));
+        extras.delete(i);
+      }
       use();
       wasm._release(i, texture);
       if (texture && images.has(i)) {
@@ -945,6 +929,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       }
     },
     dispose() {
+      for (const list of extras.values()) streams.release(list);
+      extras.clear();
       disposed = true;
       call.free();
       pass.free();
