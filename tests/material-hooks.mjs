@@ -32,3 +32,8 @@ await compareScenes("material-hooks",{
   clip:[0,0,0,0,255,255],vertex:[255,255,0,0,0,0],explicit:[0,0,255,255,0,0],
   clipSpace:[0,0,0,0,169,41],geometry:[0,0,0,0,255,255],
 },{measure:"vertex",reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  pixels:[64,4,4,11,11],live:[16,6,6,9,9],wide:[32,4,6,11,9],rotated:[32,6,4,9,11],
+  perspective:[64,4,4,11,11],fixed:[16,6,6,9,9],offset:[16,10,6,13,9],
+  instances:[12,2,7,13,8],draws:[1],empty:[0,16,16,-1,-1],
+},{measure:"pointSprite",reference:"WebGPURenderer",print,tolerance:0});

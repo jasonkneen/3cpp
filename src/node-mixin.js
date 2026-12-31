@@ -1,14 +1,15 @@
 import { BasicEnvironmentNode, EnvironmentNode } from "./tsl-light-environment.js";
-import { depth } from "./tsl-screen.js";
+import { depth, screenDPR, viewportSize } from "./tsl-screen.js";
+import { rotate } from "./tsl-uv.js";
 import { modelViewProjection } from "./tsl-objects.js";
 import { cameraNear, cameraFar, cameraProjectionMatrix, modelViewMatrix, positionView,
-  positionLocal, vec3, viewZToLogarithmicDepth, viewZToOrthographicDepth,
+  positionLocal, positionGeometry, vec2, vec3, uniform, renderGroup, viewZToLogarithmicDepth, viewZToOrthographicDepth,
   materialReference, output, vec4 } from "./tsl-core.js";
 import { premultiplyAlpha } from "./tsl-color.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
-import { materialAO, ambientOcclusion, materialLightMap } from "./tsl-material.js";
+import { materialAO, ambientOcclusion, materialLightMap, materialPointSize } from "./tsl-material.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
@@ -183,6 +184,27 @@ export const withNodes = (Base) =>
       return outputs;
     }
   };
+
+// Sprites use a pair of triangles, allowing the GPU to expand and rotate
+// the corners in screen space, including for instanced positions.
+const halfHeight=uniform(1).setGroup(renderGroup).onRenderUpdate(({renderer})=>renderer.height*.5);
+export const withPointNodes=Base=>class extends withNodes(Base) {
+  constructor(options) { super({rotationNode:null,scaleNode:null,...options}); }
+  setupVertex(builder) {
+    return builder.object?.isPoints ? super.setupVertex(builder) : this.setupVertexSprite(builder);
+  }
+  setupVertexSprite(builder) {
+    const projected=super.setupVertex(builder);
+    let size=vec2(this.sizeNode ?? materialPointSize).mul(screenDPR);
+    if (!builder.camera?.isOrthographicCamera && this.sizeAttenuation)
+      size=size.mul(halfHeight.div(positionView.z.negate()));
+    if (this.scaleNode!=null) size=size.mul(vec2(this.scaleNode));
+    let corner=positionGeometry.xy;
+    if (this.rotationNode!=null) corner=rotate(corner,this.rotationNode);
+    const offset=corner.mul(size).mul(2).div(viewportSize).mul(projected.w);
+    return projected.add(vec4(offset,0,0));
+  }
+};
 
 // Projected lights can also illuminate classic materials. Share the same
 // lighting methods without copying material values or changing the prototype

@@ -82,7 +82,7 @@ function record(o, i, culled) {
     records[at + 19] = culled ? radius : -1;
   } else records[at + 19] = -1;
   // Built-in sprite materials project their quad in the vertex shader.
-  if (o.isSprite && !o.material?.isSpriteMaterial) {
+  if (o.isSprite && !o.material?.isSpriteMaterial && !o.material?.isPointsNodeMaterial) {
     records[at + 20] = 1;
     records[at + 21] = o.material.rotation;
     records[at + 22] = o.center.x;
@@ -1894,7 +1894,8 @@ export function makeRenderer(connect) {
                   g.instanceCount,
                   ...bindings.filter(Boolean).map((a) => a.count),
                 )
-              : 1;
+              : o.count===undefined ? 1 : Math.min(Math.max(0,o.count),
+                  ...bindings.filter(Boolean).map(a=>a.count*(a.meshPerAttribute ?? a.data?.meshPerAttribute ?? 1)));
           if (!Number.isSafeInteger(instances) || instances < 0)
             throw Error("Invalid instance count");
           if (m.isLineDashedMaterial) {

@@ -965,6 +965,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const vertexOutputs = {};
   for (const [key,type] of [["positionNode","vec3"],["vertexNode","vec4"],["sizeNode","float"]])
     if (material[key] != null) vertexOutputs[key] = { node:material[key],type };
+  if (material.isPointsNodeMaterial && !object?.isPoints) delete vertexOutputs.sizeNode;
   if (material.isSpriteMaterial) {
     if (material.rotationNode!=null) vertexOutputs.rotationNode={node:material.rotationNode,type:"float"};
     if (material.scaleNode!=null) vertexOutputs.scaleNode={node:material.scaleNode,type:"vec2"};
@@ -1231,6 +1232,8 @@ export function materialPrograms(backend, inspect=false) {
     const pointUV=material.isPointsMaterial && !object?.geometry?.attributes.uv &&
       !!(material.map || material.alphaMap);
     if (pointUV) lobes.push("POINT_UV");
+    if (material.isPointsNodeMaterial && !object?.isPoints)
+      lobes.push("POINT_SPRITE_"+!!(material.sizeAttenuation && !renderer.nodeFrame.camera?.isOrthographicCamera));
     const depthPass=material.isMeshDepthMaterial || material.isMeshDistanceMaterial;
     const displaced=material.displacementMap && (depthPass || !material.isShaderMaterial);
     if (displaced) lobes.push("HEIGHT_"+(material.displacementMap.channel ?? 0));

@@ -68,6 +68,7 @@ export class Sprite extends Mesh {
   intersectsFrustum(frustum) { return frustum.intersectsSprite(this); }
   type = "Sprite";
   isSprite = true;
+  count = 1;
   center = new Vector2(0.5, 0.5);
   constructor(material = new SpriteMaterial()) {
     super(new PlaneGeometry(1, 1), material);

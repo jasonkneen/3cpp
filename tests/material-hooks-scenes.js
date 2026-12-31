@@ -187,3 +187,66 @@ export async function vertex(T,backend,grab) {
   sample("geometry",geo);
   return end();
 }
+
+export async function pointSprite(T,backend,grab) {
+  const S=T.TSL,{r,mesh,scene,camera,result,end}=await start(T,backend);
+  scene.remove(mesh);
+  const m=new T.PointsNodeMaterial({size:8,color:0xff0000});
+  m.positionNode=S.vec3(0);
+  const sprite=new T.Sprite(m);
+  scene.add(sprite);
+  function read(key,view=camera) {
+    r.render(scene,view);
+    const pixels=grab(r,16);
+    let count=0,x0=16,x1=-1,y0=16,y1=-1;
+    for(let y=0;y<16;y++) for(let x=0;x<16;x++) {
+      if (pixels[(y*16+x)*4]<100) continue;
+      count++;
+      x0=Math.min(x0,x);
+      x1=Math.max(x1,x);
+      y0=Math.min(y0,y);
+      y1=Math.max(y1,y);
+    }
+    result[key]=[count,x0,y0,x1,y1];
+  }
+  read("pixels");
+  m.size=4;
+  read("live");
+  m.sizeNode=S.vec2(8,4);
+  m.needsUpdate=true;
+  read("wide");
+  m.rotationNode=S.float(Math.PI/2);
+  m.scaleNode=S.vec2(.5,2);
+  m.needsUpdate=true;
+  read("rotated");
+  const perspective=new T.PerspectiveCamera(60,1,.1,10);
+  perspective.position.z=4;
+  const attenuated=new T.PointsNodeMaterial({size:4,color:0xff0000,sizeAttenuation:true});
+  attenuated.positionNode=S.vec3(0);
+  sprite.material=attenuated;
+  read("perspective",perspective);
+  attenuated.sizeAttenuation=false;
+  attenuated.needsUpdate=true;
+  read("fixed",perspective);
+  class Offset extends T.PointsNodeMaterial {
+    setupVertexSprite(builder) {
+      return super.setupVertexSprite(builder).add(S.vec4(.5,0,0,0));
+    }
+  }
+  const shifted=new Offset({size:4,color:0xff0000});
+  shifted.positionNode=S.vec3(0);
+  sprite.material=shifted;
+  read("offset");
+  const many=new T.PointsNodeMaterial({size:2,color:0xff0000});
+  const origins=new T.InstancedBufferAttribute(new Float32Array([-.625,0,0,0,0,0,.625,0,0]),3);
+  many.positionNode=S.instancedBufferAttribute(origins,"vec3");
+  sprite.material=many;
+  sprite.count=3;
+  r.info.reset();
+  read("instances");
+  result.draws=[r.info.render.drawCalls ?? r.info.render.calls];
+  sprite.count=0;
+  read("empty");
+  sprite.geometry.dispose();
+  return end();
+}

@@ -1,5 +1,5 @@
 import { Texture, NearestFilter } from "./render-target.js";
-import { withNodes } from "./node-mixin.js";
+import { withNodes, withPointNodes } from "./node-mixin.js";
 import { serializeMaterial, serializeObject } from "./serialize.js";
 export { Texture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
   LinearMipmapLinearFilter, LinearMipmapNearestFilter, NearestFilter, NearestMipmapNearestFilter,
@@ -1661,7 +1661,7 @@ export class LineBasicNodeMaterial extends withNodes(LineBasicMaterial) {
   type = "LineBasicNodeMaterial";
   isLineBasicNodeMaterial = true;
 }
-export class PointsNodeMaterial extends withNodes(PointsMaterial) {
+export class PointsNodeMaterial extends withPointNodes(PointsMaterial) {
   type = "PointsNodeMaterial";
   isPointsNodeMaterial = true;
 }
