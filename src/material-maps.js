@@ -1,0 +1,166 @@
+import { ObjectSpaceNormalMap, RGFormat, RG11_EAC_Format, RED_GREEN_RGTC2_Format } from "./constants.js";
+
+// Share the UV transform and sample across channels of packed textures.
+// Samplers are assigned by the same program reflection as node and hook
+// textures, leaving room for skin, morph, environment and shadow bindings.
+export function mappedFragment(shader, m, lobes) {
+  let source = shader.fragmentShader, header = "", sample = "", shading = "";
+  const textures = new Map(), samplers = [], coords = new Set();
+  function uniform(name,type,read) {
+    header += "uniform " + type + " " + name + ";\n";
+    shader.uniforms[name] = { get value(){ return read(); } };
+  }
+  // Attribute zero uses the base varying. glTF light maps and packed
+  // textures may use a separate UV set from the diffuse surface.
+  function coordinates(channel) {
+    if (!channel) return "baseUV";
+    if (!Number.isInteger(channel) || channel < 0) throw RangeError("Invalid texture channel");
+    const name = "uv"+channel;
+    if (!coords.has(channel)) {
+      coords.add(channel);
+      const varying = "varying vec2 surfaceUV"+channel+";\n";
+      const attribute = new RegExp("attribute\\s+vec2\\s+"+name+"\\s*;").test(shader.vertexShader)
+        ? "" : "attribute vec2 "+name+";\n";
+      shader.vertexShader = attribute + varying + shader.vertexShader.replace(
+        "#include <project_vertex>", "surfaceUV"+channel+"="+name+";\n#include <project_vertex>");
+      header += varying;
+    }
+    return "surfaceUV"+channel;
+  }
+  function register(key) {
+    const t = m[key];
+    if (!t) return;
+    if (textures.has(t)) return textures.get(t);
+    const i = textures.size;
+    textures.set(t,i);
+    header += "uniform mat3 uvTransform" + i + ";\n";
+    shader.uniforms["uvTransform"+i] = {
+      get value() {
+        const texture = m[key];
+        if (texture.matrixAutoUpdate) texture.updateMatrix();
+        return texture.matrix;
+      },
+    };
+    sample += "vec2 coord" + i + "=(uvTransform" + i + "*vec3("+coordinates(t.channel)+",1.)).xy;\n";
+    let name = "baseMap";
+    if (key !== "map") {
+      name = "detailMap" + i;
+      header += "uniform highp sampler2D " + name + ";\n";
+      shader.uniforms[name] = {get value(){return m[key];}};
+    }
+    samplers[i] = name;
+    sample += "vec4 texel" + i + "=texture(" + name + ",coord" + i + ");\n";
+    return i;
+  }
+  if (m.map) {
+    register("map");
+    source = source.replaceAll("texture(baseMap,baseUV)", "texel0");
+  }
+  if (m.flatShading)
+    shading += "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
+  if (m.isSpecularGlossiness && m.specularGlossinessMap) {
+    const i = register("specularGlossinessMap");
+    shading += `specularFactor*=texel${i}.rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel${i}.a;\n`;
+  }
+  if (m.roughnessMap) shading += "roughnessFactor*=texel" + register("roughnessMap") + ".g;\n";
+  if (m.metalnessMap) shading += "metalnessFactor*=texel" + register("metalnessMap") + ".b;\n";
+  if (m.aoMap || m.normalMap) {
+    header += "uniform highp vec3 mapStrength;\n";
+    shader.uniforms.mapStrength = {
+      get value() { return [m.normalScale?.x ?? 1,m.normalScale?.y ?? 1,m.aoMapIntensity ?? 1]; },
+    };
+  }
+  if (m.aoMap) shading += "indirectAO=mix(1.,texel" + register("aoMap") + ".r,mapStrength.z);\n";
+  if (m.emissiveMap) shading += "totalEmissiveRadiance*=texel" + register("emissiveMap") + ".rgb;\n";
+  if (m.alphaMap) shading += "diffuseColor.a*=texel" + register("alphaMap") + ".g;\n";
+  if (m.isMeshPhongMaterial && m.specularMap) shading += "sStrength=texel" + register("specularMap") + ".r;\n";
+  if (m.lightMap) {
+    const baked = "texel" + register("lightMap") + ".rgb*(bakedScale/PI)";
+    uniform("bakedScale","float",()=>m.lightMapIntensity ?? 1);
+    if (m.isMeshBasicMaterial) shading += "diffuseColor.rgb*=" + baked + ";\n";
+    else source = source.replace("vec3 indirect=ambient.rgb;", "vec3 indirect=ambient.rgb+"+baked+";");
+  }
+  if (m.isMeshBasicMaterial && m.aoMap) shading += "diffuseColor.rgb*=indirectAO;\n";
+
+  // Channel assignments follow the physical surface parameters. Skip
+  // textures for disabled lobes so they don't consume sampler bindings.
+  const multiply = (slot,field,mask) => {
+    if (m[slot]) shading += field + "*=texel" + register(slot) + "." + mask + ";\n";
+  };
+  if (lobes.includes("SPECULAR")) {
+    multiply("specularColorMap","specularTint","rgb");
+    multiply("specularIntensityMap","specularIntensity","a");
+  }
+  if (lobes.includes("CLEARCOAT")) {
+    multiply("clearcoatMap","clearcoat","r");
+    multiply("clearcoatRoughnessMap","clearcoatRoughness","g");
+    if (m.clearcoatNormalMap) {
+      uniform("coatScale","vec2",()=>m.clearcoatNormalScale ?? [1,1]);
+      source = source.replace("sCoatN=geometryNormal;", "sCoatN=geometryNormal;\n" +
+        perturb("sCoatN",register("clearcoatNormalMap"),"coatScale",false));
+    }
+  }
+  if (lobes.includes("SHEEN")) {
+    multiply("sheenColorMap","sheen","rgb");
+    multiply("sheenRoughnessMap","sheenRoughness","a");
+  }
+  if (lobes.includes("TRANSMISSION")) {
+    multiply("transmissionMap","transmission","r");
+    multiply("thicknessMap","thickness","g");
+  }
+  if (lobes.includes("IRIDESCENCE")) {
+    multiply("iridescenceMap","iridescence","r");
+    if (m.iridescenceThicknessMap)
+      shading += "iridescenceThickness=mix(physicalIridescence.w,iridescenceThickness,texel" +
+        register("iridescenceThicknessMap") + ".g);\n";
+  }
+  if (lobes.includes("ANISOTROPY") && m.anisotropyMap) {
+    const v = "texel"+register("anisotropyMap");
+    shading += `anisotropy=mat2(anisotropy,vec2(-anisotropy.y,anisotropy.x))*
+      normalize(2.*${v}.rg-1.)*${v}.b;\n`;
+  }
+  if (m.normalMap) {
+    const n = register("normalMap");
+    if (m.normalMapType === ObjectSpaceNormalMap)
+      shading += `normal=normalize(normalMatrix*(texel${n}.xyz*2.-1.))*faceDirection;\n`;
+    else {
+      const rg = [RGFormat,RG11_EAC_Format,RED_GREEN_RGTC2_Format].includes(m.normalMap.format);
+      shading += perturb("normal",n,"mapStrength.xy",rg);
+    }
+  } else if (m.bumpMap) {
+    const n = register("bumpMap");
+    uniform("heightScale","float",()=>m.bumpScale ?? 1);
+    // Forward differences in texture coordinates, including the wrap and
+    // filtering mode. The signed determinant keeps back faces consistent.
+    shading += `{
+      vec3 dx=normalize(dFdx(-vViewPosition)),dy=normalize(dFdy(-vViewPosition));
+      vec3 u=cross(dy,normal),v=cross(normal,dx);
+      float area=dot(dx,u)*faceDirection;
+      float dhx=texture(${samplers[n]},coord${n}+dFdx(coord${n})).r-texel${n}.r;
+      float dhy=texture(${samplers[n]},coord${n}+dFdy(coord${n})).r-texel${n}.r;
+      if(abs(area)>1.e-12)
+        normal=normalize(abs(area)*normal-heightScale*sign(area)*(dhx*u+dhy*v));
+    }\n`;
+  }
+  return header + source
+    .replace("vec4 diffuseColor=", sample + "vec4 diffuseColor=")
+    .replace("#include <normal_fragment_maps>", shading);
+}
+
+// Derivative cotangent frame shared by the base and clearcoat surfaces.
+// Reconstruct the positive Z hemisphere for two-channel normal maps.
+function perturb(target,n,scale,rg) {
+  return `{
+    vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+    vec2 stx=dFdx(coord${n}),sty=dFdy(coord${n});
+    vec3 a=cross(dy,${target}),b=cross(${target},dx);
+    vec3 tangent=a*stx.x+b*sty.x,bitangent=a*stx.y+b*sty.y;
+    float basisLength=max(dot(tangent,tangent),dot(bitangent,bitangent));
+    if(basisLength>1.e-24){
+      vec3 detail=texel${n}.xyz*2.-1.;
+      ${rg ? "detail.z=sqrt(max(0.,1.-dot(detail.xy,detail.xy)));" : ""}
+      detail.xy*=${scale}*inversesqrt(basisLength)*faceDirection;
+      ${target}=normalize(tangent*detail.x+bitangent*detail.y+${target}*detail.z);
+    }
+  }\n`;
+}

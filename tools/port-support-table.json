@@ -1452,8 +1452,7 @@
     },
     {
       "name": "ObjectSpaceNormalMap",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "OctahedronGeometry",
@@ -2218,8 +2217,7 @@
     },
     {
       "name": "TangentSpaceNormalMap",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "TempNode",
