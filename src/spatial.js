@@ -155,6 +155,12 @@ export class Spherical {
 }
 export class Box3 {
   isBox3 = true;
+  toJSON() { return {min:this.min.toArray(),max:this.max.toArray()}; }
+  fromJSON(data) {
+    this.min.fromArray(data.min);
+    this.max.fromArray(data.max);
+    return this;
+  }
   setFromArray(a) {
     this.makeEmpty();
     const v = new V();
@@ -304,6 +310,12 @@ export class Box3 {
 }
 export class Sphere {
   isSphere = true;
+  toJSON() { return {radius:this.radius,center:this.center.toArray()}; }
+  fromJSON(data) {
+    this.center.fromArray(data.center);
+    this.radius = data.radius;
+    return this;
+  }
   constructor(center = new V(), radius = -1) {
     Object.assign(this, { center, radius });
   }

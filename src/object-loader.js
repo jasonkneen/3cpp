@@ -6,7 +6,8 @@ import { CubeTexture, LoaderUtils } from "./textures.js";
 import { DataArrayTexture, Data3DTexture } from "./resources.js";
 import { MaterialLoader } from "./material-loader.js";
 import { AnimationClip } from "./animation.js";
-import { Sprite } from "./objects.js";
+import { Sprite, BatchedMesh } from "./objects.js";
+import { readBatch } from "./batch-document.js";
 import { Bone, Skeleton, SkinnedMesh } from "./skeleton.js";
 import { LightProbe, RectAreaLight } from "./lights.js";
 
@@ -238,6 +239,9 @@ export class ObjectLoader extends Loader {
         o = new SkinnedMesh(g,m);
         assignFields(o,d,["bindMode","skeleton"]);
         if (d.bindMatrix) o.bindMatrix.fromArray(d.bindMatrix);
+        break;
+      case "BatchedMesh":
+        o = readBatch(BatchedMesh,g,m,d,textures);
         break;
       case "InstancedMesh":
         o = new T.InstancedMesh(g,m,d.count);

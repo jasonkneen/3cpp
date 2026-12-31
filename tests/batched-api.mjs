@@ -61,10 +61,49 @@ function exercise(T) {
     room:[batch.unusedVertexCount,batch.unusedIndexCount,batch.maxInstanceCount],
     plain:nonindexed.getGeometryRangeAt(plain,{})};
 }
+function interchange(write,read) {
+  const b = new write.BatchedMesh(6,24,40,new write.MeshBasicMaterial());
+  const g = new write.PlaneGeometry(), a = b.addGeometry(g,5,8), z = b.addGeometry(g);
+  b.addInstance(a);
+  b.addInstance(z);
+  b.addInstance(a);
+  b.setColorAt(2,new write.Color(.25,.5,1));
+  b.setMatrixAt(2,new write.Matrix4().makeTranslation(3,0,0));
+  b.setVisibleAt(0,false);
+  b.deleteGeometry(z);
+  const data = JSON.parse(JSON.stringify(b.toJSON()));
+  const c = new read.ObjectLoader().parse(data);
+  assert.ok(c.isBatchedMesh);
+  assert.equal(c.instanceCount,2);
+  assert.equal(c.getVisibleAt(0),false);
+  assert.equal(c.getMatrixAt(2,new read.Matrix4()).elements[12],3);
+  assert.deepEqual(c.getColorAt(2,new read.Color()).toArray(),[.25,.5,1]);
+  assert.equal(c.getBoundingBoxAt(0,new read.Box3()).min.x,-.5);
+  assert.equal(c.addGeometry(new read.PlaneGeometry()),1);
+  assert.equal(c.addInstance(0),1);
+  c.computeBoundingBox();
+  c.computeBoundingSphere();
+  const bounds = JSON.parse(JSON.stringify(c.toJSON()));
+  const loaded = new write.ObjectLoader().parse(bounds);
+  assert.equal(loaded.boundingBox.max.x,3.5);
+  assert.ok(loaded.boundingSphere.radius>2);
+  if (read===A) {
+    const bad = structuredClone(data);
+    bad.object.geometryInfo[0].reservedVertexCount = 100;
+    assert.throws(()=>new read.ObjectLoader().parse(bad),/Invalid geometry range/);
+    const invalid = structuredClone(data);
+    invalid.object.maxInstanceCount = 100;
+    assert.throws(()=>new read.ObjectLoader().parse(invalid),/incomplete batch/);
+  }
+}
+interchange(A,A);
 const result = exercise(A);
 if (process.env.THREE_BUILD) {
   const ref = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.module.js")));
   assert.equal(ref.REVISION,"187");
   assert.deepEqual(result,exercise(ref));
+  interchange(A,ref);
+  interchange(ref,A);
+  console.log("BatchedMesh documents exchanged both ways with r187");
 }
 console.log("Batch ranges, recycling, compaction, bounds, picking and cloning passed");

@@ -1,3 +1,5 @@
+import { writeBatch } from "./batch-document.js";
+
 // A scene document stores shared resources once and refers to them by UUID.
 // JSON.stringify passes a string key to toJSON, so only objects carry a cache.
 function table(meta,key) {
@@ -51,6 +53,7 @@ export function serializeObject(o, cache) {
   }
   if (o.isCamera) fields(object,o,["fov","zoom","near","far","focus","aspect","view",
     "filmGauge","filmOffset","left","right","top","bottom"]);
+  if (o.isBatchedMesh) writeBatch(o,object,meta);
   if (o.isInstancedMesh) {
     object.type = "InstancedMesh";
     object.count = o.count;
