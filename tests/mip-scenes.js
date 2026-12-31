@@ -93,6 +93,10 @@ export async function measure(T,backend,grab) {
   await read("volume2",volume,0,2);
   const mrt=keep(new T.WebGLRenderTarget(8,8,{...opts,count:2}));
   clear(mrt,0,0,0xff00ff);
+  await read("mrtClear",mrt,0,0,1);
+  // Seed the same nonzero marker on both renderers. An uninitialized or
+  // discarded base level must not pass merely because it reads back black.
+  draw(S.outputStruct(S.vec4(0,0,1,1),S.vec4(1,0,1,1)));
   r.setRenderTarget(mrt,0,1);
   draw(S.outputStruct(S.vec4(0,1,0,1),S.vec4(1,0,0,1)));
   await read("mrt0",mrt,0,1);

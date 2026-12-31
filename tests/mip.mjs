@@ -6,8 +6,8 @@ await compareScenes("mip",{
   screen:[128,64,128],face3:green,face4:blue,faceBase:red,face:[4,1],cameraRestore:[4,1],
   capture:purple,afterCapture:blue,arrayBase:blue,array3:yellow,array1:red,
   slice:[1],volumeBase:cyan,volume1:yellow,volume2:red,
-  mrt0:green,mrt1:red,mrtBase:purple,disposed:[1,0],resized:cyan,
-},{reference:false,print:!!process.env.PRINT_MIP,tolerance:1});
+  mrtClear:[0,0,0],mrt0:green,mrt1:red,mrtBase:purple,disposed:[1,0],resized:cyan,
+},{reference:false,glExpected:{mrtClear:purple},print:!!process.env.PRINT_MIP,tolerance:1});
 const generated={};
 for (const samples of [0,4]) for (const phase of [0,1]) for (const x of [2,13])
   generated["frame"+samples+"_"+phase+"_"+x]=phase ? [128,255,0] : [128,0,128];

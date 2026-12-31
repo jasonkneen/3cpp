@@ -12,6 +12,8 @@ assert.equal(a.getClearColor("mask"),null);
 await compareScenes("mrt",{
   initial:[255,0,0,255,51,102,153,204,0,0,0,255],
   changed:[153,102,51,102,0,0,255,51,0,255,0,255],
+  explicit:[255,0,255,255,0,0,0,255,0,0,0,255],
+  automatic:[255,0,255,255,0,0,0,255,0,0,0,255],
 },{reference:"WebGPURenderer",print,tolerance:0});
 await compareScenes("mrt",{
   inside:[0,0,255,204,255,0,0,102,0,255,0,255],
@@ -36,3 +38,10 @@ await compareScenes("mrt",{
   constant:[133,31,31,163,10,41,92,41,102,153,204,102],
   off:[133,31,31,163,51,102,153,51,102,153,204,102],
 },{reference:false,measure:"liveBlending",print,tolerance:1});
+await compareScenes("mrt",{
+  explicit:[255,0,255,255,0,0,0,255],
+  automatic:[0,255,255,255,0,0,0,255],
+},{reference:"WebGPURenderer",measure:"plain",print,tolerance:0,glExpected:{
+  explicit:[255,0,255,255,255,0,255,255],
+  automatic:[0,255,255,255,0,255,255,255],
+}});

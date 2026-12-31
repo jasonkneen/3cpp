@@ -45,19 +45,25 @@ export async function measure(T,backend) {
   mrt.setClearColor("motion",0x00ff00,1);
   r.render(scene,camera);
   await read("changed");
+  r.setClearColor(0xff00ff,1);
+  r.clear();
+  await read("explicit");
+  r.setMRT(T.TSL.mrt(mrt.outputNodes));
+  r.render(scene,camera);
+  await read("automatic");
   return finish();
 }
 
 export async function scissor(T,backend) {
-  const {mrt,r,target,read,finish}=await setup(T,backend);
+  const {mrt,r,target,scene,camera,read,finish}=await setup(T,backend);
   r.setClearColor(0xff0000,1);
   mrt.setClearColor("mask",0x00ff00).setClearColor("motion",0x0000ff,.6);
-  r.clear();
+  r.render(scene,camera);
   target.scissor.set(0,0,8,16);
   target.scissorTest=true;
   r.setRenderTarget(target);
   mrt.setClearColor("output",0x0000ff,.8).setClearColor("mask",0xff0000,.4).setClearColor("motion",0x00ff00);
-  r.clear();
+  r.render(scene,camera);
   r.clear(false,true,false);
   await read("inside",4);
   await read("outside",12);
@@ -131,4 +137,33 @@ export async function liveBlending(T,backend) {
   material.dispose();
   geometry.dispose();
   return finish();
+}
+
+export async function plain(T,backend) {
+  const r=new T[backend]({antialias:false,preserveDrawingBuffer:true});
+  await r.init?.();
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const target=new T.WebGLRenderTarget(8,8,{count:2}),result={};
+  r.setRenderTarget(target);
+  r.setClearColor(0xff00ff,1);
+  async function read(tag) {
+    r.setRenderTarget(null);
+    const bytes=[];
+    for (const i of [0,1]) {
+      const rgba=r.isWebGPURenderer ? await r.readRenderTargetPixelsAsync(target,0,0,1,1,i) :
+        await r.readRenderTargetPixelsAsync(target,0,0,1,1,new Uint8Array(4),0,i);
+      bytes.push(...rgba.slice(0,4));
+    }
+    result[tag]=bytes;
+    r.setRenderTarget(target);
+  }
+  r.clear();
+  await read("explicit");
+  r.setClearColor(0x00ffff,1);
+  r.render(new T.Scene(),new T.PerspectiveCamera());
+  await read("automatic");
+  r.setRenderTarget(null);
+  target.dispose();
+  r.dispose();
+  return result;
 }
