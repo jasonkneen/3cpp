@@ -1,3 +1,4 @@
+import { shaderDefaults } from "./shader-interface.js";
 import packing from "./shaders/packing.glsl";
 import { WebGLRenderTarget, WebGLCubeRenderTarget } from "./render-target.js";
 export { DepthTexture, WebGLRenderTarget, WebGLCubeRenderTarget, CubeRenderTarget } from "./render-target.js";
@@ -35,10 +36,9 @@ export class ShaderMaterial extends Material {
       uniformsGroups: [],
       clipping: false,
       defines: {},
-      vertexShader:
-        "void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: "void main(){gl_FragColor=vec4(1.);}",
       ...opts,
+      vertexShader: opts.vertexShader ?? shaderDefaults.vertexShader,
+      fragmentShader: opts.fragmentShader ?? shaderDefaults.fragmentShader,
     });
   }
   clone() {

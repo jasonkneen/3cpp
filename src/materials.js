@@ -14,7 +14,7 @@ import { radiancePars } from "./environment.js";
 import { Node, vec3, vec4, positionView, normalView, sRGBTransferEOTF, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
 import { prepareSurfaceFields } from "./tsl-surface.js";
 import { lightingSurface, overridesHook } from "./node-mixin.js";
-import { shaderInterface } from "./shader-interface.js";
+import { shaderDefaults, shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
@@ -1369,10 +1369,10 @@ export function materialPrograms(backend, inspect=false) {
         vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
           ? { USE_COLOR: 1, ...material.defines } : material.defines,
-        vertexShader:
-          material.vertexShader ??
-          (material.map ? "#define USE_MAP\n" : "") + vertex,
-        fragmentShader: material.fragmentShader ?? "#include <fog_pars_fragment>\n" + fragment,
+        vertexShader: material.vertexShader ?? (material.isShaderMaterial
+          ? shaderDefaults.vertexShader : (material.map ? "#define USE_MAP\n" : "") + vertex),
+        fragmentShader: material.fragmentShader ?? (material.isShaderMaterial
+          ? shaderDefaults.fragmentShader : "#include <fog_pars_fragment>\n" + fragment),
       };
       if (material.isPointsMaterial) {
         // Use the projected vertex depth, including positionNode edits.

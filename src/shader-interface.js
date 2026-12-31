@@ -1,5 +1,12 @@
 // Normalize the public shader declarations before inserting the engine's
 // uniform block. Raw GLSL may provide its own version, attributes and outputs.
+// A partial ShaderMaterial needs its own other stage. The lit mesh
+// templates rely on an additional inter-stage interface and cannot fill in.
+export const shaderDefaults = {
+  vertexShader: "void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+  fragmentShader: "void main(){gl_FragColor=vec4(1.,0.,0.,1.);}",
+};
+
 const builtins = new Set(["projectionMatrix","modelViewMatrix","normalMatrix",
   "modelMatrix","viewMatrix","cameraPosition","isOrthographic","instanceMatrix"]);
 const fixed = {position:"vec3",normal:"vec3",tint:"vec3",uv:"vec2"};
