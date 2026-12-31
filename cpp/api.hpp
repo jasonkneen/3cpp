@@ -571,6 +571,7 @@ API bool exrDecode(const uint8_t *bytes, uint32_t length, bool half,
 // after the header and face count already read in JS - see stl.hpp).
 // positions/normals are each faces*9 floats.
 API bool stlDecodeBinary(const uint8_t *bytes, uint32_t length,
-                         uint32_t faces, float *positions, float *normals) {
-  return stl::decodeBinary(bytes, length, faces, positions, normals);
+                         uint32_t faces, const float *palette, float *positions,
+                         float *normals, float *colors) {
+  return stl::decodeBinary(bytes, length, faces, palette, positions, normals, colors);
 }

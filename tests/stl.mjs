@@ -80,6 +80,36 @@ endsolid test
   );
 }
 
+{
+  const face="facet normal 0 1 0\nouter loop\nvertex 0 0 0\nvertex .1 0 0\nvertex 0 0 3e-2\nendloop\nendfacet\n";
+  const text="solid body\n"+face+face+"endsolid body\nsolid côté\n"+face+"endsolid côté\n";
+  for (const input of [text,new TextEncoder().encode(text).buffer]) {
+    const g=new STLLoader().parse(input);
+    assert.deepEqual(g.userData.groupNames,["body","côté"]);
+    assert.deepEqual(g.groups,[{start:0,count:6,materialIndex:0},{start:6,count:3,materialIndex:1}]);
+    assert.equal(g.attributes.normal.count,9);
+  }
+}
+
+{
+  // r187's linear-sRGB values for a packed face and a default Magics color.
+  const bytes=new Uint8Array(184),view=new DataView(bytes.buffer);
+  bytes.set([67,79,76,79,82,61,64,128,255,150],70);
+  view.setUint32(80,2,true);
+  view.setUint16(132,15|(8<<5)|(24<<10),true);
+  view.setUint16(182,0x8000,true);
+  const mesh=new STLLoader().parse(bytes);
+  assert.equal(mesh.hasColors,true);
+  assert.equal(mesh.alpha,150/255);
+  const a=[0.19941489398479462,0.054164573550224304,0.561007022857666];
+  const b=[0.05126945674419403,0.2158605009317398,1];
+  assert.deepEqual(Array.from(mesh.attributes.color.array),[a,a,a,b,b,b].flat());
+  bytes[70]=0;
+  assert.equal(new STLLoader().parse(bytes).attributes.color,undefined);
+  view.setUint32(80,0xfffffff0,true);
+  assert.throws(()=>new STLLoader().parse(bytes),/truncated/);
+}
+
 // STLExporter binary output for the same mesh real three's own exporter
 // produced REFERENCE_BINARY_B64 from, byte for byte.
 {

@@ -12,20 +12,27 @@ namespace cpp3::stl {
 // `bytes` starts at the file's facet records (offset 84, after the header
 // and face count the loader already read); `faces` is that count. Each
 // facet is 50 bytes: a little-endian float32 normal, three little-endian
-// float32 vertices, then a 2-byte attribute field this ignores (matching
-// real three's STLLoader, which does not read vertex colors from it unless
-// a "COLOR=" header marker was found - handled by the loader in JS, since
-// it only touches the header). `positions`/`normals` are each faces*9
+// float32 vertices, then a 2-byte attribute field. A Magics COLOR= header
+// enables 5-bit channel indices and a default RGB triple. The loader converts
+// this small palette to the active working space. Positions and normals use
 // floats (3 vertices per face, xyz each); every vertex of a face gets that
 // face's one normal copied to it, exactly as the file stores it - never
 // recomputed, matching real three even for a degenerate (0,0,0) normal.
 inline bool decodeBinary(const uint8_t *bytes, uint32_t length, uint32_t faces,
-                          float *positions, float *normals) {
-  const size_t faceBytes = 50, need = size_t(faces) * faceBytes;
-  if (length < need)
+                         const float *palette, float *positions, float *normals,
+                         float *colors) {
+  const size_t faceBytes = 50;
+  if (faces > length/faceBytes)
     return false;
   for (uint32_t f = 0; f < faces; ++f) {
     const uint8_t *facet = bytes + size_t(f) * faceBytes;
+    if (colors && palette) {
+      const unsigned packed = facet[48] | (unsigned(facet[49]) << 8);
+      const float rgb[] = {palette[packed&31],palette[(packed>>5)&31],palette[(packed>>10)&31]};
+      const float *source = packed&0x8000 ? palette+32 : rgb;
+      for (int v=0;v<3;++v)
+        std::memcpy(colors+size_t(f)*9+v*3,source,sizeof(rgb));
+    }
     float normal[3];
     std::memcpy(normal, facet, 3 * sizeof(float));
     for (int v = 0; v < 3; ++v) {

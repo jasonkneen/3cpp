@@ -9,6 +9,8 @@ import {
   Float32BufferAttribute,
 } from "./geometry.js";
 import { native } from "./native.js";
+import { Color } from "./math.js";
+import { SRGBColorSpace } from "./core.js";
 
 const SOLID = [115, 111, 108, 105, 100]; // "solid", checked byte by byte -
 // a regex has no advantage here and the file may not be valid UTF-8 yet.
@@ -35,20 +37,38 @@ function isBinary(bytes) {
 function parseBinary(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const faces = view.getUint32(80, true);
+  if (faces>Math.floor((bytes.length-84)/50)) throw Error("STLLoader: truncated binary STL file");
+  const marker=String.fromCharCode(...bytes.subarray(0,76)).lastIndexOf("COLOR=");
+  const colored=marker>=0 && marker<=70;
+  let palette,colors;
+  if (colored) {
+    palette=new Float32Array(35);
+    colors=new Float32Array(faces*9);
+    const color=new Color();
+    for (let i=0;i<32;i++)
+      palette[i]=color.setRGB(i/31,i/31,i/31,SRGBColorSpace).r;
+    color.setRGB(bytes[marker+6]/255,bytes[marker+7]/255,bytes[marker+8]/255,
+      SRGBColorSpace).toArray(palette,32);
+  }
   const positions = new Float32Array(faces * 9);
   const normals = new Float32Array(faces * 9);
   const facets = bytes.subarray(84);
   if (
     !native.run(
       "stlDecodeBinary",
-      [facets, facets.length, faces, positions, normals],
-      2,
+      [facets, facets.length, faces, palette, positions, normals, colors],
+      3,
     )
   )
     throw new Error("STLLoader: truncated binary STL file");
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(normals, 3));
+  if (colored) {
+    geometry.setAttribute("color",new BufferAttribute(colors,3));
+    geometry.hasColors=true;
+    geometry.alpha=bytes[marker+9]/255;
+  }
   return geometry;
 }
 
@@ -61,20 +81,27 @@ const NORMAL_RE = new RegExp(String.raw`normal${FLOAT}${FLOAT}${FLOAT}`);
 const VERTEX_RE = new RegExp(String.raw`vertex${FLOAT}${FLOAT}${FLOAT}`, "g");
 
 function parseASCII(text) {
-  const positions = [],
-    normals = [];
-  for (const faceMatch of text.matchAll(FACE_RE)) {
-    const facet = faceMatch[0];
-    const n = NORMAL_RE.exec(facet);
-    const nx = n ? parseFloat(n[1]) : 0,
-      ny = n ? parseFloat(n[2]) : 0,
-      nz = n ? parseFloat(n[3]) : 0;
-    for (const v of facet.matchAll(VERTEX_RE)) {
-      positions.push(parseFloat(v[1]), parseFloat(v[2]), parseFloat(v[3]));
-      normals.push(nx, ny, nz);
+  const geometry = new BufferGeometry();
+  const positions = [], normals = [], names = [];
+  function facets(block) {
+    for (const [facet] of block.matchAll(FACE_RE)) {
+      const n = NORMAL_RE.exec(facet);
+      const nx = n ? parseFloat(n[1]) : 0, ny = n ? parseFloat(n[2]) : 0,
+        nz = n ? parseFloat(n[3]) : 0;
+      for (const v of facet.matchAll(VERTEX_RE)) {
+        positions.push(parseFloat(v[1]),parseFloat(v[2]),parseFloat(v[3]));
+        normals.push(nx,ny,nz);
+      }
     }
   }
-  const geometry = new BufferGeometry();
+  for (const [block,name] of text.matchAll(/\bsolid\b[ \t]*([^\r\n]*)[\s\S]*?\bendsolid\b/g)) {
+    const start=positions.length/3;
+    facets(block);
+    geometry.addGroup(start,positions.length/3-start,names.length);
+    names.push(name);
+  }
+  if (names.length) geometry.userData.groupNames=names;
+  else facets(text);
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
   return geometry;
@@ -103,10 +130,9 @@ export class STLLoader extends Loader {
     );
   }
   parse(data) {
-    const bytes =
-      typeof data === "string"
-        ? Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff)
-        : new Uint8Array(data);
+    if (typeof data==="string") return parseASCII(data);
+    const bytes=ArrayBuffer.isView(data) ?
+      new Uint8Array(data.buffer,data.byteOffset,data.byteLength) : new Uint8Array(data);
     return isBinary(bytes)
       ? parseBinary(bytes)
       : parseASCII(new TextDecoder().decode(bytes));

@@ -90,8 +90,7 @@
     },
     {
       "name": "ArrayCamera",
-      "status": "partial",
-      "caveat": "the class exists, but the renderer does not yet draw its multiple viewports"
+      "status": "supported"
     },
     {
       "name": "ArrayElementNode",
@@ -1354,8 +1353,7 @@
     },
     {
       "name": "MeshPhongMaterial",
-      "status": "supported",
-      "caveat": "lighting response is approximate, not the real Blinn-Phong model"
+      "status": "supported"
     },
     {
       "name": "MeshPhongNodeMaterial",
@@ -2222,8 +2220,7 @@
     },
     {
       "name": "STLLoader",
-      "status": "partial",
-      "caveat": "an ASCII file with more than one 'solid ... endsolid' block loads every facet from all of them into one ungrouped geometry, instead of real three's one BufferGeometry group (and userData.groupNames entry) per solid; a single-solid file (the overwhelming majority) is unaffected. Binary STL's optional 'Magics' per-facet vertex color extension is not read"
+      "status": "supported"
     },
     {
       "name": "SampleNode",
@@ -3954,9 +3951,8 @@
     },
     {
       "path": "loaders/STLLoader",
-      "status": "partial",
-      "exportName": "STLLoader",
-      "caveat": "an ASCII file with more than one 'solid ... endsolid' block loads every facet from all of them into one ungrouped geometry, instead of real three's one BufferGeometry group (and userData.groupNames entry) per solid; a single-solid file (the overwhelming majority) is unaffected. Binary STL's optional 'Magics' per-facet vertex color extension is not read"
+      "status": "supported",
+      "exportName": "STLLoader"
     },
     {
       "path": "exporters/STLExporter",

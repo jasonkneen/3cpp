@@ -343,6 +343,18 @@ export class PMREMGenerator {
       if (!ok && !target) dst.dispose();
     }
   }
+  async fromSceneAsync(scene,sigma=0,near=.1,far=100,options={}) {
+    await this.renderer.init?.();
+    return this.fromScene(scene,sigma,near,far,options);
+  }
+  async fromCubemapAsync(texture,target=null) {
+    await this.renderer.init?.();
+    return this.fromCubemap(texture,target);
+  }
+  async fromEquirectangularAsync(texture,target=null) {
+    await this.renderer.init?.();
+    return this.fromEquirectangular(texture,target);
+  }
   fromCubemap(texture,target) {
     if (!texture?.isCubeTexture || texture.image?.length!==6)
       throw TypeError("Expected six cube faces");

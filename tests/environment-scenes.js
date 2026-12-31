@@ -1,4 +1,5 @@
-export async function measure(T,backend,grab) {
+export const asynchronous=(T,backend,grab)=>measure(T,backend,grab,true);
+export async function measure(T,backend,grab,asyncFilter=false) {
   const r = new T[backend]({antialias:false,preserveDrawingBuffer:true});
   await r.init?.();
   r.setSize(96,96);
@@ -59,17 +60,17 @@ export async function measure(T,backend,grab) {
   const sample = "gl_FragColor=vec4(textureLod(env,vec3(0.,0.,1.),floor(gl_FragCoord.x/16.)).rgb*.5,1.);";
   result.hdr = render(sample,target.texture,true);
   change(.5,2,1);
-  const updated = generator.fromEquirectangular(texture,target);
+  const updated = asyncFilter ? await generator.fromEquirectangularAsync(texture,target) : generator.fromEquirectangular(texture,target);
   if (updated!==target) throw Error("Expected target reuse");
   result.refresh = render(sample,updated.texture,true);
   const faces = directions.map(()=>new T.DataTexture(new Uint8Array(16*16*4).fill(255),16,16));
   const cube = new T.CubeTexture(faces);
   cube.needsUpdate = true;
-  const filtered = generator.fromCubemap(cube);
+  const filtered = asyncFilter ? await generator.fromCubemapAsync(cube) : generator.fromCubemap(cube);
   result.cubemap = render(sample,filtered.texture,true);
   const empty = new T.Scene();
   empty.background = new T.Color(.25,.75,.5);
-  const blurred = generator.fromScene(empty,.1);
+  const blurred = asyncFilter ? await generator.fromSceneAsync(empty,.1) : generator.fromScene(empty,.1);
   result.blur = render(sample,blurred.texture,true);
   const halfFaces = directions.map(()=>new T.DataTexture(
     new Uint16Array(16*16*4).fill(0x4000),16,16,T.RGBAFormat,T.HalfFloatType));
