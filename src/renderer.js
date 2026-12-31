@@ -17,7 +17,7 @@ import {
 } from "./resources.js";
 import { Vector4 } from "./spatial.js";
 import {
-  NoToneMapping,
+  NoToneMapping, PCFShadowMap,
   EquirectangularReflectionMapping,
   HalfFloatType,
   FloatType,
@@ -261,7 +261,7 @@ export function makeRenderer(connect) {
         },
       };
       this.xr = new XRManager(this);
-      this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
+      this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false, type:PCFShadowMap };
       this.uniform = new Float32Array(128 + 4096);
       this.program = materialPrograms(this.backend);
       this._white = false;
@@ -931,8 +931,8 @@ export function makeRenderer(connect) {
       depth.clippingPlanes = material.clippingPlanes;
       return depth;
     }
-    _sunDepth(scene, light, camera, tile = false) {
-      const shadow = light.shadow;
+    _sunDepth(scene, light, camera, tile = false, shadow = light.shadow) {
+      (this.nodeFrame.shadowDepths ??= new Set()).add(shadow);
       if (
         !tile && shadow.map &&
         ((!shadow.autoUpdate && !shadow.needsUpdate) ||
@@ -1104,6 +1104,7 @@ export function makeRenderer(connect) {
       // Preserve the outer pass when an update hook renders a nested view.
       const frame = this._nodeDepth++ ? Object.create(previous) : previous;
       frame.renderId = ++this._renderId;
+      frame.shadowDepths=null;
       frame.scene = scene;
       frame.camera = camera;
       frame.object = frame.material = frame.compute = null;
@@ -1113,6 +1114,7 @@ export function makeRenderer(connect) {
     _leaveFrame(previous) {
       this._nodeDepth--;
       const frame = this.nodeFrame;
+      frame.shadowDepths=null;
       frame.scene = frame.camera = frame.object = frame.material = frame.compute = null;
       this.nodeFrame = previous;
     }

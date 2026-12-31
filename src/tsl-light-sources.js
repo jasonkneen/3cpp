@@ -1,8 +1,9 @@
 import { Color, Vector3 } from "./math.js";
 import {
-  Node, uniform, uniformArray, normalWorld, positionView, renderGroup, mix,
+  Node, nodeObject, uniform, uniformArray, normalWorld, positionView, renderGroup, mix,
   smoothstep, vec2, vec4, positionWorld, texture, remap,
 } from "./tsl-core.js";
+import { shadow } from "./tsl-shadow.js";
 import { directPointLight, getShIrradianceAt } from "./tsl-lighting.js";
 import { lightPosition, lightViewPosition, lightTargetDirection, lightProjectionUV, lightShadowMatrix } from "./tsl-objects.js";
 
@@ -57,7 +58,27 @@ export class AnalyticLightNode extends LightingNode {
   update() {
     this.color.copy(this.light.color).multiplyScalar(this.light.intensity);
   }
+  setupShadowNode() { return shadow(this.light); }
+  setupShadow(builder) {
+    const custom=this.light.shadow.shadowNode;
+    if (custom?.isCSMShadowNode) {
+      this.colorNode=this.colorNode.mul(new Node("float",[],()=>"shadowVisibility(-vViewPosition,geometryNormal)"));
+      return;
+    }
+    if (!this.shadowNode || custom!==this._customShadow) {
+      this.disposeShadow();
+      this._customShadow=custom;
+      this.shadowNode=custom!=null ? nodeObject(custom) : this.setupShadowNode();
+      this.baseColorNode=this.colorNode;
+      this.shadowColorNode=this.baseColorNode.mul(this.shadowNode);
+    }
+    this.colorNode=builder.context.getShadow?.(this,builder) ?? this.shadowColorNode;
+  }
   setup(builder) {
+    this.colorNode=this.baseColorNode ?? this.colorNode;
+    if (this.light.castShadow && this.light.isDirectionalLight) {
+      if (builder.object?.receiveShadow && builder.renderer.shadowMap.enabled) this.setupShadow(builder);
+    } else this.disposeShadow();
     const lights=builder.lightsNode;
     const data=this.setupDirect?.(builder);
     if (data) lights.setupDirectLight(builder,this,data);
@@ -66,7 +87,7 @@ export class AnalyticLightNode extends LightingNode {
   }
   disposeShadow() {
     if (!this.shadowNode) return;
-    this.shadowNode.dispose();
+    if (this._customShadow==null) this.shadowNode.dispose();
     this.colorNode=this.baseColorNode;
     this.shadowNode=this.shadowColorNode=this.baseColorNode=null;
     this.needsUpdate=true;

@@ -82,7 +82,14 @@ export class PhongLightingModel extends BasicLightingModel {
 }
 
 const projected=light=>light.isProjectorLight || (light.isSpotLight && (light.iesMap || light.map || light.colorNode));
-const wrappers=new WeakMap();
+const wrappers=new WeakMap(),identifiers=new WeakMap();
+let nextID=1;
+function inputID(value) {
+  if (value?.id!=null) return value.id;
+  if (typeof value!=="function") return -1;
+  if (!identifiers.has(value)) identifiers.set(value,nextID++);
+  return identifiers.get(value);
+}
 export class LightsNode extends Node {
   static get type() { return "LightsNode"; }
   constructor() {
@@ -110,8 +117,15 @@ export class LightsNode extends Node {
   }
   customCacheKey() {
     const keys=[];
-    for (const light of this.getBuiltinLights())
-      keys.push(light.id,light.version ?? 0,light._lightNode?.version ?? 0,+!!light.castShadow,light.map?.id ?? -1,light.iesMap?.id ?? -1,light.colorNode?.id ?? -1);
+    for (const entry of this.getBuiltinLights()) {
+      const light=entry.light ?? entry;
+      keys.push(entry.id,entry.version ?? 0,light._lightNode?.version ?? 0,+!!light.castShadow,
+        inputID(light.map),inputID(light.iesMap),inputID(light.colorNode));
+      if (light.castShadow && light.shadow) {
+        const {shadowNode,biasNode,filterNode}=light.shadow;
+        keys.push(inputID(shadowNode),inputID(biasNode),inputID(filterNode));
+      }
+    }
     return hashArray(keys);
   }
   getHash(builder) {

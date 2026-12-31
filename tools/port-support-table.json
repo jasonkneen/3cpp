@@ -2209,7 +2209,15 @@
       "status": "supported"
     },
     {
+      "name": "ShadowBaseNode",
+      "status": "supported"
+    },
+    {
       "name": "ShadowMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "ShadowNode",
       "status": "supported"
     },
     {
@@ -2985,6 +2993,8 @@
     "ScreenNode",
     "SetNode",
     "ShaderNode",
+    "ShadowBaseNode",
+    "ShadowNode",
     "SplitNode",
     "Stack",
     "StackNode",
@@ -3518,6 +3528,8 @@
     "setCurrentStack",
     "setName",
     "shaderStages",
+    "shadow",
+    "shadowPositionWorld",
     "shapeCircle",
     "sharedUniformGroup",
     "sheen",

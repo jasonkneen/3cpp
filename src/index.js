@@ -44,6 +44,7 @@ export * from "./spatial.js";
 export * from "./animation.js";
 export * from "./objects.js";
 export * from "./tsl-light-sources.js";
+export { ShadowNode, ShadowBaseNode } from "./tsl-shadow.js";
 export { EnvironmentNode, BasicEnvironmentNode } from "./tsl-light-environment.js";
 export { PhysicalLightingModel } from "./tsl-physical-light.js";
 export { LightsNode, LightingContextNode, Lighting, LightingModel, PhongLightingModel } from "./tsl-light-graph.js";

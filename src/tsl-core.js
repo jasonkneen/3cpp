@@ -1819,7 +1819,11 @@ for (const [name,fn] of Object.entries({increment,decrement,incrementBefore,decr
 export function Fn(fn, layout = null) {
   function invoke(...values) {
     const keyed = values.length === 1 && values[0]?.constructor === Object && !values[0].isNode;
-    const args = keyed ? Object.fromEntries(Object.entries(values[0]).map(([name,v]) => [name,nodeObject(v)])) :
+    // Named inputs can carry resources and configuration (for instance a
+    // LightShadow) in addition to the values lowered to shader expressions.
+    const argument=v=>v==null || typeof v==="function" || (typeof v==="object" &&
+      !Array.isArray(v) && !ArrayBuffer.isView(v) && !NodeUtils.getValueType(v)) ? v : nodeObject(v);
+    const args = keyed ? Object.fromEntries(Object.entries(values[0]).map(([name,v]) => [name,argument(v)])) :
       values.map(v => nodeObject(v));
     const body = capture(() => fn(args));
     const result = body.value == null ? null : nodeObject(body.value);

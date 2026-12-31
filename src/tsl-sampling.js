@@ -55,7 +55,7 @@ export function textureExpression(s,node,coord) {
       return op ? "float("+ref+op+value+")" : fn===519 ? "1.0" : "0.0";
     };
     if (gatherNode) return "vec4("+[tap(0,1),tap(1,1),tap(1,0),tap(0,0)].join(",")+")";
-    if (base.value.magFilter===1003)
+    if ((base.shadowFilter ?? base.value.magFilter)===1003)
       return op ? "float("+ref+op+texel(p)+".r)" : fn===519?"1.0":"0.0";
     const row = y => "mix("+tap(0,y)+","+tap(1,y)+","+fraction+".x)";
     return "mix("+row(0)+","+row(1)+","+fraction+".y)";

@@ -28,6 +28,8 @@ const nodeSlots = [
   "maskNode",
   "maskShadowNode",
   "castShadowPositionNode",
+  "receivedShadowPositionNode",
+  "receivedShadowNode",
   "normalNode",
   "positionNode",
   "emissiveNode",

@@ -1162,6 +1162,7 @@ export function materialPrograms(backend) {
     if (toneMapping) lobes.push("tone"+toneMapping);
     if (material.isNodeMaterial || selection) {
       lobes.push("output"+renderer.outputColorSpace);
+      if (renderer.shadowMap.enabled) lobes.push("shadow"+renderer.shadowMap.type+"_"+!!object?.receiveShadow);
       for (const context of [renderer.contextNode,material.contextNode])
         if (context) lobes.push("context"+context.id+"_"+context.version);
       if (material.transparent) lobes.push("transparent");
