@@ -1,5 +1,5 @@
 import { renderKey, updateState } from "./backend-state.js";
-import { BackendBuffers } from "./backend-buffers.js";
+import { BackendTextures } from "./backend-textures.js";
 import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
 import { connect } from "./webgl.js";
@@ -43,7 +43,7 @@ export class WebGLCapabilities {
 
 // Renderer-independent metadata lives as long as the backend. The driver
 // methods are installed on this same object once the C++ device is ready.
-export class Backend extends BackendBuffers {
+export class Backend extends BackendTextures {
   constructor(parameters={}) {
     super();
     this.parameters={...parameters};
@@ -174,14 +174,12 @@ export class Backend extends BackendBuffers {
   async resolveOccludedAsync(context) { await this.renderer?._visibility?.resolve(context); }
   copyTextureToTexture(...args) { return this.renderer.copyTextureToTexture(...args); }
   copyFramebufferToTexture(...args) { return this.renderer.copyFramebufferToTexture(...args); }
-  generateMipmaps(texture) {
-    if (!texture.renderTarget) throw Error("Only render targets support explicit mipmap generation");
-    this.renderer.updateRenderTargetMipmap(texture.renderTarget);
-  }
   async dispose() {
     if (this.disposed) return;
     this.disposed=true;
     this._disposeBuffers();
+    this._samplers.clear();
+    this._defaults.clear();
     this._release?.();
     this.data=new WeakMap();
     for (const pool of Object.values(this.timestampQueryPool)) await pool?.dispose();

@@ -585,6 +585,18 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           return layout;
         }
       }
+      // Keep the underlying allocation (and any bound views) when the
+      // layout is unchanged. This also covers full edits with no range.
+      if (data && !hasMips && layout===previous) {
+        const plane=w*h*channels;
+        for (let layer=0;layer<d;layer++) {
+          const sub=data.subarray(layer*plane,(layer+1)*plane);
+          const p=copy(flip ? flipRows(sub,w,h,channels) : sub);
+          try { wasm._dataTextureRegion(i,0,0,layer,w,h,channels,kind,p,layer+1===d ? how : 0); }
+          finally { wasm._free(p); }
+        }
+        return layout;
+      }
       // Unlike the RGBA8 path (pixels() in renderer.js), uploading here skips
       // the canvas, so nothing else has honoured flipY yet - an HDR loader's
       // row-major decode (RGBELoader, EXRLoader, UltraHDRLoader) relies on it.

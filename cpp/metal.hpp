@@ -535,11 +535,13 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
 }
 // Copies pixels into one level of a texture.
 static void fillLevel(id<MTLTexture> t, int level, int w, int h, int d,
-                      const void *data, unsigned pixel, unsigned layer = 0, unsigned x = 0, unsigned y = 0) {
+                      const void *data, unsigned pixel, unsigned layer = 0, unsigned x = 0, unsigned y = 0,
+                      id<MTLBlitCommandEncoder> blit = nil) {
+  if (!blit) blit = uploading();
   const auto from = buffer(data, size_t(w) * h * d * pixel);
   const bool array = t.textureType == MTLTextureType2DArray;
   for (int i = 0; i < (array ? d : 1); ++i)
-    [uploading() copyFromBuffer:from
+    [blit copyFromBuffer:from
                  sourceOffset:size_t(i) * w * h * pixel
             sourceBytesPerRow:w * pixel
           sourceBytesPerImage:size_t(w) * h * pixel
@@ -711,9 +713,14 @@ API void dataTextureRegion(unsigned id, int x, int y, int layer, int w, int h, u
   std::vector<char> padded;
   if (channels == 3)
     data = pad(data, size_t(w) * h, kind, padded);
-  fillLevel(t, 0, w, h, 1, data, (channels == 3 ? 4 : channels) << kind, layer, x, y);
+  // Updates must follow earlier draws and clears. The uploads buffer
+  // runs before the main command buffer and is only safe for new images.
+  endPass();
+  auto blit = [working() blitCommandEncoder];
+  fillLevel(t, 0, w, h, 1, data, (channels == 3 ? 4 : channels) << kind, layer, x, y, blit);
   if (how & GenerateMips)
-    [uploading() generateMipmapsForTexture:t];
+    [blit generateMipmapsForTexture:t];
+  [blit endEncoding];
 }
 API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           unsigned channels, unsigned kind,

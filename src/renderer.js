@@ -441,6 +441,7 @@ export function makeRenderer(connect) {
       // WebGL origin for callers of WebGLRenderer.
       const row = this.isRenderer ? source.height-y-h : y;
       this.backend.copyFramebuffer(id,x,row,w,h,texture,this.isRenderer ? height-h : 0);
+      this.backend._recordTexture?.(texture,id);
       this.inspector.copyFramebufferToTexture(texture);
     }
     copyTextureToTexture(src,dst,box=null,position=null,srcLevel=0,dstLevel=0) {
@@ -950,6 +951,7 @@ export function makeRenderer(connect) {
           this.info.memory[counter]--;
           obj.removeEventListener("dispose", free);
           this.resources.delete(obj);
+          if (obj.isTexture) this.backend.delete?.(obj);
         };
         entry = { slots, free };
         this.resources.set(obj, entry);
@@ -960,7 +962,8 @@ export function makeRenderer(connect) {
         const id = item?.id ?? this.serial++;
         item = { id, version, count: upload(id, item) };
         entry.slots.set(key, item);
-        if (obj.isTexture && key!=="target") obj.onUpdate?.(obj);
+        if (obj.isTexture && key!=="capture" && version!==-1) this.backend._recordTexture?.(obj,id);
+        if (obj.isTexture && key!=="target" && version!==-1) obj.onUpdate?.(obj);
       }
       return item;
     }
