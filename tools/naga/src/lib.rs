@@ -1,5 +1,6 @@
 //! Translates the GLSL 3cpp writes for WebGL into WGSL for WebGPU.
 //! The host passes UTF-8 through linear memory; no JavaScript glue is needed.
+mod clip;
 mod compute;
 mod subgroup;
 use naga::{back::wgsl, front::glsl, valid, ShaderStage};
@@ -34,16 +35,28 @@ fn run(source: &str, stage: u32) -> Result<String, String> {
     }
     let subgroups = source.contains("cpp3sg_") || source.contains("cpp3Subgroup");
     let enabled = subgroups && subgroup::lower(&mut module)?;
-    let caps = if enabled {
+    let mut caps = if enabled {
         valid::Capabilities::SUBGROUP
     } else {
         valid::Capabilities::empty()
     };
+    if stage == ShaderStage::Vertex {
+        if let Some(count) = source
+            .lines()
+            .find_map(|line| line.strip_prefix("#define CPP3_CLIP_COUNT "))
+        {
+            clip::size_output(
+                &mut module,
+                count.trim().parse().map_err(|_| "Bad clip count")?,
+            )?;
+            caps |= valid::Capabilities::CLIP_DISTANCES;
+        }
+    }
     let info = valid::Validator::new(valid::ValidationFlags::all(), caps)
         .validate(&module)
         .map_err(|e| e.emit_to_string(source))?;
-    let mut output =
-        wgsl::write_string(&module, &info, wgsl::WriterFlags::empty()).map_err(|e| e.to_string())?;
+    let mut output = wgsl::write_string(&module, &info, wgsl::WriterFlags::empty())
+        .map_err(|e| e.to_string())?;
     if enabled {
         output.insert_str(0, "enable subgroups;\n");
     }

@@ -31,8 +31,9 @@ translate(std::string source, bool vertex,
           const std::vector<std::pair<std::string, int>> &units) {
   static const std::string was = "#version 300 es";
   const bool subgroups = source.find("GL_KHR_shader_subgroup_") != std::string::npos;
+  const bool distances = vertex && source.find("gl_ClipDistance") != std::string::npos;
   if (!source.compare(0, was.size(), was))
-    source.replace(0, was.size(), subgroups ? "#version 450" : "#version 310 es");
+    source.replace(0, was.size(), subgroups || distances ? "#version 450" : "#version 310 es");
   // Rows are stored bottom first, as in WebGL, but Metal counts points down.
   static const std::string point = "gl_PointCoord",
                            turned = "vec2(gl_PointCoord.x,1.-gl_PointCoord.y)";

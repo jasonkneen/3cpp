@@ -1,5 +1,20 @@
 import { Matrix4 } from "./math.js";
 
+const drivers=new WeakMap();
+export function clipDriver(renderer) {
+  const backend=renderer?.backend;
+  if (!backend) return null;
+  if (backend.isMetalBackend || backend.name==="Metal") return "metal";
+  if (backend.isWebGPUBackend)
+    return backend.device?.features.has("clip-distances") ? "gpu" : null;
+  if (!drivers.has(backend)) {
+    const gl=renderer.getContext?.();
+    const ext=gl?.getExtension?.("WEBGL_clip_cull_distance");
+    drivers.set(backend,ext ? "gl" : null);
+  }
+  return drivers.get(backend);
+}
+
 // Collect groups during the existing scene traversal. A draw can share its
 // material with a sibling outside the group, so never store planes on it.
 export function clippingContext(renderer, camera, shadow, projection = camera.projectionMatrix) {
@@ -33,7 +48,8 @@ export function clippingContext(renderer, camera, shadow, projection = camera.pr
     for (let g=parent; g; g=g.base)
       (g.source.clipIntersection ? intersection : union).push(...g.source.clippingPlanes);
     if (local?.length) (material.clipIntersection ? intersection : union).push(...local);
-    const key = union.length + "_" + intersection.length;
+    const hardware=union.length && union.length<=8 ? clipDriver(renderer) : null;
+    const key = union.length + "_" + intersection.length + (hardware ? "_"+hardware : "");
     const list = union.concat(intersection);
     // Transform each world-space plane once per view, using the inverse
     // transpose of projection * view. Interpolate homogeneous coordinates
@@ -55,7 +71,8 @@ export function clippingContext(renderer, camera, shadow, projection = camera.pr
       }
       value.set(projected,index*4);
     });
-    const state = { key, count:list.length, union:union.length, cppClipPlanes:{value} };
+    const state = {key,hardware,count:list.length,union:union.length,cppClipPlanes:{value},
+      unionPlanes:union,intersectionPlanes:intersection};
     scope.set(id,state);
     return state;
   }
@@ -69,13 +86,32 @@ export function clippingContext(renderer, camera, shadow, projection = camera.pr
 // uniforms live on the draw, while only the two counts affect the program.
 export function clipShader(vs,fs,clip,coverage) {
   const main = /void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/;
-  const {count,union} = clip;
-  vs = vs.replace(main,"out vec4 cppClipPosition;\nvoid cppUnclippedVertex(){") +
-    "\nvoid main(){cppUnclippedVertex();cppClipPosition=gl_Position;}\n";
+  const {count,union,hardware} = clip;
+  const first=hardware ? union : 0;
+  const planes="uniform vec4 cppClipPlanes["+count+"];\n";
+  let declarations="",write="";
+  if (first) {
+    // The C++ GL state cache and the WGSL translator use the same plane
+    // count. Metal infers the array length from the static writes.
+    const gl=hardware==="gl";
+    vs=vs.replace("#version 300 es","#version 300 es\n"+
+      (gl ? "#extension GL_ANGLE_clip_cull_distance : require\n" : "")+
+      "#define CPP3_CLIP_COUNT "+first);
+    declarations+=planes+(gl ? "out float gl_ClipDistance["+first+"];\n" : "");
+    for (let i=0;i<first;i++)
+      write+="gl_ClipDistance["+i+"]=dot(cppClipPlanes["+i+"],gl_Position);\n";
+  }
+  if (first<count) {
+    declarations+="out vec4 cppClipPosition;\n";
+    write+="cppClipPosition=gl_Position;";
+  }
+  vs = vs.replace(main,declarations+"void cppUnclippedVertex(){") +
+    "\nvoid main(){cppUnclippedVertex();"+write+"}\n";
+  if (first===count) return {vs,fs};
   let test = "", finish = "";
   if (coverage && /\bout\s+vec4\s+resultColor\s*;/.test(fs)) {
     test = "float cppOpacity=1., cppOutside=1.;\n";
-    for (let i=0; i<count; i++) {
+    for (let i=first; i<count; i++) {
       test += "{float d=dot(cppClipPlanes["+i+"],cppClipPosition);"+
         "float w=max(fwidth(d)*.5,1.e-7);"+
         (i<union ? "cppOpacity*=smoothstep(-w,w,d);" : "cppOutside*=1.-smoothstep(-w,w,d);")+"}\n";
@@ -85,10 +121,10 @@ export function clipShader(vs,fs,clip,coverage) {
     finish = "resultColor.a*=cppOpacity;";
   } else {
     const outside = i => "dot(cppClipPlanes["+i+"],cppClipPosition)<0.";
-    for (let i=0; i<union; i++) test += "if("+outside(i)+")discard;\n";
+    for (let i=first; i<union; i++) test += "if("+outside(i)+")discard;\n";
     if (count>union) test += "if("+Array.from({length:count-union},(_,i)=>outside(union+i)).join("&&")+")discard;\n";
   }
-  fs = fs.replace(main,"in vec4 cppClipPosition;\nuniform vec4 cppClipPlanes["+count+"];\nvoid cppUnclippedFragment(){") +
+  fs = fs.replace(main,"in vec4 cppClipPosition;\n"+planes+"void cppUnclippedFragment(){") +
     "\nvoid main(){\n"+test+"cppUnclippedFragment();"+finish+"}\n";
   return {vs,fs};
 }

@@ -11,3 +11,10 @@ await compareScenes("clipping",{
 },{print});
 await compareScenes("clipping",{nested:union,disabled:right,intersection,sibling:all},
   {measure:"groups",reference:"WebGPURenderer",print});
+if (process.env.REQUIRE_CLIP) {
+  const distances={hardware:[1]};
+  for (const n of [1,2,4,5,8,9,3,0])
+    distances["planes"+n]=[...(!n ? all : n===1 ? right : union),n>8 ? 0 : n];
+  distances.mixed=[...union,1];
+  await compareScenes("clipping",distances,{measure:"distances",reference:false,tolerance:0,print});
+}

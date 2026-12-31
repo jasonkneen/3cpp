@@ -1397,6 +1397,7 @@ void main(){`,
         renderer.info.programs.push({
           id,
           program,
+          hardwareClippingPlanes:clip?.hardware ? clip.union : 0,
           isReady: () =>
             !ext ||
             renderer

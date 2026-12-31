@@ -124,3 +124,37 @@ export async function groups(T,backend,grab) {
   result.sibling = read();
   return result;
 }
+
+export async function distances(T,backend,grab) {
+  const {r,scene,mesh,material,geometry,x,y,read}=await setup(T,backend,grab);
+  const result={};
+  const group=new T.ClippingGroup();
+  scene.add(group);
+  group.add(mesh);
+  const supported=r.backend?.isWebGPUBackend ? r.hasFeature("clip-distances") :
+    r.backend?.isMetalBackend || r.backend?.name==="Metal" ||
+      !!r.getContext()?.getExtension?.("WEBGL_clip_cull_distance");
+  result.hardware=[+!!supported];
+  for (const n of [1,2,4,5,8,9,3,0]) {
+    group.clippingPlanes=Array.from({length:n},(_,i)=>i===0 ? x : y);
+    const pixels=read();
+    const count=r.properties.get(material).currentProgram.hardwareClippingPlanes;
+    result["planes"+n]=[...pixels,count];
+  }
+  const inner=new T.ClippingGroup();
+  inner.clipIntersection=true;
+  inner.clippingPlanes.push(y,new T.Plane(new T.Vector3(0,0,1),-.5));
+  group.clippingPlanes.push(x);
+  group.add(inner);
+  inner.add(mesh);
+  result.mixed=[...read(),r.properties.get(material).currentProgram.hardwareClippingPlanes];
+  if (!r.backend.isWebGPUBackend && r.backend.name!=="Metal" && supported) {
+    const gl=r.getContext();
+    for (let i=0;i<8;i++) if (gl.isEnabled(0x3000+i))
+      throw Error("Leaked GL clip distance "+i);
+  }
+  geometry.dispose();
+  material.dispose();
+  r.dispose();
+  return result;
+}

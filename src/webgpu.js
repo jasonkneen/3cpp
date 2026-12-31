@@ -58,6 +58,7 @@ function connect(canvas, opts) {
         requiredFeatures: [
           "float32-filterable",
           "subgroups",
+          "clip-distances",
           "texture-compression-bc",
           "texture-compression-etc2",
           "texture-compression-astc",

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -62,6 +63,7 @@ struct Param {
 };
 struct Program {
   GLuint id = 0;
+  unsigned clipDistances = 0;
   std::vector<Param> params;
   std::vector<float> values;
   std::string samplers;
@@ -92,6 +94,7 @@ struct Context {
   GLuint backdrop = 0, decoded = 0, decodeBuffer = 0, blankArray = 0;
   // What the GL context currently has set. Anything unknown is set again.
   GLuint program = 0, array = 0;
+  unsigned clipDistances = 0;
   unsigned state = keep;
   Raster raster{};
   bool block = false;
@@ -113,6 +116,16 @@ API void forget() {
   c.active = -1;
   for (auto &b : c.bound)
     b = {};
+}
+// WEBGL_clip_cull_distance requires an enable per plane. Never enable a
+// distance outside the active program's output array.
+static void setClipDistances(unsigned count) {
+  constexpr GLenum first = 0x3000; // CLIP_DISTANCE0_WEBGL
+  auto &enabled = current->clipDistances;
+  while (enabled < count)
+    glEnable(first + enabled++);
+  while (enabled > count)
+    glDisable(first + --enabled);
 }
 static void useProgram(GLuint id) {
   if (current->program == id)
@@ -376,6 +389,12 @@ API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
     return 0;
   }
   Program p;
+  constexpr char token[] = "#define CPP3_CLIP_COUNT ";
+  if (auto found = std::strstr(vertex, token)) {
+    const unsigned count = found[sizeof(token) - 1] - '0';
+    if (count <= 8)
+      p.clipDistances = count;
+  }
   p.id = glCreateProgram();
   glAttachShader(p.id, vs);
   glAttachShader(p.id, fs);
@@ -943,6 +962,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
 }
 // Leaves the context as other code would expect to find it.
 API void reset() {
+  setClipDistances(0);
   glBindVertexArray(0);
   glUseProgram(0);
   glActiveTexture(GL_TEXTURE0);
@@ -1165,6 +1185,7 @@ API void draw(Call *call) {
     flip ^= batch->mirrored;
   fill(call->draw, at);
   useProgram(p.id);
+  setClipDistances(p.clipDistances);
   sendPass(p, *call);
   sendParams(p, reinterpret_cast<const float *>(call + 1));
   if (p.sunParams.location >= 0)
@@ -1201,7 +1222,10 @@ API void draw(Call *call) {
   else
     glDrawElements(modes[call->mode], call->size, GL_UNSIGNED_INT, offset);
 }
-API void finish() { useUnit(0); }
+API void finish() {
+  setClipDistances(0);
+  useUnit(0);
+}
 
 API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
                          int height, unsigned how, bool depth, int offsetY) {
@@ -1350,6 +1374,7 @@ void main(){
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
                            c.decoded, 0);
     glViewport(0, 0, view[2], view[3]);
+    setClipDistances(0);
     useProgram(c.programs.at(decodeKey).id);
     useArray(c.blankArray);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1444,6 +1469,7 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
       !current->textures.count(dst))
     return false;
   const auto p = current->programs.at(probeKey).id;
+  setClipDistances(0);
   useProgram(p);
   useArray(0);
   useUnit(0);
