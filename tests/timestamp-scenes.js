@@ -78,3 +78,58 @@ export const measure=(T,b,g)=>run(T,b,g,false);
 export const fallback=(T,b,g)=>run(T,b,g,true);
 export const raw=(T,b,g)=>run(T,b,g,false,true);
 export const rawGL=(T,b,g)=>run(T,b,g,true,true);
+
+export const descriptor=T=>passTimes(T,false);
+export const descriptorGL=T=>passTimes(T,true);
+async function passTimes(T,forceWebGL) {
+  const r=new T.WebGPURenderer({trackTimestamp:true,forceWebGL});
+  await r.init();
+  const b=r.backend,uid="r:direct:f0",out={};
+  const {device,gl}=b;
+  try {
+    const desc={timestampWrites:"stale"};
+    const track=b.trackTimestamp;
+    b.trackTimestamp=false;
+    b.initTimestampQuery("render",uid,desc);
+    out.off=[+(desc.timestampWrites===undefined)];
+    b.trackTimestamp=track;
+    const ids=[uid,"r:next:f0"];
+    let descriptorValid=true;
+    const encoder=device?.createCommandEncoder();
+    const texture=device?.createTexture({size:[32,32],format:"rgba8unorm",usage:GPUTextureUsage.RENDER_ATTACHMENT});
+    for (const [i,id] of ids.entries()) {
+      b.initTimestampQuery("render",id,desc);
+      if (device) {
+        const writes=desc.timestampWrites;
+        descriptorValid &&=track ? writes.beginningOfPassWriteIndex===2*i && writes.endOfPassWriteIndex===2*i+1 :
+          writes===undefined;
+        desc.colorAttachments=[{view:texture.createView(),loadOp:"clear",storeOp:"store",clearValue:[1,0,0,1]}];
+        encoder.beginRenderPass(desc).end();
+      } else {
+        if (gl) gl.clear(gl.COLOR_BUFFER_BIT);
+        else r.clear();
+        b.prepareTimestampBuffer("render",id);
+      }
+    }
+    if (device) device.queue.submit([encoder.finish()]);
+    const duration=await r.resolveTimestampsAsync("render");
+    out.direct=[+descriptorValid,+(track ? Number.isFinite(duration) && duration>=0 : duration===undefined),
+      +ids.every(id=>b.hasTimestampQuery(id)===track),+(!track || duration===ids.reduce((n,id)=>n+b.getTimestamp(id),0))];
+    if (device) {
+      const mixed={};
+      const scene=new T.Scene(),camera=new T.Camera();
+      r.render(scene,camera);
+      const engine=b.getTimestampUID(scene);
+      b.initTimestampQuery("render",uid,mixed);
+      mixed.colorAttachments=desc.colorAttachments;
+      const more=device.createCommandEncoder();
+      more.beginRenderPass(mixed).end();
+      device.queue.submit([more.finish()]);
+      const time=await r.resolveTimestampsAsync();
+      if (track && (!b.hasTimestampQuery(engine) || !b.hasTimestampQuery(uid) ||
+          time!==b.getTimestamp(engine)+b.getTimestamp(uid))) throw Error("Missing mixed GPU samples");
+      texture.destroy();
+    }
+    return out;
+  } finally { r.dispose(); }
+}

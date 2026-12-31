@@ -44,7 +44,29 @@ function glTimers(gl,ext) {
   };
 }
 
+// Public backend passes are encoded by the caller. Resolve their timestamp
+// pairs in one submission, preserving the ordering of the C++ engine samples.
+async function readPairs(device,querySet,count) {
+  if (!count) return [];
+  const size=16*count;
+  const resolve=device.createBuffer({size,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
+  const result=device.createBuffer({size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  try {
+    const encoder=device.createCommandEncoder();
+    encoder.resolveQuerySet(querySet,0,count*2,resolve,0);
+    encoder.copyBufferToBuffer(resolve,0,result,0,size);
+    device.queue.submit([encoder.finish()]);
+    await result.mapAsync(GPUMapMode.READ);
+    const data=new BigUint64Array(result.getMappedRange());
+    return Float64Array.from({length:count},(_,i)=>Math.max(0,Number(data[i*2+1]-data[i*2])/1e6));
+  } finally {
+    result.destroy();
+    resolve.destroy();
+  }
+}
+
 export class TimestampQueryPool {
+  pairs=0;
   frames=[];
   timestamps=new Map();
   recorded=[];
@@ -52,6 +74,7 @@ export class TimestampQueryPool {
   lastValue=0;
   constructor(backend,type) {
     this.type=type;
+    this.device=backend.device;
     const kind=+(type==="compute");
     this.driver=backend.isWebGLBackend ? glTimers(backend.gl,backend.disjoint) : {
       start:index=>backend.startTimestamp(kind,index),
@@ -64,10 +87,18 @@ export class TimestampQueryPool {
   hasTimestampQuery(uid) { return this.timestamps.has(uid); }
   begin(uid,frame) {
     if (this.disposed || this.recorded.length>=1024) return null;
-    this.driver.start(this.recorded.length);
+    this.driver.start(this.recorded.length-this.pairs);
     this.recorded.push({uid,frame});
     this.depth++;
     return this;
+  }
+  write(uid,frame,descriptor) {
+    descriptor.timestampWrites=undefined;
+    if (this.disposed || this.recorded.length>=1024) return;
+    this.querySet ??= this.device.createQuerySet({type:"timestamp",count:2048});
+    const base=2*this.pairs++;
+    descriptor.timestampWrites={querySet:this.querySet,beginningOfPassWriteIndex:base,endOfPassWriteIndex:base+1};
+    this.recorded.push({uid,frame,external:true});
   }
   end() {
     this.depth--;
@@ -77,13 +108,21 @@ export class TimestampQueryPool {
     if (this.pending) await this.pending;
     if (this.disposed || this.depth || !this.recorded.length) return this.lastValue;
     const batch=this.recorded.splice(0);
-    this.pending=this.driver.read(batch.length).then(values=>{
+    const pairs=this.pairs;
+    this.pairs=0;
+    const internal=batch.length-pairs;
+    this.pending=Promise.all([
+      internal ? this.driver.read(internal) : [],
+      readPairs(this.device,this.querySet,pairs),
+    ]).then(([values,raw])=>{
       if (!values || this.disposed) return;
       const totals=new Map();
       this.timestamps.clear();
-      for (const [i,{uid,frame}] of batch.entries()) {
-        this.timestamps.set(uid,values[i]);
-        totals.set(frame,(totals.get(frame) ?? 0)+values[i]);
+      let i=0,j=0;
+      for (const {uid,frame,external} of batch) {
+        const duration=external ? raw[j++] : values[i++];
+        this.timestamps.set(uid,(this.timestamps.get(uid) ?? 0)+duration);
+        totals.set(frame,(totals.get(frame) ?? 0)+duration);
       }
       this.frames=Array.from(totals.keys());
       this.lastValue=totals.get(this.frames.at(-1));
@@ -93,6 +132,7 @@ export class TimestampQueryPool {
   }
   dispose() {
     this.disposed=true;
+    this.querySet?.destroy();
     this.driver.dispose?.();
     this.timestamps.clear();
     this.recorded.length=this.frames.length=0;

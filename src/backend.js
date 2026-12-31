@@ -125,9 +125,30 @@ export class Backend extends BackendBuffers {
   }
   getTimestampUID(context) { return this.get(context).timestampUID; }
   getTimestampFrames(type) { return this.timestampQueryPool[type]?.getTimestampFrames() ?? []; }
-  _getQueryPool(uid) { return this.timestampQueryPool[uid.startsWith("c:") ? "compute" : "render"]; }
+  _getQueryPool(uid) {
+    const {render,compute}=this.timestampQueryPool;
+    return compute?.hasTimestampQuery(uid) ? compute : render;
+  }
   getTimestamp(uid) { return this._getQueryPool(uid)?.getTimestamp(uid) ?? 0; }
   hasTimestampQuery(uid) { return this._getQueryPool(uid)?.hasTimestampQuery(uid) ?? false; }
+  initTimestampQuery(type,uid,descriptor) {
+    if (descriptor) descriptor.timestampWrites=undefined;
+    if (!this.trackTimestamp || !this.hasTimestamp) return;
+    const pool=this.timestampQueryPool[type] ??= new TimestampQueryPool(this,type);
+    if (this.device) {
+      if (!descriptor) throw TypeError("Expected a WebGPU pass descriptor");
+      pool.write(uid,this.renderer.info.frame,descriptor);
+    } else {
+      const timers=this._activeTimers ??= [];
+      timers.push({type,uid,pool:pool.begin(uid,this.renderer.info.frame)});
+    }
+  }
+  prepareTimestampBuffer(type,uid) {
+    const active=this._activeTimers?.at(-1);
+    if (!active) return;
+    if (type!==active.type || uid!==active.uid) throw Error("Timestamps must end in reverse order");
+    this._activeTimers.pop().pool?.end();
+  }
   _time(type,context,uid) {
     if (!this.trackTimestamp || !this.hasTimestamp) return null;
     this.get(context).timestampUID=uid;
