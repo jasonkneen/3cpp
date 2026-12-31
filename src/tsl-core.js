@@ -1683,16 +1683,6 @@ export const diffuseColor = input("vec4","diffuseColor","diffuseColor","material
 export const output = input("vec4","output","nodeOutput","materialColor");
 export const roughness = input("float","roughness","roughnessFactor","emission.w");
 export const metalness = input("float","metalness","metalnessFactor","ambient.w");
-export const screenDPR = uniform(1).onRenderUpdate(({renderer}) => renderer.getPixelRatio());
-export const screenSize = uniform([1,1],"vec2").onRenderUpdate(({renderer}) => {
-  const target = renderer.getRenderTarget();
-  return target ? [target.width,target.height] : renderer.getDrawingBufferSize();
-});
-export const screenCoordinate = new Node("vec2", [screenSize], s => "vec2(gl_FragCoord.x," + s.build(screenSize) + ".y-gl_FragCoord.y)");
-export const screenUV = screenCoordinate.div(screenSize);
-export const viewportSize = screenSize;
-export const viewportCoordinate = screenCoordinate;
-export const viewportUV = screenUV;
 for (const type of ["int","uint","float","bool","vec2","vec3","vec4","ivec2","ivec3","ivec4","uvec2","uvec3","uvec4","bvec2","bvec3","bvec4","mat2","mat3","mat4"]) {
   Node.prototype["to"+type[0].toUpperCase()+type.slice(1)] = function(){return construct(type,this);};
 }
@@ -1867,10 +1857,11 @@ export const orthographicDepthToViewZ = (d,n,f) => sub(mul(d,sub(n,f)),n);
 export const viewZToOrthographicDepth = (z,n,f) => div(add(z,n),sub(n,f));
 export const viewZToReversedOrthographicDepth = (z,n,f) => sub(1,viewZToOrthographicDepth(z,n,f));
 export const viewZToReversedPerspectiveDepth = (z,n,f) => sub(1,viewZToPerspectiveDepth(z,n,f));
-export const viewZToLogarithmicDepth = (z,n,f) => div(log2(div(negate(z),n)),log2(div(f,n)));
+export function viewZToLogarithmicDepth(z,n,f) {
+  const near = max(n,1e-6);
+  return div(log2(div(negate(z),near)),log2(div(f,near)));
+}
 export const logarithmicDepthToViewZ = (d,n,f) => negate(mul(n,pow(div(f,n),d)));
-export const linearDepth = (d = null) => viewZToOrthographicDepth(
-  d == null ? positionView.z : perspectiveDepthToViewZ(d,cameraNear,cameraFar), cameraNear, cameraFar);
 
 class PassTextureNode extends TextureNode {
   constructor(pass, texture) {

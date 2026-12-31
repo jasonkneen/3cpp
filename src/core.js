@@ -1585,6 +1585,8 @@ const nodeSlots = [
   "colorNode",
   "opacityNode",
   "alphaTestNode",
+  "depthNode",
+  "maskNode",
   "normalNode",
   "positionNode",
   "emissiveNode",

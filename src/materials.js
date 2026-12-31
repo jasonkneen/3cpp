@@ -735,6 +735,8 @@ const nodeTypes = {
   colorNode: "vec4",
   opacityNode: "float",
   alphaTestNode: "float",
+  depthNode: "float",
+  maskNode: "bool",
   normalNode: "vec3",
   shininessNode: "float",
   specularNode: "vec3",
@@ -822,6 +824,8 @@ function applyNodes(material, shader, renderer, mrt, instanced) {
       : `diffuseColor.a=texture(baseMap,baseUV).a*${r.opacityNode};\n`;
   if (r.alphaTestNode)
     assign += `if(diffuseColor.a<=${r.alphaTestNode})discard;\n`;
+  if (r.depthNode) assign += `gl_FragDepth=${r.depthNode};\n`;
+  if (r.maskNode) assign += `if(!(${r.maskNode}))discard;\n`;
   if (r.normalNode) assign += `normal=normalize(${r.normalNode});\n`;
   for (const [key, target] of Object.entries(nodeTargets))
     if (r[key]) assign += `${target}=${r[key]};\n`;

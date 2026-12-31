@@ -14,3 +14,4 @@ export * from "./tsl-materialx.js";
 export * from "./tsl-material.js";
 export * from "./tsl-lighting.js";
 export * from "./tsl-objects.js";
+export * from "./tsl-screen.js";

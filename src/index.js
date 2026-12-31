@@ -15,7 +15,7 @@ export {
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
   RTTNode, PassNode, OutputStructNode, MRTNode,
   BumpMapNode, MaterialNode, NormalMapNode, Object3DNode, ModelNode,
-  MaxMipLevelNode, SampleNode,
+  MaxMipLevelNode, SampleNode, ScreenNode, ViewportDepthNode,
   EventNode, ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
   ArrayNode, BufferNode, MemberNode, StructNode, StructTypeNode,
   AtomicFunctionNode, BarrierNode, WorkgroupInfoNode,
