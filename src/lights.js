@@ -1,4 +1,7 @@
-import { Light, Vector3 } from "./core.js";
+import { Light, Vector3, AmbientLight, DirectionalLight, PointLight, SpotLight, HemisphereLight } from "./core.js";
+import {
+  AmbientLightNode, DirectionalLightNode, PointLightNode, SpotLightNode, HemisphereLightNode, LightProbeNode,
+} from "./tsl-light-sources.js";
 import { SphericalHarmonics3 } from "./math-extra.js";
 
 export class LightProbe extends Light {
@@ -31,6 +34,13 @@ export class RectAreaLight extends Light {
     return this;
   }
 }
+
+AmbientLight.registerNode(AmbientLightNode);
+DirectionalLight.registerNode(DirectionalLightNode);
+PointLight.registerNode(PointLightNode);
+SpotLight.registerNode(SpotLightNode);
+HemisphereLight.registerNode(HemisphereLightNode);
+LightProbe.registerNode(LightProbeNode);
 
 export function writeLight(o, view, data) {
   const base = 128 + 16*data[79], blocks = o.isLightProbe ? 3 : 1;

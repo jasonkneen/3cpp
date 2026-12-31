@@ -19,6 +19,8 @@ export * from "./tsl-materialx.js";
 export * from "./tsl-material.js";
 export * from "./tsl-lighting.js";
 export * from "./tsl-light-context.js";
+export { LightingNode, AONode, IrradianceNode, AnalyticLightNode, PointLightNode } from "./tsl-light-sources.js";
+export { LightsNode, lights, LightingContextNode, lightingContext } from "./tsl-light-graph.js";
 export * from "./tsl-objects.js";
 export * from "./tsl-velocity.js";
 export * from "./tsl-deform.js";

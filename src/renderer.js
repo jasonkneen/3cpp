@@ -1,3 +1,4 @@
+import { Lighting } from "./tsl-light-graph.js";
 import { context } from "./tsl-flow.js";
 import { InspectorBase } from "./tsl-inspect.js";
 import { NodeFrame } from "./node-frame.js";
@@ -211,6 +212,7 @@ export function makeRenderer(connect) {
       this.toneMappingExposure = 1;
       this.nodeFrame = new NodeFrame();
       this.contextNode = context();
+      this.lighting = new Lighting();
       this.nodeFrame.renderer = this;
       this.inspector = new InspectorBase();
       this._renderId = this._nodeDepth = 0;
@@ -315,7 +317,7 @@ export function makeRenderer(connect) {
       return (this._probes ??= new EnvironmentProbes(this)).get(source,filter);
     }
     _lighting(scene) {
-      return this._envLighting(scene.environment);
+      return this.lighting.enabled ? this._envLighting(scene.environment) : null;
     }
     compile(scene, camera) {
       if (!camera?.isCamera) throw TypeError("Expected a camera");
@@ -817,6 +819,7 @@ export function makeRenderer(connect) {
       this.inspector.dispose();
       this.xr.dispose();
       this._probes?.dispose();
+      this.lighting.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
       this.backend.dispose();
@@ -1115,6 +1118,7 @@ export function makeRenderer(connect) {
     }
     render(scene,camera) {
       const previous = this._enterFrame(scene,camera);
+      this.lighting.beginRender(scene);
       const inspector = this.inspector;
       try {
         if (inspector.beginRender === InspectorBase.prototype.beginRender &&
@@ -1125,7 +1129,7 @@ export function makeRenderer(connect) {
         try { return this._renderScene(scene,camera); }
         finally { inspector.finishRender(uid); }
       }
-      finally { this._leaveFrame(previous); }
+      finally { this.lighting.finishRender(scene); this._leaveFrame(previous); }
     }
     _renderScene(scene, camera) {
       if (this.disposed) throw Error("Renderer disposed");
@@ -1191,6 +1195,7 @@ export function makeRenderer(connect) {
         d[71] = fog.near;
         d[73] = fog.far;
       }
+      const activeLights=this.lighting.getNode(scene).setLights([]);
       const queue = [],
         found = [],
         ambient = new Color(0),
@@ -1200,6 +1205,10 @@ export function makeRenderer(connect) {
       scene.traverseVisible((o) => {
         clipping.register(o);
         if (!camera.layers.test(o.layers)) return;
+        if (o.isLight) {
+          if (!this.lighting.enabled) return;
+          activeLights.getLights().push(o);
+        }
         if (
           (o.isDirectionalLight || o.isPointLight || o.isSpotLight) &&
           o.castShadow &&
@@ -1795,7 +1804,7 @@ export function makeRenderer(connect) {
             for (const entry of ordered) {
               current = entry;
               const {o,m,group,clip} = entry;
-              override.call(this,o,scene,camera,o.geometry,m,group,null,clip,null);
+              override.call(this,o,scene,camera,o.geometry,m,group,activeLights,clip,null);
             }
           } finally {
             this._submitObject = previous;

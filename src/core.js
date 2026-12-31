@@ -1372,6 +1372,7 @@ export class LightShadow {
   }
 }
 export class Light extends Object3D {
+  static registerNode(node) { this.prototype._lightNode=node; }
   type = "Light";
   isLight = true;
   constructor(color, intensity = 1) {

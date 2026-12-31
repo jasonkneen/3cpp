@@ -1,4 +1,6 @@
-import { materialAO } from "./tsl-material.js";
+import { BasicLightingModel, PhongLightingModel, lightingContext } from "./tsl-light-graph.js";
+import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
+import { materialAO, ambientOcclusion, materialLightMap } from "./tsl-material.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
@@ -13,6 +15,9 @@ const nodeSlots = [
   "colorNode",
   "contextNode",
   "aoNode",
+  "lightsNode",
+  "backdropNode",
+  "backdropAlphaNode",
   "opacityNode",
   "alphaTestNode",
   "depthNode",
@@ -45,6 +50,26 @@ export const withNodes = (Base) =>
     constructor(opts) {
       super(opts);
       for (const key of nodeSlots) this[key] ??= null;
+    }
+    setupLightingModel() {
+      if (this.isMeshBasicMaterial) return new BasicLightingModel();
+      if (this.isMeshLambertMaterial || this.isMeshPhongMaterial) return new PhongLightingModel(!!this.isMeshPhongMaterial);
+      return null;
+    }
+    setupMaterialLightings(builder) {
+      const layers=[];
+      if (this.lightMap) layers.push(this.isMeshBasicMaterial ?
+        new BasicLightMapNode(materialLightMap) : new IrradianceNode(materialLightMap));
+      if (this.aoNode!=null || this.aoMap || builder.context.getAO) layers.push(new AONode(ambientOcclusion));
+      const gi=builder.context.getGI?.(null,builder);
+      if (gi) layers.push(new IrradianceNode(gi));
+      return layers;
+    }
+    setupLighting(builder) {
+      const model=this.setupLightingModel(builder);
+      const lights=this.lightsNode ?? builder.lightsNode;
+      const layers=builder.renderer?.lighting?.enabled===false ? [] : this.setupMaterialLightings(builder);
+      return lightingContext(lights,model,layers,this.backdropNode,this.backdropAlphaNode);
     }
     setupAmbientOcclusion(builder) {
       const ao=this.aoNode ?? (builder.material?.aoMap ? materialAO : null);

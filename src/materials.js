@@ -10,7 +10,7 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { compileNodes } from "./tsl.js";
+import { Node, compileNodes } from "./tsl.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
@@ -680,7 +680,10 @@ vec4 backdropSample(vec2 uv,float lod){
 }
 `;
 function physicalInputs(m, shader, list) {
-  let header = list.map((name) => "#define USE_" + name + "\n").join(""),
+  // The cache key also tracks graph identity and color space. Only shader
+  // features belong in GLSL, never ids or arbitrary cache-key strings.
+  let header = list.filter(name=>/^[A-Z][A-Z_0-9]*$/.test(name))
+    .map(name=>"#define USE_"+name+"\n").join(""),
     inputs = "";
   const bind = (name, read) => {
     const value = new Vector4();
@@ -849,6 +852,19 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
   const frag = compileNodes(outputs, false, textures, link, material);
   const last = {};
+  const surface=material.nodeMaterial ?? material;
+  const selective=material.lightsNode && !material.fragmentNode && surface.setupLightingModel &&
+    (material.isMeshBasicMaterial || material.isMeshLambertMaterial || material.isMeshPhongMaterial);
+  if (selective) {
+    // Evaluate after assigning the surface inputs. Keep the result available
+    // for a subsequent outputNode or MRT attachment in the same scope.
+    last.lighting={node:new Node("void",[],s=>{
+      const value=s.build(surface.setupLighting(s));
+      s.lines.push("nodeOutput.rgb="+value+"+totalEmissiveRadiance;");
+      return "";
+    },true),type:"void"};
+    shader.fragmentShader=shader.fragmentShader.replace("if(direction.w>.5){","if(false){");
+  }
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
   const declarations = [], writes = [];
   if (mrt || struct) {
@@ -886,7 +902,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const alpha=shader.vertexAlpha ? "vertexAlpha*" : "";
   if (r.colorNode)
     assign += `diffuseColor=${r.colorNode}*vec4(vertexTint,${alpha}${r.opacityNode ? "1." : "materialColor.a"});\n`;
-  if (material.isMeshBasicNodeMaterial && !r.fragmentNode)
+  if (material.isMeshBasicNodeMaterial && !r.fragmentNode && !selective)
     assign += "diffuseColor.rgb*=indirectAO;\n";
   if (r.gi)
     shader.fragmentShader=shader.fragmentShader.replace("vec3 indirect=ambient.rgb;",
@@ -977,7 +993,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   if (material.outputColorTransform === false)
     shader.fragmentShader = shader.fragmentShader.replace("sun.w>=2.?rgb:toSRGB(rgb)","rgb");
   let output = r.fragmentNode ? "outgoingLight="+r.fragmentNode+".rgb;diffuseColor.a="+r.fragmentNode+".a;" : "";
-  if (final.results.outputNode || writes.length) {
+  if (last.lighting || final.results.outputNode || writes.length) {
     output += "{vec4 nodeOutput=vec4(outgoingLight,diffuseColor.a);\n" + final.body + "\n";
     if (final.results.outputNode) output += "nodeOutput=" + final.results.outputNode + ";";
     for (const [key,i] of writes)
@@ -1134,6 +1150,10 @@ export function materialPrograms(backend) {
       for (const context of [renderer.contextNode,material.contextNode])
         if (context) lobes.push("context"+context.id+"_"+context.version);
       if (material.transparent) lobes.push("transparent");
+      if (material.lightsNode) {
+        const lights=material.lightsNode.getScope();
+        lobes.push("lights"+material.lightsNode.id+":"+lights.customCacheKey?.()+":"+renderer.lighting.enabled);
+      }
     }
     if (material.premultipliedAlpha) lobes.push("premultiplied");
     if (material.alphaHash) lobes.push("hashed");

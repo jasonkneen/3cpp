@@ -1519,7 +1519,7 @@ export function compileNodes(outputs, vertex = false, textures = [], link = {}, 
     methods.setupAmbientOcclusion.call(nodeMaterial,stage);
     const ao=stage.context.ambientOcclusion;
     if (ao!=null) stage.lines.push("indirectAO="+nodeObject(ao).build(stage,"float")+";");
-    const indirect=stage.context.getGI?.(null,stage);
+    const indirect=!nodeMaterial.lightsNode ? stage.context.getGI?.(null,stage) : null;
     if (indirect!=null) results.gi=nodeObject(indirect).build(stage,"vec3");
   }
   for (const [key, { node, type }] of Object.entries(outputs)) {

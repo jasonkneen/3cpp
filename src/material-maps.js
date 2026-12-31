@@ -121,7 +121,7 @@ export function mappedFragment(shader, m, lobes) {
       else outgoingLight=mix(outgoingLight,reflectionControl.z==${MixOperation}.?envColor:outgoingLight*envColor,amount);
     }`);
   }
-  if (m.lightMap) {
+  if (m.lightMap && !(m.lightsNode && (m.isMeshLambertMaterial || m.isMeshBasicMaterial || m.isMeshPhongMaterial))) {
     const baked = "texel" + register("lightMap") + ".rgb*(bakedScale/PI)";
     uniform("bakedScale","float",()=>m.lightMapIntensity ?? 1);
     if (m.isMeshBasicMaterial) shading += "diffuseColor.rgb*=" + baked + ";\n";
