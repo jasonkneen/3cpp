@@ -3,6 +3,27 @@ import { Mesh, MeshBasicMaterial, BufferGeometry, BufferAttribute, InstancedMesh
 import { Box3, Sphere, meshRaycast } from "./spatial.js";
 import { engine } from "./engine.js";
 
+// Allocate the shader lookup only when a graph reads batchIndirectIndex or
+// batchColor. Reuse the same buffer across draws until sorting or colours change.
+class BatchStream extends InstancedMesh {
+  get _batchInfo() {
+    if (this._lookup?.count !== this.count) {
+      this._lookup = new InstancedBufferAttribute(new Float32Array(2*this.count),2);
+      this._dirtyLookup = true;
+    }
+    if (this._dirtyLookup) {
+      const colors = this._batchOwner._colors;
+      for (let i=0;i<this.count;i++) {
+        const id = this._indices[i];
+        this._lookup.setXY(i,id,colors?.[4*id+3] ?? 1);
+      }
+      this._lookup.needsUpdate = true;
+      this._dirtyLookup = false;
+    }
+    return this._lookup;
+  }
+}
+
 const identity = new Matrix4();
 function capacity(n,label) {
   if (!Number.isSafeInteger(n) || n<0) throw new RangeError("Invalid batch "+label);
@@ -427,7 +448,8 @@ export class BatchedMesh extends Mesh {
     return this._draws;
   }
   _stream(slot,first,end,key) {
-    const draw = this._streams[slot] ??= new InstancedMesh(this.geometry,this.material,0);
+    const draw = this._streams[slot] ??= new BatchStream(this.geometry,this.material,0);
+    draw._batchFirst = first;
     draw._batchOwner = this;
     draw._batchRange = this._ranges[Math.floor(key/2)].range;
     draw.frustumCulled = false;
@@ -452,6 +474,7 @@ export class BatchedMesh extends Mesh {
       if (colors) colors.set(this._colors.subarray(4*id,4*id+3),3*i);
     }
     if (uploaded) {
+      draw._dirtyLookup = true;
       draw.instanceMatrix.needsUpdate = true;
       if (colors) draw.instanceColor.needsUpdate = true;
     }

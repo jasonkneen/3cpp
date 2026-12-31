@@ -1544,7 +1544,11 @@ export function makeRenderer(connect) {
           const bones = morph?.skeleton && this._map(morph.skeleton.boneTexture);
           const atlas = morph?.atlas && this._map(morph.atlas.texture);
           const weights = morph?.weights && this._map(morph.weights);
+          d[105] = o._batchFirst ?? 0;
           for (let i = 0; i < draws; i++) {
+            // Preserve the logical instance when a shader needs separate draws.
+            d[104] = i;
+            d[101] = d[102] = d[103] = 1;
             if (morph) {
               backend.morph(atlas, weights, bones);
               if (weights && apart) {
@@ -1568,6 +1572,7 @@ export function makeRenderer(connect) {
             else tint.copy(m.color);
             if (apart && o.instanceColor) {
               o.getColorAt(i, instanceTint);
+              instanceTint.toArray(d, 101);
               tint.multiply(instanceTint);
             }
             tint.toArray(d, 48);

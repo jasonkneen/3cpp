@@ -565,6 +565,8 @@ layout(std140) uniform Draw {
     return (
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
+      (body.includes("cpp3InstanceTint") ? "#define cpp3InstanceTint " +
+        (all ? (vert ? "copyColor" : "copyTint") : "extra[1].yzw") + "\n" : "") +
       "layout(std140) uniform LocalLights {vec4 lights[1024];};\n" +
       "precision highp sampler3D;\nprecision highp sampler2DArray;\n#define saturate(x) clamp(x,0.0,1.0)\n#ifndef PI\n#define PI 3.141592653589793\n#endif\n" +
       (log ? "#define USE_LOGDEPTHBUF\n" : "") +
@@ -1004,6 +1006,7 @@ export function materialPrograms(backend) {
     const indexedPoints = backend.isWebGPUBackend && object?.isPoints &&
       (object.geometry.index || object.geometry.isInstancedBufferGeometry);
     if (indexedPoints) lobes.push("INDEXED_POINTS");
+    if (object?._batchOwner && material.isNodeMaterial) lobes.push("BATCH");
     const cascades = renderer._cascades?.count ?? 0;
     const target = renderer.getRenderTarget();
     const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;

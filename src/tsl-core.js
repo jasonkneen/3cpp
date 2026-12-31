@@ -1344,6 +1344,15 @@ export class NodeBuilder {
     this.count = 0;
   }
   get shaderStage() { return this.compute ? "compute" : this.vertex ? "vertex" : "fragment"; }
+  getVertexIndex() { return "uint(gl_VertexID)"; }
+  getInstanceIndex() { return this.compute ? "nodeIndex" : "(uint(gl_InstanceID)+uint(extra[2].x))"; }
+  getDrawIndex() {
+    return this.object?._batchOwner ? "("+this.getInstanceIndex()+"+uint(extra[2].y))" : "0u";
+  }
+  getInvocationLocalIndex() {
+    if (!this.compute) throw Error("invocationLocalIndex requires a compute shader");
+    return "gl_LocalInvocationIndex";
+  }
   get renderer() { return this.link.renderer; }
   get material() { return this.link.material; }
   get object() { return this.link.object; }
@@ -1847,10 +1856,39 @@ export class VertexColorNode extends AttributeNode {
 }
 const rgbAttribute=varying(new Node("vec4",[],()=>"vec4(tint,1.)",true));
 export const vertexColor = (index=0)=>new VertexColorNode(index);
-export const vertexIndex = varying(input("uint","vertexIndex","","uint(gl_VertexID)"));
-const renderInstance = varying(input("uint","instanceIndex","","uint(gl_InstanceID)"));
-export const instanceIndex = new Node("uint", [], s => s.compute ? "nodeIndex" : s.build(renderInstance), true);
-export const batchIndirectIndex = instanceIndex;
+export class IndexNode extends Node {
+  static get type() { return "IndexNode"; }
+  static VERTEX="vertex";
+  static INSTANCE="instance";
+  static DRAW="draw";
+  static INVOCATION_LOCAL="invocationLocal";
+  static INVOCATION_SUBGROUP="invocationSubgroup";
+  static SUBGROUP="subgroup";
+  constructor(scope) {
+    super("uint",[],s=>this.generate(s),true);
+    this.scope=scope;
+    this.isIndexNode=true;
+  }
+  isCacheable() { return false; }
+  generate(builder) {
+    const name=this.scope;
+    const key="get"+name[0].toUpperCase()+name.slice(1)+"Index";
+    if (typeof builder[key]!=="function") throw Error("Unsupported index scope "+name);
+    if (builder.shaderStage==="fragment")
+      return builder.build(this._varying ??= varying(this));
+    return builder[key]();
+  }
+}
+export const vertexIndex = new IndexNode(IndexNode.VERTEX);
+export const instanceIndex = new IndexNode(IndexNode.INSTANCE);
+export const drawIndex = new IndexNode(IndexNode.DRAW);
+export const invocationLocalIndex = new IndexNode(IndexNode.INVOCATION_LOCAL);
+export const instanceColor = input("vec3","instanceColor","cpp3InstanceTint");
+const batchInfo = referenceAttribute("_batchInfo","vec2");
+export const batchIndirectIndex = new Node("uint",[],s=>
+  s.build(s.object?._batchOwner ? uint(batchInfo.x) : instanceIndex),true);
+export const batchColor = new Node("vec4",[],s=>
+  s.build(vec4(instanceColor,s.object?._batchOwner ? batchInfo.y : 1)),true);
 export const diffuseColor = input("vec4","diffuseColor","diffuseColor","materialColor");
 export const output = input("vec4","output","nodeOutput","materialColor");
 export const roughness = input("float","roughness","roughnessFactor","emission.w");
@@ -1994,7 +2032,6 @@ export const globalId = new ComputeBuiltinNode("uvec3", "gl_GlobalInvocationID")
 export const localId = new ComputeBuiltinNode("uvec3", "gl_LocalInvocationID");
 export const workgroupId = new ComputeBuiltinNode("uvec3", "gl_WorkGroupID");
 export const numWorkgroups = new ComputeBuiltinNode("uvec3", "gl_NumWorkGroups");
-export const invocationLocalIndex = new ComputeBuiltinNode("uint", "gl_LocalInvocationIndex");
 
 function dimensions(size) {
   const a = typeof size === "number" ? [size] : Array.from(size);
