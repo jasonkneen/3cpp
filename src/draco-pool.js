@@ -1,23 +1,9 @@
 import { createDracoDecoder } from "./draco-runtime.js";
 
-// The worker receives the already compiled WASM module exactly once. Keep
-// the tiny entry point and decoder self-contained for bundlers that move
-// 3cpp.js. There are no worker imports, external scripts or decoder globals.
-function workerMain(create) {
-  let decode;
-  self.onmessage=event=>{
-    const data=event.data;
-    try {
-      if (!decode) decode=create(data.module);
-      const model=decode(data.bytes,data.fields);
-      const buffers=model.attributes.map(a=>a.array.buffer);
-      if (model.index) buffers.push(model.index.buffer);
-      self.postMessage({model},buffers);
-    } catch (error) {
-      self.postMessage({error:String(error.message || error)});
-    }
-  };
-}
+// Compile the worker into the distributed engine before an application's
+// bundler can add helpers outside its scope. Standalone source modules can
+// still use the same decoder directly, as do hosts without browser workers.
+export const hasWorkerSource=typeof __CPP3_DRACO_WORKER__==="string";
 
 export class DracoPool {
   constructor(module,limit) {
@@ -39,8 +25,7 @@ export class DracoPool {
   }
   spawn() {
     if (!this.url) {
-      const code="("+workerMain.toString()+")("+createDracoDecoder.toString()+");";
-      this.url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+      this.url=URL.createObjectURL(new Blob([__CPP3_DRACO_WORKER__],{type:"text/javascript"}));
     }
     const worker=new Worker(this.url,{name:"3cpp Draco"});
     const slot={worker,job:null,ready:false};

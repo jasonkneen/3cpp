@@ -42,7 +42,7 @@ try {
       {outdir:"assets",entryNames:"iife/scene"};
     const folder=format==="esm" ? join(dir,"esm") : join(dir,"assets","iife");
     const bundle=await build({stdin:{contents:source,resolveDir:process.cwd()},absWorkingDir:dir,
-      format,bundle:true,minify:true,plugins:[threePlugin()],metafile:true,logLevel:"silent",
+      format,bundle:true,minify:true,keepNames:format==="esm",plugins:[threePlugin()],metafile:true,logLevel:"silent",
       ...output});
     assert.ok(Object.keys(bundle.metafile.inputs).every(x=>!x.includes("node_modules/three/")));
     const page=await browser.newPage();

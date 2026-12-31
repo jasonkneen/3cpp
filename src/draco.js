@@ -3,7 +3,7 @@ import { ColorManagement, LinearSRGBColorSpace } from "./constants.js";
 import { FileLoader, Loader } from "./loaders.js";
 import { native, wasm } from "./native.js";
 import { createDracoDecoder } from "./draco-runtime.js";
-import { DracoPool } from "./draco-pool.js";
+import { DracoPool, hasWorkerSource } from "./draco-pool.js";
 
 const named={POSITION:0,NORMAL:1,COLOR:2,TEX_COORD:3,GENERIC:4};
 const formats={Int8Array:5120,Uint8Array:5121,Int16Array:5122,Uint16Array:5123,
@@ -112,7 +112,7 @@ export class DRACOLoader extends Loader {
       const pending=this.preload().pending;
       const module=await pending;
       if (pending!==this.pending) throw Error("Draco loader disposed");
-      if (typeof Worker==="function") this.pool ??= new DracoPool(module,this.workerLimit);
+      if (hasWorkerSource && typeof Worker==="function") this.pool ??= new DracoPool(module,this.workerLimit);
       else this.decoder ??= createDracoDecoder(module);
     }
     return this.pool ? this.pool.decode(bytes,fields) : this.decoder(bytes,fields);

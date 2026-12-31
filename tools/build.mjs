@@ -23,8 +23,14 @@ const bundle = {
     ".png": "dataurl",
   },
 };
+// Compile the worker separately, then embed the closed script. Using
+// Function.toString() at runtime breaks when minifiers inject helper calls.
+const [dracoWorker]=await build({
+  ...bundle,entryPoints:["src/draco-worker.js"],format:"iife",write:false,minify:true,
+});
 await build({
   ...bundle,
+  define:{__CPP3_DRACO_WORKER__:JSON.stringify(dracoWorker.text)},
   external: ["node:fs"],
   entryPoints: ["src/index.js"],
   outfile: "dist/3cpp.js",

@@ -9,9 +9,10 @@ export async function build(options) {
     if (name.endsWith("/three") || pkg.name === "three")
       throw Error("Unexpected Three.js installation: " + name);
   }
-  const { metafile } = await bundle({ ...options, metafile: true });
+  const { metafile, outputFiles } = await bundle({ ...options, metafile: true });
   for (const input of Object.keys(metafile.inputs)) {
     if (/node_modules\/(three|three-core)\//.test(input))
       throw Error("Unexpected Three.js input: " + input);
   }
+  return outputFiles;
 }
