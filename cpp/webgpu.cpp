@@ -9,7 +9,7 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <webgpu/webgpu_cpp.h>
+#include "render-bundles.hpp"
 
 constexpr unsigned backdropUnit = 12;
 struct Mesh {
@@ -136,6 +136,7 @@ struct Context : CanvasSurface {
   // What has been recorded and not yet sent.
   wgpu::CommandEncoder commands;
   wgpu::RenderPassEncoder pass;
+  BundleCache bundles;
   // What the pass already has in place.
   WGPURenderPipeline pipeline = nullptr;
   WGPUBuffer vertices = nullptr, indices = nullptr;
@@ -301,8 +302,38 @@ beginPass(const wgpu::TextureView &color, wgpu::LoadOp load, int slice = -1) {
   return recording().BeginRenderPass(&d);
 }
 static bool open();
+API void finishBundle() {
+  auto &c = *current;
+  auto *run = c.bundles.active;
+  c.bundles.active = nullptr;
+  if (!run || !run->length || !c.pass) return;
+  if (run->needsRecording()) {
+    const auto *target = c.target ? &c.targets.at(c.target) : nullptr;
+    std::vector<wgpu::TextureFormat> formats{target ? target->format : c.format};
+    if (target)
+      for (const auto &extra : target->extra) formats.push_back(extra.GetFormat());
+    wgpu::RenderBundleEncoderDescriptor desc;
+    desc.sampleCount = target ? target->samples : c.samples;
+    desc.colorFormatCount = formats.size();
+    desc.colorFormats = formats.data();
+    desc.depthStencilFormat = target ? target->deep : c.depth.GetFormat();
+    const auto encoder = c.device.CreateRenderBundleEncoder(&desc);
+    run->draws.resize(run->length);
+    for (auto &draw : run->draws) draw.encode(encoder);
+    run->bundle = encoder.Finish();
+  }
+  c.pass.ExecuteBundles(1, &run->bundle);
+  // Executing a bundle clears all pipeline, buffer and bind group state.
+  c.pipeline = nullptr;
+  c.vertices = c.indices = nullptr;
+}
+API void beginBundle(unsigned id, unsigned part, unsigned version) {
+  finishBundle();
+  current->bundles.begin(id, part, version);
+}
 static void endPass() {
   auto &c = *current;
+  finishBundle();
   if (!c.pass && (c.clearColor || c.clearDepth || c.clearStencil))
     open();
   if (c.pass)
@@ -733,6 +764,7 @@ static void shrink(const wgpu::Texture &t, wgpu::TextureFormat format) {
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
                     float a) {
   auto &c = *current;
+  finishBundle();
   if (!c.scissor) {
     if (c.pass)
       endPass();
@@ -1194,6 +1226,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
 // The viewport, then the scissor box.
 API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
   auto &c = *current;
+  finishBundle();
   c.minDepth = minDepth;
   c.maxDepth = maxDepth;
   std::copy_n(box, 4, c.viewport);
@@ -1552,6 +1585,9 @@ API void draw(Call *call) {
       (call->flags & ~Flip) | (flip ? Flip : 0),
       call->mode, layout, squares, call->raster);
   const BlendSettings blend(call->raster, call->flags);
+  // These two dynamic states have no render-bundle encoder command.
+  if (c.bundles.active && (blend.usesConstant() || (call->flags & StencilTest)))
+    finishBundle();
   if (blend.usesConstant()) {
     const auto *v = call->raster.constant;
     const bool alpha = blend.alphaConstant();
@@ -1560,7 +1596,7 @@ API void draw(Call *call) {
     c.pass.SetBlendConstant(&color);
   }
   if (call->flags & StencilTest) c.pass.SetStencilReference(call->raster.reference);
-  if (c.pipeline != pipe.Get()) {
+  if (!c.bundles.active && c.pipeline != pipe.Get()) {
     c.pass.SetPipeline(pipe);
     c.pipeline = pipe.Get();
   }
@@ -1583,6 +1619,7 @@ API void draw(Call *call) {
   key = {unsigned(c.chunk), layout};
   for (const auto *t : textures)
     key.push_back(t->serial);
+  if (p.groups.size() > 256 && !p.groups.contains(key)) p.groups.clear();
   auto &bound = p.groups[key];
   if (!bound) {
     std::vector<wgpu::BindGroupEntry> entries{
@@ -1597,13 +1634,11 @@ API void draw(Call *call) {
                                             ? sampler(NearMin | NearMag, false)
                                             : sampler(t.how, t.mips)));
     }
-    const auto made = group(p.layouts[layout].group, entries);
-    if (p.groups.size() > 256)
-      p.groups.clear();
-    c.pass.SetBindGroup(0, made, 2, offsets);
-    p.groups[key] = made;
-  } else
-    c.pass.SetBindGroup(0, bound, 2, offsets);
+    bound = group(p.layouts[layout].group, entries);
+  }
+  auto *packet = c.bundles.active ? &c.bundles.active->next() : nullptr;
+  if (packet) packet->begin(pipe, bound, offsets);
+  else c.pass.SetBindGroup(0, bound, 2, offsets);
 
   if (p.indexedPoints) {
     auto &streams = m.points[call->program];
@@ -1622,33 +1657,45 @@ API void draw(Call *call) {
       }
       streams = group(p.pointLayout, entries);
     }
-    c.pass.SetBindGroup(1, streams);
-    c.pass.Draw(4, call->size * call->copies);
+    if (packet) packet->draw(4, call->size * call->copies, 0, {}, streams);
+    else {
+      c.pass.SetBindGroup(1, streams);
+      c.pass.Draw(4, call->size * call->copies);
+    }
     return;
   }
-  if (c.vertices != m.vertices.Get()) {
-    c.pass.SetVertexBuffer(0, m.vertices);
-    c.vertices = m.vertices.Get();
+  const auto vertex = [&](unsigned slot, const wgpu::Buffer &data,
+                          uint64_t offset = 0, uint64_t size = wgpu::kWholeSize) {
+    if (packet) packet->vertex(slot, data, offset, size);
+    else c.pass.SetVertexBuffer(slot, data, offset, size);
+  };
+  if (packet || c.vertices != m.vertices.Get()) {
+    vertex(0, m.vertices);
+    if (!packet) c.vertices = m.vertices.Get();
   }
   const float white[] = {1, 1, 1, 1};
   unsigned slot = 0;
   for (const auto &in : p.inputs) {
     ++slot;
     if (in.matrix)
-      c.pass.SetVertexBuffer(slot, batch->data);
+      vertex(slot, batch->data);
     else if (batch && in.at >= 11) {
       if (batch->colors)
-        c.pass.SetVertexBuffer(slot, batch->data, batch->colors);
+        vertex(slot, batch->data, batch->colors);
       else
-        c.pass.SetVertexBuffer(slot, chunk.data, place(chunk, white, 16), 16);
+        vertex(slot, chunk.data, place(chunk, white, 16), 16);
     } else if (const auto &e = m.extra[in.at - 4]; e.data)
-      c.pass.SetVertexBuffer(slot, e.data);
+      vertex(slot, e.data);
     else
-      c.pass.SetVertexBuffer(
-          slot, chunk.data, place(chunk, c.constants[in.at - 4].data(), 16), 16);
+      vertex(slot, chunk.data, place(chunk, c.constants[in.at - 4].data(), 16), 16);
   }
   if (squares) {
-    c.pass.Draw(4, call->size, 0, call->first);
+    if (packet) packet->draw(4, call->size, call->first);
+    else c.pass.Draw(4, call->size, 0, call->first);
+    return;
+  }
+  if (packet) {
+    packet->draw(call->size, call->copies, call->first, m.indices);
     return;
   }
   if (c.indices != m.indices.Get()) {
@@ -1865,6 +1912,8 @@ static void discard(Texture &t) {
 }
 API void release(unsigned id, bool texture) {
   auto &c = *current;
+  finishBundle();
+  c.bundles.runs.clear();
   if (texture) {
     if (const auto it = c.textures.find(id); it != c.textures.end()) {
       discard(it->second);

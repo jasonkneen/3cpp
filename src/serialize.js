@@ -22,6 +22,7 @@ export function serializeObject(o, cache) {
   if (o.matrixAutoUpdate) o.updateMatrix();
   object.matrix = Array.from(o.matrix.elements);
   object.up = o.up.toArray();
+  if (o.isBundleGroup && !o.static) object.static=false;
   for (const key of ["visible","frustumCulled","matrixAutoUpdate","matrixWorldAutoUpdate"])
     if (!o[key]) object[key] = false;
   for (const key of ["renderOrder","castShadow","receiveShadow"]) if (o[key]) object[key] = o[key];

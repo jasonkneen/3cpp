@@ -110,6 +110,14 @@ function connect(canvas, opts) {
       );
       Object.assign(backend, engineCalls, computeBackend(device, engine, activate), {
         activate,
+        beginBundle(group,part) {
+          activate();
+          wasm._beginBundle(group.id,part,group.version);
+        },
+        finishBundle() {
+          activate();
+          wasm._finishBundle();
+        },
         selectCanvas(element) {
           if (canvas===element) return;
           activate();

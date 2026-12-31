@@ -254,6 +254,10 @@
       "status": "supported"
     },
     {
+      "name": "BundleGroup",
+      "status": "supported"
+    },
+    {
       "name": "BypassNode",
       "status": "supported"
     },

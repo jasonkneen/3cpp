@@ -259,6 +259,7 @@ export class ObjectLoader extends Loader {
       case "Bone": o = new Bone(); break;
       case "LOD": o = new T.LOD(); break;
       case "Group": o = new T.Group(); break;
+      case "BundleGroup": o = new T.BundleGroup(); break;
       case "Line": case "LineSegments": case "LineLoop": case "Points": o = new T[d.type](g,m); break;
       case "LightProbe":
         o = new LightProbe(undefined,d.intensity);
@@ -280,7 +281,7 @@ export class ObjectLoader extends Loader {
       default: o = new T.Object3D();
     }
     assignFields(o,d,["uuid","name","userData","visible","receiveShadow","castShadow",
-      "frustumCulled","renderOrder","matrixAutoUpdate","matrixWorldAutoUpdate"]);
+      "frustumCulled","renderOrder","matrixAutoUpdate","matrixWorldAutoUpdate","static"]);
     if (o.isCamera) {
       assignFields(o,d,["zoom","focus","filmGauge","filmOffset","view"]);
       o.updateProjectionMatrix?.();

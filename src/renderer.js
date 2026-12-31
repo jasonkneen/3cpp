@@ -1267,9 +1267,11 @@ export function makeRenderer(connect) {
       const clipping = clippingContext(this,camera,!!scene.shadowView,projection);
       const custom=!scene.shadowView && !standardDrawing(this.drawingPipeline);
       const projected=custom ? [] : null;
-      let hasGroupOrder=false;
+      const bundlePass=!scene.shadowView && !!this.backend.beginBundle;
+      let hasGroupOrder=false, hasBundles=bundlePass && custom;
       const collect=(o,entry)=>{
         clipping.register(o);
+        if (bundlePass && o.isBundleGroup) hasBundles=true;
         if (!custom && !camera.layers.test(o.layers)) return;
         if (o.isGroup && o.renderOrder!==0) hasGroupOrder=true;
         if (o.isLight) {
@@ -1417,6 +1419,11 @@ export function makeRenderer(connect) {
           for (let parent=(o._batchOwner ?? o).parent; parent; parent=parent.parent)
             if (parent.isGroup && camera.layers.test(parent.layers)) { order=parent.renderOrder; break; }
         }
+        let bundle=null;
+        if (hasBundles) {
+          for (let parent=(o._batchOwner ?? o).parent; parent; parent=parent.parent)
+            if (parent.isBundleGroup && parent.static) { bundle=parent; break; }
+        }
         const groups = entry ? [entry.group] : Array.isArray(o.material) ? o.geometry.groups : [null];
         for (const group of groups) {
           const own = this.library._forDraw(entry?.material ?? (group ? o.material[group.materialIndex] : o.material));
@@ -1451,7 +1458,7 @@ export function makeRenderer(connect) {
           keys[at + 2] = entry?.renderOrder ?? o.renderOrder;
           keys[at + 3] = z;
           keys[at + 4] = queue.length;
-          queue.push({o,m,group,item,geometry:entry?.geometry ?? o.geometry,groupOrder:order,z,
+          queue.push({o,m,group,item,bundle,geometry:entry?.geometry ?? o.geometry,groupOrder:order,z,
             renderOrder:keys[at+2],clip:clipping.planes(o._batchOwner ?? o,scene.shadowView ? own : m)});
         }
       });
@@ -1882,7 +1889,27 @@ export function makeRenderer(connect) {
           hook(o, after, g, m, group);
         };
         const override = !scene.shadowView && this._renderObjectFunction;
-        if (!override) {
+        if (!override && hasBundles) {
+          // Keep normal sorting, including transparent draws between two
+          // parts of a bundle. Replaying must never reorder those draws.
+          let active=null;
+          const parts=new Map();
+          try {
+            for (const entry of ordered) {
+              const bundle=entry.bundle ?? null;
+              if (bundle!==active) {
+                if (active) backend.finishBundle();
+                if (bundle) {
+                  const part=parts.get(bundle) ?? 0;
+                  parts.set(bundle,part+1);
+                  backend.beginBundle(bundle,part);
+                }
+                active=bundle;
+              }
+              submit(entry);
+            }
+          } finally { if (active) backend.finishBundle(); }
+        } else if (!override) {
           for (const entry of ordered) submit(entry);
         } else {
           const previous = this._submitObject;

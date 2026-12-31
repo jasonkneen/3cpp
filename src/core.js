@@ -1089,6 +1089,13 @@ export class Group extends Object3D {
   type = "Group";
   isGroup = true;
 }
+export class BundleGroup extends Group {
+  isBundleGroup = true;
+  type = "BundleGroup";
+  static = true;
+  version = 0;
+  set needsUpdate(value) { if (value===true) this.version++; }
+}
 export class ClippingGroup extends Group {
   isClippingGroup = true;
   clippingPlanes = [];
