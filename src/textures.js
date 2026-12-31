@@ -6,7 +6,6 @@ import {
   ClampToEdgeWrapping,
   LinearFilter,
   LinearMipmapLinearFilter,
-  NearestFilter,
   SRGBColorSpace,
 } from "./core.js";
 import { Loader, FileLoader, ImageLoader } from "./loaders.js";
@@ -158,15 +157,4 @@ export class VideoTexture extends Texture {
   }
 }
 
-// Filled by WebGLRenderer.copyFramebufferToTexture() (renderer.js) from
-// whatever is currently bound, not from any image of its own.
-export class FramebufferTexture extends Texture {
-  isFramebufferTexture = true;
-  magFilter = NearestFilter;
-  minFilter = NearestFilter;
-  generateMipmaps = false;
-  constructor(width, height) {
-    super({ width, height });
-    this.needsUpdate = true;
-  }
-}
+export { FramebufferTexture } from "./render-target.js";

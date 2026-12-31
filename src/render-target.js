@@ -234,6 +234,18 @@ export class CubeTexture extends Texture {
   }
 }
 
+// Backing storage is allocated when the renderer first copies into it.
+export class FramebufferTexture extends Texture {
+  isFramebufferTexture = true;
+  magFilter = 1003;
+  minFilter = 1003;
+  generateMipmaps = false;
+  constructor(width, height) {
+    super({ width, height });
+    this.needsUpdate = true;
+  }
+}
+
 export class DepthTexture extends Texture {
   isDepthTexture = true;
   constructor(width, height, type = UnsignedIntType, mapping, wrapS, wrapT,

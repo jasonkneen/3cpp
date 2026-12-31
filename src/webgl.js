@@ -316,6 +316,12 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       data.set(shadow._clipMatrix.clone().multiply(world).elements, 4);
       wasm._setSun(pass.put(data), texture);
     },
+    copyFramebuffer(id,x,y,w,h,t) {
+      use();
+      const how = sampling(t) | (t.generateMipmaps ? GenerateMips : 0);
+      if (!wasm._copyFramebuffer(id,x,y,w,h,t.image.width,t.image.height,how,!!t.isDepthTexture))
+        throw Error("Cannot copy this framebuffer attachment");
+    },
     backdrop(renderer) {
       const { target } = renderer;
       wasm._backdrop(!!target && target !== renderer._outputTarget, alpha);

@@ -108,6 +108,7 @@ struct Context {
   std::unordered_map<unsigned, Offscreen> targets;
   std::unordered_map<unsigned, wgpu::Sampler> samplers;
   std::map<unsigned, wgpu::RenderPipeline> shrinkers, probes;
+  wgpu::RenderPipeline captures[3];
   std::map<std::vector<unsigned>, wgpu::RenderPipeline> wipers;
   Eye eye{};
   Sun sun{};
@@ -418,7 +419,7 @@ API void resize(int w, int h) {
     c.sampled = image(c.format, w, h, drawable, {.samples = c.samples});
   const auto format = c.stencil ? wgpu::TextureFormat::Depth24PlusStencil8
                                 : wgpu::TextureFormat::Depth24Plus;
-  c.depth = farthest(image(format, w, h, drawable, {.samples = c.samples}));
+  c.depth = farthest(image(format, w, h, drawable | readable, {.samples = c.samples}));
 }
 // The canvas has a different texture for each frame.
 static wgpu::Texture shown() {
@@ -1049,7 +1050,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     t.depth = c.textures.at(depth).data;
   else if (own)
     t.depth = farthest(image(stencil ? F::Depth24PlusStencil8 : F::Depth24Plus,
-                             w, h, drawable, {.samples = t.samples}));
+                             w, h, drawable | readable, {.samples = t.samples}));
   if (t.depth)
     t.deep = t.depth.GetFormat();
   c.targets[id] = t;
@@ -1463,6 +1464,68 @@ API void draw(Call *call) {
 }
 // The canvas has to be drawn before the browser takes it to show.
 API void finish() { submit(); }
+API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
+                         int height, unsigned how, bool depth) {
+  auto &c = *current;
+  if (!open()) return false;
+  endPass();
+  const auto from = depth ? surface().depth : c.target ? surface().color : shown();
+  if (!from) return false;
+  using F = wgpu::TextureFormat;
+  const auto format = depth ? F::R32Float : c.target ? from.GetFormat() : F::RGBA8Unorm;
+  const bool mips = !depth && (how & GenerateMips);
+  auto &to = c.textures[id];
+  if (!to.data || int(to.data.GetWidth()) != width || int(to.data.GetHeight()) != height ||
+      to.data.GetFormat() != format || to.mips != mips || to.how != how) {
+    keepTexture(to, image(format, width, height, readable | drawable | writable | copyable,
+                          {.mips = mips}), how, mips);
+  }
+  if (!depth && c.target) {
+    wgpu::TexelCopyTextureInfo src, dst;
+    src.texture = from;
+    src.origin = {unsigned(x), unsigned(y), c.face};
+    dst.texture = to.data;
+    const wgpu::Extent3D extent{unsigned(w), unsigned(h), 1};
+    recording().CopyTextureToTexture(&src, &dst, &extent);
+  } else {
+    // The canvas is top-down. Store the copy bottom-up like the engine's
+    // other textures. Depth attachments need a shader even for a crop
+    // because WebGPU only permits whole-subresource copies of depth.
+    const bool multi = from.GetSampleCount() > 1;
+    auto &pipeline = c.captures[depth ? (multi ? 2 : 1) : 0];
+    if (!pipeline) {
+      const std::string type = !depth ? "texture_2d<f32>" :
+                               multi ? "texture_depth_multisampled_2d" : "texture_depth_2d";
+      const std::string source = R"(
+@vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
+  return vec4f(f32(i32(i&1u)*4-1),f32(i32(i>>1u)*4-1),0.,1.);}
+@group(0) @binding(0) var t:)" + type + R"(;
+@group(0) @binding(1) var<uniform> offset:vec4i;
+@fragment fn f(@builtin(position) p:vec4f)->@location(0) )" + (depth ? "f32" : "vec4f") + R"({
+  return textureLoad(t, offset.xy+vec2i(p.xy)*offset.zw, 0);})";
+      const auto shader = module(source.c_str());
+      pipeline = cover(shader, shader, format);
+    }
+    wgpu::TextureViewDescriptor view;
+    if (hasStencil(from.GetFormat())) {
+      view.aspect = wgpu::TextureAspect::DepthOnly;
+      view.format = F::Depth24Plus;
+    }
+    const int offset[] = {x, c.target ? y : c.height-1-y, 1, c.target ? 1 : -1};
+    auto &chunk = room(512);
+    const auto at = place(chunk, offset, sizeof(offset));
+    auto pass = beginPass(viewOf(to.data, 0), wgpu::LoadOp::Load);
+    pass.SetPipeline(pipeline);
+    pass.SetBindGroup(0, group(pipeline.GetBindGroupLayout(0),
+                              {bind(0, from.CreateView(&view)), bind(1, chunk.data, 16, at)}));
+    pass.SetScissorRect(0, 0, w, h);
+    pass.Draw(3);
+    pass.End();
+  }
+  if (mips) shrink(to.data, format);
+  return true;
+}
+
 // Copies the frame drawn so far, with mips, for transmissive surfaces. The
 // canvas is display-encoded, so its copy is read as sRGB, which makes filtering
 // and the mip chain average light rather than encoded values.

@@ -986,9 +986,12 @@ export class TextureNode extends Node {
       let coord = contextual ? contextual(this,s) ?? this.uvNode : this.uvNode;
       if (this.updateMatrix && this.sampler) coord = this.getTransformedUV(coord);
       if (s.context.shiftUV) coord = s.context.shiftUV(coord);
-      return textureExpression(s,this,coord);
+      const result = textureExpression(s,this,coord);
+      return this.value.isDepthTexture && !this.gatherNode && !this.compareNode ?
+        "("+result+").r" : result;
     });
     this.value = value;
+    if (value?.isDepthTexture) this.nodeType = "float";
     this.defaultUV = coordinate == null;
     this.uvNode = this.defaultUV ? this.getDefaultUV() : nodeObject(coordinate);
     this.updateMatrix = this.defaultUV && !array && !cube && !threeD;
@@ -1246,6 +1249,7 @@ export class NodeBuilder {
     return this.varyings.get(node);
   }
   sampler(value) {
+    if (value.updateBeforeType) this.updateNodes.add(value);
     if (value.passNode) (this.link.passes ??= new Set()).add(value.passNode);
     let index = this.textures.indexOf(value);
     if (index < 0) index = this.textures.push(value) - 1;

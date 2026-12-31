@@ -346,7 +346,27 @@ export function makeRenderer(connect) {
         __version: t.version,
       });
     }
+    copyFramebufferToTexture(texture,rectangle=null) {
+      if (!texture?.isTexture || texture.isRenderTargetTexture)
+        throw TypeError("Expected a standalone texture");
+      if (rectangle && !rectangle.isVector2 && !rectangle.isVector4)
+        throw TypeError("Expected a Vector2 or Vector4 framebuffer rectangle");
+      const {width,height} = texture.image;
+      const x=Math.floor(rectangle?.x ?? 0), y=Math.floor(rectangle?.y ?? 0);
+      const w=rectangle?.isVector4 ? Math.floor(rectangle.z) : width;
+      const h=rectangle?.isVector4 ? Math.floor(rectangle.w) : height;
+      const source = this.target ?? this.domElement;
+      const limit = this.backend.maxTextureSize ?? this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE);
+      if (![x,y,w,h,width,height].every(Number.isSafeInteger) || x<0 || y<0 ||
+          w<1 || h<1 || w>width || h>height || x+w>source.width || y+h>source.height ||
+          width>limit || height>limit)
+        throw RangeError("Framebuffer copy exceeds source or destination");
+      const {id} = this._resource(texture,"capture",texture.version,()=>{});
+      this.backend.copyFramebuffer(id,x,y,w,h,texture);
+    }
     _map(t) {
+      const capture = this.resources.get(t)?.slots.get("capture");
+      if (capture) return capture.id;
       if (t?.isStorageTexture) {
         if (!this.backend.storageTexture) throw Error("Storage textures require WebGPU");
         return this._resource(t, "storage", t.version, id => this.backend.storageTexture(id, t)).id;

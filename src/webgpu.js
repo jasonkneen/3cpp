@@ -77,7 +77,7 @@ function connect(canvas, opts) {
         device,
         format,
         alphaMode: opts.alpha ? "premultiplied" : "opaque",
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
       });
       const id = wasm._create(
         wasm.WebGPU.importJsDevice(device),

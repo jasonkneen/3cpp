@@ -29,6 +29,7 @@ struct Texture {
   bool owned = true;
   // How a texture that draws go to keeps its pixels.
   GLenum stored = 0;
+  int width = 0, height = 0;
 };
 // Textures that draws go to, with a depth buffer if it needs its own.
 struct Offscreen {
@@ -39,6 +40,7 @@ struct Offscreen {
   // resolve() averages them into `frame`, whose textures can be read.
   GLuint many = 0, colors = 0;
   bool deep = false, stencil = false;
+  GLenum colorFormat = 0, depthFormat = 0;
   int width = 0, height = 0;
 };
 // A uniform the engine sets itself, with the value the program last received.
@@ -79,6 +81,8 @@ struct Context {
   Sun sun{};
   Local local{};
   unsigned sunTexture = nothing, localTexture = nothing, localSerial = 0;
+  GLuint copyFrame = 0;
+  bool canvasStencil = false;
   GLuint backdrop = 0, decoded = 0, decodeBuffer = 0, blankArray = 0;
   // What the GL context currently has set. Anything unknown is set again.
   GLuint program = 0, array = 0;
@@ -223,6 +227,13 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve, int
   if (id <= 0)
     return 0;
   contexts[id].ctx = id;
+#ifdef __EMSCRIPTEN__
+  // Browser drawing buffers use packed storage even when WebGL hides
+  // the stencil aspect. Depth blits require the actual format to match.
+  contexts[id].canvasStencil = true;
+#else
+  contexts[id].canvasStencil = stencil;
+#endif
   activate(id);
   return id;
 }
@@ -818,6 +829,8 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   if (depth)
     glFramebufferTexture2D(GL_FRAMEBUFFER, at, GL_TEXTURE_2D, textureName(depth), 0);
   const GLenum own = stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24;
+  t.colorFormat = it->second.stored;
+  t.depthFormat = depth ? deep : buffer ? own : 0;
   if (t.cube || t.volume || count || !it->second.stored || (depth && !deep))
     samples = 0;
   // The limit differs from format to format. The highest count comes first.
@@ -1124,6 +1137,49 @@ API void draw(Call *call) {
 }
 API void finish() { useUnit(0); }
 
+API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
+                         int height, unsigned how, bool depth) {
+  auto &c = *current;
+  const auto *src = c.target ? &c.targets.at(c.target) : nullptr;
+  const GLenum stored = depth
+      ? (src ? src->depthFormat : c.canvasStencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24)
+      : (src ? src->colorFormat : GL_RGBA8);
+  if (!stored) return false;
+  const bool packed = stored == GL_DEPTH24_STENCIL8;
+  const bool mips = !depth && (how & GenerateMips);
+  auto &to = textureAt(id, GL_TEXTURE_2D);
+  if (to.stored != stored || to.width != width || to.height != height) {
+    const unsigned format = packed ? 6 : depth ? (stored == GL_DEPTH_COMPONENT32F ? 4 : 3) :
+      stored == GL_RGBA32F ? 5 : stored == GL_R11F_G11F_B10F ? 2 : stored == GL_RGBA16F ? 1 : 0;
+    if (!attachment(id, width, height, format, false, how, 0)) return false;
+    to.width = width;
+    to.height = height;
+  }
+  sample(GL_TEXTURE_2D, depth ? NearMin | NearMag : mips ? how : how & ~(MipNearest | MipLinear));
+
+  // For a multisample target with an internal depth buffer, the depth
+  // attachment lives only on the multisampled framebuffer.
+  const GLuint many = depth && src && !src->deep ? src->many : resolve();
+  const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+  if (scissor) glDisable(GL_SCISSOR_TEST);
+  if (!c.copyFrame) glGenFramebuffers(1, &c.copyFrame);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, c.copyFrame);
+  const GLenum point = packed ? GL_DEPTH_STENCIL_ATTACHMENT :
+                       depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, point, GL_TEXTURE_2D, to.name, 0);
+  const GLenum draw = depth ? GL_NONE : GL_COLOR_ATTACHMENT0;
+  glDrawBuffers(1, &draw);
+  const bool ready = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  if (ready)
+    glBlitFramebuffer(x, y, x+w, y+h, 0, 0, w, h,
+                      depth ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, point, GL_TEXTURE_2D, 0, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, many ? many : src ? src->frame : 0);
+  if (scissor) glEnable(GL_SCISSOR_TEST);
+  if (ready && mips) glGenerateMipmap(GL_TEXTURE_2D);
+  return ready;
+}
+
 // Copies the frame drawn so far, with mips, for transmissive surfaces. A
 // display-encoded frame is rewritten into an sRGB texture, so that filtering
 // and the mip chain average light rather than encoded values.
@@ -1251,6 +1307,7 @@ API void destroy(int id) {
     release(current->textures.begin()->first, 1);
   glDeleteBuffers(1, &current->ubo);
   glDeleteBuffers(1, &current->lights);
+  glDeleteFramebuffers(1, &current->copyFrame);
   glDeleteTextures(1, &current->backdrop);
   glDeleteTextures(1, &current->decoded);
   glDeleteFramebuffers(1, &current->decodeBuffer);

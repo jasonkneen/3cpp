@@ -2458,6 +2458,18 @@
       "status": "supported"
     },
     {
+      "name": "ViewportDepthTextureNode",
+      "status": "supported"
+    },
+    {
+      "name": "ViewportSharedTextureNode",
+      "status": "supported"
+    },
+    {
+      "name": "ViewportTextureNode",
+      "status": "supported"
+    },
+    {
       "name": "WebGL3DRenderTarget",
       "status": "supported"
     },
@@ -2772,6 +2784,9 @@
     "VarNode",
     "VaryingNode",
     "ViewportDepthNode",
+    "ViewportDepthTextureNode",
+    "ViewportSharedTextureNode",
+    "ViewportTextureNode",
     "WorkgroupInfoNode",
     "abs",
     "acesFilmicToneMapping",
@@ -3323,7 +3338,14 @@
     "viewZToReversedPerspectiveDepth",
     "viewport",
     "viewportCoordinate",
+    "viewportDepthTexture",
+    "viewportLinearDepth",
+    "viewportMipTexture",
+    "viewportOpaqueMipTexture",
+    "viewportSafeUV",
+    "viewportSharedTexture",
     "viewportSize",
+    "viewportTexture",
     "viewportUV",
     "vogelDiskSample",
     "wgsl",

@@ -389,6 +389,12 @@ vertex Corner corner(uint i [[vertex_id]]){
   float2 p=float2(i==1?3.:-1.,i==2?3.:-1.);
   return {float4(p,1.,1.),p*.5+.5};
 }
+fragment float depthCopy(Corner in [[stage_in]],depth2d<float,access::read> t [[texture(0)]],constant int4 &r [[buffer(0)]]){
+  return t.read(uint2(r.xy+int2(in.at.xy)*r.zw));
+}
+fragment float depthSample(Corner in [[stage_in]],depth2d_ms<float,access::read> t [[texture(0)]],constant int4 &r [[buffer(0)]]){
+  return t.read(uint2(r.xy+int2(in.at.xy)*r.zw),0);
+}
 fragment float4 plain(Corner in [[stage_in]],constant float4 &c [[buffer(0)]]){return c;}
 // The top row of the window comes first, where a drawing's comes last.
 fragment float4 shown(Corner in [[stage_in]],texture2d<float> t [[texture(0)]],constant bool &alpha [[buffer(0)]]){
@@ -1089,6 +1095,64 @@ API void draw(Call *call) {
                 instanceCount:call->copies];
 }
 API void finish() {}
+API bool copyFramebuffer(unsigned dest, int x, int y, int w, int h, int width,
+                         int height, unsigned how, bool depth) {
+  auto &c = *current;
+  open();
+  endPass();
+  const auto from = depth ? surface().depth : surface().color;
+  if (!from) return false;
+  const auto format = depth ? MTLPixelFormatR32Float : from.pixelFormat;
+  const bool mips = !depth && (how & GenerateMips);
+  auto &to = c.textures[dest];
+  if (!to.data || int(to.data.width) != width || int(to.data.height) != height ||
+      to.data.pixelFormat != format || to.mips != mips)
+    to = {image(format, width, height, mips), how, mips};
+  to.how = how;
+  if (!depth) {
+    const auto blit = [working() blitCommandEncoder];
+    [blit copyFromTexture:from
+              sourceSlice:from.textureType == MTLTextureTypeCube || from.textureType == MTLTextureType2DArray ? c.face : 0
+              sourceLevel:0
+             sourceOrigin:MTLOriginMake(x, y, from.textureType == MTLTextureType3D ? c.face : 0)
+               sourceSize:MTLSizeMake(w, h, 1)
+                toTexture:to.data destinationSlice:0 destinationLevel:0
+        destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+  } else {
+    // Both Metal surfaces store the bottom row first. Only the final
+    // presentation pass flips the image for the window.
+    static id<MTLRenderPipelineState> captures[2];
+    const int kind = from.sampleCount > 1 ? 1 : 0;
+    auto &state = captures[kind];
+    if (!state) {
+      auto d = [MTLRenderPipelineDescriptor new];
+      d.vertexFunction = filler(@"corner");
+      d.fragmentFunction = filler(kind ? @"depthSample" : @"depthCopy");
+      d.colorAttachments[0].pixelFormat = format;
+      state = build(d);
+    }
+    const int offset[] = {x, y, 1, 1};
+    auto d = [MTLRenderPassDescriptor renderPassDescriptor];
+    d.colorAttachments[0].texture = to.data;
+    d.colorAttachments[0].loadAction = MTLLoadActionLoad;
+    d.colorAttachments[0].storeAction = MTLStoreActionStore;
+    auto draws = [working() renderCommandEncoderWithDescriptor:d];
+    [draws setRenderPipelineState:state];
+    [draws setScissorRect:MTLScissorRect{0, 0, NSUInteger(w), NSUInteger(h)}];
+    [draws setFragmentBytes:offset length:sizeof(offset) atIndex:0];
+    [draws setFragmentTexture:from atIndex:0];
+    [draws drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [draws endEncoding];
+  }
+  if (mips && to.data.mipmapLevelCount > 1) {
+    auto blit = [working() blitCommandEncoder];
+    [blit generateMipmapsForTexture:to.data];
+    [blit endEncoding];
+  }
+  return true;
+}
+
 // Copies the frame drawn so far, with mips, for transmissive surfaces. The
 // canvas is display-encoded, so its copy is read as sRGB, which makes filtering
 // and the mip chain average light rather than encoded values.
