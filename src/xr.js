@@ -199,7 +199,8 @@ export class XRManager extends Events {
     const version = this.generation, r = this.renderer;
     const inline = session.mode === "inline" || session.isImmersive === false;
     let layer = session.renderState?.baseLayer ?? null;
-    if (!layer && !inline && typeof XRWebGLLayer === "function" && r.isWebGLRenderer) {
+    const webgl = r.isWebGLRenderer || r.backend.isWebGLBackend;
+    if (!layer && !inline && typeof XRWebGLLayer === "function" && webgl) {
       const gl = r.getContext();
       await gl.makeXRCompatible?.();
       if (version !== this.generation) return;
@@ -209,7 +210,7 @@ export class XRManager extends Events {
     }
     if (!inline && !layer)
       throw Error("Immersive XR presentation requires a WebGL2 XRWebGLLayer");
-    if (layer?.framebuffer && !r.isWebGLRenderer)
+    if (layer?.framebuffer && !webgl)
       throw Error("A WebGL XR framebuffer requires the WebGL2 renderer");
     let reference;
     try { reference = await session.requestReferenceSpace(inline ? "viewer" : this.referenceType); }

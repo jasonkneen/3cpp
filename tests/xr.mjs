@@ -49,10 +49,10 @@ await once(server,"listening");
 let browser;
 try {
   browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || "chrome"});
-  for (const backend of ["WebGLRenderer","WebGPURenderer"]) {
+  for (const [backend,run] of [["WebGLRenderer","measure"],["WebGPURenderer","measure"],["WebGPURenderer","forced"]]) {
     const failures = [];
-    const result = await inPage(browser,server,failures,"xr-scenes","measure",backend);
-    console.log(backend,JSON.stringify(result));
+    const result = await inPage(browser,server,failures,"xr-scenes",run,backend);
+    console.log(backend,run,JSON.stringify(result));
     assert.deepEqual(failures,[]);
     assert.deepEqual(result,{active:true,events:["connected","select","disconnected"],
       restored:true,left:[255,0,0],right:[0,255,0]});

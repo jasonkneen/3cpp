@@ -1,10 +1,12 @@
 // Drive the XR session lifecycle deterministically. The projection, two eye
 // passes, framebuffer resolve, and pixel reads all use the actual GPU.
-export async function measure(T,backend,grab) {
-  const r = new T[backend]({antialias:false,preserveDrawingBuffer:true});
+export async function measure(T,backend,grab,forceWebGL=false) {
+  const r = new T[backend]({antialias:false,preserveDrawingBuffer:true,forceWebGL});
   await r.init?.();
   r.setSize(16,16);
-  const gl = r.getContext();
+  const context=r.getContext();
+  const gl=context instanceof WebGL2RenderingContext ? context : null;
+  if (!!gl !== (forceWebGL || backend==="WebGLRenderer")) throw Error("Wrong XR context");
   const controller = r.xr.getController(0), hand = r.xr.getHand(0);
   const events = [];
   for (const type of ["connected","select","disconnected"])
@@ -72,3 +74,5 @@ export async function measure(T,backend,grab) {
   r.dispose();
   return {active,events,restored,left:pixel(8),right:pixel(24)};
 }
+
+export const forced=(T,backend,grab)=>measure(T,backend,grab,true);
