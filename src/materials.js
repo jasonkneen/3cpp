@@ -857,12 +857,26 @@ export function selectedLights(material,renderer,object) {
         object?.receiveShadow && renderer.shadowMap.enabled && lights.hasShadow))) return lights;
   return null;
 }
+function hookStack(builder,build) {
+  const stack=builder.addStack();
+  try { stack.outputNode=build() ?? null; }
+  finally { builder.removeStack(); }
+  return stack;
+}
+
 function applyNodes(material, shader, renderer, mrt, instanced, object, clippingContext, selection) {
   const outputs = {};
+  const methods=material.nodeMaterial ?? material;
+  if (shader.nodeDepth) {
+    outputs.depthHook={node:new Node("void",[],s=>{
+      s.build(hookStack(s,()=>{ methods.setupDepth(s); }));
+      return "";
+    },true),type:"void"};
+  }
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode") &&
-        !(material.isVolumeNodeMaterial && key==="depthNode"))
+        !(material.isNodeMaterial && key==="depthNode"))
       outputs[key] = { node: material[key], type };
   if (material.thicknessColorNode)
     for (const key of Object.keys(scatterInputs))
@@ -901,12 +915,9 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     material.contextNode?.getFlowContextData?.().getOutput || renderer.contextNode?.getFlowContextData?.().getOutput);
   if ((shader.outputHooks || customOutput) && !struct) {
     last.surfaceOutput={node:new Node("void",[],s=>{
-      const methods=material.nodeMaterial ?? material;
       s.fogNode=shader.fogNode ?? (shader.useFog ? distanceFog : null);
       function assignResult(build) {
-        const stack=s.addStack();
-        try { stack.outputNode=vec4(build()); }
-        finally { s.removeStack(); }
+        const stack=hookStack(s,()=>vec4(build()));
         s.lines.push("nodeOutput="+s.isolated({},stack)+";");
       }
       if (shader.outputHooks) assignResult(()=>methods.setupOutput(s,surfaceOutput));
@@ -1214,6 +1225,11 @@ export function materialPrograms(backend, inspect=false) {
     const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;
     const attachmentNames = mrt || material.mrtNode || material.fragmentNode?.isOutputStructNode
       ? target?.textures.map(t => t.name).join("\0") : "";
+    const nodeDepth=material.isNodeMaterial && !material.isVolumeNodeMaterial &&
+      (material.depthWrite || material.depthTest) && (target ? target.depthBuffer : renderer.depth!==false) &&
+      (material.depthNode || mrt?.has("depth") || renderer.capabilities.logarithmicDepthBuffer ||
+        overridesHook(material,"setupDepth"));
+    if (nodeDepth) lobes.push(renderer.nodeFrame.camera?.isOrthographicCamera ? "depthOrtho" : "depthPerspective");
     const useFog = !!fog && material.fog !== false;
     const fogNode=material.isNodeMaterial && material.fog && renderer.nodeFrame.scene?.fogNode || null;
     const outputHooks=!!(material.isNodeMaterial && !material.fragmentNode?.isOutputStructNode &&
@@ -1267,7 +1283,7 @@ export function materialPrograms(backend, inspect=false) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        inspect, useFog, fogNode, outputHooks, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
+        inspect, nodeDepth, useFog, fogNode, outputHooks, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass || inspect ? {...material.uniforms} : material.uniforms ?? {},
         vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
@@ -1366,7 +1382,7 @@ export function materialPrograms(backend, inspect=false) {
         shader.vertexShader = shader.vertexShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
         shader.fragmentShader = shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
       }
-      shader.logDepth = renderer.capabilities.logarithmicDepthBuffer;
+      shader.logDepth = renderer.capabilities.logarithmicDepthBuffer && !material.isNodeMaterial;
       // Resolve chunks after onBeforeCompile so applications can override a
       // single material or provide a shared atmosphere for the scene.
       shader.vertexShader = shader.vertexShader.replace(

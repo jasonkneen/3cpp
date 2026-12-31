@@ -20,3 +20,10 @@ await compareScenes("material-hooks",{
   fragment:[26,102,102,255],premul:[51,26,102,255],
   override:[26,51,102,255],distance:[77,26,51,255],scene:[19,70,77,255],bypass:[51,102,204,255],
 },{reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  far:[0,255,0,255],near:[255,0,0,255],fragment:[0,255,0,255],
+  mrt:[191,191,191,255],override:[64,64,64,255],
+},{measure:"depth",reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  ortho:[75,75,75,255],perspective:[188,188,188,255],custom:[32,32,32,255],
+},{measure:"logDepth",reference:"WebGPURenderer",print,tolerance:1});

@@ -1,6 +1,6 @@
 function pixel(r,grab) { return grab(r,16).slice(544,548); }
-async function start(T,backend) {
-  const r=new T[backend]({antialias:false,preserveDrawingBuffer:true,alpha:true});
+async function start(T,backend,options={}) {
+  const r=new T[backend]({antialias:false,preserveDrawingBuffer:true,alpha:true,...options});
   await r.init?.();
   r.outputColorSpace=T.LinearSRGBColorSpace;
   r.setSize(16,16);
@@ -53,5 +53,78 @@ export async function measure(T,backend,grab) {
   scene.fogNode=S.fog(S.vec3(0,1,0),S.float(.25));
   render("scene",new ColoredFog({color:new T.Color(.2,.4,.8),fog:true}),grab);
   render("bypass",new ColoredFog({color:new T.Color(.2,.4,.8),fog:false}),grab);
+  return end();
+}
+
+export async function depth(T,backend,grab) {
+  const S=T.TSL,{r,mesh,scene,camera,result,render,end}=await start(T,backend);
+  const green=new T.Mesh(mesh.geometry,new T.MeshBasicNodeMaterial({color:0x00ff00}));
+  green.position.z=-.5;
+  green.renderOrder=1;
+  scene.add(green);
+  class Offset extends T.MeshBasicNodeMaterial {
+    setupDepth(builder) {
+      if (!builder.camera?.isOrthographicCamera || builder.object!==mesh || builder.scene!==scene)
+        throw Error("Missing depth hook context");
+      super.setupDepth(builder);
+      S.depth.assign(S.uv().x).toStack();
+    }
+  }
+  const offset=new Offset({color:0xff0000});
+  offset.depthNode=S.float(.1);
+  render("far",offset,grab);
+  result.near=grab(r,16).slice(528,532);
+  const plain=new T.MeshBasicNodeMaterial();
+  plain.fragmentNode=S.Fn(()=>{
+    S.depth.assign(S.float(.8)).toStack();
+    return S.vec4(1,0,0,1);
+  })();
+  render("fragment",plain,grab);
+  const depthTexture=new T.DepthTexture(16,16);
+  const target=new T.RenderTarget(16,16,{depthTexture});
+  target.texture.name="output";
+  const inspect=new T.MeshBasicNodeMaterial();
+  inspect.fragmentNode=S.vec4(S.texture(depthTexture).rrr,1);
+  scene.remove(green);
+  const m=new T.MeshBasicNodeMaterial();
+  function sample(name) {
+    mesh.material=m;
+    r.setRenderTarget(target);
+    r.setMRT(S.mrt({output:S.output,depth:S.float(.75)}));
+    r.render(scene,camera);
+    r.setMRT(null);
+    r.setRenderTarget(null);
+    render(name,inspect,grab);
+  }
+  sample("mrt");
+  m.depthNode=S.float(.25);
+  m.needsUpdate=true;
+  sample("override");
+  target.dispose();
+  return end();
+}
+
+export async function logDepth(T,backend,grab) {
+  const S=T.TSL,{r,mesh,scene,camera,render,end}=await start(T,backend,{logarithmicDepthBuffer:true});
+  const depthTexture=new T.DepthTexture(16,16);
+  const target=new T.RenderTarget(16,16,{depthTexture});
+  const inspect=new T.MeshBasicNodeMaterial();
+  inspect.fragmentNode=S.vec4(S.texture(depthTexture).rrr,1);
+  const m=mesh.material;
+  function sample(name,view) {
+    mesh.material=m;
+    r.setRenderTarget(target);
+    r.render(scene,view);
+    r.setRenderTarget(null);
+    render(name,inspect,grab);
+  }
+  sample("ortho",camera);
+  const perspective=new T.PerspectiveCamera(60,1,.1,10);
+  perspective.position.z=3;
+  sample("perspective",perspective);
+  m.depthNode=S.float(.125);
+  m.needsUpdate=true;
+  sample("custom",perspective);
+  target.dispose();
   return end();
 }

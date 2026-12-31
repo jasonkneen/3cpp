@@ -1569,6 +1569,8 @@ export class NodeBuilder extends BuilderFlow {
     this.structs = helpers.structs;
     this.textures = textures;
     this.link = link;
+    this.camera=link.renderer?.nodeFrame?.camera ?? null;
+    this.scene=link.renderer?.nodeFrame?.scene ?? null;
     this.clippingContext = link.clippingContext ?? null;
     this.hardwareClipping = !!this.clippingContext?.hardware;
     this.globalCache = this.cache = new NodeCache();

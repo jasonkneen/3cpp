@@ -74,6 +74,9 @@ export class ViewportDepthNode extends Node {
   }
 }
 export const depth = new ViewportDepthNode("depth");
+// A depth read reconstructs the projected surface. Writes target the actual
+// fragment depth register and can be appended to a stack independently.
+depth.assign=value=>new ViewportDepthNode(ViewportDepthNode.DEPTH_BASE,value);
 export const linearDepth = (value=null)=>new ViewportDepthNode("linearDepth",value);
 export const clipSpace = modelViewProjection;
 export const isBackgroundDepth = value => new Node("bool",[],s=>s.build(

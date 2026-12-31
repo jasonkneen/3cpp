@@ -1,5 +1,7 @@
 import { BasicEnvironmentNode, EnvironmentNode } from "./tsl-light-environment.js";
-import { materialReference, output, vec4 } from "./tsl-core.js";
+import { depth } from "./tsl-screen.js";
+import { cameraNear, cameraFar, positionView, viewZToLogarithmicDepth, viewZToOrthographicDepth,
+  materialReference, output, vec4 } from "./tsl-core.js";
 import { premultiplyAlpha } from "./tsl-color.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContext } from "./tsl-light-graph.js";
@@ -78,6 +80,15 @@ export const withNodes = (Base) =>
       for (const [key,descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(source)))) {
         if (descriptor.get && !(key in proto)) Object.defineProperty(proto,key,descriptor);
       }
+    }
+    setupDepth(builder) {
+      const {renderer,camera}=builder;
+      let value=this.depthNode ?? renderer.getMRT()?.get("depth");
+      if (value==null && renderer.capabilities?.logarithmicDepthBuffer) {
+        const convert=camera?.isOrthographicCamera ? viewZToOrthographicDepth : viewZToLogarithmicDepth;
+        value=convert(positionView.z,cameraNear,cameraFar);
+      }
+      if (value!=null) depth.assign(value).toStack();
     }
     setupFog(builder,color) {
       if (!builder.fogNode) return color;
