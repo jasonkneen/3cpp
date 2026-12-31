@@ -1,3 +1,4 @@
+import { CubeReflectionMapping } from "./constants.js";
 // Texture and target descriptors are also used by the standalone TSL entry.
 // Their GPU allocations belong to the renderer that first binds them.
 import { MathUtils, Matrix3, Vector2 } from "./math.js";
@@ -217,6 +218,22 @@ export class Texture extends Events {
     this.source.version = (this.source.version ?? 0) + 1;
   }
 }
+// Six distinct images, one per cube face, in three's +X,-X,+Y,-Y,+Z,-Z
+// order - not the atlas WebGLCubeRenderTarget captures into (resources.js).
+export class CubeTexture extends Texture {
+  isCubeTexture = true;
+  flipY = false;
+  constructor(images = [], mapping = CubeReflectionMapping, ...options) {
+    super(images,mapping,...options);
+  }
+  get images() {
+    return this.image;
+  }
+  set images(v) {
+    this.image = v;
+  }
+}
+
 export class DepthTexture extends Texture {
   isDepthTexture = true;
   constructor(width, height, type = UnsignedIntType, mapping, wrapS, wrapT,

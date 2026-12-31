@@ -9,3 +9,4 @@ export * from "./tsl-compute.js";
 export * from "./tsl-data.js";
 export * from "./tsl-flow.js";
 export * from "./tsl-events.js";
+export * from "./tsl-textures.js";

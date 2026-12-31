@@ -18,6 +18,10 @@ const expected = {
   localArray:[178,140,102], struct:[26,51,77], buffer:[102,26,140],
   switch:[0,153,0], loop:[153,153,153], override:[128,64,159],
   isolate:[64,32,96], nestedOverride:[32,16,64],
+  explicitLevel:[75,65,55], derivatives:[75,65,55], texelOffset:[225,215,205],
+  gather:[125,225,75], resample:[125,115,105], customUV:[25,15,5],
+  mipCount:[128,128,128], bicubic:[145,135,125],
+  volumeLevel:[125,115,105], volumeLoad:[225,215,205], volumeNormal:[0,0,255], bias:[75,65,55],
 };
 const server = serve(), failures = [];
 await once(server,"listening");
@@ -34,6 +38,8 @@ try {
     ${grab}
     measure(T,"WebGLRenderer",grab).then(report,e=>report(String(e)+"\\n"+e.stack));`);
   if (process.env.PRINT_TSL_PIXELS) console.log(JSON.stringify(all));
+  // A failed pipeline may leave a perfectly plausible previous frame.
+  assert.deepEqual(failures,[]);
   for (const [backend,actual] of Object.entries(all)) {
     assert.deepEqual(Object.keys(actual),Object.keys(expected),backend);
     let maximum = 0;

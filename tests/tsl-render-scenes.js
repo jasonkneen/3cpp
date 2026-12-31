@@ -78,6 +78,32 @@ export async function measure(T,backend,grab) {
   check("isolate",S.isolate(triple));
   check("nestedOverride",S.overrideNodes([[original,S.float(.75)]],
     S.overrideNode(original,S.float(.125),triple)));
+  const pixels2D = new Uint8Array([
+    25,15,5,255, 75,65,55,255,
+    125,115,105,255, 225,215,205,255,
+  ]);
+  const tex = new T.DataTexture(pixels2D,2,2);
+  tex.needsUpdate = true;
+  const linear = new T.DataTexture(pixels2D,2,2);
+  linear.minFilter = linear.magFilter = T.LinearFilter;
+  linear.needsUpdate = true;
+  const p = S.vec2(.75,.25), layer2D = S.uniformTexture(tex);
+  check("explicitLevel",S.textureLevel(tex,p,0).rgb);
+  check("derivatives",S.texture(linear,p).grad(S.vec2(.1,0),S.vec2(0,.1)).rgb);
+  check("texelOffset",S.textureLoad(tex,S.ivec2(0)).offset(S.ivec2(1,1)).rgb);
+  check("gather",S.texture(linear,S.vec2(.5)).gather(0).xyz);
+  check("resample",S.sample(at=>layer2D.sample(at).rgb).sample(S.vec2(.25,.75)));
+  check("customUV",S.replaceDefaultUV(S.vec2(.25,.25),S.texture(tex)).rgb);
+  check("mipCount",S.vec3(S.maxMipLevel(layer2D).div(2)));
+  check("bicubic",S.textureBicubicLevel(S.texture(linear,S.vec2(.52,.67)),S.float(0)).rgb);
+  const volume = new T.Data3DTexture(pixels2D,2,1,2);
+  volume.format = T.RGBAFormat;
+  volume.minFilter = volume.magFilter = T.NearestFilter;
+  volume.needsUpdate = true;
+  check("volumeLevel",S.texture3DLevel(volume,S.vec3(.25,.5,.75),0).rgb);
+  check("volumeLoad",S.texture3DLoad(volume,S.ivec3(1,0,1)).rgb);
+  check("volumeNormal",S.texture3D(volume).normal(S.vec3(.5,.5,.0)));
+  check("bias",S.texture(linear,p).bias(0).rgb);
   // Compile eight independent columns together. They share a shader and
   // uniforms but have separate pixel checks, including on the reference GPU.
   const columns = 8, width = size / columns;
@@ -99,6 +125,9 @@ export async function measure(T,backend,grab) {
     });
     m.dispose();
   }
+  tex.dispose();
+  linear.dispose();
+  volume.dispose();
   geo.dispose();
   r.dispose();
   return result;

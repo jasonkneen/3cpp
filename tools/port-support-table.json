@@ -1162,6 +1162,10 @@
       "status": "supported"
     },
     {
+      "name": "MaxMipLevelNode",
+      "status": "supported"
+    },
+    {
       "name": "MemberNode",
       "status": "supported"
     },
@@ -1975,6 +1979,10 @@
       "caveat": "an ASCII file with more than one 'solid ... endsolid' block loads every facet from all of them into one ungrouped geometry, instead of real three's one BufferGeometry group (and userData.groupNames entry) per solid; a single-solid file (the overwhelming majority) is unaffected. Binary STL's optional 'Magics' per-facet vertex color extension is not read"
     },
     {
+      "name": "SampleNode",
+      "status": "supported"
+    },
+    {
       "name": "Scene",
       "status": "supported"
     },
@@ -2650,6 +2658,7 @@
     "MRTNode",
     "MaterialReferenceNode",
     "MathNode",
+    "MaxMipLevelNode",
     "MemberNode",
     "Node",
     "NodeAccess",
@@ -2684,6 +2693,7 @@
     "RendererReferenceNode",
     "Return",
     "RotateNode",
+    "SampleNode",
     "SetNode",
     "ShaderNode",
     "SplitNode",
@@ -2792,6 +2802,7 @@
     "context",
     "convert",
     "convertColorSpace",
+    "convertToTexture",
     "cos",
     "cosh",
     "countLeadingZeros",
@@ -2799,6 +2810,7 @@
     "countTrailingZeros",
     "cross",
     "cubeTexture",
+    "cubeTextureBase",
     "dFdx",
     "dFdy",
     "debug",
@@ -2843,6 +2855,7 @@
     "gain",
     "getConstNodeType",
     "getCurrentStack",
+    "getTextureIndex",
     "getTextureType",
     "getTypeFromLength",
     "globalId",
@@ -2901,6 +2914,7 @@
     "materialReference",
     "materialRoughness",
     "max",
+    "maxMipLevel",
     "mergeContext",
     "metalness",
     "min",
@@ -2998,6 +3012,7 @@
     "renderGroup",
     "renderOutput",
     "rendererReference",
+    "replaceDefaultUV",
     "rotate",
     "rotateUV",
     "roughness",
@@ -3005,6 +3020,9 @@
     "rtt",
     "sRGBTransferEOTF",
     "sRGBTransferOETF",
+    "sample",
+    "sampler",
+    "samplerComparison",
     "saturate",
     "saturation",
     "screenCoordinate",
@@ -3046,7 +3064,12 @@
     "tanh",
     "texture",
     "texture3D",
+    "texture3DLevel",
+    "texture3DLoad",
     "textureBarrier",
+    "textureBicubic",
+    "textureBicubicLevel",
+    "textureLevel",
     "textureLoad",
     "textureSize",
     "textureStore",
@@ -3066,8 +3089,10 @@
     "uintBitsToFloat",
     "uniform",
     "uniformArray",
+    "uniformCubeTexture",
     "uniformFlow",
     "uniformGroup",
+    "uniformTexture",
     "unpack4xI8",
     "unpack4xU8",
     "unpackHalf2x16",

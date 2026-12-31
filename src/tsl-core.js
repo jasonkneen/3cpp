@@ -5,7 +5,8 @@ import { NodeCache } from "./node-frame.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
-import { WebGLRenderTarget, DepthTexture, Source } from "./render-target.js";
+import { textureExpression } from "./tsl-sampling.js";
+import { WebGLRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
 import { HalfFloatType } from "./constants.js";
 import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
 export { StorageBufferAttribute, StorageInstancedBufferAttribute };
@@ -899,69 +900,139 @@ function textureResource(value) {
   return value?.isTextureNode ? value : new TextureNode(value);
 }
 export class TextureNode extends Node {
-  constructor(value = null, coordinate = null, level = null) {
+  constructor(value = new Texture(), coordinate = null, level = null, bias = null) {
     const array = !!value?.isDataArrayTexture || !!value?.isArrayTexture || !!value?.isCompressedArrayTexture;
     const threeD = !!value?.isData3DTexture || !!value?.isStorage3DTexture;
     const cube = !!value?.isCubeTexture;
-    const at = coordinate != null ? nodeObject(coordinate) :
-      cube ? normalWorld : threeD ? vec3(uv(),.5) : uv(value?.channel ?? 0);
     super("vec4", [], s => {
-      const source = this.referenceNode || this;
-      const name = s.sampler(source);
-      if (this.sampler && s.compute) s.sampled.add(source);
-      const coord = s.context.getUV ? s.context.getUV(this.uvNode) : this.uvNode;
-      const type = threeD || cube || array ? "vec3" : "vec2";
-      const level = this.levelNode;
-      const format = this.sampler ? type : "i"+type;
-      const location = array && this.depthNode
-        ? format + "(" + cast(s.build(coord),coord.nodeType,this.sampler ? "vec2":"ivec2") + "," +
-          s.build(this.depthNode) + ")"
-        : cast(s.build(coord), coord.nodeType, format);
-      if (!this.sampler)
-        return "texelFetch(" + name + "," + location + "," + (level ? "int("+s.build(level)+")":"0") + ")";
-      return level ? "textureLod(" + name + "," + location + ",float(" + s.build(level) + "))"
-        : s.compute ? "textureLod(" + name + "," + location + ",0.0)"
-        : "texture(" + name + "," + location + ")";
+      const contextual = (this.defaultUV || s.context.forceUVContext) && s.context.getUV;
+      let coord = contextual ? contextual(this,s) ?? this.uvNode : this.uvNode;
+      if (this.updateMatrix && this.sampler) coord = this.getTransformedUV(coord);
+      if (s.context.shiftUV) coord = s.context.shiftUV(coord);
+      return textureExpression(s,this,coord);
     });
     this.value = value;
-    this.uvNode = at;
+    this.defaultUV = coordinate == null;
+    this.uvNode = this.defaultUV ? this.getDefaultUV() : nodeObject(coordinate);
+    this.updateMatrix = this.defaultUV && !array && !cube && !threeD;
     this.levelNode = level == null ? null : nodeObject(level);
+    this.biasNode = bias == null ? null : nodeObject(bias);
+    this.depthNode = this.offsetNode = this.compareNode = this.gradNode = this.gatherNode = null;
     this.isTextureNode = true;
-    this.sampler = true;
+    this.mergeable = this.sampler = true;
     this.samplerType = array ? "sampler2DArray" : cube ? "samplerCube" : threeD ? "sampler3D" : "sampler2D";
   }
-  clone() {
-    const n = new this.constructor(this.value, this.uvNode, this.levelNode);
-    n.referenceNode = this.referenceNode || this;
-    n.sampler = this.sampler;
-    n.depthNode = this.depthNode;
+  get value() { return this.referenceNode ? this.referenceNode.value : this._value; }
+  set value(value) {
+    if (this.referenceNode) this.referenceNode.value=value;
+    else this._value=value;
+  }
+  getBase() { return this.referenceNode?.getBase() ?? this; }
+  getUniformHash() { return this.mergeable ? this.value.uuid : this.uuid; }
+  getInputType() { return this.value.isDepthTexture ? "depthTexture" : "texture"; }
+  getDefaultUV() { return uv(this.value?.channel ?? 0); }
+  setUpdateMatrix(value) { this.updateMatrix = value; return this; }
+  getTransformedUV(at) {
+    const base = this.getBase();
+    const matrix = base.matrixUniform ??= uniform(base.value.matrix,"mat3").onRenderUpdate(()=>{
+      if (base.value.matrixAutoUpdate) base.value.updateMatrix();
+      return base.value.matrix;
+    });
+    return matrix.mul(vec3(at,1)).xy;
+  }
+  _copyTo(n) {
+    n.referenceNode = this.getBase();
+    for (const field of ["uvNode","levelNode","depthNode","offsetNode","compareNode","gradNode",
+        "gatherNode","biasNode","sampler","defaultUV","updateMatrix","mergeable","nodeType"])
+      n[field] = this[field];
     return n;
   }
-  sample(coord) { const n = this.clone(); n.uvNode = nodeObject(coord); return n; }
+  clone() { return this._copyTo(new this.constructor(this.value,this.uvNode)); }
+  sample(coord) {
+    const n = this.clone();
+    n.uvNode = nodeObject(coord);
+    n.defaultUV = n.updateMatrix = false;
+    return n;
+  }
   uv(coord) { return this.sample(coord); }
   load(coord) { return this.sample(coord).setSampler(false); }
-  level(value) { const n = this.clone(); n.levelNode = nodeObject(value); return n; }
-  depth(value) { const n = this.clone(); n.depthNode = nodeObject(value); return n; }
+  level(value) { const n=this.clone(); n.levelNode=nodeObject(value); return n; }
+  depth(value) { const n=this.clone(); n.depthNode=nodeObject(value); return n; }
+  bias(value) { const n=this.clone(); n.biasNode=nodeObject(value); return n; }
+  blur(value) { return this.bias(nodeObject(value).mul(maxMipLevel(this))); }
+  grad(x,y) { const n=this.clone(); n.gradNode=[nodeObject(x),nodeObject(y)]; return n; }
+  compare(value) { const n=this.clone(); n.compareNode=nodeObject(value); n.nodeType="float"; return n; }
+  isSampleCompare() { return !!this.compareNode || !!this._samplerComparison; }
+  offset(value) { const n=this.clone(); n.offsetNode=nodeObject(value); return n; }
+  gather(channel=0) {
+    const n=this.clone();
+    n.gatherNode=nodeObject(channel,"int");
+    n.nodeType="vec4";
+    return n;
+  }
+  getSampler() { return this.sampler; }
   setSampler(value) { this.sampler = value; return this; }
-  size(level) { return textureSize(this, level); }
+  size(level) { return textureSize(this,level); }
 }
 export class Texture3DNode extends TextureNode {
   isTexture3DNode = true;
+  getInputType() { return "texture3D"; }
+  getDefaultUV() { return vec3(.5); }
+  setUpdateMatrix() { return this; }
+  normal(coords) {
+    const at = nodeObject(coords);
+    const slopes = [vec3(.01,0,0),vec3(0,.01,0),vec3(0,0,.01)].map(step =>
+      this.sample(at.sub(step)).r.sub(this.sample(at.add(step)).r));
+    let result = normalize(vec3(...slopes));
+    for (const sign of [-1,1]) for (let i=2; i>=0; --i) {
+      const c = at["xyz"[i]];
+      const limit = sign>0 ? c.lessThan(.0001) : c.greaterThan(.9999);
+      result = limit.select(vec3(...[0,1,2].map(k=>i===k?sign:0)),result);
+    }
+    return result;
+  }
 }
 export class CubeTextureNode extends TextureNode {
   isCubeTextureNode = true;
+  getInputType() { return this.value.isDepthTexture ? "cubeDepthTexture" : "cubeTexture"; }
+  getDefaultUV() { return normalWorld; }
+  setUpdateMatrix() { return this; }
 }
-export const texture = (value, coord, level) => {
+function textureFor(Class,value,coord,level,bias) {
   if (value?.isTextureNode) {
-    const n = coord == null ? value : value.sample(coord);
-    return level == null ? n : n.level(level);
+    let n = coord == null ? value.clone() : value.sample(coord);
+    if (level != null) n = n.level(level);
+    return bias == null ? n : n.bias(bias);
   }
   if (!value?.isTexture) throw TypeError("texture() expects a texture");
-  return new TextureNode(value, coord, level);
-};
-export const texture3D = (...args) => new Texture3DNode(...args);
-export const cubeTexture = (...args) => new CubeTextureNode(...args);
-export const textureLoad = (t, p, level = 0) => textureResource(t).load(p).level(level);
+  return new Class(value,coord,level,bias);
+}
+export const texture = (value=new Texture(),...rest) => textureFor(TextureNode,value,...rest);
+export const texture3D = (...args) => textureFor(Texture3DNode,...args);
+export const cubeTextureBase = (value=new CubeTexture(),...rest) => new CubeTextureNode(value,...rest);
+export const cubeTexture = (value=new CubeTexture(),...rest) => textureFor(CubeTextureNode,value,...rest);
+export const uniformTexture = value => Object.assign(texture(value),{mergeable:false});
+export const uniformCubeTexture = value => Object.assign(cubeTexture(value),{mergeable:false});
+export const textureLoad = (t,p,level=0) => textureResource(t).load(p).level(level);
+export const textureLevel = (t,p,level) => texture(t,p).level(level);
+export const texture3DLevel = (t,p,level) => texture3D(t,p).level(level);
+export const texture3DLoad = (t,p,level=0) => texture3D(t,p,level).setSampler(false);
+export class MaxMipLevelNode extends UniformNode {
+  constructor(node) {
+    super(0,"float");
+    this.textureNode=textureResource(node);
+    this.isMaxMipLevelNode=true;
+    this.updateType="render";
+    this.update();
+  }
+  get texture() { return this.textureNode.value; }
+  update() {
+    const first = this.texture.images?.[0] ?? this.texture.image;
+    const image = first?.image ?? first;
+    if (image?.width) this.value = Math.log2(Math.max(image.width,image.height));
+  }
+}
+export const maxMipLevel = t => new MaxMipLevelNode(t);
 export class TextureSizeNode extends Node {
   constructor(value, level = 0) {
     const t = textureResource(value), mip = nodeObject(level,"int");
@@ -994,7 +1065,7 @@ export function bumpMap(height, scale = 1) {
   if (!dependsOnTexture(h)) return normalView;
   return new Node("vec3", [h, k, normalView], (s) => {
     const sample = (shift) =>
-      cast(s.isolated({ getUV: shift }, h), h.nodeType, "float");
+      cast(s.isolated({ shiftUV: shift }, h), h.nodeType, "float");
     const base = sample((at) => at);
     const dx = sample((at) => add(at, dFdx(at)));
     const dy = sample((at) => add(at, dFdy(at)));
@@ -1776,12 +1847,7 @@ class PassTextureNode extends TextureNode {
     this.isPassTextureNode = true;
   }
   clone() {
-    const n = new PassTextureNode(this.passNode,this.value);
-    n.referenceNode = this.referenceNode || this;
-    n.uvNode = this.uvNode;
-    n.levelNode = this.levelNode;
-    n.sampler = this.sampler;
-    return n;
+    return this._copyTo(new PassTextureNode(this.passNode,this.value));
   }
 }
 export const passTexture = (pass, texture) => new PassTextureNode(pass,texture);
@@ -1818,7 +1884,7 @@ export class RTTNode extends TextureNode {
   }
   setResolutionScale(scale) { this.resolutionScale = scale; return this.setSize(this.width,this.height); }
   getResolutionScale() { return this.resolutionScale; }
-  clone() { return passTexture(this,this.value).sample(this.uvNode); }
+  clone() { return this._copyTo(passTexture(this,this.value)); }
   updateBefore({renderer}) {
     const {x,y} = renderer.getDrawingBufferSize();
     const [w,h] = targetSize(this,this.width ?? x,this.height ?? y);

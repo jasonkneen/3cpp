@@ -497,6 +497,34 @@ export async function measure(T, backend, grab) {
     const s = scene(new T.Mesh(new T.PlaneGeometry(2,2),m));
     return frame(s,...sample);
   });
+  run("textureTransforms", () => {
+    const S = T.TSL;
+    const tex = new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
+    tex.needsUpdate = true;
+    const uniform = S.uniformTexture(tex);
+    const m = new T.NodeMaterial({fragmentNode:uniform});
+    const quad = scene(new T.Mesh(new T.PlaneGeometry(2,2),m));
+    const read = () => frame(quad,...sample);
+    const a = read();
+    tex.offset.x = .5;
+    const b = read();
+    const other = new T.DataTexture(new Uint8Array([0,255,0,255,255,0,0,255]),2,1);
+    other.needsUpdate = true;
+    uniform.value = other;
+    const c = read();
+    const target = new T.WebGLRenderTarget(size,size,{depthTexture:new T.DepthTexture(size,size)});
+    r.setRenderTarget(target);
+    frame(quad);
+    r.setRenderTarget(null);
+    const d = S.texture(target.depthTexture);
+    m.fragmentNode = S.vec4(d.compare(.2),d.compare(.8),0,1);
+    m.needsUpdate = true;
+    const compared = read();
+    target.dispose();
+    tex.dispose();
+    other.dispose();
+    return [a,b,c,compared];
+  });
   run("pipeline", () => {
     const S = T.TSL, m = basic(0xff0000);
     const src = scene(new T.Mesh(new T.PlaneGeometry(2,2),m));

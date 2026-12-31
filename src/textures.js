@@ -10,7 +10,8 @@ import {
   SRGBColorSpace,
 } from "./core.js";
 import { Loader, FileLoader, ImageLoader } from "./loaders.js";
-import { CubeReflectionMapping } from "./constants.js";
+import { CubeTexture } from "./render-target.js";
+export { CubeTexture };
 
 // Three.js's own extractUrlBase/resolveURL, unchanged: gltf.js already
 // matches resolveURL's behaviour inline (see its comment), so this is only
@@ -95,21 +96,6 @@ export class DataTextureLoader extends Loader {
   }
 }
 
-// Six distinct images, one per cube face, in three's +X,-X,+Y,-Y,+Z,-Z
-// order - not the atlas WebGLCubeRenderTarget captures into (resources.js).
-export class CubeTexture extends Texture {
-  isCubeTexture = true;
-  flipY = false;
-  constructor(images = [], mapping = CubeReflectionMapping, ...options) {
-    super(images,mapping,...options);
-  }
-  get images() {
-    return this.image;
-  }
-  set images(v) {
-    this.image = v;
-  }
-}
 export class CubeTextureLoader extends Loader {
   load(urls, onLoad, onProgress, onError) {
     const texture = new CubeTexture();
