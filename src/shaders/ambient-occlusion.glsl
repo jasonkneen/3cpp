@@ -16,9 +16,15 @@ uniform float scale;
 uniform float intensity;
 uniform float minResolution;
 
-vec3 surfacePoint(vec2 uv, float z) {
+// Estimate the plane-distance uncertainty of one depth step. Perspective
+// division amplifies small hardware-depth errors near the horizon. Project
+// the derivative onto the surface normal so grazing angles retain detail.
+vec3 surfacePoint(vec2 uv, float z, vec3 N, out float uncertainty) {
   vec4 p=cameraInverseProjectionMatrix*vec4(uv*2.-1.,z*clipDepth.x+clipDepth.y,1.);
-  return p.xyz/p.w;
+  vec3 point=p.xyz/p.w;
+  vec4 stepZ=cameraInverseProjectionMatrix[2]*(clipDepth.x/16777216.);
+  uncertainty=abs(dot(N,stepZ.xyz-point*stepZ.w)/p.w);
+  return point;
 }
 
 void main() {
@@ -28,8 +34,9 @@ void main() {
     gl_FragColor=vec4(1.);
     return;
   }
-  vec3 center=surfacePoint(vUv,z);
   vec3 N=normalize(texelFetch(tNormal,pixel,0).rgb*2.-1.);
+  float centerError;
+  vec3 center=surfacePoint((vec2(pixel)+.5)/resolution,z,N,centerError);
   vec3 tangent=normalize(cross(abs(N.z)<.95 ? vec3(0.,0.,1.) : vec3(0.,1.,0.),N));
   mat3 basis=mat3(tangent,cross(N,tangent),N);
   float spin=texelFetch(tNoise,pixel%ivec2(4),0).r*6.28318530718;
@@ -56,11 +63,12 @@ void main() {
 
     // Reproject the exact texel that supplied d. Using the fractional
     // sample coordinate with nearest depth creates stripes on tilted planes.
-    vec3 hit=surfacePoint((vec2(tap)+.5)/resolution,d);
+    float hitError;
+    vec3 hit=surfacePoint((vec2(tap)+.5)/resolution,d,N,hitError);
     vec3 delta=hit-center;
     float dist=length(delta);
     // Account for quantization of both normal and depth on distant ground.
-    float plane=dot(delta,N)-max(.008*dist,.000002*abs(center.z));
+    float plane=dot(delta,N)-max(.008*dist,centerError+hitError);
     if (plane<=0. || dist<.00001) continue;
     #if SCREEN_RADIUS
       float facing=max(0.,(plane-minResolution*range)/dist-bias*.1);

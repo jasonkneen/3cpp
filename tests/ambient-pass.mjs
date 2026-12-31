@@ -9,3 +9,7 @@ await compareScenes("ambient-pass",{
   saoFlat:flat,saoState:state,saoNormal:normal,saoOff:off,
   saoContact:[192,200,210,220,231,239,244,248,251,253,254,254,255,255,255,255,255,255,255,255,255,255,255,255],
 },{reference:false,tolerance:2,print:!!process.env.PRINT_AO});
+
+const clear=[255,0,255,0,255,0,255,0];
+await compareScenes("ambient-pass",{sphere:clear,spiral:clear},
+  {measure:"distance",reference:false,tolerance:0,print:!!process.env.PRINT_AO});

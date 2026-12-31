@@ -95,3 +95,52 @@ export async function measure(T,backend,grab) {
     r.dispose();
   }
 }
+
+// Large outdoor depth ranges amplify quantization near the horizon. The
+// unoccluded half-space should remain clear even at grazing camera angles.
+export async function distance(T,backend,grab) {
+  const r=new T[backend]({preserveDrawingBuffer:true,antialias:false});
+  await r.init?.();
+  const n=96;
+  r.setSize(n,n);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const camera=new T.PerspectiveCamera(68,1,.01,2000);
+  const scene=new T.Scene();
+  const ground=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.MeshBasicMaterial());
+  ground.rotation.x=-Math.PI/2;
+  ground.position.set(300,0,-150);
+  scene.add(ground);
+  const a=new T.SSAOPass(scene,camera,n,n,24);
+  const b=new T.SAOPass(scene,camera,new T.Vector2(n,n));
+  a.output=T.SSAOPass.OUTPUT.SSAO;
+  a.kernelRadius=3;
+  a.minDistance=0;
+  b.params.output=T.SAOPass.OUTPUT.SAO;
+  b.params.saoKernelRadius=20;
+  b.params.saoBlur=false;
+  const out={};
+  try {
+    for (const [key,pass] of [["sphere",a],["spiral",b]]) {
+      pass.renderToScreen=true;
+      const values=[];
+      for (const [near,height,range] of [[.1,1.6,4],[.01,1.6,12],[.01,15,90],[.005,60,240]]) {
+        camera.near=near;
+        camera.position.set(300,height,-150);
+        camera.lookAt(300,0,-150-range);
+        camera.updateProjectionMatrix();
+        pass.render(r,null,null);
+        const pixels=grab(r,n);
+        let min=255, dark=0;
+        for (let i=0;i<pixels.length;i+=4) {
+          min=Math.min(min,pixels[i]);
+          if (pixels[i]<254) dark++;
+        }
+        values.push(min,dark);
+      }
+      out[key]=values;
+    }
+    return out;
+  } finally {
+    ground.material.dispose();ground.geometry.dispose();a.dispose();b.dispose();r.dispose();
+  }
+}
