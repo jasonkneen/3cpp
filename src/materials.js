@@ -471,6 +471,9 @@ function sources(shader, copies) {
   const header =
     `#version 300 es
 precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp samplerCube;
 layout(std140) uniform Draw {
  mat4 projection,${all ? "meshModelView,meshNormalMatrix" : "modelView,normalMatrix"};
  vec4 ${all ? "meshColor" : "materialColor"},emission,ambient,sun,direction,fog,options,coating;
@@ -480,6 +483,7 @@ layout(std140) uniform Draw {
 };\n` + (copies ? "#define USE_INSTANCING\n" : "");
   const attributes = [];
   function stage(text, vert) {
+    text = text.replace(/#include\s*<packing>/g, () => ShaderChunk.packing);
     // Built-ins have already combined geometry and copy tints. Keep their
     // hook anchors available, and expand the chunks for user shaders.
     text = text.replace(/#include\s*<(color_(?:pars_)?(?:vertex|fragment))>/g,

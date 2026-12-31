@@ -1,3 +1,4 @@
+import packing from "./shaders/packing.glsl";
 import { Texture, DataTexture } from "./render-target.js";
 import { withNodes, withPointNodes } from "./node-mixin.js";
 import { serializeMaterial, serializeObject } from "./serialize.js";
@@ -417,6 +418,7 @@ varying vec4 vColor;
 #endif
 `;
 export const ShaderChunk = {
+  packing,
   color_pars_vertex: colorInterface,
   color_pars_fragment: colorInterface,
   color_vertex: `
