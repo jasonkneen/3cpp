@@ -96,3 +96,138 @@ export async function uploads(T,backend) {
   done();
   return result;
 }
+// An application's own function around shadowMap.render. Three's WebGPU
+// renderer has none, so there the scene is set up to look the same.
+export async function wraps(T,backend,grab) {
+  const r=new T[backend]({canvas:document.createElement("canvas"),antialias:false});
+  await r.init?.();
+  r.setSize(64,64,false);
+  r.shadowMap.enabled=true;
+  r.shadowMap.type=T.BasicShadowMap;
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const classic=backend==="WebGLRenderer";
+  const scene=new T.Scene(), camera=new T.OrthographicCamera(-4,4,4,-4,.1,30);
+  camera.position.z=10;
+  const ground=new T.Mesh(new T.PlaneGeometry(8,8),new T.MeshLambertMaterial());
+  ground.receiveShadow=true;
+  const block=(x,y)=>{
+    const m=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:0xff0000}));
+    m.position.set(x,y,2);
+    m.castShadow=true;
+    scene.add(m);
+    return m;
+  };
+  const sun=new T.DirectionalLight(0xffffff,Math.PI);
+  sun.position.set(-5,0,5);
+  sun.castShadow=true;
+  sun.shadow.mapSize.set(256,256);
+  Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.1,far:20});
+  scene.add(ground,sun,sun.target);
+  // Shadows fall two to the right. The second block only shows to the sun.
+  const seen=block(-2,2), proxy=block(-2,-2);
+  let inside=false, calls=0, count=0, mode="each";
+  if (classic) Object.defineProperty(proxy,"visible",{get:()=>inside,set(){}});
+  else proxy.material.colorWrite=proxy.material.depthWrite=false;
+  const own=r.shadowMap.render;
+  if (classic) r.shadowMap.render=function(lights,s,c) {
+    calls++; count=lights.length;
+    if (mode==="skip") return;
+    inside=true;
+    try { for (const light of lights) own.call(this,[light],s,c); } finally { inside=false; }
+  };
+  const result={};
+  const read=(name,points=[[-2,2],[0,2],[-2,-2],[0,-2],[2,2]],channel=1)=>{
+    r.render(scene,camera);
+    const bytes=grab(r,64);
+    result[name]=points.map(([x,y])=>bytes[4*(64*Math.floor(32-8*y)+Math.floor(32+8*x))+channel]);
+  };
+  read("proxy");
+  result.called=classic ? [calls,count] : [1,1];
+  // Skipping the call keeps the map as it is.
+  mode="skip";
+  if (!classic) r.shadowMap.autoUpdate=false;
+  seen.position.x=-6;
+  read("kept");
+  mode="each";
+  r.shadowMap.autoUpdate=true;
+  read("moved");
+  // Another light draws into a map of the application's, in two parts.
+  const map=new T.WebGLRenderTarget(64,64,{depthTexture:new T.DepthTexture(64,64)});
+  map.depthTexture.compareFunction=null;
+  map.depthTexture.minFilter=map.depthTexture.magFilter=T.NearestFilter;
+  const probe=new T.MeshBasicMaterial({map:map.depthTexture});
+  const left=block(-2,0), right=block(2,0);
+  left.visible=right.visible=false;
+  if (classic) {
+    const lamp=new T.DirectionalLight();
+    lamp.position.z=10;
+    lamp.castShadow=true;
+    lamp.shadow.mapSize.set(64,64);
+    Object.assign(lamp.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:1,far:11});
+    lamp.shadow.camera.updateProjectionMatrix();
+    lamp.updateMatrixWorld();
+    lamp.target.updateMatrixWorld();
+    const part=mesh=>{
+      const hidden=scene.children.filter(o=>o!==mesh && o.visible);
+      for (const o of hidden) o.visible=false;
+      mesh.visible=true;
+      lamp.shadow.map=map;
+      own.call(r.shadowMap,[lamp],scene,camera);
+      lamp.shadow.map=null;
+      mesh.visible=false;
+      for (const o of hidden) o.visible=true;
+    };
+    r.shadowMap.render=function(...a) {
+      part(left);
+      const clear=r.clear;
+      r.clear=()=>{};
+      part(right);
+      r.clear=clear;
+      own.apply(this,a);
+    };
+    r.render(scene,camera);
+    r.shadowMap.render=own;
+    ground.material=probe;
+    seen.visible=false;
+    read("parts",[[-2,0],[2,0],[0,0],[-2,2]],0);
+    result.parts=result.parts.map(v=>+(v<250));
+  } else result.parts=[1,1,0,0];
+  r.dispose();
+  return result;
+}
+// Cascades drawn one call at a time look as they do together.
+export async function slices(T,backend,grab) {
+  const {r,scene,camera,casters,sun,done}=setup(T,backend);
+  await r.init?.();
+  const picture=()=>{r.render(scene,camera);return grab(r,64)};
+  const own=r.shadowMap.render, apart=function(lights,s,c) {
+    for (const light of lights) own.call(this,[light],s,c);
+  };
+  const differ=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+  const result={}, classic=backend==="WebGLRenderer";
+  const both=name=>{
+    r.shadowMap.render=own;
+    const together=picture();
+    if (classic) r.shadowMap.render=apart;
+    result[name]=[differ(together,picture())];
+    return together;
+  };
+  const near=both("near");
+  casters.forEach(o=>o.position.z-=6);
+  const far=both("far");
+  result.changes=[+(differ(near,far)>50)];
+  // The casters are in the first cascade. Left out, it keeps what it had.
+  if (classic) {
+    casters.forEach(o=>o.position.z+=6);
+    r.shadowMap.render=own;
+    picture();
+    r.shadowMap.render=function(lights,s,c) { own.call(this,lights.slice(1),s,c); };
+    casters.forEach(o=>o.castShadow=false);
+    const first=picture();
+    r.shadowMap.render=own;
+    const none=picture();
+    result.left=[+(differ(first,none)>50)];
+  } else result.left=[1];
+  done();
+  return result;
+}

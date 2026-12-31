@@ -302,7 +302,10 @@ export function makeRenderer(connect) {
         },
       };
       this.xr = new XRManager(this);
-      this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false, type:PCFShadowMap };
+      // As in Three, every shadow of a view is drawn through render(), so an
+      // application can put its own function around it.
+      this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false, type:PCFShadowMap,
+        render: (lights,scene,camera) => this._shadowMaps(lights,scene,camera) };
       this.uniform = new Float32Array(128 + 4096);
       this.program = materialPrograms(this.backend);
       this._white = false;
@@ -1099,11 +1102,40 @@ export function makeRenderer(connect) {
     }
     // Shadow maps always begin at the far plane, independent of user
     // clear values on the surrounding main pass.
-    _clearShadow() { this.backend.clear(true,true,this,true,1,0); }
+    _clearShadow() {
+      // Three clears through renderer.clear(), which an application can stub
+      // to go on drawing into the same map.
+      if (this.clear !== Object.getPrototypeOf(this).clear) this.clear();
+      else this.backend.clear(true,true,this,true,1,0);
+    }
+    _shadowMaps(lights, scene, camera) {
+      if (!this.shadowMap.enabled) return;
+      const casters = this._shadowScene(scene,camera), slices = new Map(), lamps = [];
+      for (const light of lights) {
+        if (!light.isDirectionalLight) {
+          if (light.isPointLight || light.isSpotLight) lamps.push(light);
+          continue;
+        }
+        if (!this.backend.shadow) continue;
+        const node = light.shadow.shadowNode ?? light.shadowNode;
+        if (node?.isCSMShadowNode) {
+          const group = this.nodeFrame.shadowGroups?.get(light) ?? node.prepare(camera);
+          this._cascadeDepth(scene,group,camera,casters);
+          light.shadow.needsUpdate = false;
+        } else if (light.cascadeGroup) {
+          const group = light.cascadeGroup;
+          if (!slices.has(group)) slices.set(group,[]);
+          slices.get(group).push(light);
+        } else this._sunDepth(scene,light,camera,false,light.shadow,casters);
+      }
+      for (const [group,own] of slices) this._cascadeDepth(scene,group,camera,casters,own);
+      if (lamps.length && this.backend.localShadows && !scene.overrideMaterial)
+        this.nodeFrame.localShadows = this._localDepth(scene,camera,null,lamps,casters);
+    }
     _shadowScene(scene,camera) {
       return shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap);
     }
-    _cascadeDepth(scene, group, camera, casters) {
+    _cascadeDepth(scene, group, camera, casters, slices = group.lights) {
       const { lights, shadowMapSize, cascades } = group;
       const cols = Math.ceil(Math.sqrt(cascades)), rows = Math.ceil(cascades / cols);
       const max = this.backend.maxTextureSize ??
@@ -1113,23 +1145,27 @@ export function makeRenderer(connect) {
       const atlas = group.atlas ??= new WebGLRenderTarget(w, h, {
         depthTexture: new DepthTexture(w, h),
       });
-      if (this.targets.has(atlas) && atlas.width === w && atlas.height === h &&
-          ((!this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate) ||
-           lights.every(l => !l.shadow.autoUpdate && !l.shadow.needsUpdate))) return;
+      const ready = this.targets.has(atlas) && atlas.width === w && atlas.height === h;
+      if (ready && ((!this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate) ||
+           slices.every(l => !l.shadow.autoUpdate && !l.shadow.needsUpdate))) return;
+      // A slice drawn on its own leaves the others in the atlas alone.
+      const whole = !ready || slices.length === lights.length;
       atlas.setSize(w, h);
       const prev = this.target, face = this.cubeFace, mip = this.mipmapLevel, auto = this.autoClear;
       try {
         atlas.scissorTest = false;
         atlas.viewport.set(0, 0, w, h);
         this.setRenderTarget(atlas);
-        this._clearShadow();
+        if (whole) this._clearShadow();
         this.autoClear = false;
         atlas.scissorTest = true;
-        lights.forEach((light, i) => {
+        slices.forEach((light) => {
+          const i = lights.indexOf(light);
           const x = i % cols, y = Math.floor(i / cols);
           atlas.viewport.set(x * size, y * size, size, size);
           atlas.scissor.copy(atlas.viewport);
           this._applyViewport();
+          if (!whole) this._clearShadow();
           light.shadow.map = atlas;
           this._sunDepth(scene, light, camera, true, light.shadow, casters);
         });
@@ -1192,7 +1228,7 @@ export function makeRenderer(connect) {
       const eye = shadow.getCamera();
       eye.layers.mask = camera.layers.mask;
       shadow.updateMatrices(light);
-      const prev = this.target,
+      const prev = this.target, auto = this.autoClear,
         face = this.cubeFace, mip = this.mipmapLevel;
       shadow.map ??= new WebGLRenderTarget(w, h, {
         depthTexture: new DepthTexture(w, h),
@@ -1202,11 +1238,13 @@ export function makeRenderer(connect) {
         if (!tile) {
           this.setRenderTarget(shadow.map);
           this._clearShadow();
+          this.autoClear = false;
         }
         this.render(casters,eye);
         shadow._depthVersion=(shadow._depthVersion ?? 0)+1;
         shadow.needsUpdate = false;
       } finally {
+        this.autoClear = auto;
         if (!tile) this.setRenderTarget(prev, face, mip);
       }
     }
@@ -1440,27 +1478,38 @@ export function makeRenderer(connect) {
         throw Error("Unsupported background");
       let shadowGroups;
       const groupOf = light => light?.cascadeGroup ?? shadowGroups?.get(light);
-      // A shadow's own view holds no lights.
-      const shadowed = [], casters = this.shadowMap.enabled && !scene.shadowView && this._shadowScene(scene,camera);
-      if (casters)
+      const custom=!scene.shadowView && !standardDrawing(this.drawingPipeline);
+      // What the view shows is settled before its shadows are drawn, as in
+      // Three: whatever drawing them hides or reveals counts for them alone.
+      const listed = [], shadowed = [];
+      if (!scene.shadowView) {
         scene.traverseVisible((o) => {
-          if (o.isLight && o.castShadow && camera.layers.test(o.layers)) shadowed.push(o);
+          const seen = camera.layers.test(o.layers);
+          if (seen && o.isLight && o.castShadow) shadowed.push(o);
+          if (custom) return;
+          if (seen && o.isLOD && o.autoUpdate) o.update(camera);
+          listed.push(o);
         });
-      if (this.backend.shadow)
-        for (const o of shadowed) {
-          if (!o.isDirectionalLight) continue;
-          const node = o.shadow.shadowNode ?? o.shadowNode;
-          if (node?.isCSMShadowNode) {
-            const group = node.prepare(camera);
-            (shadowGroups ??= new Map()).set(o,group);
-            this._cascadeDepth(scene,group,camera,casters);
-            o.shadow.needsUpdate = false;
-          } else if (!o.cascadeGroup) this._sunDepth(scene, o, camera, false, o.shadow, casters);
-          else if (o === o.cascadeGroup.lights[0])
-            this._cascadeDepth(scene, o.cascadeGroup, camera, casters);
+        const frame = this.nodeFrame;
+        frame.localShadows = null;
+        if (this.shadowMap.enabled) {
+          for (const o of shadowed) {
+            const node = o.isDirectionalLight && (o.shadow.shadowNode ?? o.shadowNode);
+            if (node?.isCSMShadowNode) (shadowGroups ??= new Map()).set(o,node.prepare(camera));
+          }
+          frame.shadowGroups = shadowGroups;
         }
-      const shadows=this.nodeFrame.localShadows=casters && this.backend.localShadows &&
-        !scene.overrideMaterial ? this._localDepth(scene,camera,null,shadowed,casters) : null;
+        if (this.isWebGLRenderer) this.shadowMap.render(shadowed,scene,camera);
+        else this._shadowMaps(shadowed,scene,camera);
+        // Light graphs draw what is missing here. A map the application chose
+        // to keep as it was is not.
+        for (const o of shadowed)
+          if (o.shadow?.map) (frame.shadowDepths ??= new Set()).add(o.shadow);
+        // Without a call for them this frame, lamps keep the maps they have.
+        if (this.shadowMap.enabled && !frame.localShadows && this.backend.localShadows && !scene.overrideMaterial)
+          frame.localShadows = this._localDepth(scene,camera,null,shadowed);
+      }
+      const shadows=this.nodeFrame.localShadows;
       const view = camera.matrixWorldInverse, projection = renderProjection(camera);
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();
@@ -1486,7 +1535,6 @@ export function makeRenderer(connect) {
         dir = new Vector3(0, 1, 0);
       let sun = null, lightFeatures = 0, customFrustum;
       const clipping = clippingContext(this,camera,!!scene.shadowView,projection);
-      const custom=!scene.shadowView && !standardDrawing(this.drawingPipeline);
       const projected=custom ? [] : null;
       const bundlePass=!scene.shadowView && !!this.backend.beginBundle;
       let hasGroupOrder=false, hasBundles=bundlePass && custom, queryCount=0;
@@ -1507,7 +1555,6 @@ export function makeRenderer(connect) {
           !((o.isPointLight || o.isSpotLight) && this.backend.localShadows)
         )
           throw Error("Unsupported shadow caster: " + o.constructor.name);
-        if (!custom && o.isLOD && o.autoUpdate) o.update(camera);
         // Built-in meshes stay on the native culling path. A user-defined
         // visibility test can deliberately accept a different bounding volume.
         const customCull = !custom && o.frustumCulled && (o.isMesh || o.isLine || o.isPoints) &&
@@ -1603,7 +1650,8 @@ export function makeRenderer(connect) {
         for (const light of list.lightsArray) collect(light);
         for (const items of [list.opaque,list.transparent])
           for (const entry of items) collect(entry.object,entry);
-      } else scene.traverseVisible(collect);
+      } else if (scene.shadowView) scene.traverseVisible(collect);
+      else for (const o of listed) collect(o);
       if (background) record(background,found.length,false);
       else if (sky) {
         if (!this.skyMesh) {
