@@ -8,3 +8,7 @@ const expected={
 };
 await compareScenes("environment",expected,{print:!!process.env.PRINT_ENV_PIXELS});
 await compareScenes("environment",expected,{measure:"asynchronous",reference:false,compute:true});
+const day={frontRough:[184,121,97],frontMetal:[228,127,52],upRough:[120,112,161],upMetal:[52,102,229]};
+const blend={levels:[6],duskfrontRough:[79,49,53],duskfrontMetal:[95,51,33],duskupRough:[56,47,83],duskupMetal:[32,45,114]};
+for (const [name,color] of Object.entries(day)) blend["day"+name]=blend["copy"+name]=color;
+await compareScenes("environment",blend,{measure:"blended",tolerance:2});

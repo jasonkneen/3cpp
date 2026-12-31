@@ -651,9 +651,13 @@ export function makeRenderer(connect) {
       if (!t || !n) return t ?? this.domElement;
       return {width:Math.max(1,t.width >> n),height:Math.max(1,t.height >> n)};
     }
+    // Three's WebGPU renderer scales a target's rectangles to the active mip.
+    // Its WebGL renderer takes them as given, so an application sets the
+    // viewport to each level's size. One left at the full size still fits.
     _mipRect(rect) {
-      const out = rect.toArray(), n = this.getActiveMipmapLevel();
-      if (n) for (const axis of [2,3])
+      const out = rect.toArray(), n = this.getActiveMipmapLevel(), {width,height} = this.target;
+      const given = !this.isRenderer && (out[0] || out[1] || out[2]!==width || out[3]!==height);
+      if (n && !given) for (const axis of [2,3])
         out[axis] = out[axis] ? Math.max(1,out[axis] >> n) : 0;
       return out;
     }
