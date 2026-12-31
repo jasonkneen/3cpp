@@ -720,3 +720,28 @@ export async function mapNames(T,backend,grab) {
   render("lit",lit,grab);
   return end();
 }
+
+// A material's own defines switch parts of its hooks on, as Three does.
+export async function hookDefines(T,backend,grab) {
+  const {render,end}=await start(T,backend);
+  for (const [name,Type] of [["basic",T.MeshBasicMaterial],["standard",T.MeshStandardMaterial]]) {
+    const m=new Type({color:name==="basic" ? 0xffffff : 0x000000});
+    m.defines={...m.defines,PATTERN:2,PAINTED:"",OFF:false,USE_COLOR:""};
+    m.vertexColors=true;
+    m.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying float vDefined;")
+        .replace("#include <begin_vertex>","#include <begin_vertex>\nvDefined=0.;\n#if PATTERN == 2\nvDefined=.5;\n#endif");
+      shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\nvarying float vDefined;")
+        .replace("#include <opaque_fragment>",`outgoingLight=vec3(0.,0.,vDefined);
+#ifdef PAINTED
+  outgoingLight.r=.25*float(PATTERN);
+#endif
+#ifdef OFF
+  outgoingLight.g=1.;
+#endif
+#include <opaque_fragment>`);
+    };
+    render(name,m,grab);
+  }
+  return end();
+}

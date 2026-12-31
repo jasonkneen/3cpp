@@ -620,7 +620,7 @@ layout(std140) uniform Draw {
       body =
         body.replace(/void\s+main\s*\(/g, "void copyMain(") +
         "\nvoid main(){copyTint=copyColor;copyMain();}";
-    return (
+    const prefix =
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
       (vert && copies ? "#define cpp3InstanceTransform instanceMatrix\n" : "") +
@@ -641,7 +641,17 @@ layout(std140) uniform Draw {
       "uniform mat4 viewMatrix;\nuniform vec3 cameraPosition;\nuniform bool isOrthographic;\n" +
       shared +
       "\n" +
-      sampler +
+      sampler;
+    // Custom shaders have theirs above. STANDARD and PHYSICAL would promise
+    // hooks Three's material struct, and the engine's own macros come first.
+    const defines = shader.custom ? "" : Object.entries(shader.defines ?? {})
+      .filter(([k, v]) => v !== false && k !== "STANDARD" && k !== "PHYSICAL" &&
+        !new RegExp("#define[ \\t]+" + k + "\\b").test(prefix + body))
+      .map(([k, v]) => "#define " + k + " " + v + "\n")
+      .join("");
+    return (
+      prefix +
+      defines +
       body
         .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
         .replace("#include <project_vertex>", shader.project ?? projection)
