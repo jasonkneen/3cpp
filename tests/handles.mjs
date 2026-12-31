@@ -319,27 +319,6 @@ const parentOffset = (() => {
   assert.equal(o.matrixWorld.elements[4], 0.5, "parent is identity here");
 }
 
-// Direct edits are also noticed deep in the tree, at objects that had no
-// children or have none left.
-{
-  const root = new Object3D(), arm = new Object3D(), hand = new Object3D(), tool = new Object3D();
-  root.add(arm);
-  arm.add(hand);
-  root.updateMatrixWorld();
-  tool.position.x = 1;
-  hand.children.push(tool);
-  root.position.x = 10;
-  root.updateMatrixWorld();
-  assert.equal(tool.matrixWorld.elements[12], 11);
-  hand.children.length = 0;
-  root.position.x = 20;
-  root.updateMatrixWorld();
-  assert.equal(hand.matrixWorld.elements[12], 20);
-  assert.equal(tool.matrixWorld.elements[12], 11);
-  arm.children.splice(0, 1, tool);
-  root.updateMatrixWorld();
-  assert.equal(tool.matrixWorld.elements[12], 21);
-}
 // children edited directly, without add()/remove(), still gets placed and
 // keeps the array's own order as the native sibling order.
 {

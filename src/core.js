@@ -224,6 +224,19 @@ function backedScalar(baseField, offset) {
     },
   };
 }
+function backedFlag(baseField, offset, bit) {
+  return {
+    configurable: true,
+    get() {
+      return !!(heap().u32[this[baseField] + offset] & bit);
+    },
+    set(v) {
+      const u = heap().u32,
+        i = this[baseField] + offset;
+      u[i] = v ? u[i] | bit : u[i] & ~bit;
+    },
+  };
+}
 // Lazily builds (and caches on `cacheField`) a NodeVector3/NodeQuaternion
 // the same way matrix/matrixWorld already do, so a record with many
 // vector fields doesn't pay to construct all of them on every allocation
@@ -239,20 +252,8 @@ function backedVector(cacheField, baseField, offset, isQuat = false) {
     },
   };
 }
-// Every walk reads `visible` for every object, so the field has its own name
-// here: looked up through a variable it costs several times as much.
 function backFlag(bit) {
-  return {
-    configurable: true,
-    get() {
-      return !!(heap().u32[this._pu32 + NODE.flags] & bit);
-    },
-    set(v) {
-      const u = heap().u32,
-        i = this._pu32 + NODE.flags;
-      u[i] = v ? u[i] | bit : u[i] & ~bit;
-    },
-  };
+  return backedFlag("_pu32", NODE.flags, bit);
 }
 // Freed when the handle is collected: scenes drop objects without disposing
 // them, and C++ would otherwise leak the record forever.
@@ -359,15 +360,16 @@ function refreshCameraInverses(root) {
 // honours it anyway, so it's reconciled here, right before a walk needs the
 // native order, rather than on every mutation -- most scenes never bypass
 // add()/remove(), so that path has to stay the cheap one.
-function reconcileChildren(obj, u) {
-  const kids = obj.children;
+function reconcileChildren(obj) {
+  const u = heap().u32,
+    kids = obj.children;
   let nativeId = u[obj._pu32 + NODE.first],
     i = 0;
   for (; i < kids.length; i++) {
     if (kids[i]._id !== nativeId) break;
     nativeId = u[kids[i]._pu32 + NODE.after];
   }
-  if (i === kids.length && nativeId === 0) return u; // already matches in order
+  if (i === kids.length && nativeId === 0) return; // already matches in order
   let c = u[obj._pu32 + NODE.first];
   while (c) {
     const next = u[native.wasm._nodeAddress(c) / 4 + NODE.after];
@@ -375,16 +377,10 @@ function reconcileChildren(obj, u) {
     c = next;
   }
   for (const child of kids) native.wasm._nodeAttach(obj._id, child._id);
-  return heap().u32;
 }
-// Most objects are leaves on both sides, and need no more than that check.
-// Attaching can move the engine's memory, so a view of it is passed along.
-function reconcileSubtree(obj, u = heap().u32) {
-  u = reconcileChildren(obj, u);
-  for (const child of obj.children)
-    if (child.children.length || u[child._pu32 + NODE.first])
-      u = reconcileSubtree(child, u);
-  return u;
+function reconcileSubtree(obj) {
+  reconcileChildren(obj);
+  for (const child of obj.children) reconcileSubtree(child);
 }
 // `whole` is ours: set when updateMatrixWorld started the walk, the only one
 // that reaches other objects' own updateMatrixWorld, as in three.
