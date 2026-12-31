@@ -185,6 +185,10 @@ export function computeBackend(device, engine, activate) {
         frame.after(updates);
       }
     },
+    readBuffer(source,target,offset,length,memory) {
+      activate();
+      return readbacks.read(source,false,target,offset,length,memory);
+    },
     async getArrayBufferAsync(attribute, target = null, offset = 0, count = -1, memory) {
       activate();
       const padded = attribute.itemSize === 3 && !attribute.isStructBuffer;

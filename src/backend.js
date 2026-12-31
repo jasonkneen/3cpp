@@ -1,3 +1,4 @@
+import { BackendBuffers } from "./backend-buffers.js";
 import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
 import { connect } from "./webgl.js";
@@ -41,8 +42,9 @@ export class WebGLCapabilities {
 
 // Renderer-independent metadata lives as long as the backend. The driver
 // methods are installed on this same object once the C++ device is ready.
-export class Backend {
+export class Backend extends BackendBuffers {
   constructor(parameters={}) {
+    super();
     this.parameters={...parameters};
     this.domElement=this.renderer=null;
     this.data=new WeakMap();
@@ -64,7 +66,8 @@ export class Backend {
       driver.dispose();
       throw Error("Backend was disposed during initialization");
     }
-    const {dispose,...calls}=driver;
+    const {dispose,getArrayBufferAsync,...calls}=driver;
+    this._readStorage=getArrayBufferAsync;
     this._release=()=>dispose.call(driver);
     Object.assign(this,calls);
   }
@@ -147,6 +150,7 @@ export class Backend {
   async dispose() {
     if (this.disposed) return;
     this.disposed=true;
+    this._disposeBuffers();
     this._release?.();
     this.data=new WeakMap();
     for (const pool of Object.values(this.timestampQueryPool)) await pool?.dispose();
