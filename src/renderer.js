@@ -1471,9 +1471,12 @@ export function makeRenderer(connect) {
           }
           if (!nodePasses) continue;
           for (const pass of nodePasses) {
-            if (completed.get(pass)) continue;
-            if (completed.has(pass)) throw Error("Cyclic render pass dependency");
-            completed.set(pass,false);
+            // A reflection can appear in another mirror in the same frame.
+            // Its render target and completion state belong to that view.
+            const key=pass.isReflectorBaseNode ? pass.getVirtualCamera(camera) : pass;
+            if (completed.get(key)) continue;
+            if (completed.has(key)) throw Error("Cyclic render pass dependency");
+            completed.set(key,false);
             nested = true;
             depth++;
             const frame=this.nodeFrame;
@@ -1481,14 +1484,14 @@ export function makeRenderer(connect) {
             frame.object=o;
             frame.material=m;
             try {
-              if (pass.updateBeforeType==="render") frame.updateBeforeNode(pass);
+              if (pass.updateBeforeType==="render" || pass.updateBeforeType==="frame") frame.updateBeforeNode(pass);
               else pass.updateBefore(frame);
             } finally {
               frame.object=object;
               frame.material=material;
               depth--;
             }
-            completed.set(pass,true);
+            completed.set(key,true);
           }
         }
       } finally {

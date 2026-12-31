@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import * as T from "../dist/3cpp.js";
 import * as S from "../dist/3cpp-tsl.js";
+import { compare } from "../tools/parity-report.mjs";
 import * as graphOnly from "../dist/3cpp-tsl-graph.js";
 
 function graph(A) {
@@ -44,6 +45,13 @@ assert.deepEqual(graph(S).mix,[.1,.9,.25]);
 assert.deepEqual(graph(S).matrix,[1,4,7,2,5,8,3,6,9]);
 assert.deepEqual(graph(S).texture,["float","vec2","vec3","vec4"]);
 assert.equal(S.Three_TSL.vec3,S.vec3);
+const plane=S.reflector();
+assert(plane.target instanceof T.Object3D);
+assert(plane instanceof T.ReflectorNode);
+assert.equal(S.Three_TSL.reflector,S.reflector);
+assert.equal(plane.clone().target,plane.target);
+assert.throws(()=>plane.getDepthNode(),/depth/);
+plane.dispose();
 assert.equal(S.floatBitsToInt(S.vec3(1)).nodeType,"ivec3");
 assert.equal(S.uvec4(1).countTrailingZeros().nodeType,"uvec4");
 assert.equal(S.uint(3).unpack4xI8().nodeType,"ivec4");
@@ -123,6 +131,10 @@ assert.equal(overload(S.float(.25)).nodeType,"float");
 if (process.env.THREE_BUILD) {
   const ref = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.tsl.js")).href);
   const gpu = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.webgpu.js")).href);
+  const {missing,types,values}=compare(ref,S);
+  assert.deepEqual(missing,[]);
+  assert.deepEqual(types,{});
+  assert.deepEqual(values,{});
   assert.deepEqual(signature(T),signature(gpu));
   assert.deepEqual(graph(S),graph(ref));
   console.log("TSL graph behavior matches the reference build.");

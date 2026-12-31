@@ -1442,7 +1442,8 @@ export class NodeBuilder {
   sampler(value) {
     if (value._inspectorNode) this.updateNodes.add(value._inspectorNode);
     if (value.updateType || value.updateBeforeType || value.updateAfterType) this.updateNodes.add(value);
-    if (value.passNode) (this.link.passes ??= new Set()).add(value.passNode);
+    if (value.passNode && !(this.object?.isQuadMesh && value.passNode.isReflectorBaseNode))
+      (this.link.passes ??= new Set()).add(value.passNode);
     let index = this.textures.indexOf(value);
     if (index < 0) index = this.textures.push(value) - 1;
     return "nodeTexture" + index;

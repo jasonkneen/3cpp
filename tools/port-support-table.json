@@ -2072,6 +2072,10 @@
       "status": "supported"
     },
     {
+      "name": "ReflectorNode",
+      "status": "supported"
+    },
+    {
       "name": "ReinhardToneMapping",
       "status": "supported"
     },
@@ -2989,6 +2993,7 @@
     "ReferenceBaseNode",
     "ReferenceElementNode",
     "ReferenceNode",
+    "ReflectorNode",
     "RenderOutputNode",
     "RendererReferenceNode",
     "RendererUtils",
@@ -3505,6 +3510,7 @@
     "reflect",
     "reflectVector",
     "reflectView",
+    "reflector",
     "refract",
     "refractVector",
     "refractView",
