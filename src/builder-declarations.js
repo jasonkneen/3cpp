@@ -1,4 +1,4 @@
-import { BuilderTypes } from "./builder-types.js";
+import { BuilderBindings } from "./builder-bindings.js";
 import { NodeAttribute } from "./node-frame.js";
 
 const words=s=>new Set(s.trim().split(/\s+/));
@@ -23,12 +23,13 @@ samplerCubeShadow sampler2DArrayShadow`);
 const glslType=/^(?:[iubdhf]?vec[234]|d?mat[234](?:x[234])?|[iu]?sampler(?:2D|3D|Cube|2DArray))$/;
 const stages=()=>({vertex:[],fragment:[],compute:[]});
 
-export class BuilderDeclarations extends BuilderTypes {
+export class BuilderDeclarations extends BuilderBindings {
   constructor() {
     super();
     this.resetDeclarations();
   }
   resetDeclarations() {
+    this._resetBindings();
     this.declarations=Object.create(null);
     this.types={vertex:Object.create(null),fragment:Object.create(null),compute:Object.create(null)};
     this.vars=stages();

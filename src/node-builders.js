@@ -2,7 +2,7 @@ import { NodeBuilder } from "./tsl-core.js";
 import { compileCompute } from "./compute.js";
 import { GLSLNodeParser, lowerWGSL } from "./shader-function.js";
 import { IntType } from "./constants.js";
-import { NodeCache, NodeUniform } from "./node-frame.js";
+import { NodeCache } from "./node-frame.js";
 import { wgslTextures } from "./wgsl-textures.js";
 
 function packing(method,gpu) {
@@ -55,7 +55,14 @@ class ProgramBuilder extends NodeBuilder {
       this.parameters=new Map(program.parameters);
       this.nodes=[...new Set([compute,...program.parameters.keys(),...program.resources.map(r=>r.node)])];
       for (const [node,name] of this.parameters)
-        this.uniforms.compute.push(new NodeUniform(name,node.nodeType,node));
+        this.getUniformFromNode(node,node.isBufferNode ? "buffer" : node.nodeType,"compute",name);
+      let sampled=0;
+      for (const {node,slot,kind} of this.resources) {
+        if (kind===2) continue; // Samplers accompany the sampled texture.
+        const name=kind===0 ? "elements"+slot : kind===1 ? "nodeTexture"+sampled++ : "target"+slot;
+        this.getUniformFromNode(node,node.getInputType(),"compute",name);
+      }
+      this.sortBindingGroups();
       this.buildUpdateNodes(program.updates);
       return;
     }
@@ -72,10 +79,11 @@ class ProgramBuilder extends NodeBuilder {
     }
     for (const [name,node] of Object.entries(shader.uniforms)) {
       if (!node?.isNode) continue;
-      const uniform=new NodeUniform(name,node.nodeType,node);
-      if (vs.includes(name)) this.uniforms.vertex.push(uniform);
-      if (fs.includes(name)) this.uniforms.fragment.push(uniform);
+      const type=node.isTextureNode || node.isBufferNode ? node.getInputType() : node.nodeType;
+      if (vs.includes(name)) this.getUniformFromNode(node,type,"vertex",name);
+      if (fs.includes(name)) this.getUniformFromNode(node,type,"fragment",name);
     }
+    this.sortBindingGroups();
     this.buildUpdateNodes(shader.nodeUpdates);
   }
   buildUpdateNodes(nodes=this.nodes) {

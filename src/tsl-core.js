@@ -1629,9 +1629,11 @@ export class NodeBuilder extends FunctionBuilder {
     const data=this.getDataFromNode(node,stage,this.globalCache);
     if (!data.uniform) {
       const index=this._declarationIndex++;
+      if (type==="buffer" && !this.webgpu) name=null;
       const binding=new NodeUniform(name ?? "nodeUniform"+index,type,node);
       this.registerDeclaration(binding,stage);
       (this.uniforms[stage] ??= []).push(binding);
+      this._bindUniform(binding,stage,data);
       data.uniform=binding;
     }
     return data.uniform;
