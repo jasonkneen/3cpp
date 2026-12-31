@@ -6,7 +6,7 @@ import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
 import { BuilderFlow } from "./builder-flow.js";
 import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
-import { NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
+import { Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { textureExpression } from "./tsl-sampling.js";
@@ -2578,11 +2578,24 @@ export class MRTNode extends OutputStructNode {
   constructor(outputs = {}) {
     super();
     this.outputs = Object.fromEntries(Object.entries(outputs).map(([k,v]) => [k,nodeObject(v)]));
+    this.clearColors=Object.create(null);
     this.isMRTNode = true;
   }
   has(name) { return Object.hasOwn(this.outputs,name); }
   get(name) { return this.outputs[name]; }
-  merge(other) { return new MRTNode({...this.outputs,...other.outputs}); }
+  get outputNodes() { return this.outputs; }
+  setClearColor(name,color,alpha=1) {
+    const value=this.clearColors[name] ??= new Color4();
+    value.set(color);
+    value.a=alpha;
+    return this;
+  }
+  getClearColor(name) { return this.clearColors[name] ?? null; }
+  merge(other) {
+    const result=new MRTNode({...this.outputs,...other.outputs});
+    Object.assign(result.clearColors,this.clearColors,other.clearColors);
+    return result;
+  }
 }
 export const mrt = outputs => new MRTNode(outputs);
 

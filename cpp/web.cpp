@@ -40,6 +40,7 @@ struct Offscreen {
   // The cube texture whose faces it draws, if it has one.
   GLuint frame = 0, buffer = 0, cube = 0, volume = 0;
   std::vector<GLuint> extraLayers;
+  unsigned attachments = 1;
   unsigned level = 0;
   // Where draws go when it has several samples a pixel, and what it holds.
   // resolve() averages them into `frame`, whose textures can be read.
@@ -857,6 +858,7 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
                     unsigned count, const unsigned *colors, unsigned level) {
   auto &t = current->targets[id];
   t.level = level;
+  t.attachments = count + 1;
   if (level) {
     addLevels(color);
     for (unsigned i=0; i<count; ++i) addLevels(colors[i]);
@@ -945,7 +947,8 @@ API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
     glDisable(GL_SCISSOR_TEST);
 }
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
-                    float b, float a, float depthValue, unsigned stencilValue) {
+                    float b, float a, float depthValue, unsigned stencilValue,
+                    const float *colors) {
   glClearColor(r, g, b, a);
   if (color && (current->state & NoColor)) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -960,6 +963,12 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
     glStencilMask(0xff);
     glClearStencil(stencilValue);
     current->state = keep;
+  }
+  if (color && colors && current->target) {
+    const auto &target = current->targets.at(current->target);
+    for (unsigned i=0; i<target.attachments; ++i)
+      glClearBufferfv(GL_COLOR, i, colors + i*4);
+    color = false;
   }
   glClear((color ? GL_COLOR_BUFFER_BIT : 0) |
           (depth ? GL_DEPTH_BUFFER_BIT : 0) |

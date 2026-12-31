@@ -50,8 +50,23 @@ API void release(unsigned id, bool texture);
 API void bindTarget(unsigned id, unsigned face);
 // The viewport, then the scissor box: x, y, width and height of each.
 API void area(const int *box, bool scissor, float minDepth = 0, float maxDepth = 1);
+// Each named color target may override the pass clear. Keep a copy because
+// a WebGPU load operation can be deferred past the next JS scratch upload.
+struct AttachmentColors {
+  float values[32]{};
+  AttachmentColors() = default;
+  AttachmentColors(float r, float g, float b, float a, const float *colors) {
+    if (colors) std::copy_n(colors, 32, values);
+    else {
+      const float rgba[] = {r, g, b, a};
+      for (unsigned i=0; i<8; ++i) std::copy_n(rgba, 4, values+4*i);
+    }
+  }
+  const float *operator[](unsigned i) const { return values+4*i; }
+};
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
-                    float b, float a, float depthValue = 1, unsigned stencilValue = 0);
+                    float b, float a, float depthValue = 1, unsigned stencilValue = 0,
+                    const float *colors = nullptr);
 API void setEye(const Eye *eye);
 API void setSun(const Sun *sun, unsigned texture);
 API void setLocal(const Local *local, unsigned texture);

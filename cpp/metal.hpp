@@ -277,7 +277,7 @@ static unsigned samplesNow() {
 }
 struct Clear {
   bool color, depth, stencil;
-  float value[4];
+  AttachmentColors colors;
   float depthValue;
   unsigned stencilValue;
 };
@@ -304,9 +304,11 @@ static void open(const Clear *clear = nullptr) {
       clear && clear->color ? MTLLoadActionClear : MTLLoadActionLoad;
   color.storeAction = sampled ? MTLStoreActionStoreAndMultisampleResolve
                               : MTLStoreActionStore;
-  if (clear)
-    color.clearColor = MTLClearColorMake(clear->value[0], clear->value[1],
-                                         clear->value[2], clear->value[3]);
+  const auto clearColor = [&](unsigned i) {
+    const auto v = clear->colors[i];
+    return MTLClearColorMake(v[0],v[1],v[2],v[3]);
+  };
+  if (clear) color.clearColor = clearColor(0);
   for (size_t i=0; i<to.extra.size() && to.extra[i]; ++i) {
     auto extra = d.colorAttachments[i+1];
     extra.texture = to.extra[i];
@@ -314,7 +316,7 @@ static void open(const Clear *clear = nullptr) {
     else if (extra.texture.textureType == MTLTextureType2DArray) extra.slice = c.face;
     extra.storeAction = MTLStoreActionStore;
     extra.loadAction = color.loadAction;
-    extra.clearColor = color.clearColor;
+    if (clear) extra.clearColor = clearColor(i+1);
   }
   if (to.depth) {
     d.depthAttachment.texture = to.depth;
@@ -442,11 +444,12 @@ fragment float4 shown(Corner in [[stage_in]],texture2d<float> t [[texture(0)]],c
   return [made newFunctionWithName:name];
 }
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
-                    float a, float depthValue, unsigned stencilValue) {
+                    float a, float depthValue, unsigned stencilValue,
+                    const float *colors) {
   auto &c = *current;
   const auto to = surface();
   const Clear clear{color, depth && to.depth, stencil && hasStencil(to.depth),
-                    {r, g, b, a}, depthValue, stencilValue};
+                    AttachmentColors(r,g,b,a,colors), depthValue, stencilValue};
   if (!clear.color && !clear.depth && !clear.stencil)
     return;
   if (!c.scissor) {
@@ -459,17 +462,25 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
   if (!aim(true, depthValue))
     return;
   const unsigned samples = samplesNow();
-  static std::map<std::array<unsigned, 4>, id<MTLRenderPipelineState>> made;
-  auto &state = made[{unsigned(to.color.pixelFormat), unsigned(to.depth.pixelFormat),
-                      samples, color}];
+  static std::map<std::vector<unsigned>, id<MTLRenderPipelineState>> made;
+  std::vector<unsigned> key{unsigned(to.color.pixelFormat),unsigned(to.depth.pixelFormat),samples,color};
+  for (const auto &t : to.extra) if (t) key.push_back(unsigned(t.pixelFormat));
+  const unsigned count = key.size()-3;
+  auto &state = made[key];
   if (!state) {
     auto d = [MTLRenderPipelineDescriptor new];
     d.vertexFunction = filler(@"corner");
-    d.fragmentFunction = filler(@"plain");
     d.rasterSampleCount = samples;
-    d.colorAttachments[0].pixelFormat = to.color.pixelFormat;
-    d.colorAttachments[0].writeMask =
-        color ? MTLColorWriteMaskAll : MTLColorWriteMaskNone;
+    std::string source = "#include <metal_stdlib>\nusing namespace metal;\nstruct Colors{\n", values;
+    for (unsigned i=0; i<count; ++i) {
+      const auto n = std::to_string(i);
+      source += "float4 v" + n + " [[color(" + n + ")]];\n";
+      values += (i ? ",c[" : "c[") + n + "]";
+      d.colorAttachments[i].pixelFormat = i ? to.extra[i-1].pixelFormat : to.color.pixelFormat;
+      d.colorAttachments[i].writeMask = color ? MTLColorWriteMaskAll : MTLColorWriteMaskNone;
+    }
+    source += "};\nfragment Colors wipe(constant float4 *c [[buffer(0)]]){return {" + values + "};}";
+    d.fragmentFunction = count == 1 ? filler(@"plain") : [library(source) newFunctionWithName:@"wipe"];
     if (to.depth)
       d.depthAttachmentPixelFormat = to.depth.pixelFormat;
     if (hasStencil(to.depth))
@@ -486,7 +497,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
   [pass setStencilReferenceValue:stencilValue];
   [pass setDepthBias:0 slopeScale:0 clamp:0];
   [pass setCullMode:MTLCullModeNone];
-  [pass setFragmentBytes:clear.value length:16 atIndex:0];
+  [pass setFragmentBytes:clear.colors.values length:count*16 atIndex:0];
   [pass drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 }
 API void lights(const float *data, unsigned bytes) {

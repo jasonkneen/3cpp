@@ -163,7 +163,7 @@ struct Context : CanvasSurface {
   bool scissor = false;
   // A clear waits here for the pass that it starts.
   bool clearColor = false, clearDepth = false, clearStencil = false;
-  float clearTo[4]{};
+  AttachmentColors clearTo;
   float clearDepthValue = 1;
   unsigned clearStencilValue = 0;
   // What has been recorded and not yet sent.
@@ -572,7 +572,11 @@ static bool open() {
     color.resolveTarget = viewOf(shown());
   color.loadOp = c.clearColor ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
   color.storeOp = wgpu::StoreOp::Store;
-  color.clearValue = {c.clearTo[0], c.clearTo[1], c.clearTo[2], c.clearTo[3]};
+  const auto clearColor = [&](unsigned i) {
+    const auto v = c.clearTo[i];
+    return wgpu::Color{v[0],v[1],v[2],v[3]};
+  };
+  color.clearValue = clearColor(0);
   wgpu::RenderPassDescriptor d;
   for (size_t i=0; i<to.extra.size(); ++i) {
     auto &attachment = colors[i+1];
@@ -582,7 +586,7 @@ static bool open() {
     } else attachment.view = viewOf(to.extra[i], to.level, c.face);
     attachment.loadOp = color.loadOp;
     attachment.storeOp = color.storeOp;
-    attachment.clearValue = color.clearValue;
+    attachment.clearValue = clearColor(i+1);
   }
   d.colorAttachmentCount = colors.size();
   d.colorAttachments = colors.data();
@@ -798,7 +802,8 @@ static void shrink(const wgpu::Texture &t, wgpu::TextureFormat format) {
     }
 }
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
-                    float a, float depthValue, unsigned stencilValue) {
+                    float a, float depthValue, unsigned stencilValue,
+                    const float *colors) {
   auto &c = *current;
   finishBundle();
   if (!c.scissor) {
@@ -814,8 +819,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
     }
     if (color) {
       c.clearColor = true;
-      const float to[] = {r, g, b, a};
-      std::copy_n(to, 4, c.clearTo);
+      c.clearTo = AttachmentColors(r,g,b,a,colors);
     }
     return;
   }
@@ -826,23 +830,34 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
   if ((!color && !depth && !stencil) || !open() || !aim(true, depthValue))
     return;
   const unsigned samples = samplesNow();
-  auto &made = c.wipers[{unsigned(to.color.GetFormat()),
-                         to.depth ? unsigned(to.depth.GetFormat()) : 0, samples,
-                         color, depth, stencil}];
+  std::vector<unsigned> key{unsigned(to.color.GetFormat()),
+      to.depth ? unsigned(to.depth.GetFormat()) : 0, samples, color, depth, stencil};
+  for (const auto &t : to.extra) key.push_back(unsigned(t.GetFormat()));
+  const unsigned count = 1 + to.extra.size();
+  auto &made = c.wipers[key];
   if (!made) {
-    const auto both = module(R"(
+    std::vector<wgpu::ColorTargetState> targets(count);
+    std::string source = R"(
 @vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  return vec4f(f32(i32(i&1u)*4-1),f32(i32(i>>1u)*4-1),1.,1.);}
-@group(0) @binding(0) var<uniform> c:vec4f;
-@fragment fn f()->@location(0) vec4f{return c;})");
-    wgpu::ColorTargetState target;
-    target.format = to.color.GetFormat();
-    if (!color)
-      target.writeMask = wgpu::ColorWriteMask::None;
+struct Colors {
+)";
+    std::string writes;
+    for (unsigned i=0; i<count; ++i) {
+      const auto n = std::to_string(i);
+      source += "@location(" + n + ") value" + n + ":vec4f,\n";
+      writes += "out.value" + n + "=c[" + n + "];\n";
+      targets[i].format = i ? to.extra[i-1].GetFormat() : to.color.GetFormat();
+      if (!color) targets[i].writeMask = wgpu::ColorWriteMask::None;
+    }
+    source += "}\n@group(0) @binding(0) var<uniform> c:array<vec4f," +
+              std::to_string(count) + ">;\n@fragment fn f()->Colors{var out:Colors;\n" +
+              writes + "return out;}";
+    const auto both = module(source.c_str());
     wgpu::FragmentState f;
     f.module = both;
-    f.targetCount = 1;
-    f.targets = &target;
+    f.targetCount = count;
+    f.targets = targets.data();
     wgpu::DepthStencilState d;
     wgpu::RenderPipelineDescriptor p;
     if (to.depth) {
@@ -862,14 +877,14 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
     p.multisample.count = samples;
     made = c.device.CreateRenderPipeline(&p);
   }
-  const float value[] = {r, g, b, a};
+  const AttachmentColors values(r,g,b,a,colors);
   auto &chunk = room(512);
-  const auto at = place(chunk, value, 16);
+  const auto at = place(chunk, values.values, count*16);
   c.pass.SetPipeline(made);
   if (stencil) c.pass.SetStencilReference(stencilValue);
   c.pipeline = nullptr;
   c.pass.SetBindGroup(0, group(made.GetBindGroupLayout(0),
-                               {bind(0, chunk.data, 16, at)}));
+                               {bind(0, chunk.data, count*16, at)}));
   c.pass.Draw(3);
 }
 API void lights(const float *data, unsigned bytes) {

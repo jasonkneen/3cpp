@@ -119,6 +119,25 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     eye = false;
     sun = local = null;
   };
+  const clearValues=new Float32Array(8*4);
+  function clearFrame(renderer,color,depth,stencil,r,g,b,a,depthValue,stencilValue,shadow=false) {
+    const textures=color && !shadow && renderer.getRenderTarget()?.textures;
+    const mrt=textures && renderer.getMRT();
+    let colors=0;
+    if (textures && (mrt || textures.length>1)) {
+      // An unnamed extra attachment has no scene background. Explicit
+      // attachment colors are linear values with independent alpha.
+      for (let i=0; i<textures.length; ++i) {
+        const value=mrt?.getClearColor(textures[i].name);
+        clearValues[4*i]=value?.r ?? (i ? 0 : r);
+        clearValues[4*i+1]=value?.g ?? (i ? 0 : g);
+        clearValues[4*i+2]=value?.b ?? (i ? 0 : b);
+        clearValues[4*i+3]=value?.a ?? (i ? 1 : a);
+      }
+      colors=pass.put(clearValues);
+    }
+    wasm._clearFrame(color,depth,stencil,r,g,b,a,depthValue,stencilValue,colors);
+  }
   // The next draw, built up in the engine's memory.
   function next() {
     const p = call.reserve((at.values + widest) * 4) >> 2;
@@ -419,7 +438,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     },
     clear(color, depth, renderer, stencil, depthValue=renderer.getClearDepth(), stencilValue=renderer.getClearStencil()) {
       use();
-      wasm._clearFrame(
+      clearFrame(renderer,
         color,
         depth,
         stencil,
@@ -438,7 +457,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       clearCall();
       renderer._applyViewport();
       if (mask !== 3 && (renderer.autoClear || renderer._background))
-        wasm._clearFrame(
+        clearFrame(renderer,
           renderer.autoClearColor,
           renderer.autoClearDepth,
           renderer.autoClearStencil && !mask,
@@ -447,7 +466,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           b,
           a,
           shadow ? 1 : renderer.getClearDepth(),
-          shadow ? 0 : renderer.getClearStencil(),
+          shadow ? 0 : renderer.getClearStencil(),shadow,
         );
     },
     upload(i, v, ix) {
