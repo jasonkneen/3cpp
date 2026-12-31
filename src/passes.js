@@ -148,6 +148,71 @@ export class ShaderPass extends Pass {
     this.material.dispose();
   }
 }
+export const CopyShader = {
+  name:"CopyShader",
+  uniforms:{tDiffuse:{value:null},opacity:{value:1}},
+  vertexShader:"varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+  fragmentShader:`uniform sampler2D tDiffuse;
+uniform float opacity;
+varying vec2 vUv;
+void main(){gl_FragColor=opacity*texture2D(tDiffuse,vUv);}`,
+};
+
+export class ClearPass extends Pass {
+  constructor(clearColor=0,clearAlpha=0) {
+    super();
+    this.clearColor = clearColor;
+    this.clearAlpha = clearAlpha;
+    this.needsSwap = false;
+  }
+  render(renderer,write,read) {
+    const color = renderer.getClearColor(), alpha = renderer.getClearAlpha();
+    try {
+      if (this.clearColor != null) renderer.setClearColor(this.clearColor,this.clearAlpha);
+      renderer.setRenderTarget(this.renderToScreen ? null : read);
+      renderer.clear();
+    } finally {
+      renderer.setClearColor(color,alpha);
+    }
+  }
+}
+export class MaskPass extends Pass {
+  isMaskPass = true;
+  clear = true;
+  needsSwap = false;
+  inverse = false;
+  constructor(scene,camera) {
+    super();
+    this.scene = scene;
+    this.camera = camera;
+  }
+  render(renderer,write,read) {
+    const saved = renderer._composerMask, auto = renderer.autoClear;
+    const mask = {write,read,mode:3};
+    try {
+      renderer.autoClear = false;
+      for (const target of [read,write]) {
+        renderer._composerMask = null;
+        renderer.setRenderTarget(target);
+        if (this.clear) renderer.clearStencil();
+        renderer._composerMask = mask;
+        renderer.render(this.scene,this.camera);
+      }
+      mask.mode = this.inverse ? 1 : 2;
+    } catch (error) {
+      renderer._composerMask = saved;
+      throw error;
+    } finally {
+      renderer.autoClear = auto;
+    }
+  }
+}
+export class ClearMaskPass extends Pass {
+  isClearMaskPass = true;
+  needsSwap = false;
+  render(renderer) { renderer._composerMask = null; }
+}
+
 export class EffectComposer {
   passes = [];
   renderToScreen = true;
@@ -175,6 +240,8 @@ export class EffectComposer {
   dispose() {
     this.renderTarget1?.dispose();
     this.renderTarget2?.dispose();
+    this.copyPass?.dispose();
+    this.copyPass = null;
   }
   swapBuffers() {
     [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer];
@@ -203,25 +270,53 @@ export class EffectComposer {
   isLastEnabledPass(i) {
     return !this.passes.slice(i + 1).some((p) => p.enabled);
   }
+  _copy(toScreen) {
+    const renderer = this.renderer;
+    const pass = this.copyPass ??= new ShaderPass({...CopyShader,depthTest:false,depthWrite:false});
+    const saved = renderer._composerMask, auto = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer._composerMask = toScreen ? null : {...saved,mode:3-saved.mode};
+      pass.renderToScreen = toScreen;
+      pass.render(renderer,this.writeBuffer,this.readBuffer);
+    } finally {
+      renderer.autoClear = auto;
+      renderer._composerMask = saved;
+    }
+  }
   render(delta) {
     const now = performance.now(),
       r = this.renderer,
-      old = r.getRenderTarget(),
-      backend = r.backend;
+      old = r.getRenderTarget(), face = r.getActiveCubeFace(),
+      savedMask = r._composerMask, backend = r.backend;
     delta ??= (now - (this.previous ?? now)) / 1000;
     this.previous = now;
     try {
+      r._composerMask = null;
+      // Allocate stencil only when a mask is actually present. Do it before
+      // the first scene pass so no existing colour or depth has to be copied.
+      if (this.passes.some(p=>p.enabled && p.isMaskPass)) {
+        for (const target of [this.renderTarget1,this.renderTarget2]) {
+          if (!target.stencilBuffer || !target.depthBuffer) {
+            target.dispose();
+            target.stencilBuffer = target.depthBuffer = true;
+          }
+        }
+      }
+      let mode = 0, present = false;
       const ids1 = r.targetIds(this.renderTarget1),
         ids2 = r.targetIds(this.renderTarget2),
-        recs = this.passes.map((pass, i) =>
-          recordFor(
-            pass,
-            this.renderToScreen && this.isLastEnabledPass(i),
-            r,
-            this.width * this.ratio,
-            this.height * this.ratio,
-          ),
-        ),
+        recs = this.passes.map((pass, i) => {
+          const last = pass.enabled && this.renderToScreen && this.isLastEnabledPass(i);
+          // The screen need not have a stencil attachment. Complete the
+          // masked output offscreen, then present it with one identity draw.
+          if (last && (mode || pass.isMaskPass)) present = true;
+          const record = recordFor(pass,last && !present,r,this.width*this.ratio,this.height*this.ratio);
+          record.mask = mode;
+          if (pass.enabled && pass.isMaskPass) mode = pass.inverse ? 1 : 2;
+          if (pass.enabled && pass.isClearMaskPass) mode = 0;
+          return record;
+        }),
         records = packRecords(recs),
         write = this.writeBuffer === this.renderTarget1 ? ids1 : ids2,
         read = this.writeBuffer === this.renderTarget1 ? ids2 : ids1;
@@ -242,9 +337,10 @@ export class EffectComposer {
         // would do nothing: an all-custom chain then costs zero, and a
         // RenderPass+Output chain one, not two.
         if (recs[i].kind === 0 || recs[i].kind === 1) {
-          pass.renderToScreen = this.renderToScreen && this.isLastEnabledPass(i);
-          pass.render(r, this.writeBuffer, this.readBuffer, delta, false);
+          pass.renderToScreen = !!recs[i].renderToScreen;
+          pass.render(r, this.writeBuffer, this.readBuffer, delta, !!recs[i].mask);
           if (pass.needsSwap) {
+            if (recs[i].mask) this._copy(false);
             this.swapBuffers();
             [wf, rf] = [rf, wf];
             [wt, rt] = [rt, wt];
@@ -274,8 +370,10 @@ export class EffectComposer {
         this.writeBuffer = wf === ids1.frame ? this.renderTarget1 : this.renderTarget2;
         this.readBuffer = this.writeBuffer === this.renderTarget1 ? this.renderTarget2 : this.renderTarget1;
       }
+      if (present) this._copy(true);
     } finally {
-      r.setRenderTarget(old);
+      r._composerMask = savedMask;
+      r.setRenderTarget(old,face);
     }
   }
 }
@@ -344,7 +442,7 @@ function recordFor(pass, renderToScreen, renderer, width, height) {
 }
 
 // A PassRecord's layout in cpp/passes.hpp: 6 u32 (kind, enabled,
-// renderToScreen, needsSwap, clear, handle), then 4 f32 (floats), packed
+// renderToScreen, needsSwap, clear + mask flags, handle), then 4 f32, packed
 // back to back with no padding between records since every field is
 // already 4-byte aligned.
 function packRecords(records) {
@@ -356,7 +454,7 @@ function packRecords(records) {
     view.setUint32(at + 4, record.enabled, true);
     view.setUint32(at + 8, record.renderToScreen, true);
     view.setUint32(at + 12, record.needsSwap, true);
-    view.setUint32(at + 16, record.clear, true);
+    view.setUint32(at + 16, record.clear | (record.mask << 1), true);
     view.setUint32(at + 20, record.handle, true);
     for (let j = 0; j < 4; j++)
       view.setFloat32(at + 24 + j * 4, record.floats[j], true);

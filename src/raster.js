@@ -7,14 +7,14 @@ import {
   ZeroFactor, MinEquation, MaxEquation,
 } from "./constants.js";
 
-export function rasterFlags(m) {
+export function rasterFlags(m, mask = 0) {
   const mode = m.blending ?? NormalBlending;
   const enabled = mode !== NoBlending && (mode !== NormalBlending || m.transparent);
   return (enabled ? 1 : 0) | (!m.depthTest ? 2 : 0) | (!m.depthWrite ? 4 : 0) |
     (m.side === BackSide ? 8 : 0) | (m.side === DoubleSide ? 16 : 0) |
     (m.colorWrite === false ? 128 : 0) | (m.alphaToCoverage ? 256 : 0) |
     (m.polygonOffset ? 512 : 0) | (((m.depthFunc ?? LessEqualDepth) & 7) << 10) |
-    (m.stencilWrite ? 8192 : 0);
+    (m.stencilWrite || mask ? 8192 : 0) | (mask === 3 ? 128 | 4 : 0);
 }
 
 // Each factor is a four-bit index relative to ZeroFactor. The two operations
@@ -53,10 +53,17 @@ function stencilOp(value) {
   if (op === undefined) throw RangeError("Invalid stencil operation " + value);
   return op;
 }
-export function writeRaster(m,flags,u32,f32,at) {
+export function writeRaster(m,flags,u32,f32,at,mask = 0) {
   const factors = flags & 1 ? blend(m) : 0;
   u32[at] = factors;
-  if (flags & 8192) {
+  if (mask) {
+    // MaskPass writes 1 and leaves the cleared region at 0. Later draws
+    // test either side without changing the material or stencil contents.
+    const writing = mask === 3;
+    u32[at+1] = writing ? 7 | (2<<9) : 2;
+    u32[at+2] = writing ? 0xffff : 0xff;
+    u32[at+3] = writing ? 1 : mask-1;
+  } else if (flags & 8192) {
     u32[at+1] = (m.stencilFunc & 7) | (stencilOp(m.stencilFail)<<3) |
       (stencilOp(m.stencilZFail)<<6) | (stencilOp(m.stencilZPass)<<9);
     u32[at+2] = (m.stencilFuncMask & 255) | ((m.stencilWriteMask & 255)<<8);

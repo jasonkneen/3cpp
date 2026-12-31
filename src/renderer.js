@@ -470,8 +470,12 @@ export function makeRenderer(connect) {
         alpha,
       );
     }
+    _maskMode() {
+      const mask = this._composerMask;
+      return mask && (this.target === mask.read || this.target === mask.write) ? mask.mode : 0;
+    }
     clear(color = true, depth = true, stencil = true) {
-      this.backend.clear(color, depth, this, stencil);
+      this.backend.clear(color, depth, this, stencil && !this._maskMode());
     }
     clearColor() { this.clear(true,false,false); }
     clearStencil() { this.clear(false,false,true); }
@@ -1236,6 +1240,7 @@ export function makeRenderer(connect) {
           backend.lights(lights);
         }
       }
+      const mask = this._maskMode();
       backend.begin(
         this.domElement.width,
         this.domElement.height,
@@ -1244,6 +1249,7 @@ export function makeRenderer(connect) {
         bg.b,
         alpha,
         this,
+        mask,
       );
       depth++;
       try {
@@ -1288,7 +1294,7 @@ export function makeRenderer(connect) {
           }
           // Shadow proxies can cast through a separate depth material while
           // deliberately writing nothing to the camera's framebuffer.
-          if (m.colorWrite === false && m.depthWrite === false && !m.stencilWrite) {
+          if (mask !== 3 && m.colorWrite === false && m.depthWrite === false && !m.stencilWrite) {
             hook(o, after, g, m, group);
             continue;
           }
@@ -1360,7 +1366,7 @@ export function makeRenderer(connect) {
               : o.isLine
                 ? 3
                 : 0;
-          const flags = rasterFlags(m);
+          const flags = rasterFlags(m,mask);
           d[51] = m.opacity;
           (m.emissive ?? new Color(0))
             .clone()
@@ -1511,6 +1517,7 @@ export function makeRenderer(connect) {
               level,
               apart ? -1 : item,
               m,
+              mask,
             );
             stats.calls++;
             if (mode === 0) stats.triangles += (size / 3) * copies;

@@ -410,16 +410,16 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       wasm._reset();
     },
-    begin(w, h, r, g, b, a, renderer) {
+    begin(w, h, r, g, b, a, renderer, mask) {
       use();
       clearPass();
       clearCall();
       renderer._applyViewport();
-      if (renderer.autoClear || renderer._background)
+      if (mask !== 3 && (renderer.autoClear || renderer._background))
         wasm._clearFrame(
           renderer.autoClearColor,
           renderer.autoClearDepth,
-          renderer.autoClearStencil,
+          renderer.autoClearStencil && !mask,
           r,
           g,
           b,
@@ -737,7 +737,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       }
       return batch.mirrored === 2 ? undefined : batch;
     },
-    draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item, material) {
+    draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item, material, mask) {
       const { p, u32, f32 } = next(),
         { data } = programs.get(program);
       if (d !== block.whole)
@@ -755,7 +755,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       u32[a + 8] = depth;
       u32[a + 9] = item;
       u32[p + at.textures] = textureId(t);
-      writeRaster(material,flags,u32,f32,p+at.raster);
+      writeRaster(material,flags,u32,f32,p+at.raster,mask);
       f32.set(data, p + at.values);
       wasm._draw(p << 2);
     },

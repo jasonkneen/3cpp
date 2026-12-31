@@ -257,6 +257,14 @@
       "status": "supported"
     },
     {
+      "name": "ClearMaskPass",
+      "status": "supported"
+    },
+    {
+      "name": "ClearPass",
+      "status": "supported"
+    },
+    {
       "name": "ClippingGroup",
       "status": "supported"
     },
@@ -342,6 +350,10 @@
     },
     {
       "name": "ConvexGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "CopyShader",
       "status": "supported"
     },
     {
@@ -1064,6 +1076,10 @@
       "name": "MapControls",
       "status": "supported",
       "caveat": "partly checked: driven with a real pointer drag (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
+    },
+    {
+      "name": "MaskPass",
+      "status": "supported"
     },
     {
       "name": "Material",
@@ -3123,6 +3139,24 @@
       "path": "postprocessing/ShaderPass",
       "status": "supported",
       "exportName": "ShaderPass"
+    },
+    {
+      "path": "postprocessing/MaskPass",
+      "status": "supported",
+      "exportName": [
+        "MaskPass",
+        "ClearMaskPass"
+      ]
+    },
+    {
+      "path": "postprocessing/ClearPass",
+      "status": "supported",
+      "exportName": "ClearPass"
+    },
+    {
+      "path": "shaders/CopyShader",
+      "status": "supported",
+      "exportName": "CopyShader"
     },
     {
       "path": "postprocessing/OutputPass",

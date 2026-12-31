@@ -115,7 +115,8 @@ inline void drawQuad(unsigned context, Program &program, unsigned target,
                      unsigned width, unsigned height, bool clear,
                      const float color[4],
                      const std::vector<std::pair<const char *, unsigned>> &textures,
-                     const std::vector<Value> &values, unsigned extraFlags = 0) {
+                     const std::vector<Value> &values, unsigned extraFlags = 0,
+                     unsigned mask = 0) {
   ensureQuad(context);
   bindTarget(target, 0);
   const int box[8] = {0, 0, int(width), int(height), 0, 0, int(width), int(height)};
@@ -130,6 +131,14 @@ inline void drawQuad(unsigned context, Program &program, unsigned target,
   // instanced copy for its mirrored-winding flag; Double avoids any face
   // culling from whatever that leftover flag says.
   call->flags = NoDepth | NoWrite | Double | extraFlags;
+  if (mask) {
+    // 1 selects the clear region, 2 selects the drawn mask. Intermediate
+    // blur/edge buffers have no stencil attachment and never set this.
+    call->flags |= StencilTest;
+    call->raster.stencil = 2; // Equal, Keep on all outcomes
+    call->raster.masks = 0xff;
+    call->raster.reference = mask - 1;
+  }
   call->mode = Triangles;
   call->first = 0;
   call->size = 3;
@@ -567,7 +576,7 @@ API void dropBloom(unsigned id) {
 // onto the read buffer in place, or (renderToScreen) onto the canvas.
 inline void runBloom(unsigned context, unsigned id, unsigned readFrame,
                      unsigned readTexture, bool toScreen, float strength,
-                     float radius, float threshold) {
+                     float radius, float threshold, unsigned mask) {
   auto &state = bloomInstances.at(id);
   auto &high = highPassProgram(context);
   drawQuad(context, high, state.bright.frame, state.levelWidth[0],
@@ -616,7 +625,7 @@ inline void runBloom(unsigned context, unsigned id, unsigned readFrame,
   }
   drawQuad(context, combine, target, state.baseWidth, state.baseHeight, false,
           nullptr, {{"tDiffuse", composedTexture}},
-          {{"factor", {1, 1, 1, 0}, 3}}, Additive);
+          {{"factor", {1, 1, 1, 0}, 3}}, Additive, mask);
 }
 
 // SMAA: three stages (edge detection, blending-weight calculation, then
@@ -928,7 +937,7 @@ API void dropSmaa(unsigned id) {
 // it.
 inline void runSmaa(unsigned context, unsigned id, unsigned readTexture,
                     unsigned writeFrame, bool toScreen, bool clear,
-                    float resX, float resY, float clearR, float clearG) {
+                    float resX, float resY, float clearR, float clearG, unsigned mask) {
   auto &state = smaaInstances.at(id);
   const auto [area, search] = ensureSmaaTextures(context);
   auto &edges = smaaEdgesProgram(context);
@@ -951,20 +960,22 @@ inline void runSmaa(unsigned context, unsigned id, unsigned readTexture,
   const float black[4] = {0, 0, 0, 0};
   drawQuad(context, blend, target, state.baseWidth, state.baseHeight, clear,
           black, {{"tDiffuse", state.weights.color}, {"tColor", readTexture}},
-          {{"resolution", {resX, resY, 0, 0}, 2}});
+          {{"resolution", {resX, resY, 0, 0}, 2}}, 0, mask);
 }
 
 // One built-in post pass as JS packs it. Kinds not yet ported (Custom and,
 // for now, Render) make composePasses stop and hand that pass back to JS.
 enum PassKind : unsigned { Custom, Render, Output, Bloom, FXAA, SMAA };
 struct PassRecord {
-  unsigned kind, enabled, renderToScreen, needsSwap, clear, handle;
+  unsigned kind, enabled, renderToScreen, needsSwap, flags, handle;
+  bool clear() const { return flags & 1; }
+  unsigned mask() const { return (flags >> 1) & 3; }
   float floats[4]; // Output: exposure, mode, srgb. Bloom: strength, radius,
                    // threshold. FXAA/SMAA: resolution.x, resolution.y
                    // (whatever the pass's own uniform currently holds, not
                    // necessarily 1/width,1/height).
 };
-static_assert(sizeof(PassRecord) % 4 == 0);
+static_assert(sizeof(PassRecord) == 40);
 
 // A render target is two ids: the framebuffer bindTarget draws into, and the
 // colour texture a later pass samples once this one becomes the read side.
@@ -994,36 +1005,41 @@ API unsigned composePasses(unsigned context, const PassRecord *records,
       const unsigned target = pass.renderToScreen ? 0 : wf;
       auto &program = outputProgram(context);
       const float black[4] = {0, 0, 0, 0};
-      drawQuad(context, program, target, width, height, pass.clear, black,
+      drawQuad(context, program, target, width, height, pass.clear(), black,
               {{"tDiffuse", rt}},
               {{"exposure", {pass.floats[0], 0, 0, 0}, 1},
                {"mode", {pass.floats[1], 0, 0, 0}, 1},
-               {"srgb", {pass.floats[2], 0, 0, 0}, 1}});
+               {"srgb", {pass.floats[2], 0, 0, 0}, 1}}, 0, pass.mask());
       break;
     }
     case Bloom:
       // Never swaps: it always adds onto the read side, or the screen.
       runBloom(context, pass.handle, rf, rt, bool(pass.renderToScreen),
-              pass.floats[0], pass.floats[1], pass.floats[2]);
+              pass.floats[0], pass.floats[1], pass.floats[2], pass.mask());
       break;
     case FXAA: {
       const unsigned target = pass.renderToScreen ? 0 : wf;
       auto &program = fxaaProgram(context);
       const float black[4] = {0, 0, 0, 0};
-      drawQuad(context, program, target, width, height, pass.clear, black,
+      drawQuad(context, program, target, width, height, pass.clear(), black,
               {{"tDiffuse", rt}},
-              {{"resolution", {pass.floats[0], pass.floats[1], 0, 0}, 2}});
+              {{"resolution", {pass.floats[0], pass.floats[1], 0, 0}, 2}}, 0, pass.mask());
       break;
     }
     case SMAA:
       runSmaa(context, pass.handle, rt, wf, bool(pass.renderToScreen),
-             pass.clear, pass.floats[0], pass.floats[1], pass.floats[2],
-             pass.floats[3]);
+             pass.clear(), pass.floats[0], pass.floats[1], pass.floats[2],
+             pass.floats[3], pass.mask());
       break;
     default:
       break;
     }
     if (pass.needsSwap) {
+      // Preserve pixels outside the mask from the current read side before
+      // swapping. The output shader with zeroed uniforms is an identity copy.
+      if (pass.mask())
+        drawQuad(context, outputProgram(context), wf, width, height, false,
+                 nullptr, {{"tDiffuse", rt}}, {}, 0, 3 - pass.mask());
       std::swap(wf, rf);
       std::swap(wt, rt);
     }
