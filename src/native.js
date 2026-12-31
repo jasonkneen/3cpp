@@ -107,9 +107,9 @@ export function reach(wasm) {
       wasm._placeItemCopy(depth, item, p);
     },
     sort(keys, count) {
-      const p = order.put(keys, count * 4);
+      const p = order.put(keys, count * 5);
       wasm._sortQueue(p, count);
-      keys.set(heap().f64.subarray(p >> 3, (p >> 3) + count * 4));
+      keys.set(heap().f64.subarray(p >> 3, (p >> 3) + count * 5));
     },
   };
   return { wasm, heap, allocate, copy, run, scratch, scene };

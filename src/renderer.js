@@ -1,3 +1,4 @@
+import { StandardDrawingPipeline, standardDrawing, projectList } from "./drawing-pipeline.js";
 import { StandardNodeLibrary } from "./node-library.js";
 import { Lighting } from "./tsl-light-graph.js";
 import { context } from "./tsl-flow.js";
@@ -56,7 +57,7 @@ function shadowScene(scene,camera,variance) {
 // bounding sphere and how a sprite faces the camera. See Item in cpp/scene.hpp.
 let records = new Float64Array(24 * 64),
   placements = new Float64Array(2 * 64),
-  keys = new Float64Array(4 * 64);
+  keys = new Float64Array(5 * 64);
 const fit = (a, length) => {
   if (a.length >= length) return a;
   const next = new Float64Array(length * 2);
@@ -68,14 +69,14 @@ function record(o, i, culled) {
   const at = 24 * i;
   records.fill(0, at + 16, at + 24);
   records.set(o.matrixWorld.elements, at);
-  if (culled) {
-    const bounds = o.isInstancedMesh ? o : o.geometry;
+  const bounds = o.isInstancedMesh ? o : o.geometry;
+  if (culled || bounds?.boundingSphere && !o.isSprite) {
     if (!bounds.boundingSphere) bounds.computeBoundingSphere();
     const { center, radius } = bounds.boundingSphere;
     records[at + 16] = center.x;
     records[at + 17] = center.y;
     records[at + 18] = center.z;
-    records[at + 19] = radius;
+    records[at + 19] = culled ? radius : -1;
   } else records[at + 19] = -1;
   // Built-in sprite materials project their quad in the vertex shader.
   if (o.isSprite && !o.material?.isSpriteMaterial) {
@@ -223,6 +224,7 @@ export function makeRenderer(connect) {
       this.contextNode = context();
       this.lighting = new Lighting();
       this.library = new StandardNodeLibrary();
+      this.drawingPipeline = new StandardDrawingPipeline();
       this.nodeFrame.renderer = this;
       this.inspector = new InspectorBase();
       this._renderId = this._nodeDepth = 0;
@@ -323,6 +325,11 @@ export function makeRenderer(connect) {
     _lighting(scene) {
       return this.lighting.enabled ? this._envLighting(scene.environment) : null;
     }
+    get drawingPipeline() { return this._drawingPipeline; }
+    set drawingPipeline(pipeline) {
+      pipeline.renderer=this;
+      this._drawingPipeline=pipeline;
+    }
     compile(scene, camera) {
       if (!camera?.isCamera) throw TypeError("Expected a camera");
       this._radiance = this._lighting(scene);
@@ -331,9 +338,9 @@ export function makeRenderer(connect) {
         batched = new Set(),
         scratch = new Float32Array(drawFloats);
       const clipping = clippingContext(this,camera,false,renderProjection(camera));
-      scene.traverse((o) => {
+      const compileObject=(o,material=o.material)=>{
         clipping.register(o);
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        for (const m of Array.isArray(material) ? material : [material]) {
           const done = o.isInstancedMesh ? batched : materials;
           if (m && !done.has(m)) {
             this.program(
@@ -348,11 +355,24 @@ export function makeRenderer(connect) {
             done.add(m);
           }
         }
-      });
+      };
+      if (standardDrawing(this.drawingPipeline)) scene.traverse(compileObject);
+      else {
+        if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+        camera.updateWorldMatrix(true,false);
+        this.lighting.beginRender(scene);
+        try {
+          const list=projectList(this,scene,camera,clipping);
+          for (const items of [list.opaque,list.transparent])
+            for (const {object,material} of items) compileObject(object,material);
+        } finally { this.lighting.finishRender(scene); }
+      }
       for (const m of batched) materials.add(m);
       return materials;
     }
     async compileAsync(scene, camera) {
+      await this.init?.();
+      await this.drawingPipeline.prepareAsync(scene,camera);
       return this.compile(scene, camera);
     }
     initTexture(t) {
@@ -826,6 +846,7 @@ export function makeRenderer(connect) {
       this.xr.dispose();
       this._probes?.dispose();
       this.lighting.dispose();
+      this.drawingPipeline.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
       for (const canvas of this._canvasTargets) canvas.removeEventListener("dispose",this._onCanvasDispose);
@@ -1244,9 +1265,13 @@ export function makeRenderer(connect) {
         dir = new Vector3(0, 1, 0);
       let sun = null, lightFeatures = 0, customFrustum;
       const clipping = clippingContext(this,camera,!!scene.shadowView,projection);
-      scene.traverseVisible((o) => {
+      const custom=!scene.shadowView && !standardDrawing(this.drawingPipeline);
+      const projected=custom ? [] : null;
+      let hasGroupOrder=false;
+      const collect=(o,entry)=>{
         clipping.register(o);
-        if (!camera.layers.test(o.layers)) return;
+        if (!custom && !camera.layers.test(o.layers)) return;
+        if (o.isGroup && o.renderOrder!==0) hasGroupOrder=true;
         if (o.isLight) {
           if (!this.lighting.enabled) return;
           activeLights.addLight(o);
@@ -1259,10 +1284,10 @@ export function makeRenderer(connect) {
           !((o.isPointLight || o.isSpotLight) && this.backend.localShadows)
         )
           throw Error("Unsupported shadow caster: " + o.constructor.name);
-        if (o.isLOD && o.autoUpdate) o.update(camera);
+        if (!custom && o.isLOD && o.autoUpdate) o.update(camera);
         // Built-in meshes stay on the native culling path. A user-defined
         // visibility test can deliberately accept a different bounding volume.
-        const customCull = o.frustumCulled && (o.isMesh || o.isLine || o.isPoints) &&
+        const customCull = !custom && o.frustumCulled && (o.isMesh || o.isLine || o.isPoints) &&
           o.intersectsFrustum !== Mesh.prototype.intersectsFrustum;
         if (customCull) {
           customFrustum ??= new Frustum().setFromProjectionMatrix(
@@ -1339,14 +1364,23 @@ export function makeRenderer(connect) {
           for (const stream of o._prepare(camera,m,projection)) {
             record(stream,found.length,false);
             found.push(stream);
+            if (custom) projected.push({...entry,object:stream,geometry:stream.geometry});
           }
         }
         else if (o.isMesh || o.isLine || o.isPoints) {
-          record(o, found.length, !o.isSkinnedMesh && !o.morphTargetInfluences?.some(Boolean) &&
+          record(o, found.length, !custom && !o.isSkinnedMesh && !o.morphTargetInfluences?.some(Boolean) &&
             !o.morphTexture && o.frustumCulled && !customCull);
           found.push(o);
+          if (custom) projected.push(entry);
         }
-      });
+      };
+      if (custom) {
+        const list=projectList(this,scene,camera,clipping);
+        activeLights.setLights([]);
+        for (const light of list.lightsArray) collect(light);
+        for (const items of [list.opaque,list.transparent])
+          for (const entry of items) collect(entry.object,entry);
+      } else scene.traverseVisible(collect);
       if (background) record(background,found.length,false);
       else if (sky) {
         if (!this.skyMesh) {
@@ -1376,11 +1410,16 @@ export function makeRenderer(connect) {
       placements = fit(placements, 2 * count);
       this.backend.arrange(level, records, count, eye, placements);
       found.forEach((o, item) => {
-        const z = placements[2 * item];
         if (!placements[2 * item + 1]) return;
-        const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
+        const entry=projected?.[item], z=entry?.z ?? placements[2*item];
+        let order=entry?.groupOrder ?? 0;
+        if (hasGroupOrder && !entry) {
+          for (let parent=(o._batchOwner ?? o).parent; parent; parent=parent.parent)
+            if (parent.isGroup && camera.layers.test(parent.layers)) { order=parent.renderOrder; break; }
+        }
+        const groups = entry ? [entry.group] : Array.isArray(o.material) ? o.geometry.groups : [null];
         for (const group of groups) {
-          const own = this.library._forDraw(group ? o.material[group.materialIndex] : o.material);
+          const own = this.library._forDraw(entry?.material ?? (group ? o.material[group.materialIndex] : o.material));
           if (!own?.visible) continue;
           const m = scene.shadowView ? this._caster(o,own,scene.pointShadow)
             : own.allowOverride === false || !scene.overrideMaterial ? own : this.library._forDraw(scene.overrideMaterial);
@@ -1405,31 +1444,31 @@ export function makeRenderer(connect) {
             m.isShaderMaterial
           ))
             throw Error("Unsupported 3cpp material: " + m.type);
-          const at = 4 * queue.length;
-          keys = fit(keys, at + 4);
+          const at = 5 * queue.length;
+          keys = fit(keys, at + 5);
           keys[at] = +translucent(m);
-          keys[at + 1] = o.renderOrder;
-          keys[at + 2] = z;
-          keys[at + 3] = queue.length;
-          queue.push({ o, m, group, item, clip:clipping.planes(o._batchOwner ?? o,scene.shadowView ? own : m) });
+          keys[at + 1] = order;
+          keys[at + 2] = entry?.renderOrder ?? o.renderOrder;
+          keys[at + 3] = z;
+          keys[at + 4] = queue.length;
+          queue.push({o,m,group,item,geometry:entry?.geometry ?? o.geometry,groupOrder:order,z,
+            renderOrder:keys[at+2],clip:clipping.planes(o._batchOwner ?? o,scene.shadowView ? own : m)});
         }
       });
       let ordered;
       if (this.sortObjects && !this._opaqueSort && !this._transparentSort) {
         this.backend.sort(keys, queue.length);
-        ordered = queue.map((_, i) => queue[keys[4 * i + 3]]);
+        ordered = queue.map((_, i) => queue[keys[5 * i + 4]]);
       } else {
         // Only the user-supplied comparators need JS render-item records.
         const solid=[], blended=[];
         for (const entry of queue) {
-          const {o,m,item}=entry;
-          if (this.sortObjects)
-            Object.assign(entry,{id:o.id,object:o,material:m,geometry:o.geometry,
-              groupOrder:0,renderOrder:o.renderOrder,z:-placements[2*item]});
+          const {o,m}=entry;
+          if (this.sortObjects) Object.assign(entry,{id:o.id,object:o,material:m});
           (translucent(m) ? blended : solid).push(entry);
         }
         if (this.sortObjects) {
-          const compare=(a,b)=>a.renderOrder-b.renderOrder;
+          const compare=(a,b)=>a.groupOrder-b.groupOrder || a.renderOrder-b.renderOrder;
           solid.sort(this._opaqueSort ?? ((a,b)=>compare(a,b) || a.z-b.z));
           blended.sort(this._transparentSort ?? ((a,b)=>compare(a,b) || b.z-a.z));
         }
@@ -1565,7 +1604,7 @@ export function makeRenderer(connect) {
           else o[name](this, scene, camera, ...rest);
           afterHook(frame);
         };
-        const submit = ({o,m,group,item,clip},g=o.geometry) => {
+        const submit = ({o,m,group,item,clip,geometry},g=geometry ?? o.geometry) => {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
             backend.backdrop?.(this);
             backdropped = true;
@@ -1858,7 +1897,7 @@ export function makeRenderer(connect) {
             for (const entry of ordered) {
               current = entry;
               const {o,m,group,clip} = entry;
-              override.call(this,o,scene,camera,o.geometry,m,group,activeLights,clip,null);
+              override.call(this,o,scene,camera,entry.geometry ?? o.geometry,m,group,activeLights,clip,null);
             }
           } finally {
             this._submitObject = previous;

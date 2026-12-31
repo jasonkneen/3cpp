@@ -24,7 +24,7 @@ struct Order {
   double z, visible;
 };
 struct RenderKey {
-  double transparent, order, z, index;
+  double transparent, groupOrder, order, z, index;
 };
 struct Frame {
   View view;
@@ -91,15 +91,19 @@ inline void place(Placed &out, const double *world, const double *view,
   cross(side, world + 4, world + 8);
   out.mirrored = dot(world, side) < 0;
 }
-inline bool visible(const Item &item, const double (*planes)[4]) {
+inline bool visible(const Item &item, const double (*planes)[4],
+                    double (&centre)[3]) {
   const double *w = item.world, *s = item.sphere;
-  if (s[3] < 0)
+  if (s[3] < 0 && !s[0] && !s[1] && !s[2]) {
+    std::copy_n(w + 12, 3, centre);
     return true;
-  double centre[3], scale = 0;
+  }
+  double scale = 0;
   for (int r = 0; r < 3; ++r) {
     centre[r] = w[r] * s[0] + w[4 + r] * s[1] + w[8 + r] * s[2] + w[12 + r];
     scale = std::max(scale, dot(w + 4 * r, w + 4 * r));
   }
+  if (s[3] < 0) return true;
   const double radius = s[3] * std::sqrt(scale);
   // A far plane 1e27 away rounds to no plane at all, and its distance to
   // anything isn't a number. It has to hide nothing, so this asks what is
@@ -109,9 +113,7 @@ inline bool visible(const Item &item, const double (*planes)[4]) {
       return false;
   return true;
 }
-inline void frustumPlanes(const View &view, double (&planes)[6][4]) {
-  double clip[16];
-  multiply(clip, view.projection, view.view);
+inline void clipPlanes(const double *clip, double (&planes)[6][4]) {
   for (int i = 0; i < 6; ++i) {
     for (int j = 0; j < 4; ++j)
       planes[i][j] = clip[4 * j + 3] + (i & 1 ? 1 : -1) * clip[4 * j + i / 2];
@@ -120,20 +122,27 @@ inline void frustumPlanes(const View &view, double (&planes)[6][4]) {
       x /= length;
   }
 }
+inline void frustumPlanes(const View &view, double (&planes)[6][4]) {
+  double clip[16];
+  multiply(clip, view.projection, view.view);
+  clipPlanes(clip, planes);
+}
 inline void arrange(Frame &frame, const Item *items, unsigned count,
                     const View &view, Order *order) {
   frame.view = view;
   frame.items.assign(items, items + count);
   frame.placed.resize(count);
-  double planes[6][4];
-  frustumPlanes(view, planes);
-  const double *v = view.view;
+  double planes[6][4], clip[16];
+  multiply(clip, view.projection, view.view);
+  clipPlanes(clip, planes);
   for (unsigned i = 0; i < count; ++i) {
     const double *w = items[i].world;
-    order[i].visible = visible(items[i], planes);
-    order[i].z = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+    double centre[3];
+    order[i].visible = visible(items[i], planes, centre);
+    // Sort on clip-space depth of the same centre used for culling.
+    order[i].z = clip[2]*centre[0] + clip[6]*centre[1] + clip[10]*centre[2] + clip[14];
     if (order[i].visible)
-      place(frame.placed[i], w, v, items[i].sprite);
+      place(frame.placed[i], w, view.view, items[i].sprite);
   }
 }
 // Moves an object that changed after it was arranged.
@@ -161,9 +170,11 @@ inline void sortKeys(RenderKey *items, unsigned count) {
   std::stable_sort(items, items + count, [](const auto &a, const auto &b) {
     if (a.transparent != b.transparent)
       return a.transparent < b.transparent;
+    if (a.groupOrder != b.groupOrder)
+      return a.groupOrder < b.groupOrder;
     if (a.order != b.order)
       return a.order < b.order;
-    return a.transparent ? a.z < b.z : a.z > b.z;
+    return a.transparent ? a.z > b.z : a.z < b.z;
   });
 }
 // A render started from inside another gets a frame of its own.

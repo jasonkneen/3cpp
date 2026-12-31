@@ -78,6 +78,10 @@ export function clippingContext(renderer, camera, shadow, projection = camera.pr
   }
   return {
     register(object) { if (object.isClippingGroup) groups ??= new WeakMap(); },
+    getGroupContext(object) {
+      this.register(object);
+      return Object.assign(Object.create(this),{group:object,parentContext:this});
+    },
     planes,
   };
 }
