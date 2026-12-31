@@ -4,12 +4,15 @@ import { rotate } from "./tsl-uv.js";
 import { modelViewProjection } from "./tsl-objects.js";
 import { cameraNear, cameraFar, cameraProjectionMatrix, modelViewMatrix, positionView,
   positionLocal, positionGeometry, normalViewGeometry, negateOnBackSide, vec2, vec3, uniform, renderGroup, viewZToLogarithmicDepth, viewZToOrthographicDepth,
-  materialReference, output, vec4 } from "./tsl-core.js";
+  Node, materialReference, output, vec4, float, bool, mix, diffuseColor, roughness, metalness } from "./tsl-core.js";
 import { premultiplyAlpha } from "./tsl-color.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
-import { materialAO, ambientOcclusion, materialLightMap, materialPointSize, materialNormal, materialClearcoatNormal } from "./tsl-material.js";
+import { materialAO, ambientOcclusion, materialLightMap, materialPointSize, materialNormal,
+  materialClearcoatNormal, materialColor, materialOpacity, materialAlphaTest, materialRoughness,
+  materialMetalness } from "./tsl-material.js";
+import { getRoughness } from "./tsl-lighting.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
@@ -58,6 +61,7 @@ const nodeSlots = [
   "iridescenceIORNode",
   "iridescenceThicknessNode",
 ];
+const surfaceEmission=new Node("vec3",[],()=>"totalEmissiveRadiance",true);
 const baseHooks=Symbol("base node material hooks");
 export function overridesHook(material,name) {
   const source=material.nodeMaterial ?? material;
@@ -97,6 +101,30 @@ export const withNodes = (Base) =>
     setupVertex(builder) {
       this.setupPosition(builder);
       return modelViewProjection;
+    }
+    setupDiffuseColor(builder) {
+      if (builder.context.inputDiffuse) {
+        // The draw template has already combined textures, vertex, morph
+        // and instance colors and applied the configured alpha operation.
+        builder.context.baseDiffuse=true;
+        diffuseColor.assign(builder.context.inputDiffuse);
+        return;
+      }
+      if (this.maskNode!=null) bool(this.maskNode).not().discard();
+      diffuseColor.assign(vec4(this.colorNode ?? materialColor));
+      diffuseColor.a.mulAssign(float(this.opacityNode ?? materialOpacity));
+      if (this.alphaTestNode!=null || this.alphaTest>0)
+        diffuseColor.a.lessThanEqual(this.alphaTestNode ?? materialAlphaTest).discard();
+      if (builder.isOpaque()) diffuseColor.a.assign(1);
+    }
+    setupVariants() {
+      if (this.isMeshStandardMaterial) {
+        metalness.assign(float(this.metalnessNode ?? materialMetalness));
+        roughness.assign(getRoughness({roughness:this.roughnessNode ?? materialRoughness}));
+      }
+    }
+    setupOutgoingLight() {
+      return this.lights!==false && !this.isMeshBasicMaterial ? vec3(0) : diffuseColor.rgb;
     }
     setupNormal() {
       if (this.isMeshBasicNodeMaterial) return negateOnBackSide(normalViewGeometry);
@@ -155,10 +183,19 @@ export const withNodes = (Base) =>
       return layers;
     }
     setupLighting(builder) {
-      const model=this.setupLightingModel(builder);
-      const lights=this.lightsNode ?? builder.lightsNode;
-      const layers=builder.renderer?.lighting?.enabled===false ? [] : this.setupMaterialLightings(builder);
-      return lightingContext(lights,model,layers,this.backdropNode,this.backdropAlphaNode);
+      const sceneLight=this.lights!==false && builder.renderer?.lighting?.enabled!==false;
+      const lights=this.lightsNode ?? (sceneLight ? builder.lightsNode : null);
+      const layers=sceneLight ? this.setupMaterialLightings(builder) : [];
+      let value=this.setupOutgoingLight(builder);
+      if (lights && (lights.getScope().hasLights || layers.length || this.isShadowMaterial || this.isVolumeNodeMaterial)) {
+        value=lightingContext(lights,this.setupLightingModel(builder),layers,this.backdropNode,this.backdropAlphaNode);
+      } else if (this.backdropNode!=null) {
+        value=this.backdropAlphaNode==null ? vec3(this.backdropNode) :
+          mix(value,vec3(this.backdropNode),this.backdropAlphaNode);
+      }
+      // Emission is part of the lighting result, so subclass adjustments
+      // to super.setupLighting() affect it along with reflected light.
+      return value.add(surfaceEmission);
     }
     setupAmbientOcclusion(builder) {
       const ao=this.aoNode ?? (builder.material?.aoMap ? materialAO : null);
@@ -217,11 +254,11 @@ export const withPointNodes=Base=>class extends withNodes(Base) {
 // Projected lights can also illuminate classic materials. Share the same
 // lighting methods without copying material values or changing the prototype
 // of the caller's object. This adapter only lives during shader compilation.
-const {setupLighting,setupLightingModel,setupEnvironment,setupLightMap,setupMaterialLightings}=
+const {setupLighting,setupLightingModel,setupEnvironment,setupLightMap,setupMaterialLightings,setupOutgoingLight}=
   withNodes(class {}).prototype;
 export function lightingSurface(material) {
   if (material.isNodeMaterial) return material.nodeMaterial ?? material;
   return Object.assign(Object.create(material),{
-    setupLighting,setupLightingModel,setupEnvironment,setupLightMap,setupMaterialLightings,
+    setupLighting,setupLightingModel,setupEnvironment,setupLightMap,setupMaterialLightings,setupOutgoingLight,
   });
 }

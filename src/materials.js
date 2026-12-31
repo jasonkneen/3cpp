@@ -229,8 +229,10 @@ void main(){
  #include <metalnessmap_fragment>
  #include <normal_fragment_maps>
  #include <emissivemap_fragment>
+ /*node_alpha*/
  if(diffuseColor.a<options.x)discard;
  /*opaque_alpha*/
+ /*node_surface*/
  vec3 rgb=diffuseColor.rgb;
  if(direction.w>.5){
    vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition),L=direction.xyz,H=normalize(V+L);
@@ -843,7 +845,11 @@ const nodeTargets = {
 };
 // Lowers a material's node graph into the template at Three's anchors.
 export function selectedLights(material,renderer,object) {
-  if (material.isVolumeNodeMaterial && !material.fragmentNode)
+  if (material.isNodeMaterial && !material.fragmentNode &&
+      (material.isVolumeNodeMaterial || material.backdropNode || overridesHook(material,"setupLighting") ||
+       overridesHook(material,"setupOutgoingLight") || overridesHook(material,"setupLightingModel") ||
+       overridesHook(material,"setupMaterialLightings") ||
+       (material.emissiveNode && (material.isMeshBasicMaterial || !material.lights))))
     return material.lightsNode ?? renderer.lighting.getNode(renderer.nodeFrame.scene);
   if (material.fragmentShader || material.fragmentNode ||
       !(material.isMeshBasicMaterial || material.isShadowMaterial || material.isMeshLambertMaterial ||
@@ -915,7 +921,29 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const localInstances=shader.localInstances=!!object?.isInstancedMesh && !!material.isNodeMaterial && !material.isSpriteMaterial;
   const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
   if (shader.inspect) { shader.link=link;link.nodes=new Set(); }
+  const customDiffuse=material.isNodeMaterial && !material.fragmentNode && overridesHook(material,"setupDiffuseColor");
+  const variants=material.isNodeMaterial && !material.fragmentNode && overridesHook(material,"setupVariants");
+  if (customDiffuse || variants) {
+    outputs.surface={node:new Node("void",[],s=>{
+      // Place hook assignments after map/alpha processing and before either
+      // the template or graph lighting reads the resulting surface.
+      s.context.inputDiffuse=new Node("vec4",[],()=>"nodeDiffuse",true);
+      const stack=hookStack(s,()=>{
+        if (customDiffuse) methods.setupDiffuseColor(s);
+        if (variants) methods.setupVariants(s);
+      });
+      const begin=s.lines.length;
+      s.isolated({},stack);
+      link.surfaceBody=s.lines.splice(begin).join("\n");
+      link.replacedDiffuse=customDiffuse && !s.context.baseDiffuse;
+      return "";
+    },true),type:"void"};
+  }
   const frag = compileNodes(outputs, false, textures, link, material);
+  if (link.replacedDiffuse) shader.fragmentShader=shader.fragmentShader.replace(
+    /\/\*node_alpha\*\/[\s\S]*?\/\*node_surface\*\//,"/*node_surface*/");
+  if (link.surfaceBody) shader.fragmentShader=shader.fragmentShader.replace("/*node_surface*/",
+    "{vec4 nodeDiffuse=diffuseColor;\n"+link.surfaceBody+"\n}");
   const last = {};
   const selective=shader.graphLighting=!!selection;
   if (selective) {
@@ -925,8 +953,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       const scene=renderer.nodeFrame.scene;
       s.lightsNode=selection;
       s.environmentNode=scene?.environmentNode ?? (scene?.environment && texture(scene.environment));
-      const value=s.build(lightingSurface(material).setupLighting(s));
-      s.lines.push("nodeOutput.rgb="+value+"+totalEmissiveRadiance;");
+      const stack=hookStack(s,()=>vec3(lightingSurface(material).setupLighting(s)));
+      s.lines.push("nodeOutput.rgb="+s.build(stack)+";");
       if (material.isShadowMaterial) s.lines.push("nodeOutput.a=diffuseColor.a;");
       return "";
     },true),type:"void"};
@@ -1032,10 +1060,10 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       ? `diffuseColor.a*=${r.opacityNode};\n`
       : `diffuseColor.a=${alpha}texture(baseMap,baseUV).a*${r.opacityNode};\n`;
   if (r.shadowAlphaNode) assign+="diffuseColor.a*="+r.shadowAlphaNode+".a;\n";
-  if (r.alphaTestNode)
+  if (r.alphaTestNode && !link.replacedDiffuse)
     assign += `if(diffuseColor.a<=${r.alphaTestNode})discard;\n`;
   if (r.depthNode) assign += `gl_FragDepth=${r.depthNode};\n`;
-  if (r.maskNode) assign += `if(!(${r.maskNode}))discard;\n`;
+  if (r.maskNode && !link.replacedDiffuse) assign += `if(!(${r.maskNode}))discard;\n`;
   for (const [key, target] of Object.entries(nodeTargets))
     if (r[key]) assign += `${target}=${r[key]};\n`;
   if (material.thicknessColorNode)

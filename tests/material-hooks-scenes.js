@@ -299,3 +299,71 @@ export async function normals(T,backend,grab) {
   render("packed",normalPaint,grab);
   return end();
 }
+
+export async function surface(T,backend,grab) {
+  const S=T.TSL,{scene,render,end}=await start(T,backend);
+  const settings={color:new T.Color(.8,.4,.2)};
+  class Tint extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "Tint"+super.customProgramCacheKey(); }
+    setupDiffuseColor(builder) {
+      super.setupDiffuseColor(builder);
+      S.diffuseColor.rgb.mulAssign(S.vec3(.25,1,.5));
+    }
+  }
+  class Replace extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "Replace"+super.customProgramCacheKey(); }
+    setupDiffuseColor() { S.diffuseColor.assign(S.vec4(.1,.2,.3,1)); }
+  }
+  class Variants extends Tint {
+    customProgramCacheKey() { return "Variants"+super.customProgramCacheKey(); }
+    setupVariants(builder) {
+      super.setupVariants(builder);
+      S.diffuseColor.assign(S.diffuseColor.bgra);
+    }
+  }
+  class Out extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "Out"+super.customProgramCacheKey(); }
+    setupOutgoingLight(builder) { return super.setupOutgoingLight(builder).bgr.mul(.5); }
+  }
+  const base=new Tint(settings);
+  render("base",base,grab);
+  base.colorNode=S.vec4(.4,.3,.6,.5);
+  base.opacityNode=S.float(.5);
+  base.transparent=true;
+  base.needsUpdate=true;
+  render("transparent",base,grab);
+  base.alphaTestNode=S.float(.3);
+  base.needsUpdate=true;
+  render("cut",base,grab);
+  render("replace",new Replace({...settings,opacity:.1,alphaTest:.7}),grab);
+  render("variant",new Variants(settings),grab);
+  const out=new Out(settings);
+  render("light",out,grab);
+  out.backdropNode=S.vec3(.8,.2,0);
+  out.backdropAlphaNode=S.float(.25);
+  out.needsUpdate=true;
+  render("backdrop",out,grab);
+  out.emissiveNode=S.vec3(.1,.2,.3);
+  out.needsUpdate=true;
+  render("emission",out,grab);
+  out.fragmentNode=S.vec4(.1,.2,.3,1);
+  out.needsUpdate=true;
+  render("fragment",out,grab);
+  const lamp=new T.DirectionalLight(0xffffff,Math.PI*.5);
+  lamp.position.set(0,0,1);
+  scene.add(lamp);
+  const lit=new T.MeshLambertNodeMaterial(settings);
+  lit.backdropNode=S.vec3(.4,0,.6);
+  lit.backdropAlphaNode=S.float(.5);
+  render("lit",lit,grab);
+  class Adjust extends T.MeshLambertNodeMaterial {
+    customProgramCacheKey() { return "Adjust"+super.customProgramCacheKey(); }
+    setupLighting(builder) {
+      return super.setupLighting(builder).bgr.mul(.5);
+    }
+  }
+  const adjust=new Adjust(settings);
+  adjust.emissiveNode=S.vec3(.1,.05,.2);
+  render("lighting",adjust,grab);
+  return end();
+}

@@ -42,3 +42,8 @@ await compareScenes("material-hooks",{
   override:[128,204,229,255],nested:[128,255,128,255],coat:[204,229,128,255],
   direct:[77,38,19,255],graph:[77,38,19,255],packed:[154,55,201,255],
 },{measure:"normals",reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  base:[51,102,26,255],transparent:[6,19,19,255],cut:[0,0,0,255],replace:[26,51,77,255],
+  variant:[26,102,51,255],light:[26,51,102,255],backdrop:[70,51,77,255],
+  emission:[96,102,153,255],fragment:[26,51,77,255],lit:[102,26,89,255],lighting:[38,32,64,255],
+},{measure:"surface",reference:"WebGPURenderer",print,tolerance:1});
