@@ -4,7 +4,7 @@
 import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
-import { BuilderTypes } from "./builder-types.js";
+import { BuilderFlow } from "./builder-flow.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
@@ -85,13 +85,29 @@ export class Node {
     this.traverse(n=>data.push(n.id,n.version));
     return NodeUtils.hashArray(data);
   }
-  *getChildren() {
-    const seen = new Set();
-    for (const value of Object.values(this)) {
-      for (const n of Array.isArray(value) ? value : [value]) {
-        if (n?.isNode && n !== this && !seen.has(n)) { seen.add(n); yield n; }
+  getSerializeChildren() {
+    const edges=[];
+    for (const property of Object.getOwnPropertyNames(this)) {
+      if (property.startsWith("_") || property==="deps") continue;
+      const value=this[property];
+      if (!value || value===this) continue;
+      if (value.isNode) edges.push({property,childNode:value});
+      else if (Array.isArray(value)) {
+        value.forEach((childNode,index)=>{
+          if (childNode?.isNode && childNode!==this) edges.push({property,index,childNode});
+        });
+      } else if (typeof value==="object" && (value.constructor===Object || !Object.getPrototypeOf(value))) {
+        for (const [index,childNode] of Object.entries(value))
+          if (childNode?.isNode && childNode!==this) edges.push({property,index,childNode});
       }
     }
+    return edges;
+  }
+  getChildren() {
+    const children=this.getSerializeChildren().map(edge=>edge.childNode);
+    // Some intrinsic operators store their inputs only in the compiler DAG.
+    for (const dep of this.deps) if (dep?.isNode && dep!==this && !children.includes(dep)) children.push(dep);
+    return children;
   }
   traverse(callback) {
     const pending = [this], seen = new Set();
@@ -109,6 +125,9 @@ export class Node {
   onObjectUpdate(fn) { return this.onUpdate(fn,"object"); }
   onReference(fn) { this.updateReference = fn; return this; }
   updateReference() { return this; }
+  update(frame) { this.dispatchEvent({type:"update",frame}); }
+  updateBefore(frame) { this.dispatchEvent({type:"updateBefore",frame}); }
+  updateAfter(frame) { this.dispatchEvent({type:"updateAfter",frame}); }
   getUpdateType() { return this.updateType ?? "none"; }
   getUpdateBeforeType() { return this.updateBeforeType ?? "none"; }
   getUpdateAfterType() { return this.updateAfterType ?? "none"; }
@@ -118,13 +137,62 @@ export class Node {
   getMemberType(_,name) { return this[name]?.nodeType ?? null; }
   isGlobal() { return !!this.global; }
   getScope() { return this; }
-  build(builder,output) { return cast(builder.build(this),this.nodeType,output); }
-  generateNodeType() { return this.nodeType; }
+  getShared(builder) {
+    const shared=builder.getNodeFromHash(this.getHash(builder));
+    if (shared && shared!==this) return shared;
+    const callback=builder.context.overrideNodes?.get(this);
+    if (!callback) return this;
+    const overrides=builder.getDataFromNode(this).overrides ??= new Map();
+    if (!overrides.has(callback)) {
+      // A replacement may refer to the original input in its own graph.
+      overrides.set(callback,null);
+      try {
+        const value=nodeObject(callback(builder));
+        overrides.set(callback,value.overrideNode(this,null));
+      } catch (error) {
+        overrides.delete(callback);
+        throw error;
+      }
+    }
+    return overrides.get(callback) ?? this;
+  }
+  setup(builder) {
+    const props=builder.getNodeProperties(this);
+    let i=0;
+    for (const child of this.getChildren()) props["node"+i++]=child;
+    return props.outputNode;
+  }
+  analyze(builder,output=null) {
+    const count=builder.increaseUsage(this);
+    if (this.parents===true) {
+      const stages=builder.getDataFromNode(this,"any").stages ??= {};
+      (stages[builder.shaderStage] ??= []).push(output);
+    }
+    if (count===1) for (const child of Object.values(builder.getNodeProperties(this)))
+      if (child?.isNode) child.build(builder,this);
+  }
+  generate(builder,output) {
+    const {outputNode}=builder.getNodeProperties(this);
+    if (outputNode) return outputNode.build(builder,output);
+    if (this.emit) return this.emit(builder);
+    if (this.nodeType!=="void") throw TypeError(this.type+" needs a setup result or a generate method");
+    return "";
+  }
+  build(builder,output=null) {
+    if (builder.buildStage==="setup" || builder.buildStage==="analyze")
+      return builder.prepareNode(this,output);
+    const expr=builder.build(this);
+    return cast(expr,this.emit ? this.nodeType : this.getNodeType(builder),output);
+  }
+  generateNodeType(builder,output=null) {
+    const child=builder?.getNodeProperties(this).outputNode;
+    return child ? child.getNodeType(builder,output) : this.nodeType;
+  }
   setName(name) { this.name = name; return this; }
   label(name) { return this.setName(name); }
   get(key) { return this.structTypeNode ? new MemberNode(this,key) : this[key]; }
   set needsUpdate(value) { if (value) ++this.version; }
-  getNodeType() { return this.nodeType; }
+  getNodeType(builder,output=null) { return this.generateNodeType(builder,output); }
   addEventListener(type, fn) {
     const listeners = this.listeners ??= new Map();
     if (!listeners.has(type)) listeners.set(type, new Set());
@@ -168,7 +236,7 @@ function literal(type, value) {
   return value < 0 ? "(" + number + ")" : number;
 }
 export class TempNode extends Node {
-  hasDependencies(builder) { return (builder?.references?.get(this) ?? 0) > 1; }
+  hasDependencies(builder) { return (builder?.getDataFromNode(this).usageCount ?? 0) > 1; }
 }
 const axesOf = components=>[...components].map(c=>AXES[c] ?? c).join("");
 export class SplitNode extends Node {
@@ -1343,7 +1411,7 @@ vec3 nodePerturbNormal(vec3 surfaceNormal,vec2 dHdxy){
 }`,
 };
 
-export class NodeBuilder extends BuilderTypes {
+export class NodeBuilder extends BuilderFlow {
   constructor(vertex = false, textures = [], link = {}) {
     super();
     // Public builders take (object, renderer, parser). The internal stage
@@ -1371,7 +1439,7 @@ export class NodeBuilder extends BuilderTypes {
     this.link = link;
     this.clippingContext = link.clippingContext ?? null;
     this.hardwareClipping = !!this.clippingContext?.hardware;
-    this.cache = new NodeCache();
+    this.globalCache = this.cache = new NodeCache();
     this.updateNodes = link.updateNodes ??= new Set();
     this.parameters = link.parameters ??= new Map();
     this.varyings = link.varyings ??= new Map();
@@ -1532,6 +1600,88 @@ export class NodeBuilder extends BuilderTypes {
     const code = new Set([...this.functions].map(name => name.code ?? chunks[name]));
     return [...(includeStructs ? this.structs.values() : []), ...code].join("\n") + "\n";
   }
+  addStack() {
+    this.stacks.push(getCurrentStack());
+    this.stack=new StackNode(this.stack);
+    setCurrentStack(this.stack);
+    return this.stack;
+  }
+  removeStack() {
+    const stack=this.stack;
+    if (!stack) throw Error("No shader stack to remove");
+    for (const node of stack.nodes) this.getDataFromNode(node).stack=stack;
+    this.stack=stack.parent;
+    setCurrentStack(this.stacks.pop());
+    return stack;
+  }
+  prepareNode(node,output=null) {
+    if (!node.emit) {
+      const shared=this.getNodeFromHash(node.getHash(this));
+      if (shared && shared!==node) return this.prepareNode(shared,output);
+    }
+    const props=this.getNodeProperties(node);
+    if (!props.initialized) {
+      this.addNode(node);
+      const previous=this.buildStage;
+      this.addChain(node);
+      this.buildStage="setup";
+      try {
+        if (node.emit) {
+          // Intrinsics have already captured their expression and arguments.
+          // Never run the sampling or reference callbacks during analysis.
+          const children=node.isStackNode ? [...node.nodes,node.outputNode] : node.deps;
+          children.forEach((child,i)=>props["node"+i]=child);
+        } else {
+          node.updateReference(this);
+          const stack=this.addStack();
+          try {
+            props.outputNode=node.setup(this) ?? props.outputNode;
+            if (props.outputNode!=null) props.outputNode=nodeObject(props.outputNode);
+            if (stack.nodes.length) {
+              stack.outputNode=props.outputNode;
+              props.outputNode=stack;
+            }
+          } finally { this.removeStack(); }
+        }
+        for (const child of Object.values(props)) {
+          if (!child?.isNode) continue;
+          if (child.parents===true) (this.getNodeProperties(child).parents ??= []).push(node);
+          if (!child.emit) child.build(this);
+        }
+        props.initialized=true;
+        this.addSequentialNode(node);
+      } catch (error) {
+        delete this.getDataFromNode(node,"any").properties;
+        throw error;
+      } finally {
+        this.removeChain(node);
+        this.buildStage=previous;
+      }
+    }
+    if (this.buildStage==="analyze") {
+      node.analyze(this,output);
+      return null;
+    }
+    return props.outputNode;
+  }
+  _customExpression(node) {
+    const previous=this.buildStage;
+    try {
+      const data=this.getDataFromNode(node);
+      if (!data.usageCount) {
+        this.buildStage="analyze";
+        this.prepareNode(node);
+      }
+      this.buildStage="generate";
+      this.addChain(node);
+      try {
+        const type=node.getNodeType(this) ?? "void";
+        const code=node.generate(this,type);
+        if (!code && type!=="void") throw TypeError("No expression generated by "+node.type);
+        return {type,code:code ?? ""};
+      } finally { this.removeChain(node); }
+    } finally { this.buildStage=previous; }
+  }
   // Emits dependencies first without recursing through long hash chains.
   build(root) {
     const done = this.names;
@@ -1540,27 +1690,32 @@ export class NodeBuilder extends BuilderTypes {
       const [node, ready] = stack.pop();
       if (done.has(node)) continue;
       if (!ready) {
-        const override = this.context.overrideNodes?.get(node);
-        if (override) {
-          // An override may derive its output from the original value.
-          // Cancel only this callback while compiling its replacement.
-          const value = nodeObject(override(this));
-          const expr = this.isolated({overrideNodes:new Map([[node,null]])},value);
-          done.set(node,cast(expr,value.nodeType,node.nodeType));
-          continue;
+        if (!node.emit || this.context.overrideNodes?.has(node)) {
+          const shared=node.getShared(this);
+          if (shared!==node) {
+            const expr=this.build(shared);
+            done.set(node,cast(expr,shared.getNodeType(this),node.nodeType));
+            continue;
+          }
         }
         stack.push([node, true]);
-        for (const dep of node.deps)
+        // LIFO scheduling must preserve left-to-right graph order. Shared
+        // nodes use the first definition encountered for a given hash.
+        for (let i=node.deps.length-1;i>=0;i--) {
+          const dep=node.deps[i];
           if (!done.has(dep)) stack.push([dep, false]);
+        }
         continue;
       }
       if (node._inspectorNode) this.updateNodes.add(node._inspectorNode);
       if (node.updateType || node.updateBeforeType || node.updateAfterType) this.updateNodes.add(node);
-      const expr = node.emit(this);
-      if (node.inline) done.set(node, expr);
+      const custom=node.emit ? null : this._customExpression(node);
+      const type=custom ? custom.type : node.nodeType;
+      const expr=custom ? custom.code : node.emit(this);
+      if (node.inline || type==="void") done.set(node, expr);
       else {
         const name = (this.vertex ? "v" : "n") + this.count++;
-        this.lines.push(node.nodeType + " " + name + "=" + expr + ";");
+        this.lines.push(type + " " + name + "=" + expr + ";");
         done.set(node, name);
       }
     }

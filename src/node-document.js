@@ -62,12 +62,14 @@ export function writeNode(node,data) {
   if (node.isVarNode) data.readOnly=node.readOnly;
   for (const key of ["op","method","components","convertTo","name"])
     if (node[key]!=null && typeof node[key]!=="function") data[key]=node[key];
-  for (const [key,value] of Object.entries(node)) {
-    if (key.startsWith("_") || key==="deps" || key==="referenceNode" ||
-        (key==="uvNode" && node.defaultUV)) continue;
-    if (value?.isNode) put(key,edge(value));
-    else if (Array.isArray(value) && value.length && value.every(n=>n?.isNode))
-      put(key,value.map(edge));
+  for (const {property:key,index,childNode} of node.getSerializeChildren()) {
+    if (key==="referenceNode" || (key==="uvNode" && node.defaultUV)) continue;
+    if (index===undefined) put(key,edge(childNode));
+    else {
+      if (!data.inputNodes || !Object.hasOwn(data.inputNodes,key))
+        put(key,Array.isArray(node[key]) ? [] : Object.create(null));
+      data.inputNodes[key][index]=edge(childNode);
+    }
   }
 }
 
