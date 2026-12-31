@@ -860,6 +860,9 @@ const nodeTargets = {
   transmissionNode: "transmission",
   thicknessNode: "thickness",
 };
+// Places a depth hook may edit. The engine deforms vertices and tests
+// coverage elsewhere, so what remains of these stands for nothing.
+const depthAnchors=/#include\s*<(?:(?:uv|map|alphamap|alphatest|alphahash|displacementmap|morphtarget|skinning)_pars_(?:vertex|fragment)|(?:morphtarget|skinning|displacementmap)_vertex|(?:alphamap|alphatest|alphahash)_fragment)>/g;
 // Lowers a material's node graph into the template at Three's anchors.
 export function selectedLights(material,renderer,object) {
   if (material.isNodeMaterial && !material.fragmentNode &&
@@ -1476,6 +1479,8 @@ export function materialPrograms(backend, inspect=false) {
         shader.fragmentShader = shader.fragmentShader.replace("void main(){", "void main() {");
       }
       material.onBeforeCompile(shader, renderer);
+      if (depthPass) for (const stage of ["vertexShader","fragmentShader"])
+        shader[stage]=shader[stage].replace(depthAnchors,"");
       if (!material.isShaderMaterial) {
         shader.vertexShader = shader.vertexShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
         shader.fragmentShader = shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");

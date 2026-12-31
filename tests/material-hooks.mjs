@@ -62,3 +62,7 @@ await compareScenes("material-hooks",{
   standardLit:[37,25,11,255],standardGraph:[37,25,11,255],physicalLit:[61,37,29,255],
   physicalGraph:[61,37,29,255],phongLit:[49,26,16,255],phongGraph:[49,26,16,255],
 },{measure:"specular",reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  depthAnchors:[13,12,1,1],depth:[0,1,1,0],distanceAnchors:[13,12,1,1],distance:[0,1,1,0],
+},{measure:"depthHooks",print,tolerance:0});
+await compareScenes("material-hooks",{shadow:[1,1,0,0]},{measure:"shadowHooks",print,tolerance:0});

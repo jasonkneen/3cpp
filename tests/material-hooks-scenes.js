@@ -7,7 +7,7 @@ async function start(T,backend,options={}) {
   r.setClearColor(0x000000,1);
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);
   camera.position.z=3;
-  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicNodeMaterial());
+  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new (T.MeshBasicNodeMaterial ?? T.MeshBasicMaterial)());
   scene.add(mesh);
   const result={};
   function render(name,m,grab) {
@@ -421,5 +421,76 @@ export async function specular(T,backend,grab) {
     m.needsUpdate=true;
     render(name+"Graph",m,grab);
   }
+  return end();
+}
+
+// Shadow materials must offer the anchors of Three's depth and distance
+// shaders, spelled the same way, so edits written for them still apply.
+export async function depthHooks(T,backend) {
+  const {r,mesh,scene,camera,result,end}=await start(T,backend);
+  const target=new T.WebGLRenderTarget(16,16);
+  const vertex=["common","uv_pars_vertex","displacementmap_pars_vertex","morphtarget_pars_vertex","skinning_pars_vertex",
+    "clipping_planes_pars_vertex","uv_vertex","begin_vertex","morphtarget_vertex","skinning_vertex",
+    "displacementmap_vertex","project_vertex","clipping_planes_vertex"];
+  const fragment=["common","uv_pars_fragment","map_pars_fragment","alphamap_pars_fragment","alphatest_pars_fragment",
+    "alphahash_pars_fragment","clipping_planes_pars_fragment","clipping_planes_fragment","map_fragment",
+    "alphamap_fragment","alphatest_fragment","alphahash_fragment"];
+  const count=(text,names)=>names.filter(name=>text.includes("#include <"+name+">")).length;
+  mesh.geometry.scale(.4,1,1);
+  r.setRenderTarget(target);
+  r.setClearColor(0x000000,0);
+  for (const [name,Material] of [["depth",T.MeshDepthMaterial],["distance",T.MeshDistanceMaterial]]) {
+    const m=mesh.material=new Material();
+    // Three reads the distance range from the light of its shadow pass.
+    if (name==="distance") {
+      if (m.uniforms) Object.assign(m,{nearDistance:-1,farDistance:2});
+      else r.properties.get(m).light={matrixWorld:new T.Matrix4(),shadow:{camera:{near:-1,far:2}}};
+    }
+    m.onBeforeCompile=shader=>{
+      result[name+"Anchors"]=[count(shader.vertexShader,vertex),count(shader.fragmentShader,fragment),
+        +shader.vertexShader.includes("void main() {"),+shader.fragmentShader.includes("void main() {")];
+      shader.uniforms.hookShift={value:.5};
+      shader.vertexShader=shader.vertexShader
+        .replace("#include <common>","#include <common>\nuniform float hookShift;varying vec3 hookPosition;\nvec3 shifted(){return position+vec3(hookShift,0.,0.);}")
+        .replace("#include <begin_vertex>","vec3 transformed=shifted();\nhookPosition=transformed;");
+      shader.fragmentShader=shader.fragmentShader
+        .replace("#include <common>","#include <common>\nvarying vec3 hookPosition;")
+        .replace("void main() {","void main() {\nif(hookPosition.x>.5)discard;");
+    };
+    r.clear();
+    r.render(scene,camera);
+    // The quad moves right by half the view and loses its right half.
+    const row=await r.readRenderTargetPixelsAsync(target,0,8,16,1,...(backend==="WebGLRenderer" ? [new Uint8Array(64)] : []));
+    result[name]=[3,9,11,13].map(x=>row[4*x]+row[4*x+1]+row[4*x+2]>0 ? 1 : 0);
+  }
+  r.setRenderTarget(null);
+  target.dispose();
+  return end();
+}
+
+export async function shadowHooks(T,backend,grab) {
+  const {r,mesh:floor,scene,camera,result,end}=await start(T,backend);
+  r.shadowMap.enabled=true;
+  floor.material=new T.MeshLambertMaterial();
+  floor.receiveShadow=true;
+  const light=new T.DirectionalLight(0xffffff,Math.PI);
+  light.position.set(0,0,5);
+  light.castShadow=true;
+  light.shadow.mapSize.set(64,64);
+  Object.assign(light.shadow.camera,{left:-1,right:1,top:1,bottom:-1,near:.1,far:10});
+  light.shadow.camera.updateProjectionMatrix();
+  const caster=new T.Mesh(new T.PlaneGeometry(.8,2),new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide}));
+  caster.position.z=1;
+  caster.castShadow=true;
+  const depth=caster.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+  depth.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader
+      .replace("#include <common>","#include <common>\nvec3 moved(){return position+vec3(.5,0.,0.);}")
+      .replace("#include <begin_vertex>","vec3 transformed=moved();");
+  };
+  scene.add(light,caster);
+  r.render(scene,camera);
+  const pixels=grab(r,16);
+  result.shadow=[2,6,11,14].map(x=>pixels[(8*16+x)*4]>128 ? 1 : 0);
   return end();
 }

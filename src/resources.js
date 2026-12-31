@@ -61,25 +61,49 @@ export class RawShaderMaterial extends ShaderMaterial {
 }
 // Depth and distance draws use the same vertex hooks as visible surfaces,
 // so skinning, morphs, displacement and node edits affect both silhouettes.
+// Keep Three's include anchors and its spelling of main, in Three's order:
+// onBeforeCompile edits find their place by matching that text.
 const depthVaryings=`varying vec2 baseUV;
 varying vec3 vViewPosition,viewNormal,vertexTint;
 `;
 const depthVertex=depthVaryings+`
-void main(){
+#include <common>
+#include <uv_pars_vertex>
+#include <displacementmap_pars_vertex>
+#include <morphtarget_pars_vertex>
+#include <skinning_pars_vertex>
+#include <clipping_planes_pars_vertex>
+void main() {
+ #include <uv_vertex>
  #include <beginnormal_vertex>
  #include <begin_vertex>
+ #include <morphtarget_vertex>
+ #include <skinning_vertex>
+ #include <displacementmap_vertex>
  #include <project_vertex>
+ #include <clipping_planes_vertex>
  baseUV=uv;
  vertexTint=tint;
  viewNormal=normalMatrix*objectNormal;
  vViewPosition=-mvPosition.xyz;
- /*distance_world*/
 }`;
 const depthFragment=depthVaryings+`
-void main(){
+#include <common>
+#include <uv_pars_fragment>
+#include <map_pars_fragment>
+#include <alphamap_pars_fragment>
+#include <alphatest_pars_fragment>
+#include <alphahash_pars_fragment>
+#include <clipping_planes_pars_fragment>
+void main() {
  vec4 diffuseColor=vec4(1.);
  vec3 geometryNormal=normalize(viewNormal);
+ #include <clipping_planes_fragment>
  /*depth_alpha*/
+ #include <map_fragment>
+ #include <alphamap_fragment>
+ #include <alphatest_fragment>
+ #include <alphahash_fragment>
  #include <emissivemap_fragment>
  if(diffuseColor.a<options.x)discard;
 `;
@@ -126,15 +150,15 @@ export class MeshDistanceMaterial extends ShaderMaterial {
         nearDistance: { value: nearDistance },
         farDistance: { value: farDistance },
       },
-      vertexShader:"varying vec3 distanceWorld;\n"+depthVertex.replace(
-        "/*distance_world*/","distanceWorld=(modelMatrix*vec4(transformed,1.)).xyz;"),
+      vertexShader:"varying vec3 vWorldPosition;\n"+depthVertex.replace("#include <project_vertex>",
+        "#include <project_vertex>\n #include <worldpos_vertex>\n vWorldPosition=worldPosition.xyz;"),
       fragmentShader:packing+`
 uniform vec3 referencePosition;
 uniform float nearDistance;
 uniform float farDistance;
-varying vec3 distanceWorld;
+varying vec3 vWorldPosition;
 `+depthFragment+`
- float d=distance(distanceWorld,referencePosition);
+ float d=distance(vWorldPosition,referencePosition);
  gl_FragColor=packDepthToRGBA(clamp((d-nearDistance)/max(farDistance-nearDistance,1.e-6),0.,1.));
 }`,
     });
