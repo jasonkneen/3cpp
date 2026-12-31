@@ -1,3 +1,4 @@
+import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
 // Node materials shade from graphs built with the TSL functions. A slot left
@@ -41,6 +42,18 @@ export const withNodes = (Base) =>
     constructor(opts) {
       super(opts);
       for (const key of nodeSlots) this[key] ??= null;
+    }
+    setupClipping(builder) {
+      const clip=builder.clippingContext;
+      if (!clip || !(clip.unionPlanes.length || clip.intersectionPlanes.length)) return null;
+      if (this.alphaToCoverage && builder.renderer.currentSamples>1) return clippingAlpha();
+      builder.stack.addToStack(clipping());
+      return null;
+    }
+    setupHardwareClipping(builder) {
+      const n=builder.clippingContext?.unionPlanes.length ?? 0;
+      builder.hardwareClipping=n>0 && n<=8 && builder.isAvailable("clipDistance");
+      if (builder.hardwareClipping) builder.stack.addToStack(hardwareClipping());
     }
     setupObserver(builder) { return new NodeMaterialObserver(builder); }
     build(builder) { return this.setup(builder); }

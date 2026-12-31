@@ -18,3 +18,6 @@ if (process.env.REQUIRE_CLIP) {
   distances.mixed=[...union,1];
   await compareScenes("clipping",distances,{measure:"distances",reference:false,tolerance:0,print});
 }
+await compareScenes("clipping",{
+  automatic:union,explicit:union,alpha:intersection,edge:[255,255,0,128],vertex:right,moved:[0,0,0,0],
+},{measure:"nodes",reference:"WebGPURenderer",print});

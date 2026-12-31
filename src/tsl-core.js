@@ -1,6 +1,7 @@
 // Node graphs for 3cpp materials. Callers build expressions with the same
 // surface as Three's shading language and the material pipeline lowers them
 // to GLSL ES 3.00 statements inside the shared fragment template.
+import { clipDriver } from "./clipping.js";
 import { NodeCache } from "./node-frame.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
@@ -1334,6 +1335,8 @@ export class NodeBuilder {
     this.structs = helpers.structs;
     this.textures = textures;
     this.link = link;
+    this.clippingContext = link.clippingContext ?? null;
+    this.hardwareClipping = !!this.clippingContext?.hardware;
     this.cache = new NodeCache();
     this.updateNodes = link.updateNodes ??= new Set();
     this.parameters = link.parameters ??= new Map();
@@ -1350,6 +1353,20 @@ export class NodeBuilder {
   getDrawIndex() {
     return this.object?._batchOwner ? "("+this.getInstanceIndex()+"+uint(extra[2].y))" : "0u";
   }
+  isAvailable(feature) {
+    if (feature==="clipDistance") return !!clipDriver(this.renderer);
+    if (feature==="storageBuffer" || feature==="indirectStorageBuffer")
+      return this.compute || !!this.renderer?.backend?.isWebGPUBackend || this.renderer?.backend?.name==="Metal";
+    if (feature==="swizzleAssign") return true;
+    return !!this.renderer?.hasFeature?.(feature);
+  }
+  enableHardwareClipping(count) {
+    if (!Number.isInteger(count) || count<1 || count>8 || !this.isAvailable("clipDistance"))
+      throw Error("Hardware clipping requires 1 to 8 clip distances on a supported device");
+    this.hardwareClipping=true;
+    this.clipDistanceCount=count;
+  }
+  getClipDistance() { return "gl_ClipDistance"; }
   enableSubGroups() {
     if (this.shaderStage==="vertex") throw Error("Subgroups cannot run in the vertex stage");
     const backend=this.renderer?.backend;
@@ -1479,8 +1496,16 @@ export class NodeBuilder {
 
 // Lowers named outputs to statements for one shader stage. Returns the body,
 // each output's expression, the surface inputs read and resources to bind.
-export function compileNodes(outputs, vertex = false, textures = [], link = {}) {
+export function compileNodes(outputs, vertex = false, textures = [], link = {}, clipMaterial = null) {
   const stage = new NodeBuilder(vertex, textures, link);
+  if (stage.clippingContext && clipMaterial?.isNodeMaterial) {
+    stage.stack = new StackNode();
+    const coverage = vertex ? clipMaterial.setupHardwareClipping(stage) : clipMaterial.setupClipping(stage);
+    stage.materialClipping = true;
+    stage.build(stage.stack);
+    if (coverage) stage.build(coverage);
+    stage.materialClipping = false;
+  }
   const results = {};
   for (const [key, { node, type }] of Object.entries(outputs)) {
     const value = nodeObject(node);

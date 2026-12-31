@@ -21,5 +21,6 @@ export * from "./tsl-lighting.js";
 export * from "./tsl-objects.js";
 export * from "./tsl-velocity.js";
 export * from "./tsl-deform.js";
+export * from "./tsl-clipping.js";
 export * from "./tsl-screen.js";
 export * from "./tsl-viewport.js";

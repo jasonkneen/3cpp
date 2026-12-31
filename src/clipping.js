@@ -84,7 +84,7 @@ export function clippingContext(renderer, camera, shadow, projection = camera.pr
 
 // Main wrappers are installed after shader hooks and morph/skinning. The
 // uniforms live on the draw, while only the two counts affect the program.
-export function clipShader(vs,fs,clip,coverage) {
+export function clipShader(vs,fs,clip,coverage,program) {
   const main = /void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/;
   const {count,union,hardware} = clip;
   const first=hardware ? union : 0;
@@ -98,8 +98,7 @@ export function clipShader(vs,fs,clip,coverage) {
       (gl ? "#extension GL_ANGLE_clip_cull_distance : require\n" : "")+
       "#define CPP3_CLIP_COUNT "+first);
     declarations+=planes+(gl ? "out float gl_ClipDistance["+first+"];\n" : "");
-    for (let i=0;i<first;i++)
-      write+="gl_ClipDistance["+i+"]=dot(cppClipPlanes["+i+"],gl_Position);\n";
+    write=program?.writes ?? clipWrites(first,"gl_ClipDistance");
   }
   if (first<count) {
     declarations+="out vec4 cppClipPosition;\n";
@@ -108,8 +107,25 @@ export function clipShader(vs,fs,clip,coverage) {
   vs = vs.replace(main,declarations+"void cppUnclippedVertex(){") +
     "\nvoid main(){cppUnclippedVertex();"+write+"}\n";
   if (first===count) return {vs,fs};
+  const canCover = /\bout\s+vec4\s+resultColor\s*;/.test(fs);
+  const nodeTests = canCover || !program?.tests?.finish ? program?.tests : null;
+  const {test,finish} = nodeTests ?? clipTests(union,count-union,!!first,coverage && canCover);
+  fs = fs.replace(main,"in vec4 cppClipPosition;\n"+planes+"void cppUnclippedFragment(){") +
+    "\nvoid main(){\n"+test+"cppUnclippedFragment();"+finish+"}\n";
+  return {vs,fs};
+}
+
+export function clipWrites(count,distance) {
+  let writes="";
+  for (let i=0;i<count;i++)
+    writes+=distance+"["+i+"]=dot(cppClipPlanes["+i+"],gl_Position);\n";
+  return writes;
+}
+
+export function clipTests(union,intersection,hardware,coverage) {
+  const count=union+intersection, first=hardware ? union : 0;
   let test = "", finish = "";
-  if (coverage && /\bout\s+vec4\s+resultColor\s*;/.test(fs)) {
+  if (coverage) {
     test = "float cppOpacity=1., cppOutside=1.;\n";
     for (let i=first; i<count; i++) {
       test += "{float d=dot(cppClipPlanes["+i+"],cppClipPosition);"+
@@ -124,7 +140,5 @@ export function clipShader(vs,fs,clip,coverage) {
     for (let i=first; i<union; i++) test += "if("+outside(i)+")discard;\n";
     if (count>union) test += "if("+Array.from({length:count-union},(_,i)=>outside(union+i)).join("&&")+")discard;\n";
   }
-  fs = fs.replace(main,"in vec4 cppClipPosition;\n"+planes+"void cppUnclippedFragment(){") +
-    "\nvoid main(){\n"+test+"cppUnclippedFragment();"+finish+"}\n";
-  return {vs,fs};
+  return {test,finish};
 }

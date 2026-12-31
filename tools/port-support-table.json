@@ -297,6 +297,10 @@
       "status": "supported"
     },
     {
+      "name": "ClippingNode",
+      "status": "supported"
+    },
+    {
       "name": "Clock",
       "status": "supported"
     },
@@ -2749,6 +2753,7 @@
     "BumpMapNode",
     "BypassNode",
     "ChainMap",
+    "ClippingNode",
     "CodeNode",
     "Color4",
     "ColorSpaceNode",
@@ -2982,6 +2987,8 @@
     "clearcoatNormalView",
     "clearcoatRoughness",
     "clipSpace",
+    "clipping",
+    "clippingAlpha",
     "code",
     "color",
     "colorSpaceToWorking",
@@ -3076,6 +3083,7 @@
     "grayscale",
     "greaterThan",
     "greaterThanEqual",
+    "hardwareClipping",
     "hash",
     "hashArray",
     "hashString",

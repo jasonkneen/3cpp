@@ -829,7 +829,7 @@ const nodeTargets = {
   thicknessNode: "thickness",
 };
 // Lowers a material's node graph into the template at Three's anchors.
-function applyNodes(material, shader, renderer, mrt, instanced, object) {
+function applyNodes(material, shader, renderer, mrt, instanced, object, clippingContext) {
   const outputs = {};
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
@@ -844,8 +844,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   // TSL sees local coordinates after applying the instance. Classic
   // materials keep folding this into modelView in the standard draw path.
   const localInstances=shader.localInstances=!!object?.isInstancedMesh && !material.isSpriteMaterial;
-  const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances };
-  const frag = compileNodes(outputs, false, textures, link);
+  const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
+  const frag = compileNodes(outputs, false, textures, link, material);
   const last = {};
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
   const declarations = [], writes = [];
@@ -877,7 +877,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
     vertexOutputs.dashScaleNode={node:material.dashScaleNode,type:"float"};
   for (const [v, name] of link.varyings)
     if (v.node) vertexOutputs[name] = { node:v.node, type:v.nodeType };
-  const vert = compileNodes(vertexOutputs, true, textures, link);
+  const vert = compileNodes(vertexOutputs, true, textures, link, material);
+  shader.clipProgram = link.clipProgram;
   const r = frag.results;
   let assign = "";
   const alpha=shader.vertexAlpha ? "vertexAlpha*" : "";
@@ -1126,7 +1127,7 @@ export function materialPrograms(backend) {
     if (material.alphaHash) lobes.push("hashed");
     if (material.dithering) lobes.push("dither");
     if (useFog) lobes.push("FOG");
-    if (clip) lobes.push("clip_"+clip.key+(material.alphaToCoverage ? "_aa" : ""));
+    if (clip) lobes.push("clip_"+clip.key+(material.alphaToCoverage && (!material.isNodeMaterial || renderer.currentSamples>1) ? "_aa" : ""));
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
     // Image-based lighting compiles in only while the scene has an environment.
@@ -1226,7 +1227,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object);
+      if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip);
       if (tint) vertexColors(shader,material,tintTargets);
       if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of
@@ -1382,7 +1383,7 @@ void main(){`,
    }`,
           );
       }
-      if (clip) ({vs,fs} = clipShader(vs,fs,clip,material.alphaToCoverage));
+      if (clip) ({vs,fs} = clipShader(vs,fs,clip,material.alphaToCoverage,shader.clipProgram));
       if (shader.subgroups) fs = fs.replace("#version 300 es", "#version 300 es\n"+subgroupExtensions);
       if (indexedPoints) vs = vs.replace("#version 300 es", "#version 300 es\n#define CPP3_INDEXED_POINTS");
       const key = vs + "\n" + fs;

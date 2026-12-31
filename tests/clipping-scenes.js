@@ -158,3 +158,46 @@ export async function distances(T,backend,grab) {
   r.dispose();
   return result;
 }
+
+export async function nodes(T,backend,grab) {
+  const {r,scene,mesh,geometry,x,y,read}=await setup(T,backend,grab);
+  const S=T.TSL, group=new T.ClippingGroup(), mat=new T.MeshBasicNodeMaterial();
+  scene.add(group);
+  group.add(mesh);
+  mesh.material=mat;
+  group.clippingPlanes.push(x,y);
+  const result={automatic:read()};
+  mat.colorNode=S.Fn(()=>{
+    S.clipping().toStack();
+    return S.vec3(1,0,0);
+  })();
+  mat.needsUpdate=true;
+  result.explicit=read();
+  group.clipIntersection=true;
+  mat.colorNode=null;
+  mat.outputNode=S.Fn(()=>{
+    S.clippingAlpha().toStack();
+    return S.vec4(S.vec3(S.diffuseColor.a),1);
+  })();
+  mat.needsUpdate=true;
+  result.alpha=read();
+  x.constant=-.53125;
+  result.edge=read();
+  x.constant=0;
+  group.clipIntersection=false;
+  mat.outputNode=null;
+  group.clippingPlanes=[x];
+  mat.colorNode=null;
+  mat.positionNode=S.Fn(()=>{
+    S.hardwareClipping().toStack();
+    return S.positionLocal;
+  })();
+  mat.needsUpdate=true;
+  result.vertex=read();
+  x.constant=-.7;
+  result.moved=read();
+  geometry.dispose();
+  mat.dispose();
+  r.dispose();
+  return result;
+}
