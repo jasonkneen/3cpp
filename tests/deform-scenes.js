@@ -90,3 +90,65 @@ export async function copies(T,backend,grab) {
   r.dispose();
   return result;
 }
+
+export async function poses(T,backend,grab) {
+  const {S,r,scene,frame,result}=await setup(T,backend,grab);
+  const m=new T.MeshBasicNodeMaterial();
+  m.fragmentNode=S.vec4(S.positionLocal.x.sub(S.positionGeometry.x).add(.5),
+    S.normalViewGeometry.y.add(.5),S.normalGeometry.z,1);
+  for (const relative of [false,true]) {
+    const g=new T.PlaneGeometry(.25,.6);
+    g.morphTargetsRelative=relative;
+    const changed=(key,x,y,z)=>{
+      const a=g.attributes[key].clone();
+      for (let i=0;i<a.count;i++) a.setXYZ(i,(relative ? 0 : a.getX(i))+x,
+        (relative ? 0 : a.getY(i))+y,(relative ? 0 : a.getZ(i))+z);
+      return a;
+    };
+    g.morphAttributes.position=[changed("position",.5,0,0)];
+    g.morphAttributes.normal=[changed("normal",0,.25,0)];
+    const mesh=new T.Mesh(g,m);
+    mesh.frustumCulled=false;
+    mesh.morphTargetInfluences[0]=.5;
+    scene.add(mesh);
+    const label=relative ? "relative" : "absolute";
+    m.positionNode=null;
+    m.needsUpdate=true;
+    frame(label,[32,40,44,48]);
+    m.positionNode=S.Fn(()=>{
+      S.morphReference(mesh);
+      return S.positionLocal;
+    })();
+    m.needsUpdate=true;
+    frame(label+"Again",[32,40,44,48]);
+    scene.remove(mesh);
+    g.dispose();
+  }
+  const geo=new T.PlaneGeometry(.26,.6);
+  const repeat=values=>Array(geo.attributes.position.count).fill(values).flat();
+  geo.setAttribute("skinIndex",new T.Uint16BufferAttribute(repeat([0,0,0,0]),4));
+  geo.setAttribute("skinWeight",new T.Float32BufferAttribute(repeat([1,0,0,0]),4));
+  const mesh=new T.SkinnedMesh(geo,m);
+  const bone=new T.Bone(),skeleton=new T.Skeleton([bone]);
+  mesh.add(bone);
+  mesh.bind(skeleton);
+  mesh.frustumCulled=false;
+  scene.add(mesh);
+  bone.position.x=.25;
+  m.positionNode=null;
+  m.needsUpdate=true;
+  frame("joint",[32,40,48]);
+  m.positionNode=S.Fn(()=>{
+    S.skinning(mesh);
+    return S.positionLocal;
+  })();
+  m.needsUpdate=true;
+  frame("jointAgain",[32,40,48]);
+  bone.position.x=-.125;
+  frame("moveJoint",[24,28,32]);
+  skeleton.dispose();
+  geo.dispose();
+  m.dispose();
+  r.dispose();
+  return result;
+}

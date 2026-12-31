@@ -102,3 +102,29 @@ export function instance(matrices,colors=null) {
 }
 export function instancedMesh(mesh) { return copies(mesh,false); }
 export function batch(mesh) { return copies(mesh,true); }
+
+export function morphReference(mesh) {
+  return append(new Node("void",[],s=>{
+    if (!s.vertex || s.geometry!==mesh.geometry)
+      throw Error("morphReference requires a vertex stage with matching geometry");
+    const a=s.geometry.morphAttributes;
+    if (a.position?.length)
+      s.lines.push("transformed=transformed*cpp3PositionBase+cpp3PositionDelta;");
+    if (a.normal?.length && s.hasGeometryAttribute("normal"))
+      s.lines.push("objectNormal=objectNormal*cpp3NormalBase+cpp3NormalDelta;");
+    // Color morphs are an absolute sum of the same target samples. The
+    // initial vertex pass already computed that value for morphColor().
+    return "";
+  },true));
+}
+
+export function skinning(mesh) {
+  return append(new Node("void",[],s=>{
+    if (!s.vertex || !mesh?.skeleton || s.object?.skeleton!==mesh.skeleton)
+      throw Error("skinning requires a vertex stage with the bound skeleton");
+    s.lines.push("transformed=(skinTransform*vec4(transformed,1.)).xyz;");
+    if (s.hasGeometryAttribute("normal"))
+      s.lines.push("objectNormal=mat3(skinTransform)*objectNormal;");
+    return "";
+  },true));
+}

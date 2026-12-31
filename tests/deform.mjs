@@ -9,3 +9,10 @@ const twice=[k,[66,131,255],k,k,k,[193,131,255],k].flat();
 await compareScenes("deform",{
   automatic:[98,131,255,161,131,255],explicit:twice,batch:twice,
 },{...options,measure:"copies"});
+const initial=[k,[191,159,255],k,k].flat();
+await compareScenes("deform",{
+  absolute:initial,absoluteAgain:[k,[223,174,255],[223,174,255],k].flat(),
+  relative:initial,relativeAgain:[k,k,[255,189,255],[255,189,255]].flat(),
+  joint:[k,[191,128,255],k].flat(),jointAgain:[k,k,[255,128,255]].flat(),
+  moveJoint:[[64,128,255],k,k].flat(),
+},{...options,measure:"poses"});

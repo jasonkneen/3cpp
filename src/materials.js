@@ -916,10 +916,10 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   }
   for (const [name, expr] of [
     ["nodePositionLocal", "transformed"],
-    ["nodePositionGeometry", "position"],
+    ["nodePositionGeometry", "cpp3GeometryPosition"],
     ["nodePositionWorld", "("+(localInstances ? "objectToWorld" : "modelMatrix")+"*vec4(transformed,1.)).xyz"],
-    ["nodeNormalLocal", "objectNormal"],
-    ["nodeNormalGeometry", "normal"],
+    ["nodeNormalLocal", "cpp3GeometryNormal"],
+    ["nodeNormalGeometry", "cpp3GeometryNormal"],
   ])
     if ([frag,final].some(s => s.inputs.has(name[4].toLowerCase() + name.slice(5))))
       varyings.push(["vec3", name, expr]);
@@ -1296,6 +1296,7 @@ export function materialPrograms(backend) {
       }
       let { vs, fs, attributes } = made;
       if (morph) vs = morphVertex(vs, morph, attributes, shader.morphRGBA);
+      vs=vs.replaceAll("cpp3GeometryPosition","position").replaceAll("cpp3GeometryNormal","normal");
       if (material.isShadowMaterial) {
         // The receiver contributes opacity only where a shadow map occludes
         // the light. Keep the common fog, opacity and output transforms.

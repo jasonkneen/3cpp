@@ -1818,8 +1818,8 @@ export function nodeObjectAssignable(value,hint) {
 export const nodeObjects = values => Object.fromEntries(Object.entries(values).map(([k,v]) => [k,nodeObject(v)]));
 export const nodeArray = values => values.map(v => nodeObject(v));
 
-export const positionGeometry = input("vec3","positionGeometry","nodePositionGeometry","position");
-export const normalGeometry = input("vec3","normalGeometry","nodeNormalGeometry","normal");
+export const positionGeometry = input("vec3","positionGeometry","nodePositionGeometry","cpp3GeometryPosition");
+export const normalGeometry = input("vec3","normalGeometry","nodeNormalGeometry","cpp3GeometryNormal");
 export const normalWorldGeometry = new Node("vec3", [normalViewGeometry], s =>
   "normalize(transpose(mat3(viewMatrix))*" + s.build(normalViewGeometry) + ")");
 export const modelViewMatrix = matrix(4, () => "modelViewMatrix");

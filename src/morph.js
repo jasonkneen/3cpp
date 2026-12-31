@@ -119,6 +119,14 @@ export function morphVertex(source, { atlas, weights, relative, skeleton }, attr
       (rgba ? "c*morphBase+morphSum" : "vec4(c.rgb*morphBase+morphSum.rgb,c.a)")+";}\n";
     start+="morphSum=vec4(0.);morphBase=1.;\n";
   }
+  const repeat={};
+  for (const field of ["position","normal"]) {
+    const prefix="cpp3"+field[0].toUpperCase()+field.slice(1);
+    if (source.includes(prefix+"Delta")) {
+      repeat[field]=prefix;
+      start+="float "+prefix+"Base=1.;\n";
+    }
+  }
   const inputs = new Set(), indices = new Set();
   function writable(name) {
     const base = "base_" + name;
@@ -144,10 +152,16 @@ export function morphVertex(source, { atlas, weights, relative, skeleton }, attr
       start+="morphSum+="+sample+"*"+weight+";\n";
       return;
     }
+    if (field==="color" && !source.includes("in vec3 color;")) return;
     const base = writable(name);
+    if (repeat[field] && !relative) start+=repeat[field]+"Base-="+weight+";\n";
     start += name + "+=("+sample+".xyz" +
       (relative ? "" : "-" + base) + ")*" + weight + ";\n";
   });
+  // Retain the weighted offsets only if a graph applies another pass.
+  // A second application reuses the atlas reads and the same bone pose.
+  for (const [field,prefix] of Object.entries(repeat))
+    start+="vec3 "+prefix+"Delta="+field+"-base_"+field+"*"+prefix+"Base;\n";
   if (skeleton) {
     writable("position");
     writable("normal");
@@ -180,5 +194,7 @@ mat4 bonePose(float index){
   // Velocity uses the bind-space input before this frame's morph and skin.
   if (inputs.has("position")) source=source.replace(/vec3 nodePreviousLocal=[^;]+;/,line=>
     line.replace(/\bposition\b/g,"base_position"));
-  return source.replace(/void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/, defs + "void main(){\n" + start);
+  if (inputs.has("position")) source=source.replaceAll("cpp3GeometryPosition","base_position");
+  if (inputs.has("normal")) source=source.replaceAll("cpp3GeometryNormal","base_normal");
+  return source.replace(/void\s+(?:copyMain|main)\s*\(\s*(?:void)?\s*\)\s*\{/,entry=>defs+entry+"\n"+start);
 }
