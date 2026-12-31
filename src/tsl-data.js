@@ -1,4 +1,4 @@
-import {Node, nodeObject, nodeProxyConstructor} from "./tsl-core.js";
+import {Node, nodeObject, nodeProxyConstructor, addMethodChaining} from "./tsl-core.js";
 import {NodeUtils} from "./tsl-utils.js";
 import {SIZE} from "./tsl-types.js";
 
@@ -42,6 +42,7 @@ export class ArrayNode extends Node {
 }
 export const array = (type,count) => Array.isArray(type) ?
   new ArrayNode(null,type.length,type) : new ArrayNode(type,count);
+addMethodChaining("toArray",(node,count)=>array(Array(count).fill(node)));
 
 function identifier(name) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name.startsWith("gl_"))

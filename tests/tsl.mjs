@@ -69,6 +69,22 @@ assert.throws(()=>S.struct({x:"float"},"struct Test{}"),/Invalid shader name/);
 assert.throws(()=>S.atomicAdd(S.attributeArray(1,"float").toAtomic().element(0),1),TypeError);
 assert(S.float(1).add(2).isOperatorNode);
 assert(S.float(.2).sin().isMathNode);
+const vec=S.vec4(.25,.5,.75,1);
+for (const family of ["IVec","UVec","BVec"]) for (const size of [2,3,4]) {
+  const type=family.toLowerCase()+size;
+  assert.equal(vec["to"+family+size]().getNodeType(),type);
+  assert.equal(vec["to"+family[0]+"vec"+size]().getNodeType(),type);
+  assert.equal(typeof vec["to"+family+size+"Assign"],"function");
+}
+assert.equal(vec.toArray(5).getArrayCount(),5);
+assert.equal(vec.toVertexStage().isVaryingNode,true);
+assert.equal(vec.toVar().setAssignable(true).getAssignable(),true);
+assert.equal(vec.toAssignable(),vec);
+assert.equal(vec.isAssignable(new T.NodeBuilder()),true);
+assert.equal(S.buffer(new Float32Array(4),"vec2",2).toAttribute().bufferType,"vec2");
+assert.equal("setYX" in vec,true);
+assert.equal("flipST" in vec,true);
+assert.equal("flipSW" in vec,false);
 const atlas = new T.DataTexture(new Uint8Array(64),8,2);
 const tex = S.uniformTexture(atlas), texSample = tex.sample(S.vec2(.2));
 assert.equal(S.maxMipLevel(tex).value,3);
@@ -131,7 +147,9 @@ assert.equal(overload(S.float(.25)).nodeType,"float");
 if (process.env.THREE_BUILD) {
   const ref = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.tsl.js")).href);
   const gpu = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.webgpu.js")).href);
-  const {missing,types,values}=compare(ref,S);
+  const {missing,types,values,instanceMethods}=compare(ref,S);
+  assert.equal(instanceMethods.Node.length,2040);
+  assert(instanceMethods.Node.includes("flipRGBA") && instanceMethods.Node.includes("setQPTS"));
   assert.deepEqual(missing,[]);
   assert.deepEqual(types,{});
   assert.deepEqual(values,{});

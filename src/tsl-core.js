@@ -17,7 +17,11 @@ export { StorageBufferAttribute, StorageInstancedBufferAttribute };
 import { SIZE, scalarType, vectorType, VECTOR, isInteger } from "./tsl-types.js";
 const AXES = { r: "x", g: "y", b: "z", a: "w", s: "x", t: "y", p: "z", q: "w" };
 
+const modifiers=/^(set|flip)([XYZW]{1,4}|[RGBA]{1,4}|[STPQ]{1,4})$/;
 const handler = {
+  has(target,key) {
+    return Reflect.has(target,key) || typeof key==="string" && modifiers.test(key);
+  },
   get(target, key, receiver) {
     if (typeof key === "symbol" || key in target)
       return Reflect.get(target, key, receiver);
@@ -26,7 +30,7 @@ const handler = {
     if (/^[xyzw]{1,4}$|^[rgba]{1,4}$|^[stpq]{1,4}$/.test(key))
       return receiver.swizzle(key);
     if (/^\d+$/.test(key)) return receiver.element(+key);
-    const modify = /^(set|flip)([XYZW]{1,4}|[RGBA]{1,4}|[STPQ]{1,4})$/.exec(key);
+    const modify = modifiers.exec(key);
     if (modify) {
       const axes = modify[2].toLowerCase();
       return modify[1] === "set" ? value => new SetNode(receiver,axes,value) :
@@ -53,6 +57,7 @@ let nodeID = 0;
 export class Node {
   constructor(nodeType = null, deps = [], emit, inline = false) {
     this.isNode = true;
+    this.assignable = false;
     this.id = ++nodeID;
     this.version = 0;
     this.nodeType = nodeType;
@@ -69,7 +74,11 @@ export class Node {
   set uuid(value) { this._uuid = value; }
   get type() { return this.constructor.name; }
   set type(value) { Object.defineProperty(this,"type",{value,writable:true,configurable:true}); }
-  get isCacheable() { return !this.inline; }
+  isCacheable() { return !this.inline; }
+  customCacheKey() { return this.id; }
+  isAssign(builder) { return builder.getDataFromNode(this).assign; }
+  isAssignable(builder) { return !builder.getDataFromNode(this).forceDeclaration && this.assignable; }
+  toAssignable() { this.assignable=true; return this.toStack(); }
   getHash() { return this.uuid; }
   getCacheKey() {
     const data = [];
@@ -247,6 +256,7 @@ export class ConstNode extends Node {
     }, true);
     this.value = value;
     this.isConstNode = true;
+    this.assignable = true;
     this.readOnly = true;
   }
 }
@@ -370,6 +380,7 @@ export class OperatorNode extends TempNode {
     this.aNode = a;
     this.bNode = b;
     this.isOperatorNode = true;
+    this.assignable = true;
   }
   getOperatorMethod() { return VECTOR_COMPARE[this.op] ?? this.op; }
 }
@@ -752,14 +763,17 @@ export function sRGBTransferEOTF(value) {
 }
 export function addMethodChaining(name, method) {
   if (typeof method !== "function") throw TypeError("Expected a node factory for " + name);
-  if (name in Node.prototype) return;
-  Node.prototype[name] = function (...args) { return method(this,...args); };
+  if (!(name in Node.prototype))
+    Node.prototype[name] = function (...args) {
+      return this.isStackNode ? this.addToStack(method(...args)) : method(this,...args);
+    };
   if (!(name+"Assign" in Node.prototype))
     Node.prototype[name+"Assign"] = function (...args) { return this.assign(method(this,...args)); };
 }
 export const addNodeElement = addMethodChaining;
 const chain = {
   ...functions,
+  remap, remapClamp, refract, transformDirection,
   add,
   sub,
   mul,
@@ -789,12 +803,6 @@ export const smoothstepElement = (x,a,b)=>smoothstep(a,b,x);
 Node.prototype.mix = function(a,b) { return mixElement(this,a,b); };
 Node.prototype.step = function(edge) { return stepElement(this,edge); };
 Node.prototype.smoothstep = function(a,b) { return smoothstepElement(this,a,b); };
-Node.prototype.toFloat = function () {
-  return float(this);
-};
-Node.prototype.toVec3 = function () {
-  return vec3(this);
-};
 
 // Surface inputs resolve to the names each shader stage uses for them.
 const input = (type, name, fragment, vertex = fragment) =>
@@ -886,7 +894,6 @@ export function transformDirection(first, second) {
   const normalized = normalize(m.nodeType === "mat4" ? m.mul(vec4(v,0)).xyz : m.mul(v));
   return d.nodeType === "vec4" ? vec4(normalized,1) : normalized;
 }
-Node.prototype.transformDirection = function(other) { return transformDirection(this,other); };
 function matrix(size,emit) { return new Node("mat"+size,[],emit,true); }
 export const cameraViewMatrix = matrix(4, () => "viewMatrix");
 const modelExpressions = {
@@ -1681,6 +1688,8 @@ export class StackNode extends Node {
 }
 export const stack = parent => new StackNode(parent);
 export class VarNode extends Node {
+  setAssignable(value) { this.assignable=value; return this; }
+  getAssignable() { return this.assignable; }
   constructor(value, name = null, readOnly = false) {
     const node = nodeObject(value);
     super(node.nodeType, [node], s => {
@@ -1728,6 +1737,11 @@ export class VaryingNode extends Node {
 export const varying = (node, name) => new VaryingNode(node, name);
 export const vertexStage = value => varying(value);
 export class AssignNode extends Node {
+  needsSplitAssign(builder) {
+    const n=this.targetNode;
+    return !!n.isSplitNode && n.components.length>1 && !builder.isAvailable("swizzleAssign") &&
+      "xyzw".slice(0,builder.getTypeLength(n.node.getNodeType(builder)))!==n.components;
+  }
   constructor(target, source, op = "=") {
     const value = nodeObject(source, target.nodeType);
     if (target.readOnly) throw Error("Cannot assign to a shader constant");
@@ -2053,8 +2067,17 @@ export const output = input("vec4","output","nodeOutput","materialColor");
 export const roughness = input("float","roughness","roughnessFactor","emission.w");
 export const metalness = input("float","metalness","metalnessFactor","ambient.w");
 for (const type of ["int","uint","float","bool","vec2","vec3","vec4","ivec2","ivec3","ivec4","uvec2","uvec3","uvec4","bvec2","bvec3","bvec4","mat2","mat3","mat4"]) {
-  Node.prototype["to"+type[0].toUpperCase()+type.slice(1)] = function(){return construct(type,this);};
+  const legacy="to"+type[0].toUpperCase()+type.slice(1);
+  const name=legacy.replace(/^to([IUB])vec/,"to$1Vec");
+  addMethodChaining(name,(...args)=>construct(type,...args));
+  if (legacy!==name) Node.prototype[legacy]=Node.prototype[name];
 }
+for (const [name,fn] of Object.entries({
+  toColor:color,toVertexStage:vertexStage,toAttribute:n=>bufferAttribute(n.value,n.bufferType),
+  toVar:Var,toConst:(n,name)=>new VarNode(n,name,true),toVarying:varying,toStack:append,
+  select,convert,element:(n,i)=>n.element(i),discard:Discard,compute,computeKernel:(...args)=>computeKernel(...args),
+  label:(n,name)=>n.label(name),setName:(n,name)=>n.setName(name),
+})) addMethodChaining(name,fn);
 
 // Authored tangents are transformed per vertex. Without one, the
 // fragment derivatives of position and UV determine the cotangent frame.

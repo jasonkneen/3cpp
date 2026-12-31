@@ -19,6 +19,18 @@ export async function measure(T,backend,grab) {
   const samples = [];
   function check(name,v) { samples.push([name,S.vec4(v,1)]); }
   const a = S.float(.3), b = S.float(.8);
+  check("chainedInt",S.vec3(1.8,2.5,3.1).toIVec3().toVec3().div(4));
+  check("chainedUint",S.vec3(3.7,1.5,.08).toUVec3().toVec3().div(4));
+  check("chainedBool",S.vec3(0,1,0).toBVec3().toVec3());
+  check("chainedColor",S.vec3(.25,.5,.75).toColor().toVertexStage());
+  check("chainedArray",S.vec3(.25,.75,.5).toArray(4).element(3));
+  check("chainedRange",S.vec3(-.5,.25,1.25).remapClamp(0,1,.25,.75));
+  check("chainedRefraction",S.vec3(0,0,-1).refract(S.vec3(0,0,1),.5).negate());
+  check("chainedAssign",S.Fn(()=>{
+    const n=S.vec3(.3,.5,.7).toVar();
+    n.remapAssign(.1,.9);
+    return n;
+  })());
   check("ordering",S.vec3(a.mix(.1,b),b.step(.9),a.smoothstep(.1,.8)));
   check("edits",S.vec3(.1,.2,.3).setYZ(S.vec2(.25,.7)).flipR());
   check("normal",S.transformNormal(S.vec3(2,3,0),S.mat3(2,0,0,0,3,0,0,0,4)));

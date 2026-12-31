@@ -15,8 +15,29 @@ function methods(type) {
   }
   return names;
 }
+// 3cpp resolves TSL swizzle modifiers on demand. Test each spelling against
+// a real node instead of assuming that any method matching the pattern works.
+// Keep this evidence separate from methods defined on the prototype itself.
+function dynamicNodeMethods(reference,actual) {
+  const found=new Set();
+  if (typeof reference.Node!=="function" || typeof actual.Node!=="function") return found;
+  const tsl=actual.TSL ?? actual;
+  if (typeof tsl.vec4!=="function") return found;
+  const sample=tsl.vec4(.25,.5,.75,1);
+  if (!(sample instanceof actual.Node)) return found;
+  for (const key of methods(reference.Node)) {
+    if (!/^(?:set|flip)(?:[XYZW]{1,4}|[RGBA]{1,4}|[STPQ]{1,4})$/.test(key)) continue;
+    if (key in actual.Node.prototype || typeof sample[key]!=="function") continue;
+    try {
+      const result=key.startsWith("flip") ? sample[key]() : sample[key](.5);
+      if (result?.isNode && result!==sample && result.getNodeType()==="vec4") found.add(key);
+    } catch { /* An unusable modifier must still be reported missing. */ }
+  }
+  return found;
+}
 export function compare(reference, actual) {
   const names = Object.keys(reference).sort();
+  const dynamic=dynamicNodeMethods(reference,actual);
   const missing = [], types = {}, values = {}, missingMethods = {}, callableAccessors = {};
   let matches = 0;
   for (const name of names) {
@@ -35,8 +56,10 @@ export function compare(reference, actual) {
     // Only probe a getter when the reference actually requires a method.
     // Keep them visible separately so the report distinguishes the two APIs.
     const absent = [], getters = [];
+    const node=dynamic.size && (replacement===actual.Node || replacement?.prototype instanceof actual.Node);
     for (const key of [...want].sort()) {
       if (have.has(key)) continue;
+      if (node && dynamic.has(key) && !(key in replacement.prototype)) continue;
       let callable = false;
       try { callable = typeof replacement?.prototype?.[key] === "function"; }
       catch { /* A property that requires an instance cannot prove a method. */ }
@@ -48,6 +71,7 @@ export function compare(reference, actual) {
   return {
     total:names.length, present:names.length-missing.length, matches,
     missing, types, values, missingMethods, callableAccessors,
+    instanceMethods:dynamic.size ? {Node:[...dynamic].sort()} : {},
   };
 }
 
@@ -75,11 +99,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (args.includes("--json")) console.log(JSON.stringify(results,null,2));
   else {
     console.log("Three.js r" + results.reference + " against " + results.engine);
-    console.log("Export presence and signatures only. Rendering is checked separately.");
+    console.log("Export and method availability. Rendering is checked separately.");
     for (const [key,stats] of Object.entries(results.entries)) {
       console.log(key, stats.present + "/" + stats.total, "names present,",
         stats.matches, "matching types and scalar constants,",
-        Object.keys(stats.missingMethods).length, "types with missing public prototype methods");
+        Object.keys(stats.missingMethods).length, "types with missing public methods");
+      if (stats.instanceMethods.Node)
+        console.log("  Invoked",stats.instanceMethods.Node.length,"dynamic Node swizzle methods");
       if (stats.missing.length) console.log("  Missing",stats.missing.join(", "));
       for (const [name, [expected,actual]] of Object.entries({...stats.types,...stats.values}))
         console.log("  Mismatch",name,expected,actual);
