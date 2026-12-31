@@ -1,5 +1,5 @@
 import { renderKey, updateState } from "./backend-state.js";
-import { BackendTextures } from "./backend-textures.js";
+import { BackendBindings } from "./backend-bindings.js";
 import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
 import { connect } from "./webgl.js";
@@ -43,7 +43,7 @@ export class WebGLCapabilities {
 
 // Renderer-independent metadata lives as long as the backend. The driver
 // methods are installed on this same object once the C++ device is ready.
-export class Backend extends BackendTextures {
+export class Backend extends BackendBindings {
   constructor(parameters={}) {
     super();
     this.parameters={...parameters};
@@ -178,6 +178,7 @@ export class Backend extends BackendTextures {
     if (this.disposed) return;
     this.disposed=true;
     this._disposeBuffers();
+    this._layouts.clear();
     this._samplers.clear();
     this._defaults.clear();
     this._release?.();
