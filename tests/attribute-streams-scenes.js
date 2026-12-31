@@ -149,3 +149,91 @@ export async function measure(T,backend,grab) {
     r.dispose();
   }
 }
+
+// Copies of one geometry in several InstancedMeshes, beside a plain mesh.
+function crowd(T,backend) {
+  const r=new T[backend]({canvas:document.createElement("canvas"),antialias:false});
+  r.setSize(48,16,false);
+  const scene=new T.Scene(), camera=new T.OrthographicCamera(-3,3,1,-1,.1,10);
+  camera.position.z=5;
+  const g=new T.PlaneGeometry(.8,1.6), m=new T.MeshBasicMaterial();
+  const copies=(x,colors)=>{
+    const o=new T.InstancedMesh(g,m,2);
+    o.frustumCulled=false;
+    [x-.5,x+.5].forEach((at,i)=>{
+      o.setMatrixAt(i,new T.Matrix4().makeTranslation(at,0,0));
+      if (colors) o.setColorAt(i,new T.Color(colors[i]));
+    });
+    scene.add(o);
+    return o;
+  };
+  const plain=new T.Mesh(g,new T.MeshBasicMaterial({color:0x0000ff}));
+  plain.position.x=2.5;
+  scene.add(plain);
+  return {r,scene,camera,g,m,plain,copies};
+}
+// Vertex inputs a frame describes again although nothing about them changed.
+export async function binds(T,backend) {
+  const {r,scene,camera,copies}=crowd(T,backend);
+  await r.init?.();
+  copies(-2,[0xff0000,0x00ff00]); copies(0); copies(1);
+  const gl=backend==="WebGLRenderer" ? r.getContext() : {};
+  let count=0;
+  for (const name of ["vertexAttribPointer","enableVertexAttribArray","disableVertexAttribArray","vertexAttribDivisor"]) {
+    const own=gl[name];
+    if (own) gl[name]=function(...a){count++;return own.apply(this,a)};
+  }
+  const frame=()=>{count=0;r.render(scene,camera);return [count]};
+  frame(); frame();
+  const still=frame();
+  r.dispose();
+  return {still};
+}
+// The six places are left to right: two copies of a, two of b, then plain.
+export async function layouts(T,backend,grab) {
+  const {r,scene,camera,g,m,plain,copies}=crowd(T,backend);
+  await r.init?.();
+  const result={};
+  const read=async name=>{
+    r.render(scene,camera);
+    const bytes=grab(r,48);
+    const at=x=>bytes.slice((8*48+x)*4,(8*48+x)*4+3);
+    result[name]=[4,12,20,28,44].flatMap(at);
+  };
+  const a=copies(-2,[0xff0000,0x00ff00]), b=copies(0);
+  await read("first");
+  await read("again");
+  a.instanceColor.setXYZ(0,1,1,0); a.instanceColor.needsUpdate=true;
+  await read("tinted");
+  b.setColorAt(0,new T.Color(0xff00ff)); b.setColorAt(1,new T.Color(0x00ffff));
+  m.needsUpdate=true;
+  await read("gained");
+  a.instanceColor=null; m.needsUpdate=true;
+  await read("lost");
+  // More copies than before, in the same mesh: the colours move along.
+  b.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array(48),16);
+  b.instanceColor=new T.InstancedBufferAttribute(new Float32Array([1,0,0,0,1,0,0,0,1]),3);
+  [-.5,.5,9].forEach((x,i)=>b.setMatrixAt(i,new T.Matrix4().makeTranslation(x,0,0)));
+  b.count=3;
+  await read("grown");
+  g.setAttribute("position",new T.BufferAttribute(g.attributes.position.array.map((v,i)=>i%3===1 ? v+(v>0 ? 1 : -1) : v),3));
+  g.setIndex([1,0,2,3,1,2]);
+  await read("reshaped");
+  a.dispose(); a.removeFromParent();
+  await read("dropped");
+  copies(-2,[0x00ff00,0xff0000]); m.needsUpdate=true;
+  await read("replaced");
+  plain.material=new T.ShaderMaterial({
+    vertexShader:"attribute vec3 shade;varying vec3 vShade;void main(){vShade=shade;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+    fragmentShader:"varying vec3 vShade;void main(){gl_FragColor=vec4(vShade,1.);}",
+  });
+  const shade=v=>new T.BufferAttribute(new Float32Array(g.attributes.position.count*3).fill(v),3);
+  g.setAttribute("shade",shade(1));
+  await read("extra");
+  g.attributes.shade.array.fill(0); g.attributes.shade.needsUpdate=true;
+  await read("edited");
+  g.dispose();
+  await read("reloaded");
+  r.dispose();
+  return result;
+}

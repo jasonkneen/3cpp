@@ -14,16 +14,53 @@
 #include "backend.hpp"
 #include "passes.hpp"
 #include "nodes3d.hpp" // storage: exports node alloc/attach/world-update for src/core.js
+// GL can hand out the name of a deleted buffer again, so each one made also
+// has a number of its own.
+struct Buffer {
+  GLuint name = 0;
+  unsigned serial = 0;
+  void make() {
+    static unsigned made = 0;
+    if (name)
+      return;
+    glGenBuffers(1, &name);
+    serial = ++made;
+  }
+};
+// Where a vertex input comes from. Without a buffer it is off.
+struct Input {
+  Buffer from;
+  unsigned width = 0, stride = 0, divisor = 0;
+  size_t offset = 0;
+  bool operator==(const Input &b) const {
+    return from.serial == b.from.serial && width == b.width &&
+           stride == b.stride && divisor == b.divisor && offset == b.offset;
+  }
+};
+using Inputs = std::array<Input, 16>;
+// A vertex array, and the inputs it was last given.
+struct Layout {
+  GLuint name = 0;
+  Inputs inputs{};
+};
 struct Mesh {
-  GLuint vao = 0, vbo = 0, ibo = 0;
+  Buffer vbo, ibo;
   unsigned count = 0;
-  bool copiesBound = false;
+  // Batches sharing the geometry each have a layout, so drawing them in turn
+  // changes no inputs. One borrowed from a feedback buffer can only be set
+  // while its name is lent, and then every draw uses the first layout.
+  Inputs inputs{};
+  bool borrowed = false;
+  Layout layout;
+  std::unordered_map<unsigned, Layout> copies;
 };
 // Matrices for every copy, then optional colours, in one buffer.
 struct Batch {
-  GLuint vbo = 0;
+  Buffer vbo;
   size_t colors = 0;
   bool mirrored = false;
+  // The meshes with a layout for it.
+  std::vector<unsigned> meshes;
 };
 struct Texture {
   GLuint name = 0;
@@ -86,7 +123,7 @@ struct Context {
   bool comparing = false;
   std::unordered_map<unsigned, Program> programs;
   std::unordered_map<unsigned, Mesh> meshes;
-  std::unordered_map<unsigned, GLuint> attributes;
+  std::unordered_map<unsigned, Buffer> attributes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
   std::unordered_map<unsigned, Offscreen> targets;
@@ -103,6 +140,7 @@ struct Context {
   GLuint backdrop = 0, decoded = 0, decodeBuffer = 0, blankArray = 0;
   // What the GL context currently has set. Anything unknown is set again.
   GLuint program = 0, array = 0;
+  bool white = false;
   unsigned clipDistances = 0;
   unsigned state = keep;
   Raster raster{};
@@ -120,6 +158,7 @@ API void forget() {
   auto &c = *current;
   c.program = 0;
   c.array = keep;
+  c.white = false;
   c.state = keep;
   c.block = false;
   c.active = -1;
@@ -147,6 +186,37 @@ static void useArray(GLuint id) {
     return;
   glBindVertexArray(id);
   current->array = id;
+}
+// Binds a layout, changing the inputs that differ from those wanted.
+static void useLayout(Layout &a, const Inputs &wanted, const Buffer &indices) {
+  const bool made = !a.name;
+  if (made)
+    glGenVertexArrays(1, &a.name);
+  useArray(a.name);
+  if (made)
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices.name);
+  for (unsigned i = 0; i < wanted.size(); ++i) {
+    auto &has = a.inputs[i];
+    const auto &want = wanted[i];
+    if (has == want)
+      continue;
+    if (want.from.serial) {
+      glBindBuffer(GL_ARRAY_BUFFER, want.from.name);
+      if (!has.from.serial)
+        glEnableVertexAttribArray(i);
+      glVertexAttribPointer(i, want.width, GL_FLOAT, GL_FALSE, want.stride,
+                            reinterpret_cast<void *>(want.offset));
+    } else
+      glDisableVertexAttribArray(i);
+    if (has.divisor != want.divisor)
+      glVertexAttribDivisor(i, want.divisor);
+    has = want;
+  }
+}
+static void dropLayout(Layout &a) {
+  if (current->array == a.name)
+    current->array = keep;
+  glDeleteVertexArrays(1, &a.name);
 }
 static void useUnit(int unit) {
   if (current->active == unit)
@@ -506,21 +576,16 @@ static void sendParams(Program &p, const float *values) {
 API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
                 unsigned ni) {
   auto &m = current->meshes[id];
-  if (!m.vao) {
-    glGenVertexArrays(1, &m.vao);
-    glGenBuffers(1, &m.vbo);
-    glGenBuffers(1, &m.ibo);
-  }
-  useArray(m.vao);
-  glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
-  glBufferData(GL_ARRAY_BUFFER, nv * sizeof(Vertex), v, GL_STATIC_DRAW);
-  for (unsigned i = 0; i < 4; i++) {
-    glEnableVertexAttribArray(i);
-    glVertexAttribPointer(i, i == 3 ? 2 : 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                          (void *)(i * 3 * sizeof(float)));
-  }
+  m.vbo.make();
+  m.ibo.make();
+  for (unsigned i = 0; i < 4; i++)
+    m.inputs[i] = {m.vbo, i == 3 ? 2u : 3u, sizeof(Vertex), 0,
+                   i * 3 * sizeof(float)};
   m.count = ni;
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo);
+  useLayout(m.layout, m.inputs, m.ibo);
+  glBindBuffer(GL_ARRAY_BUFFER, m.vbo.name);
+  glBufferData(GL_ARRAY_BUFFER, nv * sizeof(Vertex), v, GL_STATIC_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo.name);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * sizeof(unsigned), ix,
                GL_STATIC_DRAW);
 }
@@ -1063,49 +1128,37 @@ API void adoptTexture(unsigned id, GLuint name, bool cube) {
       name, GLenum(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D), false};
 }
 
-// The VAO outlives an InstancedMesh that shares its geometry. WebGL
-// validates enabled arrays even when the next shader ignores their inputs.
-// Clear the five copy slots on transition, before custom inputs reclaim them.
-static void unbindCopies(Mesh &m) {
-  if (!m.copiesBound)
-    return;
-  for (unsigned slot = 11; slot <= 15; ++slot) {
-    glDisableVertexAttribArray(slot);
-    glVertexAttribDivisor(slot, 0);
-  }
-  m.copiesBound = false;
-}
 
 API bool attribute(unsigned id, unsigned slot, unsigned width,
                    const float *data, unsigned count, unsigned divisor, unsigned stream) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
-  auto &m = current->meshes.at(id);
-  useArray(m.vao);
-  if (slot >= 7)
-    unbindCopies(m);
+  auto &input = current->meshes.at(id).inputs[slot + 4];
   if (!stream) {
-    glDisableVertexAttribArray(4 + slot);
+    input = {};
     return true;
   }
   auto &vbo = current->attributes[stream];
-  if (!vbo) {
-    if (!data) return false;
-    glGenBuffers(1, &vbo);
-  }
-  glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  if (data)
+  if (!vbo.name && !data)
+    return false;
+  vbo.make();
+  if (data) {
+    glBindBuffer(GL_ARRAY_BUFFER, vbo.name);
     glBufferData(GL_ARRAY_BUFFER, size_t(width) * count * sizeof(float), data,
                  GL_STATIC_DRAW);
-  glEnableVertexAttribArray(slot + 4);
-  glVertexAttribPointer(slot + 4, width, GL_FLOAT, GL_FALSE, 0, nullptr);
-  glVertexAttribDivisor(slot + 4, divisor);
+  }
+  input = {vbo, width, 0, divisor, 0};
   return true;
 }
 API void dropAttribute(unsigned stream) {
   auto &attributes = current->attributes;
   if (auto it = attributes.find(stream); it != attributes.end()) {
-    glDeleteBuffers(1, &it->second);
+    // WebGL checks every enabled input, also those the shader ignores.
+    for (auto &[id, m] : current->meshes)
+      for (auto &input : m.inputs)
+        if (input.from.serial == it->second.serial)
+          input = {};
+    glDeleteBuffers(1, &it->second.name);
     attributes.erase(it);
   }
 }
@@ -1115,22 +1168,20 @@ API bool bindFeedbackStream(unsigned id, unsigned slot, GLuint buffer,
   if (!buffer || slot >= 12 || width < 1 || width > 4 ||
       !current->meshes.count(id)) return false;
   auto &mesh = current->meshes.at(id);
-  useArray(mesh.vao);
-  if (slot >= 7) unbindCopies(mesh);
-  glBindBuffer(GL_ARRAY_BUFFER,buffer);
-  glEnableVertexAttribArray(slot+4);
-  glVertexAttribPointer(slot+4,width,GL_FLOAT,GL_FALSE,0,nullptr);
-  glVertexAttribDivisor(slot+4,divisor);
+  static unsigned lent = 0;
+  mesh.borrowed = true;
+  // Numbered from the top down, apart from the buffers made here.
+  mesh.inputs[slot+4] = {{buffer,--lent},width,0,divisor,0};
+  useLayout(mesh.layout,mesh.inputs,mesh.ibo);
   return true;
 }
 API int uploadCopies(unsigned id, const float *matrices, unsigned count,
                      const float *colors, unsigned tints) {
   auto &b = current->batches[id];
-  if (!b.vbo)
-    glGenBuffers(1, &b.vbo);
+  b.vbo.make();
   const size_t size = size_t(count) * 64;
   b.colors = colors ? size : 0;
-  glBindBuffer(GL_ARRAY_BUFFER, b.vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, b.vbo.name);
   glBufferData(GL_ARRAY_BUFFER, size + (colors ? size_t(tints) * 12 : 0),
                nullptr, GL_DYNAMIC_DRAW);
   glBufferSubData(GL_ARRAY_BUFFER, 0, size, matrices);
@@ -1144,31 +1195,41 @@ API void dropCopies(unsigned id) {
   auto it = current->batches.find(id);
   if (it == current->batches.end())
     return;
-  glDeleteBuffers(1, &it->second.vbo);
+  for (const unsigned mesh : it->second.meshes)
+    if (auto m = current->meshes.find(mesh); m != current->meshes.end())
+      if (auto a = m->second.copies.find(id); a != m->second.copies.end()) {
+        dropLayout(a->second);
+        m->second.copies.erase(a);
+      }
+  glDeleteBuffers(1, &it->second.vbo.name);
   current->batches.erase(it);
 }
-// The vertex array belongs to the geometry, which several batches can share,
-// so the copies are bound for every draw.
-static void bindCopies(const Batch &b) {
-  glBindBuffer(GL_ARRAY_BUFFER, b.vbo);
-  for (unsigned i = 0; i < 4; ++i) {
-    glEnableVertexAttribArray(11 + i);
-    glVertexAttribPointer(11 + i, 4, GL_FLOAT, GL_FALSE, 64,
-                          reinterpret_cast<void *>(uintptr_t(i) * 16));
-    glVertexAttribDivisor(11 + i, 1);
+static void useMesh(unsigned id, Mesh &m, unsigned copies, Batch *batch) {
+  if (!batch)
+    return useLayout(m.layout, m.inputs, m.ibo);
+  Inputs inputs = m.inputs;
+  for (unsigned i = 0; i < 4; ++i)
+    inputs[11 + i] = {batch->vbo, 4, 64, 1, size_t(i) * 16};
+  if (batch->colors)
+    inputs[15] = {batch->vbo, 3, 0, 1, batch->colors};
+  else {
+    inputs[15] = {};
+    // The value a layout without colours reads belongs to the context.
+    if (!current->white)
+      glVertexAttrib3f(15, 1, 1, 1);
+    current->white = true;
   }
-  if (b.colors) {
-    glEnableVertexAttribArray(15);
-    glVertexAttribPointer(15, 3, GL_FLOAT, GL_FALSE, 0,
-                          reinterpret_cast<void *>(b.colors));
-    glVertexAttribDivisor(15, 1);
-  } else {
-    glDisableVertexAttribArray(15);
-    glVertexAttrib3f(15, 1, 1, 1);
-  }
+  if (m.borrowed)
+    return useLayout(m.layout, inputs, m.ibo);
+  const auto [at, made] = m.copies.try_emplace(copies);
+  if (made)
+    batch->meshes.push_back(id);
+  useLayout(at->second, inputs, m.ibo);
 }
 // Gives a slot one value for every vertex and copy.
 API void constant(unsigned slot, float x, float y, float z, float w) {
+  if (slot == 11)
+    current->white = false;
   glVertexAttrib4f(slot + 4, x, y, z, w);
 }
 API void setEye(const Eye *eye) { current->eye = *eye; }
@@ -1341,7 +1402,7 @@ API void draw(Call *call) {
                                      GL_LINE_STRIP};
   auto &p = c.programs.at(call->program);
   const auto &at = placed(frameAt(call->depth), call->item);
-  const Batch *batch = call->batch ? &c.batches.at(call->batch) : nullptr;
+  Batch *batch = call->batch ? &c.batches.at(call->batch) : nullptr;
   bool flip = at.mirrored;
   if (batch)
     flip ^= batch->mirrored;
@@ -1370,13 +1431,7 @@ API void draw(Call *call) {
     c.block = true;
   }
   glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(Draw), &call->draw);
-  useArray(m.vao);
-  if (batch) {
-    bindCopies(*batch);
-    m.copiesBound = true;
-  } else if (m.copiesBound) {
-    unbindCopies(m);
-  }
+  useMesh(call->mesh, m, call->batch, batch);
   setState(call->flags | (flip ? Flip : 0), call->raster);
   auto *offset = (void *)(call->first * sizeof(unsigned));
   if (batch || call->copies != 1)
@@ -1662,10 +1717,11 @@ API void release(unsigned id, bool texture) {
     current->textures.erase(it);
   } else {
     auto &m = current->meshes[id];
-    current->array = keep;
-    glDeleteVertexArrays(1, &m.vao);
-    glDeleteBuffers(1, &m.vbo);
-    glDeleteBuffers(1, &m.ibo);
+    dropLayout(m.layout);
+    for (auto &[batch, a] : m.copies)
+      dropLayout(a);
+    glDeleteBuffers(1, &m.vbo.name);
+    glDeleteBuffers(1, &m.ibo.name);
     current->meshes.erase(id);
   }
 }
