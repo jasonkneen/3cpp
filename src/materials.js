@@ -13,7 +13,7 @@ import { radiancePars } from "./environment.js";
 import { compileNodes } from "./tsl.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
-import { mappedFragment } from "./material-maps.js";
+import { mappedFragment, vertexMaps } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
 import { morphVertex } from "./morph.js";
 import { Vector4 } from "./spatial.js";
@@ -771,6 +771,7 @@ const nodeTypes = {
   alphaTestNode: "float",
   depthNode: "float",
   maskNode: "bool",
+  shadowAlphaNode: "vec4",
   normalNode: "vec3",
   shininessNode: "float",
   specularNode: "vec3",
@@ -834,7 +835,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   if (material.isLineDashedMaterial)
     for (const key of ["offsetNode","dashSizeNode","gapSizeNode"])
       if (material[key]!=null) outputs[key]={node:material[key],type:"float"};
-  const textures = [], link = { material,renderer,instanced,object };
+  const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object };
   const frag = compileNodes(outputs, false, textures, link);
   const last = {};
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
@@ -873,9 +874,10 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   if (r.colorNode)
     assign += `diffuseColor=${r.colorNode}*vec4(vertexTint*materialColor.rgb,${r.opacityNode ? "1." : "materialColor.a"});\n`;
   if (r.opacityNode)
-    assign += r.colorNode
+    assign += r.colorNode || material._castNode
       ? `diffuseColor.a*=${r.opacityNode};\n`
       : `diffuseColor.a=texture(baseMap,baseUV).a*${r.opacityNode};\n`;
+  if (r.shadowAlphaNode) assign+="diffuseColor.a*="+r.shadowAlphaNode+".a;\n";
   if (r.alphaTestNode)
     assign += `if(diffuseColor.a<=${r.alphaTestNode})discard;\n`;
   if (r.depthNode) assign += `gl_FragDepth=${r.depthNode};\n`;
@@ -896,6 +898,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   }
   for (const [name, expr] of [
     ["nodePositionLocal", "transformed"],
+    ["nodePositionGeometry", "position"],
     ["nodePositionWorld", "(modelMatrix*vec4(transformed,1.)).xyz"],
     ["nodeNormalLocal", "normal"],
   ])
@@ -1066,6 +1069,13 @@ export function materialPrograms(backend) {
     const pointUV=material.isPointsMaterial && !object?.geometry?.attributes.uv &&
       !!(material.map || material.alphaMap);
     if (pointUV) lobes.push("POINT_UV");
+    const depthPass=material.isMeshDepthMaterial || material.isMeshDistanceMaterial;
+    const displaced=material.displacementMap && (depthPass || !material.isShaderMaterial);
+    if (displaced) lobes.push("HEIGHT_"+(material.displacementMap.channel ?? 0));
+    if (depthPass) {
+      if (material.map) lobes.push("COVERAGE_"+(material.map.channel ?? 0));
+      if (material.alphaMap) lobes.push("CUTOUT_"+(material.alphaMap.channel ?? 0));
+    }
     const indexedPoints = backend.isWebGPUBackend && object?.isPoints &&
       (object.geometry.index || object.geometry.isInstancedBufferGeometry);
     if (indexedPoints) lobes.push("INDEXED_POINTS");
@@ -1106,7 +1116,7 @@ export function materialPrograms(backend) {
     ) {
       const shader = {
         useFog, toneMapping, premultiplied:material.premultipliedAlpha,
-        uniforms: material.uniforms ?? {},
+        uniforms: depthPass ? {...material.uniforms} : material.uniforms ?? {},
         vertexColors: material.vertexColors,
         defines: material.vertexColors
           ? { USE_COLOR: 1, ...material.defines } : material.defines,
@@ -1167,7 +1177,7 @@ export function materialPrograms(backend) {
           vec3 outgoingLight=diffuseColor.rgb*${material.matcap
             ? "texture(matcapLut,capUV).rgb" : "vec3(mix(.2,.8,capUV.y))"};`);
       }
-      if (!material.fragmentShader && material.alphaHash) {
+      if ((!material.fragmentShader || depthPass) && material.alphaHash) {
         shader.vertexShader = "varying vec3 hashPosition;\n" + shader.vertexShader.replace(
           "#include <project_vertex>", "hashPosition=position;\n#include <project_vertex>");
         shader.fragmentShader = "varying vec3 hashPosition;\n"+coverage+"\n"+shader.fragmentShader.replace(
@@ -1185,7 +1195,8 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object);
+      if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object);
+      if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of
       // hooks insert locals by matching the entire main declaration.
       if (!material.isShaderMaterial) {

@@ -892,7 +892,30 @@ export function makeRenderer(connect) {
       depth.side = material.shadowSide ?? (material.side === DoubleSide ? DoubleSide :
         material.side === BackSide ? 0 : BackSide);
       depth.map = material.map;
+      depth.alphaMap = material.alphaMap;
       depth.alphaTest = material.alphaTest;
+      depth.alphaHash = material.alphaHash;
+      depth.displacementMap = material.displacementMap;
+      depth.displacementScale = material.displacementScale;
+      depth.displacementBias = material.displacementBias;
+      if (material.isNodeMaterial) {
+        depth._sourceMaterial=material;
+        const colorAlpha=material.alphaTest>0 || material.alphaTestNode ? material.colorNode : null;
+        const nodes={
+          positionNode:material.castShadowPositionNode ?? material.positionNode,
+          maskNode:material.maskShadowNode ?? material.maskNode,
+          alphaTestNode:material.alphaTestNode,opacityNode:material.opacityNode,
+          depthNode:material.depthNode,shadowAlphaNode:colorAlpha,
+        };
+        depth._castNode=false;
+        for (const key in nodes) {
+          if (nodes[key]) depth._castNode=true;
+          if (depth[key]!==nodes[key]) {
+            depth[key]=nodes[key];
+            depth.needsUpdate=true;
+          }
+        }
+      }
       depth.clipShadows = material.clipShadows;
       depth.clipIntersection = material.clipIntersection;
       depth.clippingPlanes = material.clippingPlanes;
@@ -1600,7 +1623,7 @@ export function makeRenderer(connect) {
           const together = !!backend.copies && (!o.isInstancedMesh || batched);
           if (nodeUpdates?.length) {
             const frame = this.nodeFrame;
-            frame.material = m;
+            frame.material = m._sourceMaterial ?? m;
             frame.object = o;
             frame.before(nodeUpdates);
           }

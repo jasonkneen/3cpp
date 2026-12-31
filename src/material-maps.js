@@ -73,7 +73,10 @@ export function mappedFragment(shader, m, lobes) {
   }
   if (m.aoMap) shading += "indirectAO=mix(1.,texel" + register("aoMap") + ".r,mapStrength.z);\n";
   if (m.emissiveMap) shading += "totalEmissiveRadiance*=texel" + register("emissiveMap") + ".rgb;\n";
-  if (m.alphaMap) shading += "diffuseColor.a*=texel" + register("alphaMap") + ".g;\n";
+  // Node materials convert the sampled vec4 to a scalar. The classic
+  // shaders explicitly use green for extra precision in RGB565 textures.
+  if (m.alphaMap && !m.opacityNode)
+    shading += "diffuseColor.a*=texel" + register("alphaMap") + (m.isNodeMaterial ? ".r;\n" : ".g;\n");
   if (m.isMeshPhongMaterial && m.specularMap) shading += "sStrength=texel" + register("specularMap") + ".r;\n";
   if (m.lightMap) {
     const baked = "texel" + register("lightMap") + ".rgb*(bakedScale/PI)";
@@ -165,4 +168,55 @@ function perturb(target,n,scale,rg) {
       ${target}=normalize(tangent*detail.x+bitangent*detail.y+${target}*detail.z);
     }
   }\n`;
+}
+
+// Runs after graph lowering so an attribute already requested by a node
+// can be reused. UV transforms and height controls remain live uniforms.
+export function vertexMaps(shader,m,depth) {
+  let declarations="",fragment="",start="",alpha="";
+  const inputs=new Set();
+  function coord(key,prefix) {
+    const channel=m[key].channel ?? 0;
+    if (!Number.isInteger(channel) || channel<0) throw RangeError("Invalid texture channel");
+    const uv=channel ? "uv"+channel : "uv";
+    if (channel && !inputs.has(uv) &&
+        !new RegExp("\\battribute\\s+vec2\\s+"+uv+"\\s*;").test(shader.vertexShader)) {
+      inputs.add(uv);
+      declarations+="attribute vec2 "+uv+";\n";
+    }
+    const matrix=prefix+"Matrix";
+    declarations+="uniform mat3 "+matrix+";\n";
+    shader.uniforms[matrix]={get value(){
+      const texture=m[key];
+      if (texture.matrixAutoUpdate) texture.updateMatrix();
+      return texture.matrix;
+    }};
+    return "("+matrix+"*vec3("+uv+",1.)).xy";
+  }
+  if (m.displacementMap) {
+    const uv=coord("displacementMap","heightUV");
+    declarations+="uniform highp sampler2D heightField;\nuniform vec2 heightRange;\n";
+    shader.uniforms.heightField={get value(){return m.displacementMap;}};
+    shader.uniforms.heightRange={get value(){return [m.displacementScale ?? 1,m.displacementBias ?? 0];}};
+    start+="transformed+=normalize(objectNormal)*(textureLod(heightField,"+uv+",0.).r*heightRange.x+heightRange.y);\n";
+  }
+  if (depth) {
+    for (const [key,name,sampler,component] of [
+      ["map","coverageUV","baseMap","a"],["alphaMap","cutoutUV","cutoutMap",m._sourceMaterial?.isNodeMaterial ? "r" : "g"],
+    ]) {
+      if (!m[key] || (key==="alphaMap" && m.opacityNode)) continue;
+      const varying="varying vec2 "+name+";\n";
+      declarations+=varying;
+      fragment+=varying;
+      start+=name+"="+coord(key,name)+";\n";
+      if (key==="alphaMap") {
+        fragment+="uniform highp sampler2D cutoutMap;\n";
+        shader.uniforms.cutoutMap={get value(){return m.alphaMap;}};
+      }
+      alpha+="diffuseColor.a*=texture("+sampler+","+name+")."+component+";\n";
+    }
+    shader.fragmentShader=fragment+shader.fragmentShader.replace("/*depth_alpha*/",alpha);
+  }
+  if (start) shader.vertexShader=declarations+shader.vertexShader.replace(
+    "#include <begin_vertex>","#include <begin_vertex>\n"+start);
 }

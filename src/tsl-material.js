@@ -57,7 +57,7 @@ const defaults = {
 // Each physical map uses its own channel. Several slots often refer to the
 // same packed texture, so cache the graph for each input within this draw.
 const channels = {
-  color:["map","rgb"],opacity:["alphaMap","g"],specularStrength:["specularMap","r"],
+  color:["map","rgb"],specularStrength:["specularMap","r"],
   specularIntensity:["specularIntensityMap","a"],specularColor:["specularColorMap","rgb"],
   metalness:["metalnessMap","b"],roughness:["roughnessMap","g"],
   diffuseRoughness:["diffuseRoughnessMap","r"],emissive:["emissiveMap","rgb"],
@@ -116,9 +116,19 @@ export class MaterialNode extends Node {
   static LIGHT_MAP = "light";
   static AO = "ao";
   constructor(scope) {
-    super(scopeTypes[scope] ?? "float",[],s=>s.build(this.setup(s)),true);
+    super(scopeTypes[scope] ?? "float",[],s=>this.setup(s).build(s,this.nodeType),true);
     this.scope=scope;
     this.isMaterialNode=true;
+  }
+  // A mapped opacity is a vec4 when requested as a vector, but standard
+  // scalar opacity inputs use its first component.
+  getNodeType(builder) {
+    return this.scope==="opacity" && builder?.material?.alphaMap?.isTexture ? "vec4" : this.nodeType;
+  }
+  build(builder,output) {
+    if (output && this.getNodeType(builder)!==this.nodeType && !builder.context.overrideNodes?.get(this))
+      return this.setup(builder).build(builder,output);
+    return super.build(builder,output);
   }
   getCache(property,type) { return materialReference(property,type); }
   getFloat(property) { return read(property); }
@@ -133,6 +143,8 @@ export class MaterialNode extends Node {
     }
     const param = (key,t)=>bound(key,()=>read(key,t));
     const map = key=>bound(key,()=>materialMap(key,m[key]));
+    if (name==="opacity" && m.alphaMap?.isTexture)
+      return bound("mappedOpacity",()=>param("opacity").mul(map("alphaMap")));
     if (name==="ao") return m.aoMap ? map("aoMap").r.sub(1).mul(param("aoMapIntensity")).add(1) : float(1);
     if (name==="light") return m.lightMap ? map("lightMap").rgb.mul(param("lightMapIntensity")) : vec3(0);
     if (name==="iridescenceThickness") {

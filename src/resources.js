@@ -59,22 +59,39 @@ export class RawShaderMaterial extends ShaderMaterial {
   type = "RawShaderMaterial";
   isRawShaderMaterial = true;
 }
+// Depth and distance draws use the same vertex hooks as visible surfaces,
+// so skinning, morphs, displacement and node edits affect both silhouettes.
+const depthVaryings=`varying vec2 baseUV;
+varying vec3 vViewPosition,viewNormal,vertexTint;
+`;
+const depthVertex=depthVaryings+`
+void main(){
+ #include <beginnormal_vertex>
+ #include <begin_vertex>
+ #include <project_vertex>
+ baseUV=uv;
+ vertexTint=tint;
+ viewNormal=normalMatrix*objectNormal;
+ vViewPosition=-mvPosition.xyz;
+ /*distance_world*/
+}`;
+const depthFragment=depthVaryings+`
+void main(){
+ vec4 diffuseColor=vec4(1.);
+ vec3 geometryNormal=normalize(viewNormal);
+ /*depth_alpha*/
+ #include <emissivemap_fragment>
+ if(diffuseColor.a<options.x)discard;
+`;
 export class MeshDepthMaterial extends ShaderMaterial {
   type = "MeshDepthMaterial";
   isMeshDepthMaterial = true;
   constructor({ depthPacking = BasicDepthPacking, ...opts } = {}) {
     super({
-      map: null,
+      map:null,alphaMap:null,displacementMap:null,displacementScale:1,displacementBias:0,
       ...opts,
-      vertexShader: `varying vec2 depthUV;
-void main(){
- depthUV=uv;
- gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-}`,
-      fragmentShader: packing + `
-varying vec2 depthUV;
-void main(){
- if(texture(baseMap,depthUV).a<options.x) discard;
+      vertexShader:depthVertex,
+      fragmentShader:packing+depthFragment+`
  float z=gl_FragCoord.z;
  #if DEPTH_PACKING == ${RGBADepthPacking}
  gl_FragColor=packDepthToRGBA(z);
@@ -102,28 +119,21 @@ export class MeshDistanceMaterial extends ShaderMaterial {
   isMeshDistanceMaterial = true;
   constructor({ referencePosition = new Vector3(), nearDistance = 1, farDistance = 1000, ...opts } = {}) {
     super({
-      map: null,
+      map:null,alphaMap:null,displacementMap:null,displacementScale:1,displacementBias:0,
       ...opts,
       uniforms: {
         referencePosition: { value: referencePosition },
         nearDistance: { value: nearDistance },
         farDistance: { value: farDistance },
       },
-      vertexShader: `varying vec2 depthUV;
-varying vec3 distanceWorld;
-void main(){
- depthUV=uv;
- distanceWorld=(modelMatrix*vec4(position,1.)).xyz;
- gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-}`,
-      fragmentShader: packing + `
+      vertexShader:"varying vec3 distanceWorld;\n"+depthVertex.replace(
+        "/*distance_world*/","distanceWorld=(modelMatrix*vec4(transformed,1.)).xyz;"),
+      fragmentShader:packing+`
 uniform vec3 referencePosition;
 uniform float nearDistance;
 uniform float farDistance;
-varying vec2 depthUV;
 varying vec3 distanceWorld;
-void main(){
- if(texture(baseMap,depthUV).a<options.x)discard;
+`+depthFragment+`
  float d=distance(distanceWorld,referencePosition);
  gl_FragColor=packDepthToRGBA(clamp((d-nearDistance)/max(farDistance-nearDistance,1.e-6),0.,1.));
 }`,

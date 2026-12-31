@@ -13,6 +13,8 @@ const nodeSlots = [
   "alphaTestNode",
   "depthNode",
   "maskNode",
+  "maskShadowNode",
+  "castShadowPositionNode",
   "normalNode",
   "positionNode",
   "emissiveNode",

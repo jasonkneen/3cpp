@@ -212,7 +212,7 @@ export class ConvertNode extends Node {
     const choices = convertTo.split("|");
     const type = choices.find(t=>t === node.nodeType) ??
       choices.find(t=>SIZE[t] === SIZE[node.nodeType]) ?? choices.at(-1);
-    super(type,[node],s=>cast(s.build(node),node.nodeType,type));
+    super(type,[node],s=>node.build(s,type));
     this.node = node;
     this.convertTo = convertTo;
     this.isConvertNode = true;
@@ -805,7 +805,7 @@ export const positionLocal = input(
   "vec3",
   "positionLocal",
   "nodePositionLocal",
-  "position",
+  "transformed",
 );
 export const positionWorld = input(
   "vec3",
@@ -1483,7 +1483,7 @@ export function compileNodes(outputs, vertex = false, textures = [], link = {}) 
   const results = {};
   for (const [key, { node, type }] of Object.entries(outputs)) {
     const value = nodeObject(node);
-    results[key] = cast(stage.build(value), value.nodeType, type);
+    results[key] = value.build(stage,type);
   }
   return {
     results,
@@ -1817,7 +1817,7 @@ export function nodeObjectAssignable(value,hint) {
 export const nodeObjects = values => Object.fromEntries(Object.entries(values).map(([k,v]) => [k,nodeObject(v)]));
 export const nodeArray = values => values.map(v => nodeObject(v));
 
-export const positionGeometry = positionLocal;
+export const positionGeometry = input("vec3","positionGeometry","nodePositionGeometry","position");
 export const normalGeometry = normalLocal;
 export const normalWorldGeometry = new Node("vec3", [normalViewGeometry], s =>
   "normalize(transpose(mat3(viewMatrix))*" + s.build(normalViewGeometry) + ")");
