@@ -1867,6 +1867,7 @@ export const webgpu = (Base) =>
       this.isWebGPURenderer = true;
       this.coordinateSystem = 2001;
       this.info.compute = { calls:0 };
+      Object.assign(this.info.memory,{readbackBuffers:0,readbackBuffersSize:0});
     }
     async init() {
       if (this.disposed) throw Error("Renderer is disposed");
@@ -1905,7 +1906,7 @@ export const webgpu = (Base) =>
     async getArrayBufferAsync(attribute, target, offset, count) {
       await this.init();
       if (!this.backend.getArrayBufferAsync) throw Error("Storage readback requires a WebGPU device");
-      return this.backend.getArrayBufferAsync(attribute, target, offset, count);
+      return this.backend.getArrayBufferAsync(attribute, target, offset, count,this.info.memory);
     }
     async waitForGPU() {
       await this.init();

@@ -5,6 +5,7 @@ export * from "./core.js";
 export * as TSL from "./tsl-runtime.js";
 export { ReflectorNode } from "./tsl-reflector.js";
 export * from "./storage-attributes.js";
+export { ReadbackBuffer } from "./readback.js";
 export { PMREMNode, CubeMapNode } from "./tsl-environment.js";
 export * from "./node-frame.js";
 export { MeshSSSNodeMaterial } from "./sss-material.js";

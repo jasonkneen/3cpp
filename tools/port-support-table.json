@@ -2030,6 +2030,10 @@
       "status": "supported"
     },
     {
+      "name": "ReadbackBuffer",
+      "status": "supported"
+    },
+    {
       "name": "RectAreaLight",
       "status": "supported"
     },

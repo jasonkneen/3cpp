@@ -3,7 +3,11 @@
 #pragma once
 
 API void attachStorage(unsigned key, const void *data, size_t bytes) {
-  current->storage[key] = buffer(data, bytes);
+  // GPU-only scratch buffers have no host data to upload.
+  id<MTLBuffer> value = data ? buffer(data, bytes)
+      : [gpu newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+  need(value, "Metal is out of storage memory");
+  current->storage[key] = value;
 }
 API void detachStorage(unsigned key) { current->storage.erase(key); }
 API bool storageStream(unsigned key, unsigned slot, unsigned storage,

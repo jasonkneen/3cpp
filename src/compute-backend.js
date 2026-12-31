@@ -1,3 +1,4 @@
+import { storageReadbacks } from "./readback.js";
 import { compileCompute } from "./compute.js";
 import { storageFormat } from "./storage-format.js";
 import { sampling } from "./webgl.js";
@@ -43,6 +44,8 @@ export function computeBackend(device, engine, activate) {
     maxComputeWorkgroupSizeX:1024, maxComputeWorkgroupSizeY:1024, maxComputeWorkgroupSizeZ:64,
     maxComputeInvocationsPerWorkgroup:1024, maxComputeWorkgroupsPerDimension:65535,
   };
+
+  const readbacks=storageReadbacks(device,engine,()=>serial++,limits);
 
   function storage(a) {
     let saved = buffers.get(a);
@@ -142,52 +145,23 @@ export function computeBackend(device, engine, activate) {
         frame.after(updates);
       }
     },
-    async getArrayBufferAsync(attribute, target = null, offset = 0, count = -1) {
+    async getArrayBufferAsync(attribute, target = null, offset = 0, count = -1, memory) {
       activate();
-      const {id,buffer} = storage(attribute);
       const padded = attribute.itemSize === 3 && !attribute.isStructBuffer;
       const length = count === -1 ? attribute.array.byteLength - offset : count;
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
           offset < 0 || length < 0 || offset % 4 || length % 4 ||
           length + offset > attribute.array.byteLength)
         throw RangeError("Expected a four-byte-aligned range in the storage buffer");
-      const out = target ?? new ArrayBuffer(length);
-      if (!(out instanceof ArrayBuffer) || out.byteLength < length)
-        throw RangeError("The readback destination must be an ArrayBuffer large enough for the range");
-      if (!length) return out;
-      const size = padded ? buffer.size : length;
-      let read;
-      try {
-        let src;
-        if (device) {
-          read = device.createBuffer({ size, usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-          const commands = device.createCommandEncoder();
-          commands.copyBufferToBuffer(buffer, padded ? 0 : offset, read, 0, size);
-          device.queue.submit([commands.finish()]);
-          await read.mapAsync(GPUMapMode.READ);
-          src = new Uint32Array(read.getMappedRange());
-        } else {
-          src = new Uint32Array(size/4);
-          if (!run("readStorage", [id,padded ? 0 : offset,size,src],1))
-            throw Error("Failed to read Metal storage buffer");
-        }
-        const dst = new Uint32Array(out,0,length/4);
-        if (padded) {
-          for (let i = 0; i < dst.length; i++) {
-            const j = i + offset/4;
-            dst[i] = src[j + Math.floor(j/3)];
-          }
-        } else dst.set(src);
-        return out;
-      } finally {
-        read?.destroy();
-      }
+      return readbacks.read(storage(attribute),padded,target,offset,length,memory);
     },
     waitForGPU() {
       activate();
       return device ? device.queue.onSubmittedWorkDone() : wasm._waitStorage();
     },
     disposeCompute() {
+      activate();
+      readbacks.dispose();
       for (const k of kernels.values()) k.release();
       for (const b of buffers.values()) b.release();
     },
