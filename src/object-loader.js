@@ -7,6 +7,7 @@ import { DataArrayTexture, Data3DTexture } from "./resources.js";
 import { MaterialLoader } from "./material-loader.js";
 import { NodeLoader, NodeMaterialLoader } from "./node-loader.js";
 import { AnimationClip } from "./animation.js";
+import { Line2, LineSegments2, Wireframe, LineSegmentsGeometry, LineGeometry, WireframeGeometry2 } from "./lines.js";
 import { Sprite, BatchedMesh } from "./objects.js";
 import { readBatch } from "./batch-document.js";
 import { Bone, Skeleton, SkinnedMesh } from "./skeleton.js";
@@ -69,8 +70,11 @@ export class BufferGeometryLoader extends Loader {
   }
   parse(json) {
     const data = json.data ?? json;
-    const geometry = json.isInstancedBufferGeometry || json.type === "InstancedBufferGeometry"
-      ? new T.InstancedBufferGeometry() : new T.BufferGeometry();
+    const geometry=json.type==="LineGeometry" ? new LineGeometry() :
+      json.type==="LineSegmentsGeometry" ? new LineSegmentsGeometry() :
+      json.type==="WireframeGeometry2" ? new WireframeGeometry2() :
+      json.isInstancedBufferGeometry || json.type==="InstancedBufferGeometry" ?
+        new T.InstancedBufferGeometry() : new T.BufferGeometry();
     const buffers = new Map(), views = new Map();
     const make = item => attribute(item,data,buffers,views);
     if (data.index) geometry.setIndex(make({...data.index,itemSize:1}));
@@ -238,6 +242,9 @@ export class ObjectLoader extends Loader {
         o = new T.OrthographicCamera(d.left,d.right,d.top,d.bottom,d.near,d.far);
         break;
       case "Mesh": o = new T.Mesh(g,m); break;
+      case "Line2": o=new Line2(g,m); break;
+      case "LineSegments2": o=new LineSegments2(g,m); break;
+      case "Wireframe": o=new Wireframe(g,m); break;
       case "SkinnedMesh":
         o = new SkinnedMesh(g,m);
         assignFields(o,d,["bindMode","skeleton"]);

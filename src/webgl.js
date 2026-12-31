@@ -779,7 +779,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     attribute(mesh, slot, a, together) {
       const list = extras.get(mesh) ?? [];
       const version = a.data?.version ?? a.version;
-      const single = !!a.isInstancedBufferAttribute && !together;
+      const instanced=!!a.isInstancedBufferAttribute || !!a.data?.isInstancedInterleavedBuffer;
+      const single = instanced && !together;
       if (storageId && (a.isStorageBufferAttribute || a.isStorageInstancedBufferAttribute)) {
         if (single || (a.meshPerAttribute ?? 1) !== 1 || !(a.array instanceof Float32Array))
           throw Error("Storage vertex streams require a float attribute with one value per vertex or instance");
@@ -806,8 +807,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
             );
       const ptr = array ? copy(array) : 0;
       try {
-        const divisor = a.isInstancedBufferAttribute
-          ? (a.meshPerAttribute ?? 1)
+        const divisor = instanced
+          ? (a.meshPerAttribute ?? a.data?.meshPerAttribute ?? 1)
           : 0;
         if (!wasm._attribute(mesh, slot, a.itemSize, ptr, a.count, divisor))
           throw Error("Invalid shader attribute slot " + slot);
@@ -818,7 +819,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       extras.set(mesh, list);
     },
     instanceValue(slot, a, i) {
-      const idx = Math.floor(i / (a.meshPerAttribute ?? 1));
+      const idx = Math.floor(i / (a.meshPerAttribute ?? a.data?.meshPerAttribute ?? 1));
       wasm._constant(
         slot,
         a.getX(idx),

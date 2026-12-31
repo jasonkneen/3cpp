@@ -863,7 +863,12 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   if (material.thicknessColorNode)
     for (const key of Object.keys(scatterInputs))
       outputs[key]={node:material[key],type:key==="thicknessColorNode" ? "vec3" : "float"};
-  if (material.isLineDashedMaterial)
+  const wide=material.isLine2NodeMaterial && material.setupLine(renderer,object?.geometry);
+  if (wide) {
+    for (const key of ["maskNode","opacityNode","colorNode"])
+      if (wide[key]) outputs[key]={node:wide[key],type:nodeTypes[key]};
+  }
+  if (material.isLineDashedMaterial && !wide)
     for (const key of ["offsetNode","dashSizeNode","gapSizeNode"])
       if (material[key]!=null) outputs[key]={node:material[key],type:"float"};
   // TSL sees local coordinates after applying the instance. Classic
@@ -928,7 +933,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     if (material.rotationNode!=null) vertexOutputs.rotationNode={node:material.rotationNode,type:"float"};
     if (material.scaleNode!=null) vertexOutputs.scaleNode={node:material.scaleNode,type:"vec2"};
   }
-  if (material.isLineDashedMaterial && material.dashScaleNode!=null)
+  if (wide) vertexOutputs.vertexNode={node:wide.vertexNode,type:"vec4"};
+  if (material.isLineDashedMaterial && !wide && material.dashScaleNode!=null)
     vertexOutputs.dashScaleNode={node:material.dashScaleNode,type:"float"};
   for (const [v, name] of link.varyings)
     if (v.node) vertexOutputs[name] = { node:v.node, type:v.nodeType };
@@ -969,7 +975,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     varyings.push(["vec3","nodeInstanceTint",link.instanceTint]);
   }
   if (material.isSpriteMaterial) shader.project=spriteProjection(vert.results);
-  if (material.isLineDashedMaterial) {
+  if (material.isLineDashedMaterial && !wide) {
     varyings.push(["float","nodeLineDistance","uv.x*("+(vert.results.dashScaleNode ?? "extra[0].x")+")"]);
     const dash=r.dashSizeNode ?? "extra[0].y",gap=r.gapSizeNode ?? "extra[0].z";
     const offset=r.offsetNode ?? "extra[3].x";
@@ -1173,6 +1179,9 @@ export function materialPrograms(backend) {
       (object.geometry.index || object.geometry.isInstancedBufferGeometry);
     if (indexedPoints) lobes.push("INDEXED_POINTS");
     if (object?._batchOwner) lobes.push("BATCH");
+    if (material.isLine2NodeMaterial)
+      lobes.push("line"+[+!!material.worldUnits,+!!material.dashed,+!!material.vertexColors,
+        +!!object?.geometry?.attributes.instanceColorStart,+!!material.alphaToCoverage,renderer.currentSamples,material.blending].join("_"));
     const cascades = renderer._cascades?.count ?? 0;
     const target = renderer.getRenderTarget();
     const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;

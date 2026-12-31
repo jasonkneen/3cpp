@@ -1785,7 +1785,7 @@ export function makeRenderer(connect) {
             if (a?.itemSize !== size)
               throw Error("Expected attribute " + name + " of size " + size);
             backend.attribute(mesh.id, slot, a, together);
-            return a.isInstancedBufferAttribute ? a : null;
+            return a.isInstancedBufferAttribute || a.data?.isInstancedInterleavedBuffer ? a : null;
           });
           const instances = o.isInstancedMesh
             ? batched

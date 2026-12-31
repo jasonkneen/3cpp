@@ -15,6 +15,7 @@ import {
   LineBasicMaterial,
   PointsMaterial,
 } from "./core.js";
+import { Line2NodeMaterial, LineMaterial } from "./line-material.js";
 import { VolumeNodeMaterial } from "./volume-material.js";
 import { MeshSSSNodeMaterial } from "./sss-material.js";
 import { LineDashedNodeMaterial, SpriteNodeMaterial, LineDashedMaterial, SpriteMaterial } from "./objects.js";
@@ -27,7 +28,7 @@ const materialLib = {
   MeshLambertNodeMaterial, MeshPhongNodeMaterial, MeshMatcapNodeMaterial, MeshNormalNodeMaterial,
   MeshToonNodeMaterial, PointsNodeMaterial, LineBasicNodeMaterial, ShadowNodeMaterial,
   LineDashedNodeMaterial, SpriteNodeMaterial, MeshSSSNodeMaterial, VolumeNodeMaterial,
-  SpriteMaterial,
+  SpriteMaterial, LineMaterial, Line2NodeMaterial,
   MeshDepthMaterial, MeshDistanceMaterial, RawShaderMaterial,
   ShaderMaterial,
   PointsMaterial,

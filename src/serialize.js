@@ -108,6 +108,7 @@ export function serializeMaterial(m,cache) {
   const root = !cache || typeof cache !== "object";
   const meta = root ? {} : cache;
   const data = {uuid:m.uuid,type:m.type};
+  if (m.isLine2NodeMaterial) fields(data,m,["dashed","worldUnits","alphaToCoverage"]);
   for (const [key,v] of Object.entries(m)) {
     if (m.isNodeMaterial && v?.isNode) {
       (data.inputNodes ??= {})[key] = resource(meta,"nodes",v);

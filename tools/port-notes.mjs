@@ -8,6 +8,16 @@
 // matched after stripping a "three/addons/" or "three/examples/jsm/" prefix and
 // the ".js" suffix.
 export const addonMap = {
+  "lines/Line2":"Line2",
+  "lines/LineGeometry":"LineGeometry",
+  "lines/LineMaterial":"LineMaterial",
+  "lines/LineSegments2":"LineSegments2",
+  "lines/LineSegmentsGeometry":"LineSegmentsGeometry",
+  "lines/Wireframe":"Wireframe",
+  "lines/WireframeGeometry2":"WireframeGeometry2",
+  "lines/webgpu/Line2":"Line2",
+  "lines/webgpu/LineSegments2":"LineSegments2",
+  "lines/webgpu/Wireframe":"Wireframe",
   "lights/RectAreaLightTexturesLib": "RectAreaLightTexturesLib",
   "lights/RectAreaLightUniformsLib": "RectAreaLightUniformsLib",
   "controls/OrbitControls": "OrbitControls",
@@ -106,9 +116,6 @@ export const knownMissingAddons = [
   "postprocessing/SAOPass",
   "postprocessing/OutlinePass",
   "postprocessing/AfterimagePass",
-  "lines/Line2",
-  "lines/LineGeometry",
-  "lines/LineMaterial",
   "geometries/TextGeometry",
   "helpers/VertexNormalsHelper",
   "math/MeshSurfaceSampler",

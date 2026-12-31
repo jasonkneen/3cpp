@@ -553,6 +553,7 @@ export class Layers {
 export class Raycaster {
   constructor(o, d, near = 0, far = Infinity) {
     this.ray = new Ray(o, d);
+    this.params={Mesh:{},Line:{threshold:1},LOD:{},Points:{threshold:1},Sprite:{}};
     Object.assign(this, { near, far });
     this.layers = new Layers();
   }

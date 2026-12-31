@@ -26,6 +26,18 @@ export async function inPage(browser, server, failures, module, run, backend, re
   await page.goto(
     "http://127.0.0.1:" + server.address().port + "/gl-matrix.LICENSE",
   );
+  // Reference addons are served only inside this isolated comparison page.
+  // A Three.js installation with just the build directory remains optional.
+  const lines=reference && module==="wide-scenes";
+  if (lines) {
+    const libs="/three."+ (backend==="WebGPURenderer" ? "webgpu" : "module")+".js";
+    await page.addScriptTag({type:"importmap",content:JSON.stringify({imports:{
+      three:libs,"three/webgpu":"/three.webgpu.js","three/tsl":"/three.tsl.js",
+    }})});
+    await page.route(/\/reference\/lines\/(?:webgpu\/)?(?:Line2|LineGeometry|LineSegmentsGeometry|LineSegments2|LineMaterial)\.js$/,
+      route=>route.fulfill({contentType:"text/javascript",path:resolve(reference,"../examples/jsm",
+        new URL(route.request().url()).pathname.slice("/reference/".length))}));
+  }
   const got = await page.evaluate(
     async ({ module, run, backend, compare }) => {
       // WebGPU reports its errors late, so wait for each device to finish.
@@ -37,7 +49,12 @@ export async function inPage(browser, server, failures, module, run, backend, re
           return devices.at(-1);
         };
       const reference = backend === "WebGLRenderer" ? "/three.module.js" : "/three.webgpu.js";
-      const T = await import(compare ? reference : "/3cpp.js");
+      let T = await import(compare ? reference : "/3cpp.js");
+      if (compare && module==="wide-scenes") {
+        const files=["LineGeometry","LineSegmentsGeometry",...(backend==="WebGPURenderer" ?
+          ["webgpu/Line2","webgpu/LineSegments2"] : ["Line2","LineSegments2","LineMaterial"])];
+        T=Object.assign({},T,...await Promise.all(files.map(file=>import("/reference/lines/"+file+".js"))));
+      }
       if (compare && T.REVISION !== "187") throw Error("Expected Three.js r187 for the reference comparison");
       const all = await import("/" + module + ".js");
       const grab = (r, size) => {

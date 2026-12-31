@@ -691,34 +691,20 @@ Object.assign(Ray.prototype, {
     return closest.distanceToSquared(point);
   },
   distanceToPoint(point) { return Math.sqrt(this.distanceSqToPoint(point)); },
-  distanceSqToSegment(v0, v1) {
-    const segCenter = v0.clone().add(v1).multiplyScalar(0.5);
-    const segDir = v1.clone().sub(v0).normalize();
-    const diff = this.origin.clone().sub(segCenter);
-    const segExtent = v0.distanceTo(v1) * 0.5;
-    const a01 = -this.direction.dot(segDir);
-    const b0 = diff.dot(this.direction);
-    const b1 = -diff.dot(segDir);
-    const c = diff.lengthSq();
-    const det = Math.abs(1 - a01 * a01);
-    let s0, s1;
-    if (det > 0) {
-      s0 = a01 * b1 - b0;
-      s1 = a01 * b0 - b1;
-      const extDet = segExtent * det;
-      if (s0 >= 0 && s1 >= -extDet && s1 <= extDet) {
-        const invDet = 1 / det;
-        s0 *= invDet;
-        s1 *= invDet;
-      } else {
-        s1 = Math.max(-segExtent, Math.min(segExtent, s1 >= 0 ? segExtent : -segExtent));
-        s0 = Math.max(0, -(a01 * s1 + b0));
-      }
-    } else {
-      s1 = -b1 > segExtent ? segExtent : -b1 < -segExtent ? -segExtent : -b1;
-      s0 = Math.max(0, -(a01 * s1 + b0));
-    }
-    return -s0 * s0 + s1 * (s1 + 2 * b1) + c;
+  distanceSqToSegment(v0,v1,pointOnRay,pointOnSegment) {
+    // Minimize |origin + s*dir - (v0 + t*edge)| over s>=0, 0<=t<=1.
+    // Clamping the ray to its origin changes the segment projection too.
+    const edge=v1.clone().sub(v0),delta=this.origin.clone().sub(v0);
+    const a=this.direction.lengthSq(),b=this.direction.dot(edge),c=edge.lengthSq();
+    const d=this.direction.dot(delta),e=edge.dot(delta);
+    const det=a*c-b*b;
+    const clamp=t=>Math.min(1,Math.max(0,t));
+    let t=det>Number.EPSILON*a*c ? clamp((a*e-b*d)/det) : clamp(c ? e/c : 0);
+    const s=a ? Math.max(0,(b*t-d)/a) : 0;
+    if (!s && c) t=clamp(e/c);
+    pointOnRay?.copy(this.origin).addScaledVector(this.direction,s);
+    pointOnSegment?.copy(v0).addScaledVector(edge,t);
+    return delta.addScaledVector(this.direction,s).addScaledVector(edge,-t).lengthSq();
   },
   intersectsSphere(sphere) { return this.distanceSqToPoint(sphere.center) <= sphere.radius * sphere.radius; },
   distanceToPlane(plane) {

@@ -63,6 +63,7 @@ class NodeLibrary {
   }
   _forDraw(material) {
     if (!material || material.isNodeMaterial) return material;
+    if (material.isLineMaterial && material._lineSurface) return material._lineSurface();
     const Class=this.getMaterialNodeClass(material.type);
     // Built-ins already have native templates, including onBeforeCompile.
     if (!Class || builtins[material.type]===Class) return material;

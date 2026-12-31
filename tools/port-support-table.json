@@ -1099,6 +1099,14 @@
       "status": "supported"
     },
     {
+      "name": "Line2",
+      "status": "supported"
+    },
+    {
+      "name": "Line2NodeMaterial",
+      "status": "supported"
+    },
+    {
       "name": "Line3",
       "status": "supported"
     },
@@ -1124,6 +1132,10 @@
     },
     {
       "name": "LineDashedNodeMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "LineGeometry",
       "status": "supported"
     },
     {
@@ -2764,7 +2776,15 @@
       "status": "supported"
     },
     {
+      "name": "Wireframe",
+      "status": "supported"
+    },
+    {
       "name": "WireframeGeometry",
+      "status": "supported"
+    },
+    {
+      "name": "WireframeGeometry2",
       "status": "supported"
     },
     {
@@ -3727,6 +3747,56 @@
   ],
   "addons": [
     {
+      "path": "lines/Line2",
+      "status": "supported",
+      "exportName": "Line2"
+    },
+    {
+      "path": "lines/LineGeometry",
+      "status": "supported",
+      "exportName": "LineGeometry"
+    },
+    {
+      "path": "lines/LineMaterial",
+      "status": "supported",
+      "exportName": "LineMaterial"
+    },
+    {
+      "path": "lines/LineSegments2",
+      "status": "supported",
+      "exportName": "LineSegments2"
+    },
+    {
+      "path": "lines/LineSegmentsGeometry",
+      "status": "supported",
+      "exportName": "LineSegmentsGeometry"
+    },
+    {
+      "path": "lines/Wireframe",
+      "status": "supported",
+      "exportName": "Wireframe"
+    },
+    {
+      "path": "lines/WireframeGeometry2",
+      "status": "supported",
+      "exportName": "WireframeGeometry2"
+    },
+    {
+      "path": "lines/webgpu/Line2",
+      "status": "supported",
+      "exportName": "Line2"
+    },
+    {
+      "path": "lines/webgpu/LineSegments2",
+      "status": "supported",
+      "exportName": "LineSegments2"
+    },
+    {
+      "path": "lines/webgpu/Wireframe",
+      "status": "supported",
+      "exportName": "Wireframe"
+    },
+    {
       "path": "lights/RectAreaLightTexturesLib",
       "status": "supported",
       "exportName": "RectAreaLightTexturesLib"
@@ -4062,18 +4132,6 @@
     },
     {
       "path": "postprocessing/AfterimagePass",
-      "status": "missing"
-    },
-    {
-      "path": "lines/Line2",
-      "status": "missing"
-    },
-    {
-      "path": "lines/LineGeometry",
-      "status": "missing"
-    },
-    {
-      "path": "lines/LineMaterial",
       "status": "missing"
     },
     {
