@@ -67,7 +67,12 @@ export async function measure(T,backend,grab) {
   material.depthWrite = false;
   material.needsUpdate = true;
   move(right,-.5,1);
-  read("transparent",1,4);
+  // Each side is still a single instanced submission. A single-sided plane
+  // should produce the same pixels when the back-face pass is disabled.
+  read("transparent",2,8);
+  material.forceSinglePass=true;
+  read("singlePass",1,4);
+  material.forceSinglePass=false;
   material.transparent = false;
   material.opacity = 1;
   material.depthWrite = true;

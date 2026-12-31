@@ -5,6 +5,7 @@ export * from "./core.js";
 export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
 export * from "./node-frame.js";
+export { RendererUtils } from "./renderer-utils.js";
 export * from "./storage-texture.js";
 export {
   CodeNode, ExpressionNode, FunctionCallNode, FunctionNode, FunctionOverloadingNode, ParameterNode,

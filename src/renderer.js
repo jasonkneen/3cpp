@@ -103,6 +103,7 @@ import {
   Color,
   Mesh,
   Object3D,
+  Material,
   BoxGeometry,
   Matrix4,
   Matrix3,
@@ -198,6 +199,9 @@ export function makeRenderer(connect) {
       this.domElement = opts.canvas ?? document.createElement("canvas");
       this.backend = connect(this.domElement, opts);
       this.isWebGLRenderer = true;
+      this.opaque = this.transparent = this.sortObjects = true;
+      this._renderObjectFunction = null;
+      this._opaqueSort = this._transparentSort = null;
       this.outputColorSpace = SRGBColorSpace;
       this.toneMapping = NoToneMapping;
       this.toneMappingExposure = 1;
@@ -759,6 +763,15 @@ export function makeRenderer(connect) {
     setClearAlpha(a) {
       this.alpha = a;
     }
+    setOpaqueSort(fn) { this._opaqueSort = fn; }
+    setTransparentSort(fn) { this._transparentSort = fn; }
+    setRenderObjectFunction(fn) { this._renderObjectFunction = fn ?? null; }
+    getRenderObjectFunction() { return this._renderObjectFunction; }
+    renderObject(object,scene,camera,geometry,material,group,lightsNode,clippingContext,passId) {
+      if (!this._submitObject) throw Error("renderObject requires an active render pass");
+      this._submitObject(object,scene,camera,geometry,material,group,lightsNode,clippingContext,passId);
+    }
+    getAnimationLoop() { return this.loop ?? null; }
     setAnimationLoop(fn) {
       if (this.frame !== undefined) this._clock.cancelAnimationFrame(this.frame);
       this.frame = undefined;
@@ -1071,13 +1084,14 @@ export function makeRenderer(connect) {
       }
       if (camera.isArrayCamera) return this._renderViews(scene,camera);
       this.nodeFrame.camera = camera;
-      const sky = scene.background?.isTexture ? scene.background : null;
-      if (scene.background && !sky && !scene.background.isColor)
-        throw Error("Unsupported background");
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       // A camera outside the scene takes along whatever it carries.
       if (camera.parent) camera.updateWorldMatrix(true, false);
       else if (camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+      if (scene.isScene) scene.onBeforeRender(this,scene,camera,this.target);
+      const sky = scene.background?.isTexture ? scene.background : null;
+      if (scene.background && !sky && !scene.background.isColor)
+        throw Error("Unsupported background");
       const lighting = this._lighting(scene);
       let shadowGroups;
       const groupOf = light => light?.cascadeGroup ?? shadowGroups?.get(light);
@@ -1266,6 +1280,7 @@ export function makeRenderer(connect) {
           const m = scene.shadowView ? this._caster(o,own,scene.pointShadow)
             : own.allowOverride === false ? own : scene.overrideMaterial ?? own;
           if (!m?.visible) continue;
+          if (!scene.shadowView && !(translucent(m) ? this.transparent : this.opaque)) continue;
           if (m.isMeshDistanceMaterial && scene.pointShadow) {
             m.referencePosition.copy(camera.position);
             m.nearDistance = camera.near;
@@ -1294,8 +1309,27 @@ export function makeRenderer(connect) {
           queue.push({ o, m, group, item, clip:clipping.planes(o._batchOwner ?? o,scene.shadowView ? own : m) });
         }
       });
-      this.backend.sort(keys, queue.length);
-      const ordered = queue.map((_, i) => queue[keys[4 * i + 3]]);
+      let ordered;
+      if (this.sortObjects && !this._opaqueSort && !this._transparentSort) {
+        this.backend.sort(keys, queue.length);
+        ordered = queue.map((_, i) => queue[keys[4 * i + 3]]);
+      } else {
+        // Only the user-supplied comparators need JS render-item records.
+        const solid=[], blended=[];
+        for (const entry of queue) {
+          const {o,m,item}=entry;
+          if (this.sortObjects)
+            Object.assign(entry,{id:o.id,object:o,material:m,geometry:o.geometry,
+              groupOrder:0,renderOrder:o.renderOrder,z:-placements[2*item]});
+          (translucent(m) ? blended : solid).push(entry);
+        }
+        if (this.sortObjects) {
+          const compare=(a,b)=>a.renderOrder-b.renderOrder;
+          solid.sort(this._opaqueSort ?? ((a,b)=>compare(a,b) || a.z-b.z));
+          blended.sort(this._transparentSort ?? ((a,b)=>compare(a,b) || b.z-a.z));
+        }
+        ordered=solid.concat(blended);
+      }
       if (sky)
         ordered.unshift({
           o: this.skyMesh,
@@ -1386,6 +1420,14 @@ export function makeRenderer(connect) {
         const before = scene.shadowView ? "onBeforeShadow" : "onBeforeRender";
         const after = scene.shadowView ? "onAfterShadow" : "onAfterRender";
         const radiance = this._radiance;
+        const afterHook = frame => {
+          backend.forget?.();
+          if (stats.frame === frame) return;
+          this._radiance = radiance;
+          this._lightFeatures = lightFeatures;
+          this._cascades = cascades;
+          backend.lights(lights);
+        };
         const hook = (o, name, ...rest) => {
           if (o._batchOwner) {
             const draws = o._batchOwner._draws;
@@ -1396,20 +1438,14 @@ export function makeRenderer(connect) {
           const { frame } = stats;
           if (scene.shadowView) o[name](this, o, scene.shadowView, camera, ...rest);
           else o[name](this, scene, camera, ...rest);
-          backend.forget?.();
-          if (stats.frame === frame) return;
-          this._radiance = radiance;
-          this._lightFeatures = lightFeatures;
-          this._cascades = cascades;
-          backend.lights(lights);
+          afterHook(frame);
         };
-        for (const { o, m, group, item, clip } of ordered) {
+        const submit = ({o,m,group,item,clip},g=o.geometry) => {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
             backend.backdrop?.(this);
             backdropped = true;
           }
-          const g = o.geometry,
-            wire = !!m.wireframe;
+          const wire = !!m.wireframe;
           // Hooks can read these, move the object, or draw something else.
           const owner = o._batchOwner ?? o;
           if (
@@ -1421,11 +1457,16 @@ export function makeRenderer(connect) {
             hook(o, before, g, m, group);
             backend.replace(level, item, owner.matrixWorld.elements);
           }
+          if (!scene.shadowView && m.onBeforeRender && m.onBeforeRender !== Material.prototype.onBeforeRender) {
+            const {frame} = stats;
+            m.onBeforeRender(this,scene,camera,g,owner,group);
+            afterHook(frame);
+          }
           // Shadow proxies can cast through a separate depth material while
           // deliberately writing nothing to the camera's framebuffer.
           if (mask !== 3 && m.colorWrite === false && m.depthWrite === false && !m.stencilWrite) {
             hook(o, after, g, m, group);
-            continue;
+            return;
           }
           if (!g.attributes.normal && o.isMesh && !m.isMeshBasicMaterial)
             g.computeVertexNormals();
@@ -1487,7 +1528,7 @@ export function makeRenderer(connect) {
           if (size <= 0) {
             // Visibility hooks can temporarily trim the entire draw range.
             hook(o, after, g, m, group);
-            continue;
+            return;
           }
           const mode = o.isPoints
             ? 2
@@ -1668,6 +1709,28 @@ export function makeRenderer(connect) {
           backend.drawn?.();
           if (nodeUpdates?.length) this.nodeFrame.after(nodeUpdates);
           hook(o, after, g, m, group);
+        };
+        const override = !scene.shadowView && this._renderObjectFunction;
+        if (!override) {
+          for (const entry of ordered) submit(entry);
+        } else {
+          const previous = this._submitObject;
+          let current;
+          this._submitObject = (o,s,c,g,m,group,lightsNode,clip) => {
+            const entry = o === current.o ? current : ordered.find(e=>e.o===o);
+            if (!entry || s!==scene || c!==camera)
+              throw Error("renderObject must use an object and view from the current render pass");
+            submit({...entry,m,group,clip:m===entry.m ? clip ?? entry.clip : clipping.planes(o,m)},g);
+          };
+          try {
+            for (const entry of ordered) {
+              current = entry;
+              const {o,m,group,clip} = entry;
+              override.call(this,o,scene,camera,o.geometry,m,group,null,clip,null);
+            }
+          } finally {
+            this._submitObject = previous;
+          }
         }
         if (this.target && !this.mipmapLevel && this.target!==this._cubeCapture)
           this.updateRenderTargetMipmap(this.target);
@@ -1675,6 +1738,7 @@ export function makeRenderer(connect) {
         depth--;
         backend.end();
       }
+      if (scene.isScene) scene.onAfterRender(this,scene,camera);
       if (pipelineCallbacks) for (const event of pipelineCallbacks)
         if (event.eventType === "afterRenderPipeline") event.callback();
     }

@@ -1956,6 +1956,10 @@
       "status": "supported"
     },
     {
+      "name": "RendererUtils",
+      "status": "supported"
+    },
+    {
       "name": "RepeatWrapping",
       "status": "supported"
     },
@@ -2787,6 +2791,7 @@
     "ReferenceNode",
     "RenderOutputNode",
     "RendererReferenceNode",
+    "RendererUtils",
     "Return",
     "RotateNode",
     "SampleNode",
