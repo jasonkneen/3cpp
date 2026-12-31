@@ -18,3 +18,13 @@ export function builtinGIContext(aoValue,giValue,node=null) {
 }
 addMethodChaining("builtinAOContext",(node,ao)=>builtinAOContext(ao,node));
 addMethodChaining("builtinGIContext",(node,ao,gi)=>builtinGIContext(ao,gi,node));
+
+export function builtinShadowContext(value,light,node=null) {
+  const multiplier=nodeObject(value);
+  return context(node,{
+    getShadow(source) {
+      return source.light===light ? source.shadowColorNode.mul(multiplier) : source.shadowColorNode;
+    },
+  });
+}
+addMethodChaining("builtinShadowContext",(node,value,light)=>builtinShadowContext(value,light,node));

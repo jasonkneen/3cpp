@@ -32,6 +32,13 @@ export function textureExpression(s,node,coord) {
   if (!sampler) return "texelFetch("+name+","+location+",int("+lod+"))";
   const texel = xy => "textureLod("+name+","+loc(xy)+","+lod+")";
   if (gatherNode || compareNode) {
+    if (cube && compareNode && !gatherNode) {
+      const ref=compareNode.build(s,"float");
+      const fn=base.value.compareFunction ?? 515;
+      const op=["","<","==","<=",">","!=",">=",""][fn-512];
+      if (op===undefined) throw TypeError("Invalid cubemap depth comparison");
+      return op ? "float("+ref+op+texel(p)+".r)" : fn===519 ? "1.0" : "0.0";
+    }
     if (volume || cube) throw TypeError("Expected a 2D or layered texture");
     // Four point samples also work on GLSL ES 3.00 without textureGather.
     const xy = s.unique("texel"), fraction = "fract("+xy+")";
