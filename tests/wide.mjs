@@ -87,3 +87,20 @@ for (const prefix of ["3cpp/addons/lines/", "3cpp/examples/jsm/lines/"]) {
     assert.ok(line.clone() instanceof GPU);
   }
 }
+
+if (!process.env.WEB_ONLY) {
+  const {onMac}=await import("./mac.mjs");
+  const result=await onMac("wide-addons",`
+    import {Line2NodeMaterial, Mesh, TSL} from "three/webgpu";
+    import {LineMaterial} from "three/addons/lines/LineMaterial.js";
+    import {Line2} from "three/addons/lines/webgpu/Line2.js";
+    import {Line2 as Classic} from "three/examples/jsm/lines/Line2";
+    import {LineSegments2} from "three/examples/jsm/lines/webgpu/LineSegments2";
+    import {LineGeometry} from "three/addons/lines/LineGeometry.js";
+    import {vec3} from "three/tsl";
+    const line=new Line2();
+    report([line instanceof Mesh,line instanceof LineSegments2,line.material instanceof Line2NodeMaterial,
+      line.geometry instanceof LineGeometry,new Classic().material instanceof LineMaterial,TSL.vec3===vec3]);
+  `);
+  assert.deepEqual(result,[true,true,true,true,true,true]);
+}

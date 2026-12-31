@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import demos from "../examples/demos.mjs";
-import { sceneAliases } from "./scene-aliases.mjs";
+import { sceneImports } from "./scene-aliases.mjs";
 const run = (file) => execFileSync("bash", [file], { stdio: "inherit" });
 run("tools/wasm.sh");
 run("tools/naga.sh");
@@ -94,7 +94,7 @@ if (process.platform === "darwin" && !process.env.WEB_ONLY) {
     entryPoints: [entry],
     outfile: "dist/scene.js",
     format: "iife",
-    alias: sceneAliases,
+    plugins: [sceneImports],
     conditions: ["metal"],
     define: { "import.meta.url": "document.baseURI" },
     external: ["node:fs"],

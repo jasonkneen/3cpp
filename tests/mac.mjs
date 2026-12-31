@@ -4,7 +4,7 @@
 // when WEB_ONLY is set; off macOS, Linux and Windows this fails loudly if
 // its own platform's binary is missing, instead of quietly doing nothing.
 import { build } from "esbuild";
-import { sceneAliases } from "../tools/scene-aliases.mjs";
+import { sceneImports } from "../tools/scene-aliases.mjs";
 import { execFile } from "node:child_process";
 import {
   chmodSync,
@@ -25,7 +25,7 @@ export const bundling = {
     ".ltc": "base64",
     ".png": "dataurl",
   },
-  alias: sceneAliases,
+  plugins: [sceneImports],
   conditions: ["metal"],
   define: { "import.meta.url": "document.baseURI" },
   external: ["node:fs"],
