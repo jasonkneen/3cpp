@@ -158,6 +158,10 @@
       "status": "supported"
     },
     {
+      "name": "BasicEnvironmentNode",
+      "status": "supported"
+    },
+    {
       "name": "BasicLightMapNode",
       "status": "supported"
     },
@@ -623,6 +627,10 @@
     },
     {
       "name": "EllipseCurve",
+      "status": "supported"
+    },
+    {
+      "name": "EnvironmentNode",
       "status": "supported"
     },
     {

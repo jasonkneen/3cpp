@@ -1,3 +1,5 @@
+import { BasicEnvironmentNode, EnvironmentNode } from "./tsl-light-environment.js";
+import { materialReference } from "./tsl-core.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
@@ -16,6 +18,7 @@ const nodeSlots = [
   "colorNode",
   "contextNode",
   "aoNode",
+  "envNode",
   "lightsNode",
   "backdropNode",
   "backdropAlphaNode",
@@ -62,10 +65,19 @@ export const withNodes = (Base) =>
       if (this.isMeshLambertMaterial || this.isMeshPhongMaterial) return new PhongLightingModel(!!this.isMeshPhongMaterial);
       return null;
     }
+    setupEnvironment(builder) {
+      const env=this.envNode ?? (this.envMap ?
+        materialReference("envMap",this.envMap.isCubeTexture ? "cubeTexture" : "texture") :
+        this.isMeshStandardMaterial ? builder.environmentNode : null);
+      return !env ? null : this.isMeshStandardMaterial ? new EnvironmentNode(env) : new BasicEnvironmentNode(env);
+    }
+    setupLightMap() {
+      if (!this.lightMap) return null;
+      return this.isMeshBasicMaterial ?
+        new BasicLightMapNode(materialLightMap) : new IrradianceNode(materialLightMap);
+    }
     setupMaterialLightings(builder) {
-      const layers=[];
-      if (this.lightMap) layers.push(this.isMeshBasicMaterial ?
-        new BasicLightMapNode(materialLightMap) : new IrradianceNode(materialLightMap));
+      const layers=[this.setupEnvironment(builder),this.setupLightMap(builder)].filter(Boolean);
       if (this.aoNode!=null || this.aoMap || builder.context.getAO) layers.push(new AONode(ambientOcclusion));
       const gi=builder.context.getGI?.(null,builder);
       if (gi) layers.push(new IrradianceNode(gi));

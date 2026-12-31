@@ -1640,6 +1640,7 @@ export function makeRenderer(connect) {
             id: program,
             attributes,
             nodeAttributes,
+            graphLighting,
             nodeUpdates,
             values,
             together: batched,
@@ -1671,7 +1672,7 @@ export function makeRenderer(connect) {
           // (the same one scene-wide lighting uses - see _envLighting),
           // not a separate cube path, so it gets its own cache entry and
           // intensity rather than reusing this._radiance's.
-          const lit = m.isMeshStandardMaterial && (m.envMap ? this._envLighting(m.envMap) : this._radiance);
+          const lit = !graphLighting && m.isMeshStandardMaterial && (m.envMap ? this._envLighting(m.envMap) : this._radiance);
           if (lit)
             backend.radiance(program, this._map(lit.texture), [
               lit.info[0],

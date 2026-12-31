@@ -90,7 +90,7 @@ export function mappedFragment(shader, m, lobes) {
   if (m.alphaMap && !m.opacityNode)
     shading += "diffuseColor.a*=texel" + register("alphaMap") + (m.isNodeMaterial ? ".r;\n" : ".g;\n");
   if (m.isMeshPhongMaterial && m.specularMap) shading += "sStrength=texel" + register("specularMap") + ".r;\n";
-  if (lobes.includes("CLASSIC_CUBE") || lobes.includes("CLASSIC_EQ")) {
+  if (!shader.graphLighting && (lobes.includes("CLASSIC_CUBE") || lobes.includes("CLASSIC_EQ"))) {
     const cube=lobes.includes("CLASSIC_CUBE");
     const inverse=new Matrix4(),rotation=new Matrix3();
     uniform("reflectionMap",cube ? "highp samplerCube" : "highp sampler2D",()=>m.envMap);
@@ -121,7 +121,7 @@ export function mappedFragment(shader, m, lobes) {
       else outgoingLight=mix(outgoingLight,reflectionControl.z==${MixOperation}.?envColor:outgoingLight*envColor,amount);
     }`);
   }
-  if (m.lightMap && !m.lightsNode) {
+  if (m.lightMap && !shader.graphLighting) {
     const baked = "texel" + register("lightMap") + ".rgb*(bakedScale/PI)";
     uniform("bakedScale","float",()=>m.lightMapIntensity ?? 1);
     if (m.isMeshBasicMaterial) shading += "diffuseColor.rgb*=" + baked + ";\n";

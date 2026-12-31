@@ -10,7 +10,7 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { Node, compileNodes } from "./tsl.js";
+import { Node, texture, compileNodes } from "./tsl.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
@@ -835,7 +835,17 @@ const nodeTargets = {
   thicknessNode: "thickness",
 };
 // Lowers a material's node graph into the template at Three's anchors.
-function applyNodes(material, shader, renderer, mrt, instanced, object, clippingContext) {
+function selectedLights(material,renderer) {
+  if (!material.isNodeMaterial || material.fragmentNode ||
+      !(material.isMeshBasicMaterial || material.isMeshLambertMaterial ||
+        material.isMeshPhongMaterial || material.isMeshStandardMaterial)) return null;
+  if (material.lightsNode) return material.lightsNode;
+  const scene=renderer.nodeFrame.scene;
+  if (material.envNode || (material.isMeshStandardMaterial && scene?.environmentNode))
+    return renderer.lighting.getNode(scene);
+  return null;
+}
+function applyNodes(material, shader, renderer, mrt, instanced, object, clippingContext, selection) {
   const outputs = {};
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
@@ -854,12 +864,14 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const frag = compileNodes(outputs, false, textures, link, material);
   const last = {};
   const surface=material.nodeMaterial ?? material;
-  const selective=material.lightsNode && !material.fragmentNode && surface.setupLightingModel &&
-    (material.isMeshBasicMaterial || material.isMeshLambertMaterial || material.isMeshPhongMaterial || material.isMeshStandardMaterial);
+  const selective=shader.graphLighting=!!selection;
   if (selective) {
     // Evaluate after assigning the surface inputs. Keep the result available
     // for a subsequent outputNode or MRT attachment in the same scope.
     last.lighting={node:new Node("void",[],s=>{
+      const scene=renderer.nodeFrame.scene;
+      s.lightsNode=selection;
+      s.environmentNode=scene?.environmentNode ?? (scene?.environment && texture(scene.environment));
       const value=s.build(surface.setupLighting(s));
       s.lines.push("nodeOutput.rgb="+value+"+totalEmissiveRadiance;");
       return "";
@@ -1145,15 +1157,18 @@ export function materialPrograms(backend) {
     const toneMapping = material.toneMapped !== false && material.outputColorTransform !== false &&
       (!target || target === renderer.getOutputRenderTarget?.() || target.isXRRenderTarget) ?
       renderer.toneMapping : 0;
+    const selection=selectedLights(material,renderer);
     if (toneMapping) lobes.push("tone"+toneMapping);
     if (material.isNodeMaterial) {
       lobes.push("output"+renderer.outputColorSpace);
       for (const context of [renderer.contextNode,material.contextNode])
         if (context) lobes.push("context"+context.id+"_"+context.version);
       if (material.transparent) lobes.push("transparent");
-      if (material.lightsNode) {
-        const lights=material.lightsNode.getScope();
-        lobes.push("lights"+material.lightsNode.id+":"+lights.customCacheKey?.()+":"+renderer.lighting.enabled);
+      if (selection) {
+        const lights=selection.getScope(),scene=renderer.nodeFrame.scene;
+        lobes.push("lights"+selection.id+":"+lights.customCacheKey?.()+":"+renderer.lighting.enabled);
+        const env=material.envNode ?? (material.envMap ? null : scene?.environmentNode ?? scene?.environment);
+        lobes.push("environment"+(env?.id ?? (material.envMap ? "material" : "off")));
       }
     }
     if (material.premultipliedAlpha) lobes.push("premultiplied");
@@ -1164,7 +1179,7 @@ export function materialPrograms(backend) {
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
     // Image-based lighting compiles in only while the scene has an environment.
-    if (material.isMeshStandardMaterial && !material.fragmentShader) {
+    if (!selection && material.isMeshStandardMaterial && !material.fragmentShader) {
       const environment = material.envMap ?? renderer._radiance?.texture;
       if (environment?.isPMREMTexture && environment.isCubeTexture)
         lobes.push("RADIANCE","PMREM_CUBE");
@@ -1260,7 +1275,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip);
+      if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
       if (tint) vertexColors(shader,material,tintTargets);
       if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of
@@ -1442,6 +1457,7 @@ void main(){`,
       entry = {
         mrt, mrtVersion:mrt?.version, attachmentNames,
         nodePasses:shader.nodePasses,
+        graphLighting:shader.graphLighting,
         pipelineEvents:shader.pipelineEvents,
         morph: morph?.key,
         version: material.version,
