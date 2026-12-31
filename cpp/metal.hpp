@@ -50,7 +50,7 @@ struct Program {
   std::vector<Source> sources[2];
   std::vector<Param> params;
   std::string samplers;
-  std::map<std::array<unsigned, 26>, id<MTLRenderPipelineState>> pipelines;
+  std::map<std::array<unsigned, 34>, id<MTLRenderPipelineState>> pipelines;
 };
 struct Visibility {
   id<MTLBuffer> flags = nil;
@@ -1032,12 +1032,13 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
   const auto to = surface();
   const unsigned samples = samplesNow(),
                  blend = flags & (Additive | Transparent | NoColor | AlphaCoverage);
-  std::array<unsigned, 26> key{unsigned(to.color.pixelFormat),
+  std::array<unsigned, 34> key{unsigned(to.color.pixelFormat),
                                unsigned(to.depth.pixelFormat),
                                samples,
                                blend,
                                batch ? batch->colors ? 2u : 1u : 0u};
   key[25] = raster.blend;
+  for (unsigned i=0; i<raster.count(); ++i) key[26+i] = raster.outputs[i];
   for (const unsigned at : p.stages[0].inputs)
     if (at >= 4 && at < 16 && !(batch && at >= 11)) {
       const auto &e = mesh.extra[at - 4];
@@ -1096,7 +1097,6 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
   if (hasStencil(to.depth))
     d.stencilAttachmentPixelFormat = to.depth.pixelFormat;
   d.alphaToCoverageEnabled = samples > 1 && (flags & AlphaCoverage);
-  const BlendSettings b(raster, flags);
   static constexpr MTLBlendFactor factors[] = {
       MTLBlendFactorZero, MTLBlendFactorOne, MTLBlendFactorSourceColor,
       MTLBlendFactorOneMinusSourceColor, MTLBlendFactorSourceAlpha,
@@ -1112,7 +1112,8 @@ static id<MTLRenderPipelineState> pipeline(Program &p, const Mesh &mesh,
     auto target = d.colorAttachments[i];
     if (target.pixelFormat == MTLPixelFormatInvalid) break;
     if (flags & NoColor) target.writeMask = MTLColorWriteMaskNone;
-    if (!(flags & (Additive | Transparent))) continue;
+    const BlendSettings b(raster, flags, i);
+    if (!b.enabled) continue;
     target.blendingEnabled = YES;
     target.sourceRGBBlendFactor = factors[b.src()];
     target.destinationRGBBlendFactor = factors[b.dst()];
@@ -1146,7 +1147,7 @@ API void draw(Call *call) {
   if (flags & StencilTest)
     [pass setStencilReferenceValue:raster.reference];
   [pass setDepthBias:raster.units slopeScale:raster.slope clamp:0];
-  if (BlendSettings(raster, call->flags).usesConstant()) {
+  if (BlendSettings::constant(raster, call->flags).usesConstant()) {
     const auto *v = raster.constant;
     [pass setBlendColorRed:v[0] green:v[1] blue:v[2] alpha:v[3]];
   }

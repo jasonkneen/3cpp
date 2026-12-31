@@ -3,7 +3,7 @@
 import { BackSide, DoubleSide } from "./core.js";
 import {
   NoBlending, NormalBlending, AdditiveBlending, SubtractiveBlending, MultiplyBlending,
-  CustomBlending, LessEqualDepth, SrcAlphaFactor, OneMinusSrcAlphaFactor, AddEquation,
+  CustomBlending, MaterialBlending, LessEqualDepth, SrcAlphaFactor, OneMinusSrcAlphaFactor, AddEquation,
   ZeroFactor, MinEquation, MaxEquation,
 } from "./constants.js";
 
@@ -23,7 +23,7 @@ function pack(src,dst,alphaSrc,alphaDst,op = 0,alphaOp = 0) {
   return src | (dst<<4) | (alphaSrc<<8) | (alphaDst<<12) | (op<<16) | (alphaOp<<19);
 }
 function blend(m) {
-  const premul = m.premultipliedAlpha;
+  const premul = m.premultipliedAlpha ?? m.premultiplyAlpha;
   switch (m.blending) {
     case AdditiveBlending: return pack(premul ? 1 : 4,1,1,1);
     case SubtractiveBlending: return pack(0,3,0,1);
@@ -53,9 +53,24 @@ function stencilOp(value) {
   if (op === undefined) throw RangeError("Invalid stencil operation " + value);
   return op;
 }
-export function writeRaster(m,flags,u32,f32,at,mask = 0) {
+export function writeRaster(m,flags,u32,f32,at,mask = 0,renderer = null) {
   const factors = flags & 1 ? blend(m) : 0;
+  let custom = m.blending === CustomBlending;
   u32[at] = factors;
+  if (renderer) {
+    const mrt=renderer.getMRT(), textures=renderer.getRenderTarget().textures;
+    if (textures.length>8) throw RangeError("Too many color attachments");
+    // Bit 22 distinguishes an enabled Zero/Zero operation from no blend.
+    // Keep material factors alongside the overrides for GL compatibility.
+    const enabled=1<<22;
+    u32[at] |= textures.length<<24;
+    for (let i=0;i<textures.length;++i) {
+      const mode=mrt.getBlendMode(textures[i].name);
+      if (mode.blending===CustomBlending) custom=true;
+      u32[at+10+i] = mode.blending===MaterialBlending ? (flags&1 ? enabled|factors : 0) :
+        mode.blending===NoBlending ? 0 : enabled|blend(mode);
+    }
+  }
   if (mask) {
     // MaskPass writes 1 and leaves the cleared region at 0. Later draws
     // test either side without changing the material or stencil contents.
@@ -71,7 +86,7 @@ export function writeRaster(m,flags,u32,f32,at,mask = 0) {
   } else u32[at+1] = u32[at+2] = u32[at+3] = 0;
   f32[at+4] = m.polygonOffset ? m.polygonOffsetUnits : 0;
   f32[at+5] = m.polygonOffset ? m.polygonOffsetFactor : 0;
-  if (m.blending === CustomBlending) {
+  if (custom && m.blendColor) {
     const c = m.blendColor;
     f32[at+6] = c.r;
     f32[at+7] = c.g;

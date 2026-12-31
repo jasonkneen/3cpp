@@ -25,7 +25,7 @@ const at = {
   radiance: 270,
   textures: 274,
   raster: 306,
-  values: 316,
+  values: 324,
 };
 // What a target can hold, in the order cpp/web.cpp lists them.
 const formats = [
@@ -774,7 +774,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       }
       return batch.mirrored === 2 ? undefined : batch;
     },
-    draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item, material, mask) {
+    draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item, material, mask, mrtRenderer) {
       const { p, u32, f32 } = next(),
         { words } = programs.get(program);
       if (d !== block.whole)
@@ -792,7 +792,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       u32[a + 8] = depth;
       u32[a + 9] = item;
       u32[p + at.textures] = textureId(t);
-      writeRaster(material,flags,u32,f32,p+at.raster,mask);
+      writeRaster(material,flags,u32,f32,p+at.raster,mask,mrtRenderer);
       u32.set(words, p + at.values);
       wasm._draw(p << 2);
     },

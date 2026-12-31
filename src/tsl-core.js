@@ -6,12 +6,12 @@ import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
 import { BuilderFlow } from "./builder-flow.js";
 import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
-import { Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
+import { BlendMode, Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { textureExpression } from "./tsl-sampling.js";
 import { WebGLRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
-import { DynamicDrawUsage, HalfFloatType, StaticDrawUsage } from "./constants.js";
+import { DynamicDrawUsage, HalfFloatType, MaterialBlending, NoBlending, StaticDrawUsage } from "./constants.js";
 import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
 import { BufferAttribute, InstancedBufferAttribute, InterleavedBuffer, InstancedInterleavedBuffer,
   InterleavedBufferAttribute } from "./geometry.js";
@@ -2574,16 +2574,20 @@ export class OutputStructNode extends Node {
   }
 }
 export const outputStruct = (...members) => new OutputStructNode(...members);
+const materialBlend = new BlendMode(MaterialBlending), noBlend = new BlendMode(NoBlending);
 export class MRTNode extends OutputStructNode {
   constructor(outputs = {}) {
     super();
     this.outputs = Object.fromEntries(Object.entries(outputs).map(([k,v]) => [k,nodeObject(v)]));
+    this.blendModes=Object.assign(Object.create(null),{output:materialBlend});
     this.clearColors=Object.create(null);
     this.isMRTNode = true;
   }
   has(name) { return Object.hasOwn(this.outputs,name); }
   get(name) { return this.outputs[name]; }
   get outputNodes() { return this.outputs; }
+  setBlendMode(name,mode) { this.blendModes[name]=mode; return this; }
+  getBlendMode(name) { return this.blendModes[name] ?? noBlend; }
   setClearColor(name,color,alpha=1) {
     const value=this.clearColors[name] ??= new Color4();
     value.set(color);
@@ -2593,6 +2597,7 @@ export class MRTNode extends OutputStructNode {
   getClearColor(name) { return this.clearColors[name] ?? null; }
   merge(other) {
     const result=new MRTNode({...this.outputs,...other.outputs});
+    Object.assign(result.blendModes,this.blendModes,other.blendModes);
     Object.assign(result.clearColors,this.clearColors,other.clearColors);
     return result;
   }

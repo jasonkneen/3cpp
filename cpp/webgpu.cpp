@@ -1479,6 +1479,7 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
          flags,            mode + (squares ? 8 : 0),
          layout,           batch ? batch->colors ? 2u : 1u : 0u};
   key.push_back(raster.blend);
+  for (unsigned i=0; i<raster.count(); ++i) key.push_back(raster.outputs[i]);
   key.push_back(raster.stencil);
   key.push_back(raster.masks);
   key.push_back(unsigned(int(raster.units)));
@@ -1546,22 +1547,25 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
       Factor::OneMinusConstant};
   static constexpr Operation ops[] = {Operation::Add, Operation::Subtract,
       Operation::ReverseSubtract, Operation::Min, Operation::Max};
-  const BlendSettings b(raster, flags);
-  wgpu::BlendState blend;
-  blend.color.operation = ops[b.rgbOp()];
-  blend.alpha.operation = ops[b.alphaOp()];
-  blend.color.srcFactor = factors[b.src()];
-  blend.color.dstFactor = factors[b.dst()];
-  blend.alpha.srcFactor = factors[b.srcAlpha()];
-  blend.alpha.dstFactor = factors[b.dstAlpha()];
+  wgpu::BlendState blends[8];
   std::vector<wgpu::ColorTargetState> colors(1 + (to ? to->extra.size() : 0));
   auto &color = colors[0];
   color.format = format;
   if (to) for (size_t i=0; i<to->extra.size(); ++i)
     colors[i+1].format = to->extra[i].GetFormat();
-  for (auto &target : colors) {
+  for (size_t i=0; i<colors.size(); ++i) {
+    auto &target = colors[i];
     if (flags & NoColor) target.writeMask = wgpu::ColorWriteMask::None;
-    if (flags & (Additive | Transparent)) target.blend = &blend;
+    const BlendSettings b(raster, flags, i);
+    if (!b.enabled) continue;
+    auto &blend = blends[i];
+    blend.color.operation = ops[b.rgbOp()];
+    blend.alpha.operation = ops[b.alphaOp()];
+    blend.color.srcFactor = factors[b.src()];
+    blend.color.dstFactor = factors[b.dst()];
+    blend.alpha.srcFactor = factors[b.srcAlpha()];
+    blend.alpha.dstFactor = factors[b.dstAlpha()];
+    target.blend = &blend;
   }
   wgpu::FragmentState fragment;
   fragment.module = p.fragment;
@@ -1663,7 +1667,7 @@ API void draw(Call *call) {
       p, m, batch,
       (call->flags & ~Flip) | (flip ? Flip : 0),
       call->mode, layout, squares, call->raster);
-  const BlendSettings blend(call->raster, call->flags);
+  const auto blend = BlendSettings::constant(call->raster, call->flags);
   // These two dynamic states have no render-bundle encoder command.
   if (c.bundles.active && (blend.usesConstant() || (call->flags & StencilTest)))
     finishBundle();

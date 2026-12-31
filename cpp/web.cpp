@@ -1138,12 +1138,48 @@ static void sendPass(Program &p, const Call &call) {
     glUniform3fv(p.axes, 18, c.local.axes);
   }
 }
+// Keep the extension on this context. WebGL may have several canvases with
+// different sets of available features.
+#ifdef __EMSCRIPTEN__
+EM_JS(int, setIndexedBlend, (unsigned i, int enabled, unsigned rgb, unsigned alpha,
+                            unsigned src, unsigned dst, unsigned sa, unsigned da), {
+  const context = GL.currentContext;
+  if (context['indexedBlend'] === undefined)
+    context['indexedBlend'] = context.GLctx.getExtension('OES_draw_buffers_indexed');
+  const ext = context['indexedBlend'];
+  if (!ext) return 0;
+  if (!enabled) ext.disableiOES(0x0BE2, i);
+  else {
+    ext.enableiOES(0x0BE2, i);
+    ext.blendEquationSeparateiOES(i, rgb, alpha);
+    ext.blendFuncSeparateiOES(i, src, dst, sa, da);
+  }
+  return 1;
+})
+#else
+static bool setIndexedBlend(unsigned i, bool enabled, GLenum rgb, GLenum alpha,
+                            GLenum src, GLenum dst, GLenum sa, GLenum da) {
+#ifdef CPP3_INDEXED_BLEND
+  if (!enableBlendAt || !disableBlendAt || !blendEquationAt || !blendFactorsAt)
+    return false;
+  if (!enabled) disableBlendAt(GL_BLEND,i);
+  else {
+    enableBlendAt(GL_BLEND,i);
+    blendEquationAt(i,rgb,alpha);
+    blendFactorsAt(i,src,dst,sa,da);
+  }
+  return true;
+#else
+  return false;
+#endif
+}
+#endif
 static void setState(unsigned flags, const Raster &raster = {}) {
   if (current->state == flags && current->raster == raster)
     return;
   current->state = flags;
   current->raster = raster;
-  if (flags & (Transparent | Additive)) {
+  if ((flags & (Transparent | Additive)) || raster.count()) {
     static constexpr GLenum factors[] = {
         GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA,
         GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA,
@@ -1152,12 +1188,27 @@ static void setState(unsigned flags, const Raster &raster = {}) {
         GL_ONE_MINUS_CONSTANT_ALPHA};
     static constexpr GLenum ops[] = {GL_FUNC_ADD, GL_FUNC_SUBTRACT,
                                      GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX};
-    const BlendSettings blend(raster, flags);
-    glEnable(GL_BLEND);
-    glBlendEquationSeparate(ops[blend.rgbOp()], ops[blend.alphaOp()]);
-    glBlendFuncSeparate(factors[blend.src()], factors[blend.dst()],
-                        factors[blend.srcAlpha()], factors[blend.dstAlpha()]);
-    if (blend.usesConstant()) {
+    bool indexed = raster.count() > 0;
+    for (unsigned i=0; i<raster.count(); ++i) {
+      const BlendSettings b(raster,flags,i);
+      if (!setIndexedBlend(i,b.enabled,ops[b.rgbOp()],ops[b.alphaOp()],
+          factors[b.src()],factors[b.dst()],factors[b.srcAlpha()],factors[b.dstAlpha()])) {
+        indexed = false;
+        break;
+      }
+    }
+    // The non-indexed setters restore all targets when leaving an MRT pass.
+    // Drivers without indexed blending use the material for all attachments.
+    const BlendSettings material(raster,flags,raster.count());
+    if (!indexed) {
+      if (material.enabled) {
+        glEnable(GL_BLEND);
+        glBlendEquationSeparate(ops[material.rgbOp()], ops[material.alphaOp()]);
+        glBlendFuncSeparate(factors[material.src()], factors[material.dst()],
+                            factors[material.srcAlpha()], factors[material.dstAlpha()]);
+      } else glDisable(GL_BLEND);
+    }
+    if ((indexed ? BlendSettings::constant(raster,flags) : material).usesConstant()) {
       const auto *v = raster.constant;
       glBlendColor(v[0], v[1], v[2], v[3]);
     }

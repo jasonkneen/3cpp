@@ -8,8 +8,12 @@ namespace cpp3 {
 struct Raster {
   unsigned blend, stencil, masks, reference;
   float units, slope, constant[4];
+  // The high byte of blend gives the length of the active prefix. Ordinary
+  // draws do not have to initialize, compare, or key unused attachment slots.
+  unsigned outputs[8];
+  unsigned count() const { return blend >> 24; }
   bool operator==(const Raster &other) const {
-    return !std::memcmp(this, &other, sizeof(*this));
+    return !std::memcmp(this, &other, (10 + count()) * sizeof(unsigned));
   }
   unsigned compare() const { return stencil & 7; }
   unsigned fail() const { return (stencil >> 3) & 7; }
@@ -23,12 +27,16 @@ struct Raster {
     return out;
   }
 };
-static_assert(sizeof(Raster) == 10 * 4);
+static_assert(sizeof(Raster) == 18 * 4);
 
 struct BlendSettings {
   unsigned word;
-  BlendSettings(const Raster &raster, unsigned flags)
-      : word(flags & Additive ? 0x1414u : raster.blend) {}
+  bool enabled;
+  BlendSettings(const Raster &raster, unsigned flags, unsigned i = 0)
+      : word(i < raster.count() ? raster.outputs[i] :
+             flags & Additive ? 0x1414u : raster.blend),
+        enabled(i < raster.count() ? (word & (1u << 22)) != 0 :
+                (flags & (Additive | Transparent)) != 0) {}
   unsigned src() const { return word & 15; }
   unsigned dst() const { return (word >> 4) & 15; }
   unsigned srcAlpha() const { return (word >> 8) & 15; }
@@ -39,5 +47,13 @@ struct BlendSettings {
     return src() >= 11 || dst() >= 11 || srcAlpha() >= 11 || dstAlpha() >= 11;
   }
   bool alphaConstant() const { return src() >= 13 || dst() >= 13; }
+  // GPUs have one constant color per draw, including when only an auxiliary
+  // output consumes it. WebGPU uses a replicated alpha for ConstantAlpha.
+  static BlendSettings constant(const Raster &raster, unsigned flags) {
+    BlendSettings b(raster,flags);
+    for (unsigned i=1; i<raster.count() && !b.usesConstant(); ++i)
+      b=BlendSettings(raster,flags,i);
+    return b;
+  }
 };
 } // namespace cpp3

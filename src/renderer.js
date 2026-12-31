@@ -1975,6 +1975,7 @@ export function makeRenderer(connect) {
                 apart ? -1 : item,
                 m,
                 mask,
+                this._mrt && this.target && !scene.shadowView ? this : null,
               );
               stats.calls++;
               if (mode === 0) stats.triangles += (size / 3) * copies;

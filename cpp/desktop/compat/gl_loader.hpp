@@ -5,6 +5,16 @@
 // Windows. Define GL_FUNCTION_LOADER_LIST before #include to use elsewhere.
 #pragma once
 #include <cstdio>
+#include <cstring>
+// Indexed blending is optional in GLES 3.0. Keep it out of the list of
+// entry points required for startup on older drivers.
+#define CPP3_INDEXED_BLEND 1
+using BlendToggle = void (GL_APIENTRYP)(GLenum, GLuint);
+using BlendEquation = void (GL_APIENTRYP)(GLuint, GLenum, GLenum);
+using BlendFactors = void (GL_APIENTRYP)(GLuint, GLenum, GLenum, GLenum, GLenum);
+inline BlendToggle enableBlendAt = nullptr, disableBlendAt = nullptr;
+inline BlendEquation blendEquationAt = nullptr;
+inline BlendFactors blendFactorsAt = nullptr;
 #define GL_FUNCTION_LOADER_LIST(F) \
   F(glGetString, PFNGLGETSTRINGPROC)\
   F(glActiveTexture, PFNGLACTIVETEXTUREPROC)\
@@ -154,5 +164,24 @@ inline bool loadGLFunctions(void *(*getProcAddress)(const char *)) {
   }
   GL_FUNCTION_LOADER_LIST(GL_LOAD)
 #undef GL_LOAD
+  if (!ok) return false;
+  const auto *extensions = (const char *)glGetString(GL_EXTENSIONS);
+  const auto *version = (const char *)glGetString(GL_VERSION);
+  if (version && std::strstr(version,"OpenGL ES 3.2")) {
+    enableBlendAt = (BlendToggle)getProcAddress("glEnablei");
+    disableBlendAt = (BlendToggle)getProcAddress("glDisablei");
+    blendEquationAt = (BlendEquation)getProcAddress("glBlendEquationSeparatei");
+    blendFactorsAt = (BlendFactors)getProcAddress("glBlendFuncSeparatei");
+  } else if (extensions && std::strstr(extensions,"GL_OES_draw_buffers_indexed")) {
+    enableBlendAt = (BlendToggle)getProcAddress("glEnableiOES");
+    disableBlendAt = (BlendToggle)getProcAddress("glDisableiOES");
+    blendEquationAt = (BlendEquation)getProcAddress("glBlendEquationSeparateiOES");
+    blendFactorsAt = (BlendFactors)getProcAddress("glBlendFuncSeparateiOES");
+  } else if (extensions && std::strstr(extensions,"GL_EXT_draw_buffers_indexed")) {
+    enableBlendAt = (BlendToggle)getProcAddress("glEnableiEXT");
+    disableBlendAt = (BlendToggle)getProcAddress("glDisableiEXT");
+    blendEquationAt = (BlendEquation)getProcAddress("glBlendEquationSeparateiEXT");
+    blendFactorsAt = (BlendFactors)getProcAddress("glBlendFuncSeparateiEXT");
+  }
   return ok;
 }

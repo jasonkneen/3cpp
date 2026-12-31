@@ -32,7 +32,7 @@ struct Call {
 static_assert(offsetof(Call, program) == 1024 &&
               offsetof(Call, probe) == 1072 &&
               offsetof(Call, textures) == 1096 &&
-              offsetof(Call, raster) == 1224 && sizeof(Call) == 316 * 4);
+              offsetof(Call, raster) == 1224 && sizeof(Call) == 324 * 4);
 // Everything that stays the same for one pass over the scene.
 struct Eye {
   float view[16], position[3], orthographic, exposure, logDepth;
