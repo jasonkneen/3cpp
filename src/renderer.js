@@ -1,3 +1,4 @@
+import { NodeFrame } from "./node-frame.js";
 import { engine, indices, values } from "./engine.js";
 import { clippingContext } from "./clipping.js";
 import { rasterFlags } from "./raster.js";
@@ -200,6 +201,9 @@ export function makeRenderer(connect) {
       this.outputColorSpace = SRGBColorSpace;
       this.toneMapping = NoToneMapping;
       this.toneMappingExposure = 1;
+      this.nodeFrame = new NodeFrame();
+      this.nodeFrame.renderer = this;
+      this._renderId = this._nodeDepth = 0;
       this.clippingPlanes = [];
       this.localClippingEnabled = false;
       this._shadowMaterials = new WeakMap();
@@ -677,10 +681,14 @@ export function makeRenderer(connect) {
       const clock = this._clock = session ?? globalThis;
       const tick = (time,frame) => {
         this.frame = clock.requestAnimationFrame(tick);
-        if (!session) return fn(time);
-        this.xr._begin(frame);
-        try { fn(time,frame); }
-        finally { this.xr._finish(); }
+        this.nodeFrame.update();
+        this._inTick = true;
+        try {
+          if (!session) return fn(time);
+          this.xr._begin(frame);
+          try { fn(time,frame); }
+          finally { this.xr._finish(); }
+        } finally { this._inTick = false; }
       };
       this.frame = clock.requestAnimationFrame(tick);
     }
@@ -943,7 +951,30 @@ export function makeRenderer(connect) {
         this._applyViewport();
       }
     }
-    render(scene, camera) {
+    _enterFrame(scene=null,camera=null) {
+      const previous = this.nodeFrame;
+      if (!this._nodeDepth && !this._inTick) previous.update();
+      // Preserve the outer pass when an update hook renders a nested view.
+      const frame = this._nodeDepth++ ? Object.create(previous) : previous;
+      frame.renderId = ++this._renderId;
+      frame.scene = scene;
+      frame.camera = camera;
+      frame.object = frame.material = frame.compute = null;
+      this.nodeFrame = frame;
+      return previous;
+    }
+    _leaveFrame(previous) {
+      this._nodeDepth--;
+      const frame = this.nodeFrame;
+      frame.scene = frame.camera = frame.object = frame.material = frame.compute = null;
+      this.nodeFrame = previous;
+    }
+    render(scene,camera) {
+      const previous = this._enterFrame(scene,camera);
+      try { return this._renderScene(scene,camera); }
+      finally { this._leaveFrame(previous); }
+    }
+    _renderScene(scene, camera) {
       if (this.disposed) throw Error("Renderer disposed");
       if (!camera?.isCamera) throw TypeError("Expected a camera");
 
@@ -952,6 +983,7 @@ export function makeRenderer(connect) {
         camera = this.xr.getCamera();
       }
       if (camera.isArrayCamera) return this._renderViews(scene,camera);
+      this.nodeFrame.camera = camera;
       const sky = scene.background?.isTexture ? scene.background : null;
       if (scene.background && !sky && !scene.background.isColor)
         throw Error("Unsupported background");
@@ -1212,11 +1244,16 @@ export function makeRenderer(connect) {
       // Nested renders get their own C++ placement level and uniform block.
       const root = !this._nodePasses;
       const completed = this._nodePasses ??= new Map();
-      let nested = false;
+      let nested = false, pipelineCallbacks;
       try {
         for (const {o,m,clip} of ordered) {
           if (!m.isNodeMaterial) continue;
-          const {nodePasses} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip);
+          const {nodePasses,pipelineEvents} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip);
+          if (pipelineEvents && o._renderPipeline) {
+            pipelineCallbacks = pipelineEvents;
+            for (const event of pipelineEvents)
+              if (event.eventType === "beforeRenderPipeline") event.callback();
+          }
           if (!nodePasses) continue;
           for (const pass of nodePasses) {
             if (completed.get(pass)) continue;
@@ -1258,7 +1295,6 @@ export function makeRenderer(connect) {
           this._white = true;
         }
         const updatedSkeletons = new WeakSet();
-        const updatedNodes = new WeakSet();
         let backdropped = false;
         const before = scene.shadowView ? "onBeforeShadow" : "onBeforeRender";
         const after = scene.shadowView ? "onAfterShadow" : "onAfterRender";
@@ -1408,12 +1444,10 @@ export function makeRenderer(connect) {
           // One draw covers every copy, rather than one each.
           const together = !!backend.copies && (!o.isInstancedMesh || batched);
           if (nodeUpdates?.length) {
-            const frame = { renderer:this, scene, camera, material:m, object:o, frameId:stats.frame, renderId:stats.frame };
-            for (const node of nodeUpdates) {
-              if (node.updateType !== "object" && updatedNodes.has(node)) continue;
-              node.update(frame);
-              updatedNodes.add(node);
-            }
+            const frame = this.nodeFrame;
+            frame.material = m;
+            frame.object = o;
+            frame.before(nodeUpdates);
           }
           backend.uniforms?.(program, values, camera, this, cascades?.uniforms, morph?.uniforms, clip);
           const sm =
@@ -1530,12 +1564,15 @@ export function makeRenderer(connect) {
             if (mode === 0) stats.triangles += (size / 3) * copies;
           }
           backend.drawn?.();
+          if (nodeUpdates?.length) this.nodeFrame.after(nodeUpdates);
           hook(o, after, g, m, group);
         }
       } finally {
         depth--;
         backend.end();
       }
+      if (pipelineCallbacks) for (const event of pipelineCallbacks)
+        if (event.eventType === "afterRenderPipeline") event.callback();
     }
   };
 }
@@ -1565,7 +1602,9 @@ export const webgpu = (Base) =>
     compute(nodes, size) {
       if (!this.hasInitialized()) return this.computeAsync(nodes, size);
       if (!this.backend.compute) throw Error("Compute requires a WebGPU device");
-      this.backend.compute(this, nodes, size);
+      const previous = this._enterFrame();
+      try { this.backend.compute(this, nodes, size); }
+      finally { this._leaveFrame(previous); }
     }
     async computeAsync(nodes, size) {
       await this.init();

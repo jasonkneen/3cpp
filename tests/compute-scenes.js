@@ -147,6 +147,22 @@ export async function measure(T, backend, grab) {
   result.control = Array.from(new Int32Array(await r.getArrayBufferAsync(control.value)));
   control.value.dispose();
   branch.dispose();
+  const frameEvents = [], ticks = S.attributeArray(2,"uint");
+  const tick = S.Fn(()=>{
+    S.OnBeforeFrameUpdate(()=>frameEvents.push(1));
+    S.OnFrameUpdate(()=>frameEvents.push(2));
+    S.OnObjectUpdate(f=>frameEvents.push(f.compute===tick ? 3 : 0));
+    S.OnAfterObjectUpdate(()=>frameEvents.push(4));
+    ticks.element(0).assign(S.frameId);
+    ticks.element(1).assign(S.time.greaterThanEqual(S.deltaTime).select(S.uint(1),S.uint(0)));
+  })().compute(1);
+  r.compute([tick,tick]);
+  const tickA = new Uint32Array(await r.getArrayBufferAsync(ticks.value));
+  r.compute(tick);
+  const tickB = new Uint32Array(await r.getArrayBufferAsync(ticks.value));
+  result.timing = [tickA[0]>0,tickB[0]-tickA[0],tickB[1],...frameEvents];
+  tick.dispose();
+  ticks.value.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);

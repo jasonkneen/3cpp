@@ -4,6 +4,7 @@ import { connect } from "./webgl.js";
 export * from "./core.js";
 export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
+export * from "./node-frame.js";
 export * from "./storage-texture.js";
 export {
   CodeNode, ExpressionNode, FunctionCallNode, FunctionNode, FunctionOverloadingNode, ParameterNode,
@@ -13,7 +14,7 @@ export {
   BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
   RTTNode, PassNode, OutputStructNode, MRTNode,
-  ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
+  EventNode, ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
   ArrayNode, BufferNode, MemberNode, StructNode, StructTypeNode,
   AtomicFunctionNode, BarrierNode, WorkgroupInfoNode,
   ComputeNode, ComputeBuiltinNode, StorageBufferNode, StorageArrayElementNode,

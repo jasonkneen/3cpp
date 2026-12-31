@@ -13,10 +13,11 @@ struct Member {
   bool whole; // Holds integers rather than floats.
   unsigned offset, rows, columns, count, column, stride;
 };
-// A value a material supplies, and where it sits after the Call, in floats.
+// A value a material supplies, and where it sits after the Call, in 32-bit words.
 struct Param {
   std::string name;
   unsigned offset, size;
+  bool whole;
 };
 // Where a member gets its value: from the engine, or from the material.
 struct Source {
@@ -63,7 +64,7 @@ static std::vector<Source> findSources(const std::vector<Member> &members,
     if (param == params.end()) {
       const unsigned end =
           params.empty() ? 0 : params.back().offset + params.back().size;
-      params.push_back({m.name, end, m.count * m.columns * m.rows});
+      params.push_back({m.name, end, m.count * m.columns * m.rows, m.whole});
       param = params.end() - 1;
     }
     sources.push_back({Source::Material, param->offset});
@@ -77,7 +78,7 @@ static const char *listInputs(const std::string &samplers,
   text = samplers;
   for (const auto &x : params)
     text += x.name + " " + std::to_string(x.offset) + " " +
-            std::to_string(x.size) + "\n";
+            std::to_string(x.size) + (x.whole ? " i\n" : "\n");
   return text.c_str();
 }
 static void fillLoose(char *block, const std::vector<Member> &members,
@@ -114,8 +115,13 @@ static void fillLoose(char *block, const std::vector<Member> &members,
         for (unsigned row = 0; row < m.rows; ++row, ++v) {
           char *to =
               block + m.offset + n * m.stride + column * m.column + row * 4;
-          const int whole = int(*v);
-          std::memcpy(to, m.whole ? (const void *)&whole : v, 4);
+          // JS writes reflected material integers as raw words, preserving
+          // all 32 bits. Engine-owned scalars still arrive in float slots.
+          if (m.whole && s.from != Source::Material) {
+            const int whole = int(*v);
+            std::memcpy(to, &whole, 4);
+          } else
+            std::memcpy(to, v, 4);
         }
   }
 }

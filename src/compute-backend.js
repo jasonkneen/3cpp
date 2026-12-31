@@ -91,7 +91,7 @@ export function computeBackend(device, engine, activate) {
     state?.release();
     node.onInitFunction?.({renderer});
     activate();
-    const {source, uniforms, resources} = compileCompute(node, !!device);
+    const {source, uniforms, resources, updates} = compileCompute(node, !!device);
     const id = serial++, text = typeof TextEncoder !== "undefined"
       ? new TextEncoder().encode(source) : Uint8Array.from(source, c => c.charCodeAt(0));
     try {
@@ -107,7 +107,7 @@ export function computeBackend(device, engine, activate) {
     };
     node.addEventListener("dispose", release);
     const bindings = new Uint32Array(Math.max(1, resources.length * 3));
-    state = {id, version:node.version, release, uniforms, resources, bindings};
+    state = {id, version:node.version, release, uniforms, resources, bindings, updates};
     kernels.set(node, state);
     return state;
   }
@@ -124,8 +124,11 @@ export function computeBackend(device, engine, activate) {
         if (!node?.isComputeNode) throw TypeError("Expected a ComputeNode");
         const {groups, count} = dispatch(node, size ?? node.dispatchSize ?? node.count, limits);
         if (!count) continue;
-        const {id, uniforms, resources, bindings} = pipeline(node, renderer);
-        uniforms.write({renderer, object:node}, count);
+        const {id, uniforms, resources, bindings, updates} = pipeline(node, renderer);
+        const frame = renderer.nodeFrame;
+        frame.compute = frame.object = node;
+        frame.before(updates);
+        uniforms.write(count);
         activate();
         for (const [i, {slot, node, kind}] of resources.entries()) {
           bindings[3*i] = slot;
@@ -136,6 +139,7 @@ export function computeBackend(device, engine, activate) {
           resources.length, ...groups]))
           throw Error("Failed to bind WebGPU compute resources");
         renderer.info.compute.calls++;
+        frame.after(updates);
       }
     },
     async getArrayBufferAsync(attribute, target = null, offset = 0, count = -1) {

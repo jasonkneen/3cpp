@@ -1,6 +1,7 @@
 // Node graphs for 3cpp materials. Callers build expressions with the same
 // surface as Three's shading language and the material pipeline lowers them
 // to GLSL ES 3.00 statements inside the shared fragment template.
+import { NodeCache } from "./node-frame.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
@@ -849,7 +850,9 @@ export class BufferNode extends UniformNode {
   clearUpdateRanges() { this.updateRanges.length = 0; }
 }
 export const buffer = (...args) => new BufferNode(...args);
-export const time = input("float", "time", "nodeTime");
+export const time = uniform(0).setGroup(renderGroup).onRenderUpdate(frame=>frame.time);
+export const deltaTime = uniform(0).setGroup(renderGroup).onRenderUpdate(frame=>frame.deltaTime);
+export const frameId = uniform(0,"uint").setGroup(renderGroup).onRenderUpdate(frame=>frame.frameId);
 export function uv(index = 0) {
   return index ? attribute("uv" + index, "vec2") : input("vec2", "uv", "baseUV", "uv");
 }
@@ -1100,6 +1103,8 @@ export class NodeBuilder {
     this.structs = helpers.structs;
     this.textures = textures;
     this.link = link;
+    this.cache = new NodeCache();
+    this.updateNodes = link.updateNodes ??= new Set();
     this.parameters = link.parameters ??= new Map();
     this.varyings = link.varyings ??= new Map();
     this.buffers = link.buffers ??= new Map();
@@ -1111,6 +1116,17 @@ export class NodeBuilder {
   get renderer() { return this.link.renderer; }
   get material() { return this.link.material; }
   getSubBuild() { return this.subBuild; }
+  getCache() { return this.cache; }
+  setCache(cache) { this.cache = cache; }
+  getCacheFromNode(node,parent=true) {
+    const data = this.getDataFromNode(node);
+    return data.cache ??= new NodeCache(parent ? this.cache : null);
+  }
+  getDataFromNode(node,stage=this.shaderStage) {
+    let data = this.cache.getData(node);
+    if (!data) this.cache.setData(node,data=Object.create(null));
+    return data[stage] ??= {};
+  }
   unique(prefix) {
     return "node_" + prefix + (this.vertex ? "_v" : "_f") + this.count++;
   }
@@ -1156,6 +1172,7 @@ export class NodeBuilder {
           if (!done.has(dep)) stack.push([dep, false]);
         continue;
       }
+      if (node.updateType || node.updateBeforeType || node.updateAfterType) this.updateNodes.add(node);
       const expr = node.emit(this);
       if (node.inline) done.set(node, expr);
       else {

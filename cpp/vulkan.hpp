@@ -17,7 +17,7 @@ struct Binding {
 };
 struct Interface {
   std::vector<Binding> samplers;
-  std::map<std::string, std::string> lanes;
+  std::map<std::string, std::string> lanes, conversions;
   std::vector<Member> members;
   std::string block, flags; // The loose block, and names for its booleans.
   unsigned size = 0;
@@ -138,12 +138,14 @@ static std::string findInterface(const std::string &vertex,
       if (m.name == name)
         return;
     const int digit = type.back() - '0';
-    const bool vector = !type.compare(0, 3, "vec"),
-               matrix = type == "mat3" || type == "mat4",
-               flag = type == "bool",
-               whole = flag || type == "int" || type == "uint";
+    const bool intVector = type.size() == 5 && (type[0] == 'i' || type[0] == 'u' || type[0] == 'b') &&
+                           !type.compare(1, 3, "vec"),
+               vector = intVector || !type.compare(0, 3, "vec"),
+               matrix = type == "mat2" || type == "mat3" || type == "mat4",
+               flag = type == "bool" || (intVector && type[0] == 'b'),
+               whole = flag || type == "int" || type == "uint" || intVector;
     const unsigned rows = vector || matrix ? digit : 1,
-                   align = rows > 2 ? 16 : rows * 4,
+                   align = matrix || rows > 2 ? 16 : rows * 4,
                    size = matrix ? digit * 16 : rows * 4;
     if (!(vector || matrix || whole || type == "float")) {
       wrong = "Unsupported shader uniform " + name;
@@ -156,16 +158,27 @@ static std::string findInterface(const std::string &vertex,
                            count ? count : 1, 16, stride});
     end += count ? stride * count : size;
     std::string storage = type;
-    // WGSL uniform arrays need a 16-byte stride. The host already writes
-    // std140, so expose each padded element as a vector and select its lanes.
-    if (count && align < 16) {
-      storage = type == "int" ? "ivec4" : whole ? "uvec4" : "vec4";
-      all.lanes[name] = flag ? ".x!=0u" : rows == 1 ? ".x" : ".xy";
-    }
-    all.block += (flag && !count ? "uint " + name + "_u" : storage + " " + name) +
+    // WGSL uniforms cannot contain bool, and short array elements and
+    // mat2 columns have to retain their 16-byte std140 stride.
+    if (flag) storage = rows == 1 ? "uint" : "uvec" + std::to_string(rows);
+    if (count && align < 16)
+      storage = type[0] == 'i' ? "ivec4" : whole ? "uvec4" : "vec4";
+    if (type == "mat2") storage = "mat2x4";
+    const bool alias = flag || type == "mat2";
+    const auto field = alias && !count ? name + "_storage" : name;
+    all.block += storage + " " + field +
                  (count ? "[" + std::to_string(count) + "]" : "") + ";";
-    if (flag && !count)
-      all.flags += "#define " + name + " (" + name + "_u!=0u)\n";
+    if (count) {
+      if (align < 16) all.lanes[name] = rows == 1 ? ".x" : ".xy";
+      if (flag) all.lanes[name] += rows == 1 ? "!=0u" : "";
+      if ((flag && rows > 1) || type == "mat2") {
+        all.lanes.try_emplace(name);
+        all.conversions[name] = type;
+      }
+    } else if (alias) {
+      const auto expr = flag && rows == 1 ? field + "!=0u" : type + "(" + field + ")";
+      all.flags += "#define " + name + " (" + expr + ")\n";
+    }
   };
   for (const auto *source : {&vertex, &fragment})
     eachStatement(*source, [&](Reader &r, std::string &) {
@@ -422,7 +435,9 @@ static std::string toVulkan(std::string text, bool vertex, const Interface &all,
         if (c == ']') --depth;
       }
       if (depth) return false;
-      made = "(" + field + text.substr(start, r.at - start) + suffix + ")";
+      const auto conversion = all.conversions.find(field);
+      made = (conversion == all.conversions.end() ? "" : conversion->second) +
+             "(" + field + text.substr(start, r.at - start) + suffix + ")";
       return true;
     });
   text.insert(

@@ -32,10 +32,9 @@ function parameters(nodes) {
   return {
     source: ["layout(std140,set=0,binding=0) uniform Arguments {",...layout,"};",...names].join("\n"),
     bytes,
-    write(frame, count) {
+    write(count) {
       bytes[0] = count;
       for (const {node, out, start, n, matrix, count} of updates) {
-        node.update?.(frame);
         for (let i = 0; i < count; ++i) {
           let v = node.count ? node.value[i] : node.value;
           const width = matrix ? n*n : n;
@@ -181,5 +180,5 @@ export function compileCompute(kernel, webgpu = false) {
       "#define CPP3_ACTIVE true\nif (nodeIndex >= run.x) return;",
     ...s.lines, "}",
   ].join("\n");
-  return { source, uniforms, resources:s.resources };
+  return { source, uniforms, resources:s.resources, updates:[...s.updateNodes] };
 }

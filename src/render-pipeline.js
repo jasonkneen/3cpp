@@ -32,6 +32,7 @@ export class RenderPipeline {
     this.outputColorTransform = true;
     this.needsUpdate = true;
     this._quad = quadFor(outputNode);
+    this._quad._renderPipeline = this;
   }
   render() {
     const {renderer,outputNode,_quad:quad} = this;

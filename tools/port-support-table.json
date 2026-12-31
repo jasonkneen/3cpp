@@ -623,6 +623,10 @@
       "status": "supported"
     },
     {
+      "name": "EventNode",
+      "status": "supported"
+    },
+    {
       "name": "Events",
       "status": "supported"
     },
@@ -1327,11 +1331,27 @@
       "status": "supported"
     },
     {
+      "name": "NodeAttribute",
+      "status": "supported"
+    },
+    {
       "name": "NodeBuilder",
       "status": "supported"
     },
     {
+      "name": "NodeCache",
+      "status": "supported"
+    },
+    {
+      "name": "NodeCode",
+      "status": "supported"
+    },
+    {
       "name": "NodeError",
+      "status": "supported"
+    },
+    {
+      "name": "NodeFrame",
       "status": "supported"
     },
     {
@@ -1351,11 +1371,23 @@
       "status": "supported"
     },
     {
+      "name": "NodeUniform",
+      "status": "supported"
+    },
+    {
       "name": "NodeUpdateType",
       "status": "supported"
     },
     {
       "name": "NodeUtils",
+      "status": "supported"
+    },
+    {
+      "name": "NodeVar",
+      "status": "supported"
+    },
+    {
+      "name": "NodeVarying",
       "status": "supported"
     },
     {
@@ -2600,6 +2632,7 @@
     "DebugNode",
     "Discard",
     "EPSILON",
+    "EventNode",
     "ExpressionNode",
     "FlipNode",
     "Fn",
@@ -2626,6 +2659,15 @@
     "NodeType",
     "NodeUpdateType",
     "NodeUtils",
+    "OnAfterObjectUpdate",
+    "OnAfterRenderPipeline",
+    "OnBeforeFrameUpdate",
+    "OnBeforeMaterialUpdate",
+    "OnBeforeObjectUpdate",
+    "OnBeforeRenderPipeline",
+    "OnFrameUpdate",
+    "OnMaterialUpdate",
+    "OnObjectUpdate",
     "OperatorNode",
     "OutputStructNode",
     "OverrideContextNode",
@@ -2766,6 +2808,7 @@
     "defaultShaderStages",
     "defined",
     "degrees",
+    "deltaTime",
     "depthPass",
     "determinant",
     "difference",
@@ -2794,6 +2837,7 @@
     "floor",
     "fract",
     "frameGroup",
+    "frameId",
     "frontFacing",
     "fwidth",
     "gain",

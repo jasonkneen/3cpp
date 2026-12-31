@@ -789,13 +789,6 @@ const nodeTargets = {
   transmissionNode: "transmission",
   thicknessNode: "thickness",
 };
-// Time counts from the first frame that reads it, as Three's does.
-let started;
-const clock = {
-  get value() {
-    return (performance.now() - (started ??= performance.now())) / 1000;
-  },
-};
 // Lowers a material's node graph into the template at Three's anchors.
 function applyNodes(material, shader, renderer, mrt) {
   const outputs = {};
@@ -878,15 +871,12 @@ function applyNodes(material, shader, renderer, mrt) {
   let shared = "precision highp int;\n";
   for (const [type, name] of varyings)
     shared += (/^(?:int|uint|[iu]vec)/.test(type) ? "flat " : "") + `varying ${type} ${name};\n`;
-  if ([frag,vert,final].some(s => s.inputs.has("time"))) {
-    shared += "uniform float nodeTime;\n";
-    shader.uniforms.nodeTime = clock;
-  }
   for (const [node, name] of link.parameters) {
     shared += "uniform " + node.nodeType + " " + name + (node.count ? "[" + node.count + "]" : "") + ";\n";
     shader.uniforms[name] = node;
   }
-  shader.nodeUpdates = [...link.parameters.keys()].filter(node => node.updateType);
+  shader.nodeUpdates = [...link.updateNodes];
+  shader.pipelineEvents = link.pipelineEvents;
   textures.forEach((node, i) => {
     shared += `uniform ${node.samplerType} nodeTexture${i};\n`;
     shader.uniforms["nodeTexture" + i] = node;
@@ -1298,6 +1288,7 @@ void main(){`,
       entry = {
         mrt, mrtVersion:mrt?.version, attachmentNames,
         nodePasses:shader.nodePasses,
+        pipelineEvents:shader.pipelineEvents,
         morph: morph?.key,
         version: material.version,
         lobes: lobes.join(),

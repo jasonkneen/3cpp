@@ -79,7 +79,7 @@ function flipRows(data, w, h, channels) {
     out.set(data.subarray(y * row, (y + 1) * row), (h - 1 - y) * row);
   return out;
 }
-// Writes a uniform's value as floats, whatever kind of object holds it.
+// Write to a float or integer view of the same 32-bit uniform slots.
 function flatten(v, out, offset, size) {
   if (typeof v === "number" || typeof v === "boolean") {
     out[offset] = v;
@@ -629,10 +629,10 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           ),
         );
       }
-      const { params, data } = programs.get(key);
-      for (const { name, offset, size } of params) {
+      const { params, data, words } = programs.get(key);
+      for (const { name, offset, size, whole } of params) {
         const v = clip?.[name]?.value ?? morph?.[name]?.value ?? shared?.[name]?.value ?? values[name]?.value;
-        if (v != null) flatten(v, data, offset, size);
+        if (v != null) flatten(v, whole ? words : data, offset, size);
       }
     },
     bindSamplers(key, uniforms, resolve) {
@@ -694,8 +694,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       for (const line of wasm
         .UTF8ToString(wasm._programInputs(id))
         .split("\n")) {
-        const [name, offset, size] = line.split(" ");
-        if (size) params.push({ name, offset: +offset, size: +size });
+        const [name, offset, size, kind] = line.split(" ");
+        if (size) params.push({ name, offset: +offset, size: +size, whole:kind === "i" });
         else if (name) {
           const unit = Number(offset);
           if (!Number.isInteger(unit) || unit >= 32)
@@ -704,11 +704,12 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         }
       }
       const length = params.reduce((n, p) => Math.max(n, p.offset + p.size), 0);
+      const data = new Float32Array(length);
       programs.set(id, {
         samplers,
         params,
         named: new Map(params.map((p) => [p.name, p])),
-        data: new Float32Array(length),
+        data, words:new Uint32Array(data.buffer),
       });
       if (length > widest) {
         widest = length;
@@ -762,7 +763,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     },
     draw(program, i, t, d, flags, mode, first, n, copies, batch, depth, item, material, mask) {
       const { p, u32, f32 } = next(),
-        { data } = programs.get(program);
+        { words } = programs.get(program);
       if (d !== block.whole)
         block = { whole: d, head: d.subarray(0, drawFloats) };
       f32.set(block.head, p);
@@ -779,7 +780,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       u32[a + 9] = item;
       u32[p + at.textures] = textureId(t);
       writeRaster(material,flags,u32,f32,p+at.raster,mask);
-      f32.set(data, p + at.values);
+      u32.set(words, p + at.values);
       wasm._draw(p << 2);
     },
     // Clears what the last object asked for, ready for the next one.

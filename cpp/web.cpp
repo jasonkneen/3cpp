@@ -246,16 +246,36 @@ API void lights(const float *data, unsigned bytes) {
   glBindBufferBase(GL_UNIFORM_BUFFER, 1, current->lights);
   glBufferSubData(GL_UNIFORM_BUFFER, 0, bytes, data);
 }
-static unsigned floatsIn(GLenum type) {
+static bool integerUniform(GLenum type) {
+  switch (type) {
+  case GL_BOOL: case GL_BOOL_VEC2: case GL_BOOL_VEC3: case GL_BOOL_VEC4:
+  case GL_INT: case GL_INT_VEC2: case GL_INT_VEC3: case GL_INT_VEC4:
+  case GL_UNSIGNED_INT: case GL_UNSIGNED_INT_VEC2: case GL_UNSIGNED_INT_VEC3: case GL_UNSIGNED_INT_VEC4:
+    return true;
+  default: return false;
+  }
+}
+static unsigned wordsIn(GLenum type) {
   switch (type) {
   case GL_BOOL:
   case GL_INT:
+  case GL_UNSIGNED_INT:
   case GL_FLOAT:
     return 1;
+  case GL_BOOL_VEC2:
+  case GL_INT_VEC2:
+  case GL_UNSIGNED_INT_VEC2:
   case GL_FLOAT_VEC2:
     return 2;
+  case GL_BOOL_VEC3:
+  case GL_INT_VEC3:
+  case GL_UNSIGNED_INT_VEC3:
   case GL_FLOAT_VEC3:
     return 3;
+  case GL_BOOL_VEC4:
+  case GL_INT_VEC4:
+  case GL_UNSIGNED_INT_VEC4:
+  case GL_FLOAT_MAT2:
   case GL_FLOAT_VEC4:
     return 4;
   case GL_FLOAT_MAT3:
@@ -310,7 +330,7 @@ static void reflect(Program &p, const char *vertex, const char *fragment) {
     GLenum type;
     glGetActiveUniform(p.id, i, sizeof(text), nullptr, &size, &type, text);
     const GLint location = find(text);
-    const unsigned width = floatsIn(type);
+    const unsigned width = wordsIn(type);
     if (location < 0 || !width)
       continue;
     std::string name = text;
@@ -373,7 +393,7 @@ API const char *programInputs(unsigned key) {
   text = p.samplers;
   for (const auto &x : p.params)
     text += x.name + " " + std::to_string(x.offset) + " " +
-            std::to_string(x.count * x.width) + "\n";
+            std::to_string(x.count * x.width) + (integerUniform(x.type) ? " i\n" : "\n");
   return text.c_str();
 }
 static void sendParams(Program &p, const float *values) {
@@ -386,11 +406,33 @@ static void sendParams(Program &p, const float *values) {
       continue;
     switch (x.type) {
     case GL_BOOL:
-    case GL_INT: {
-      const std::vector<GLint> whole(v, v + x.count);
-      glUniform1iv(x.location, x.count, whole.data());
+    case GL_INT:
+      glUniform1iv(x.location, x.count, reinterpret_cast<const GLint *>(v));
       break;
-    }
+    case GL_UNSIGNED_INT:
+      glUniform1uiv(x.location, x.count, reinterpret_cast<const GLuint *>(v));
+      break;
+    case GL_BOOL_VEC2:
+    case GL_INT_VEC2:
+      glUniform2iv(x.location, x.count, reinterpret_cast<const GLint *>(v));
+      break;
+    case GL_UNSIGNED_INT_VEC2:
+      glUniform2uiv(x.location, x.count, reinterpret_cast<const GLuint *>(v));
+      break;
+    case GL_BOOL_VEC3:
+    case GL_INT_VEC3:
+      glUniform3iv(x.location, x.count, reinterpret_cast<const GLint *>(v));
+      break;
+    case GL_UNSIGNED_INT_VEC3:
+      glUniform3uiv(x.location, x.count, reinterpret_cast<const GLuint *>(v));
+      break;
+    case GL_BOOL_VEC4:
+    case GL_INT_VEC4:
+      glUniform4iv(x.location, x.count, reinterpret_cast<const GLint *>(v));
+      break;
+    case GL_UNSIGNED_INT_VEC4:
+      glUniform4uiv(x.location, x.count, reinterpret_cast<const GLuint *>(v));
+      break;
     case GL_FLOAT:
       glUniform1fv(x.location, x.count, v);
       break;
@@ -403,6 +445,9 @@ static void sendParams(Program &p, const float *values) {
     case GL_FLOAT_VEC4:
       glUniform4fv(x.location, x.count, v);
       break;
+    case GL_FLOAT_MAT2:
+      glUniformMatrix2fv(x.location, x.count, GL_FALSE, v);
+      break;
     case GL_FLOAT_MAT3:
       glUniformMatrix3fv(x.location, x.count, GL_FALSE, v);
       break;
@@ -410,7 +455,7 @@ static void sendParams(Program &p, const float *values) {
       glUniformMatrix4fv(x.location, x.count, GL_FALSE, v);
     }
   }
-  std::copy_n(values, p.values.size(), p.values.data());
+  std::memcpy(p.values.data(), values, p.values.size() * sizeof(float));
 }
 API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
                 unsigned ni) {
