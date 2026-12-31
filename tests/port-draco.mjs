@@ -2,7 +2,7 @@
 // compiled file existing on disk does not prove its relative WASM URLs work.
 import assert from "node:assert/strict";
 import {once} from "node:events";
-import {mkdtemp,rm} from "node:fs/promises";
+import {access,mkdtemp,rm,symlink} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {build} from "esbuild";
@@ -37,14 +37,20 @@ const origin="http://127.0.0.1:"+server.address().port;
 let browser;
 try {
   browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || "chrome"});
+  // Exercise a linked worktree with a different directory depth. The
+  // metafile's relative paths originate from the real project directory.
+  const linked=join(dir,"linked");
+  await symlink(process.cwd(),linked,"junction");
   for (const format of ["esm","iife"]) {
     const output=format==="esm" ? {outfile:"esm/scene.js"} :
-      {outdir:"assets",entryNames:"iife/scene"};
+      {absWorkingDir:linked,outdir:join(dir,"assets"),entryNames:"iife/scene"};
     const folder=format==="esm" ? join(dir,"esm") : join(dir,"assets","iife");
     const bundle=await build({stdin:{contents:source,resolveDir:process.cwd()},absWorkingDir:dir,
       format,bundle:true,minify:true,keepNames:format==="esm",plugins:[threePlugin()],metafile:true,logLevel:"silent",
       ...output});
     assert.ok(Object.keys(bundle.metafile.inputs).every(x=>!x.includes("node_modules/three/")));
+    for (const asset of ["draco_decoder_gltf.wasm","webgpu.mjs","webgpu.wasm","naga.wasm"])
+      await access(join(folder,asset));
     const page=await browser.newPage();
     const requests=[],failures=[];
     page.on("pageerror",e=>failures.push(e.message));

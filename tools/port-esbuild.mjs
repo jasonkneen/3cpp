@@ -10,7 +10,7 @@
 //   import { threePlugin } from "3cpp/tools/port-esbuild.mjs";
 //   await esbuild.build({ plugins: [threePlugin()], ... });
 import { createRequire } from "node:module";
-import { copyFileSync, readFileSync } from "node:fs";
+import { copyFileSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { knownMissingAddons } from "./port-notes.mjs";
 
@@ -50,7 +50,10 @@ export function threePlugin() {
     name: "3cpp-three",
     setup(build) {
       const options=build.initialOptions;
-      const root=options.absWorkingDir ?? process.cwd();
+      // esbuild reports both inputs and outputs relative to its physical
+      // working directory. Resolve symlinks before applying ".." segments
+      // or an output under a linked project can lose all of its WASM files.
+      const root=realpathSync(options.absWorkingDir ?? process.cwd());
       const engine=require.resolve("3cpp");
       // Classic scripts cannot use import.meta. Capture their script URL at
       // evaluation time, before an async loader runs and currentScript is
