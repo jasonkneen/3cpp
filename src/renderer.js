@@ -15,7 +15,7 @@ import {
   WebGLRenderTarget,
   DepthTexture,
 } from "./resources.js";
-import { Vector4 } from "./spatial.js";
+import { CanvasTarget } from "./canvas-target.js";
 import {
   NoToneMapping, PCFShadowMap, VSMShadowMap,
   EquirectangularReflectionMapping,
@@ -201,7 +201,15 @@ export function makeRenderer(connect) {
   return class WebGLRenderer {
     coordinateSystem = 2000;
     constructor(opts = {}) {
-      this.domElement = opts.canvas ?? document.createElement("canvas");
+      this._canvasTarget=this._defaultCanvasTarget=new CanvasTarget(opts.canvas ?? document.createElement("canvas"));
+      this._defaultCanvasTarget.isDefaultCanvasTarget=true;
+      this._canvasTargets=new Set();
+      this._onCanvasDispose=({target})=>{
+        if (target===this._canvasTarget) this.setCanvasTarget(this._defaultCanvasTarget);
+        this._canvasTargets.delete(target);
+        target.removeEventListener("dispose",this._onCanvasDispose);
+        if (target.domElement!==this.domElement) this.backend.removeCanvas?.(target.domElement);
+      };
       this.backend = connect(this.domElement, opts);
       this.isWebGLRenderer = true;
       this.opaque = this.transparent = this.sortObjects = true;
@@ -237,9 +245,6 @@ export function makeRenderer(connect) {
         render: { frame: 0, calls: 0, triangles: 0 },
         memory: { geometries: 0, textures: 0 },
       };
-      this.ratio = 1;
-      this.width = this.domElement.width;
-      this.height = this.domElement.height;
       this._clearColor = new Color(0);
       this.alpha = opts.alpha ? 0 : 1;
       this.resources = new Map();
@@ -270,9 +275,6 @@ export function makeRenderer(connect) {
         this.autoClearDepth =
         this.autoClearStencil =
           true;
-      this.viewport = new Vector4(0, 0, this.width, this.height);
-      this.scissor = this.viewport.clone();
-      this.scissorTest = false;
       this.target = null;
       this.targets = new Map();
       this.extensions = {
@@ -470,33 +472,44 @@ export function makeRenderer(connect) {
           ).id
         : 0;
     }
-    setDrawingBufferSize(w, h, r) {
-      this.ratio = r;
-      this.setSize(w, h, false);
-    }
-    setViewport(x, y, w, h) {
-      if (x?.isVector4) this.viewport.copy(x);
-      else this.viewport.set(x, y, w, h);
+    get domElement() { return this._canvasTarget.domElement; }
+    get width() { return this._canvasTarget._width; }
+    get height() { return this._canvasTarget._height; }
+    get ratio() { return this._canvasTarget._pixelRatio; }
+    get viewport() { return this._canvasTarget._viewport; }
+    get scissor() { return this._canvasTarget._scissor; }
+    get scissorTest() { return this._canvasTarget._scissorTest; }
+    getCanvasTarget() { return this._canvasTarget; }
+    setCanvasTarget(target) {
+      if (!target?.domElement) throw TypeError("Expected a CanvasTarget");
+      if (this._canvasTarget===target) return;
+      if (target.domElement!==this.domElement) {
+        if (!this.backend.selectCanvas) throw Error("This device is bound to its original canvas");
+        this.backend.selectCanvas(target.domElement);
+      }
+      this._canvasTarget=target;
+      if (target!==this._defaultCanvasTarget && !this._canvasTargets.has(target)) {
+        this._canvasTargets.add(target);
+        target.addEventListener("dispose",this._onCanvasDispose);
+      }
       this._applyViewport();
     }
-    getViewport(out) {
-      return out.copy(this.viewport);
-    }
-    setScissor(x, y, w, h) {
-      if (x?.isVector4) this.scissor.copy(x);
-      else this.scissor.set(x, y, w, h);
+    setDrawingBufferSize(w,h,r) { this._canvasTarget.setDrawingBufferSize(w,h,r); }
+    setViewport(x,y,w,h,minDepth,maxDepth) {
+      this._canvasTarget.setViewport(x,y,w,h,minDepth,maxDepth);
       this._applyViewport();
     }
-    getScissor(out) {
-      return out.copy(this.scissor);
+    getViewport(out) { return this._canvasTarget.getViewport(out); }
+    setScissor(x,y,w,h) {
+      this._canvasTarget.setScissor(x,y,w,h);
+      this._applyViewport();
     }
+    getScissor(out) { return this._canvasTarget.getScissor(out); }
     setScissorTest(enabled) {
-      this.scissorTest = enabled;
+      this._canvasTarget.setScissorTest(enabled);
       this._applyViewport();
     }
-    getScissorTest() {
-      return this.scissorTest;
-    }
+    getScissorTest() { return this.scissorTest; }
     _surfaceSize() {
       const t = this.target, n = this.getActiveMipmapLevel();
       if (!t || !n) return t ?? this.domElement;
@@ -526,6 +539,8 @@ export function makeRenderer(connect) {
       this.backend.area?.(
         [...(view ? view.toArray().map(Math.floor) : eye ?? seen), ...scissor],
         !!eye || clip,
+        (view ?? target?.viewport ?? this.viewport).minDepth ?? 0,
+        (view ?? target?.viewport ?? this.viewport).maxDepth ?? 1,
       );
     }
     // Whether the bound target holds linear colour. The output target takes
@@ -738,30 +753,11 @@ export function makeRenderer(connect) {
       out.set(await this._readTarget(t,x,y,w,h,face,index,level,false));
       return out;
     }
-    setPixelRatio(r) {
-      this.ratio = r;
-      this.setSize(this.width, this.height, false);
-    }
-    getPixelRatio() {
-      return this.ratio;
-    }
-    getSize(v = new Vector2()) {
-      return v.set(this.width, this.height);
-    }
-    getDrawingBufferSize(v = new Vector2()) {
-      return v.set(this.domElement.width, this.domElement.height);
-    }
-    setSize(w, h, style = true) {
-      this.viewport.set(0, 0, w, h);
-      this.width = w;
-      this.height = h;
-      this.domElement.width = Math.max(1, Math.floor(w * this.ratio));
-      this.domElement.height = Math.max(1, Math.floor(h * this.ratio));
-      if (style) {
-        this.domElement.style.width = w + "px";
-        this.domElement.style.height = h + "px";
-      }
-    }
+    setPixelRatio(r) { this._canvasTarget.setPixelRatio(r); }
+    getPixelRatio() { return this.ratio; }
+    getSize(v) { return this._canvasTarget.getSize(v); }
+    getDrawingBufferSize(v=new Vector2()) { return v.set(this.domElement.width,this.domElement.height); }
+    setSize(w,h,style=true) { this._canvasTarget.setSize(w,h,style); }
     setClearColor(c, a = 1) {
       this._clearColor.set(c);
       this.alpha = a;
@@ -822,6 +818,9 @@ export function makeRenderer(connect) {
       this.lighting.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
+      for (const canvas of this._canvasTargets) canvas.removeEventListener("dispose",this._onCanvasDispose);
+      this._canvasTargets.clear();
+      this._defaultCanvasTarget.dispose();
       this.backend.dispose();
       this.disposed = true;
     }

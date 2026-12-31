@@ -8,7 +8,7 @@ import { grab, onMac } from "./mac.mjs";
 // Expected bytes are always checked, even on machines with no external
 // reference installation. Optional comparisons load r187 in a separate page.
 export async function compareScenes(name, expected, {measure="measure",
-  reference="WebGLRenderer", tolerance=2, print=false, compute=false}={}) {
+  reference="WebGLRenderer", tolerance=2, print=false, compute=false, webgpuOnly=false}={}) {
   const server = serve(), failures = [];
   await once(server,"listening");
   let browser;
@@ -17,9 +17,9 @@ export async function compareScenes(name, expected, {measure="measure",
     const run = (backend,ref) => inPage(browser,server,failures,name+"-scenes",measure,backend,ref);
     const all = {};
     if (process.env.THREE_BUILD && reference) all.r187 = await run(reference,process.env.THREE_BUILD);
-    if (!compute) all.gl = await run("WebGLRenderer");
+    if (!compute && !webgpuOnly) all.gl = await run("WebGLRenderer");
     all.gpu = await run("WebGPURenderer");
-    if (!process.env.WEB_ONLY) all.native = await onMac(name+"-"+measure,`import * as T from "three";
+    if (!process.env.WEB_ONLY && !webgpuOnly) all.native = await onMac(name+"-"+measure,`import * as T from "three";
       import { ${measure} as measure } from "./tests/${name}-scenes.js";
       ${grab}
       measure(T,"${compute ? "WebGPURenderer" : "WebGLRenderer"}",grab).then(report,e=>report(String(e)+"\\n"+e.stack));`);

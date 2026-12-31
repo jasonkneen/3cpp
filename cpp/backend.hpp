@@ -49,7 +49,7 @@ API void release(unsigned id, bool texture);
 // Zero is the canvas. Set the area again after changing target.
 API void bindTarget(unsigned id, unsigned face);
 // The viewport, then the scissor box: x, y, width and height of each.
-API void area(const int *box, bool scissor);
+API void area(const int *box, bool scissor, float minDepth = 0, float maxDepth = 1);
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
                     float b, float a);
 API void setEye(const Eye *eye);

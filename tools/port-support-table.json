@@ -279,6 +279,10 @@
       "status": "supported"
     },
     {
+      "name": "CanvasTarget",
+      "status": "supported"
+    },
+    {
       "name": "CanvasTexture",
       "status": "supported"
     },

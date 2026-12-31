@@ -75,6 +75,7 @@ struct Context {
   // Where drawing goes.
   unsigned target = 0, face = 0;
   int viewport[4]{}, box[4]{};
+  float minDepth = 0, maxDepth = 1;
   bool scissor = false;
 };
 static std::map<int, Context> contexts;
@@ -325,7 +326,7 @@ static bool aim(bool whole) {
     [pass setViewport:{0, 0, double(w), double(h), 0, 1}];
   else
     [pass setViewport:{double(v[0]), double(v[1]), double(v[2]), double(v[3]),
-                       0, 1}];
+                       c.minDepth, c.maxDepth}];
   return true;
 }
 static id<MTLDepthStencilState> depthState(unsigned flags, const Raster &raster) {
@@ -808,7 +809,9 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   return true;
 }
 // The viewport, then the scissor box.
-API void area(const int *box, bool scissor) {
+API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
+  current->minDepth = minDepth;
+  current->maxDepth = maxDepth;
   std::copy_n(box, 4, current->viewport);
   std::copy_n(box + 4, 4, current->box);
   current->scissor = scissor;

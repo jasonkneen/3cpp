@@ -227,6 +227,11 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     activate() {
       use();
     },
+    useCanvas(element) {
+      canvas=element;
+      clearPass();
+      use();
+    },
     // Use the engine texture registry so material draws can sample the attachment.
     compileProbe() {
       use();
@@ -402,9 +407,9 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       wasm._cubeMipmaps(i);
     },
-    area(box, scissor) {
+    area(box, scissor, minDepth=0, maxDepth=1) {
       use();
-      wasm._area(pass.put(Int32Array.from(box)), scissor);
+      wasm._area(pass.put(Int32Array.from(box)), scissor, minDepth, maxDepth);
     },
     clear(color, depth, renderer, stencil) {
       use();

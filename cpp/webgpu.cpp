@@ -86,15 +86,21 @@ struct Chunk {
   std::vector<char> bytes;
   size_t used = 0;
 };
-struct Context {
+// Pipelines and uploaded resources belong to a device. The depth and
+// multisample attachments, in contrast, follow their presentation surface.
+struct CanvasSurface {
+  wgpu::Surface surface;
+  int width = 0, height = 0;
+  wgpu::Texture sampled, depth;
+};
+struct Context : CanvasSurface {
   wgpu::Device device;
   wgpu::Queue queue;
-  wgpu::Surface surface;
+  unsigned canvas = 0;
+  std::unordered_map<unsigned, CanvasSurface> parked;
   wgpu::TextureFormat format;
   bool alpha = false, smooth = false, stencil = false;
   unsigned samples = 1;
-  int width = 0, height = 0;
-  wgpu::Texture sampled, depth;
   Texture backdrop, empty[int(Form::Count)];
   wgpu::TextureFormat backdropAs{};
   wgpu::Buffer lights;
@@ -122,6 +128,7 @@ struct Context {
   // Where drawing goes.
   unsigned target = 0, face = 0;
   int viewport[4]{}, box[4]{};
+  float minDepth = 0, maxDepth = 1;
   bool scissor = false;
   // A clear waits here for the pass that it starts.
   bool clearColor = false, clearDepth = false, clearStencil = false;
@@ -413,6 +420,40 @@ API int create(WGPUDevice device, WGPUSurface surface, bool bgra,
               0, false);
   return serial;
 }
+// A switch only imports a JS surface on first use. Flush work recorded
+// against the outgoing surface while it is still current.
+API bool selectCanvas(unsigned key, WGPUSurface surface) {
+  auto &c = *current;
+  if (c.canvas == key)
+    return true;
+  if (!surface && !c.parked.count(key))
+    return false;
+  submit();
+  CanvasSurface &active = c;
+  c.parked.emplace(c.canvas, std::move(active));
+  if (surface) {
+    active = {};
+    active.surface = wgpu::Surface::Acquire(surface);
+  } else {
+    active = std::move(c.parked.at(key));
+    c.parked.erase(key);
+  }
+  c.canvas = key;
+  c.aimed = false;
+  return true;
+}
+static void discardCanvas(CanvasSurface &target) {
+  drop(target.sampled);
+  drop(target.depth);
+  target.surface.Unconfigure();
+}
+API void removeCanvas(unsigned key) {
+  auto &parked = current->parked;
+  if (auto it = parked.find(key); it != parked.end()) {
+    discardCanvas(it->second);
+    parked.erase(it);
+  }
+}
 // Gives the canvas new buffers when its size changes.
 API void resize(int w, int h) {
   auto &c = *current;
@@ -534,7 +575,7 @@ static bool aim(bool whole) {
   if (whole)
     c.pass.SetViewport(0, 0, w, h, 0, 1);
   else
-    c.pass.SetViewport(v[0], row(v[1], v[3]), v[2], v[3], 0, 1);
+    c.pass.SetViewport(v[0], row(v[1], v[3]), v[2], v[3], c.minDepth, c.maxDepth);
   return true;
 }
 static wgpu::ShaderModule module(const char *wgsl) {
@@ -1151,8 +1192,10 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   return true;
 }
 // The viewport, then the scissor box.
-API void area(const int *box, bool scissor) {
+API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
   auto &c = *current;
+  c.minDepth = minDepth;
+  c.maxDepth = maxDepth;
   std::copy_n(box, 4, c.viewport);
   std::copy_n(box + 4, 4, c.box);
   c.scissor = scissor;
@@ -1856,12 +1899,12 @@ API void destroy(int id) {
   for (auto &[_, k] : c.kernels)
     drop(k.params);
   drop(c.backdrop.data);
-  drop(c.sampled);
-  drop(c.depth);
   drop(c.lights);
   c.clearColor = c.clearDepth = c.clearStencil = false;
   submit();
-  c.surface.Unconfigure();
+  discardCanvas(c);
+  for (auto &[_, surface] : c.parked)
+    discardCanvas(surface);
   contexts.erase(id);
   current = contexts.empty() ? nullptr : &contexts.begin()->second;
 }

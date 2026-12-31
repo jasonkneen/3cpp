@@ -45,6 +45,7 @@ function connect(canvas, opts) {
   const backend = {
     name: "WebAssembly / WebGPU",
     isWebGPUBackend: true,
+    selectCanvas(element) { canvas=element; },
     get device() {
       return device;
     },
@@ -75,23 +76,28 @@ function connect(canvas, opts) {
       device.addEventListener("uncapturederror", (event) =>
         console.error("3cpp WebGPU: " + event.error.message),
       );
-      const context = canvas.getContext("webgpu"),
-        format = navigator.gpu.getPreferredCanvasFormat();
-      context.configure({
-        device,
-        format,
-        alphaMode: opts.alpha ? "premultiplied" : "opaque",
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
-      });
+      const format=navigator.gpu.getPreferredCanvasFormat();
+      function configure(element) {
+        const context=element.getContext("webgpu");
+        if (!context) throw Error("Canvas has no available WebGPU context");
+        context.configure({
+          device,format,
+          alphaMode: opts.alpha ? "premultiplied" : "opaque",
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING,
+        });
+        return wasm.WebGPU.importJsSurface(context);
+      }
+      const canvases=new Map([[canvas,0]]);
+      let serial=1;
       const id = wasm._create(
         wasm.WebGPU.importJsDevice(device),
-        wasm.WebGPU.importJsSurface(context),
+        configure(canvas),
         format === "bgra8unorm",
         !!opts.antialias,
         !!opts.alpha,
         !!opts.stencil,
       );
-      const { name, activate, ...engineCalls } = drive(
+      const { name, activate, useCanvas, ...engineCalls } = drive(
         engine,
         {
           id,
@@ -104,7 +110,25 @@ function connect(canvas, opts) {
       );
       Object.assign(backend, engineCalls, computeBackend(device, engine, activate), {
         activate,
+        selectCanvas(element) {
+          if (canvas===element) return;
+          activate();
+          let key=canvases.get(element);
+          const surface=key==null ? configure(element) : 0;
+          key ??= serial++;
+          if (!wasm._selectCanvas(key,surface)) throw Error("Failed to switch presentation surfaces");
+          canvases.set(element,key);
+          canvas=element;
+          useCanvas(element);
+        },
+        removeCanvas(element) {
+          if (canvas===element || !canvases.has(element)) return;
+          activate();
+          wasm._removeCanvas(canvases.get(element));
+          canvases.delete(element);
+        },
         dispose() {
+          canvases.clear();
           backend.disposeCompute();
           engineCalls.dispose();
         },

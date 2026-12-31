@@ -933,7 +933,8 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
   return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 // The viewport, then the scissor box.
-API void area(const int *box, bool scissor) {
+API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
+  glDepthRangef(minDepth, maxDepth);
   glViewport(box[0], box[1], box[2], box[3]);
   glScissor(box[4], box[5], box[6], box[7]);
   if (scissor)

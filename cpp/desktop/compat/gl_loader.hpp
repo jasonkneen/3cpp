@@ -123,6 +123,7 @@
   F(glVertexAttrib4f, PFNGLVERTEXATTRIB4FPROC)\
   F(glVertexAttribDivisor, PFNGLVERTEXATTRIBDIVISORPROC)\
   F(glVertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC)\
+  F(glDepthRangef, PFNGLDEPTHRANGEFPROC)\
   F(glViewport, PFNGLVIEWPORTPROC)
 
 #define GL_DECLARE(name, type) static type name = nullptr;
