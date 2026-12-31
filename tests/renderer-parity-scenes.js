@@ -138,6 +138,76 @@ export async function measure(T, backend, grab) {
   const quad = (fragmentShader, uniforms = {}) => scene(new T.Mesh(
     new T.PlaneGeometry(2,2), new T.ShaderMaterial({ fragmentShader, uniforms }),
   ));
+  run("patches", () => {
+    const texels = new Uint8Array(12*4);
+    for (let i=0; i<12; ++i) texels.set([255,0,0,255],4*i);
+    const tex = new T.DataTexture(texels,4,3);
+    tex.flipY = true;
+    tex.colorSpace = T.SRGBColorSpace;
+    tex.needsUpdate = true;
+    let uploads = 0;
+    tex.onUpdate = t=>{ if (t===tex) ++uploads; };
+    const source = quad(`uniform sampler2D patches;
+      void main(){gl_FragColor=texelFetch(patches,ivec2(gl_FragCoord.xy/vec2(24.,32.)),0);}`,
+      {patches:{value:tex}});
+    const grid = [-.67,0,.67].flatMap(y=>[-.75,-.25,.25,.75].map(x=>[x,y]));
+    frame(source,...grid);
+    for (let i=0; i<12; ++i) texels.set([0,255,0,255],4*i);
+    // Overlap in row 1, include a full row, invert rows and leave gaps.
+    tex.addUpdateRange(16,20);
+    tex.addUpdateRange(12,8);
+    tex.addUpdateRange(40,4);
+    tex.needsUpdate = true;
+    const partial = frame(source,...grid);
+    const pending = tex.updateRanges.length;
+    tex.addUpdateRange(40,12);
+    tex.needsUpdate = true;
+    let rejected = 0;
+    try { r.initTexture(tex); } catch (e) { rejected = Number(e instanceof RangeError); }
+    tex.clearUpdateRanges();
+    tex.needsUpdate = true;
+    const full = frame(source,...sample);
+    tex.dispose();
+    return {partial,pending,full,uploads,rejected};
+  });
+  run("patchVolume", () => {
+    const data = new Float32Array([1,0,0,1,0,0,1,0,0,1,0,0]);
+    const tex = new T.Data3DTexture(data,2,1,2);
+    tex.type = T.FloatType;
+    tex.format = T.RGBFormat;
+    tex.needsUpdate = true;
+    const source = quad(`uniform sampler3D voxels;
+      void main(){gl_FragColor=texelFetch(voxels,ivec3(gl_FragCoord.x/48.,0.,gl_FragCoord.y/48.),0);}`,
+      {voxels:{value:tex}});
+    const grid = [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]];
+    frame(source,...grid);
+    for (let i=0; i<4; ++i) data.set([0,0,1],3*i);
+    tex.addUpdateRange(3,6);
+    tex.needsUpdate = true;
+    const result = frame(source,...grid);
+    tex.dispose();
+    return result;
+  });
+  run("anisotropy", () => {
+    const tex = new T.DataTexture(new Uint8Array(16*16*4).fill(255),16,16);
+    tex.minFilter = T.LinearMipmapLinearFilter;
+    tex.magFilter = T.LinearFilter;
+    tex.anisotropy = 8;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    const output = frame(scene(new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:tex}))),[0,0]);
+    const max = r.capabilities.getMaxAnisotropy();
+    if (r.backend.textureHandle) {
+      r.initTexture(tex);
+      const gl = r.getContext(), ext = gl.getExtension("EXT_texture_filter_anisotropic");
+      gl.bindTexture(gl.TEXTURE_2D,r.properties.get(tex).__webglTexture);
+      if (ext && gl.getTexParameter(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT)!==Math.min(max,8))
+        throw Error("Anisotropy was not applied to the texture");
+      r.resetState();
+    }
+    tex.dispose();
+    return {output,active:Number(max>1)};
+  });
   run("mrt", () => {
     const rt = new T.WebGLRenderTarget(8, 8, { count: 2, depthBuffer: false });
     r.setRenderTarget(rt);

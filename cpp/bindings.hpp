@@ -8,7 +8,7 @@
   BIND(attribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
   BIND(compileProgram) BIND(constant) BIND(cubeMipmaps) BIND(dataTexture)     \
-  BIND(dataTextureLayer) BIND(dataTextureLevel) BIND(destroy) BIND(draw) BIND(dropCopies)            \
+  BIND(dataTextureRegion) BIND(dataTextureLevel) BIND(destroy) BIND(draw) BIND(dropCopies)            \
   BIND(dropTarget) BIND(exrDecode) BIND(exrHeader)                            \
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \
   BIND(forget) BIND(fromHalf) BIND(gltfAccessor) BIND(gltfBounds)             \

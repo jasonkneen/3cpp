@@ -565,7 +565,7 @@ static wgpu::BindGroupEntry bind(unsigned at, const wgpu::Sampler &sampler) {
   return e;
 }
 static wgpu::Sampler sampler(unsigned how, bool mips, bool compare = false) {
-  auto &made = current->samplers[how | mips << 8 | compare << 9];
+  auto &made = current->samplers[samplerKey(how, mips, compare)];
   if (made)
     return made;
   const auto wrap = [&](unsigned bit) {
@@ -582,6 +582,7 @@ static wgpu::Sampler sampler(unsigned how, bool mips, bool compare = false) {
   d.addressModeW = wrap(RepeatR);
   d.minFilter = filter(NearMin);
   d.magFilter = filter(NearMag);
+  if (mips && !compare) d.maxAnisotropy = anisotropy(how);
   // minFilter's own mipmap half, independent of its base texel choice
   // above - matches three's Nearest/LinearMipmapNearest/MipmapLinearFilter
   // distinction. WebGPU has no "unmipmapped" filter mode, so a flat
@@ -773,11 +774,11 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
     m.plain = ix[i] == i;
 }
 static void fillLevel(const wgpu::Texture &t, int level, int w, int h, int d,
-                      const void *data, unsigned pixel, unsigned slice = 0) {
+                      const void *data, unsigned pixel, unsigned slice = 0, unsigned x = 0, unsigned y = 0) {
   wgpu::TexelCopyTextureInfo to;
   to.texture = t;
   to.mipLevel = level;
-  to.origin.z = slice;
+  to.origin = {x,y,slice};
   wgpu::TexelCopyBufferLayout from;
   from.bytesPerRow = w * pixel;
   from.rowsPerImage = h;
@@ -925,13 +926,15 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
 }
 // Replaces one generated or uploaded level of a data texture with one the
 // author supplied, the way textureLevel does for an ordinary texture.
-API void dataTextureLayer(unsigned id, int layer, int w, int h, unsigned channels,
+API void dataTextureRegion(unsigned id, int x, int y, int layer, int w, int h, unsigned channels,
                           unsigned kind, const void *data, unsigned how) {
   auto &t = current->textures.at(id);
   std::vector<char> four;
   if (channels == 3)
     data = pad(data, size_t(w) * h, kind, four);
-  fillLevel(t.data, 0, w, h, 1, data, (channels == 3 ? 4 : channels) << kind, layer);
+  // Earlier draws referencing this allocation must precede the queue write.
+  submit();
+  fillLevel(t.data, 0, w, h, 1, data, (channels == 3 ? 4 : channels) << kind, layer, x, y);
   if (how & GenerateMips)
     shrink(t.data, t.data.GetFormat());
 }

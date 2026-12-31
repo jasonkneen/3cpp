@@ -267,6 +267,7 @@ export function makeRenderer(connect) {
         // with addons that intercept WebGLRenderer's private draw calls.
         batchedMultiDraw: false,
         getMaxAnisotropy: () => {
+          if (this.backend.maxAnisotropy) return this.backend.maxAnisotropy;
           const ext = this.extensions.get("EXT_texture_filter_anisotropic");
           return ext
             ? this.getContext().getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
@@ -396,7 +397,7 @@ export function makeRenderer(connect) {
       if (
         this.backend.dataTexture &&
         t?.image?.data &&
-        (t.isData3DTexture || t.isDataArrayTexture ||
+        (t.isDataTexture || t.isData3DTexture || t.isDataArrayTexture ||
           t.image.data.BYTES_PER_ELEMENT !== 1 ||
           t.image.data.length !== 4 * t.image.width * t.image.height ||
           // A plain byte RGBA DataTexture still needs dataTexture's own
@@ -404,8 +405,8 @@ export function makeRenderer(connect) {
           // call has no way to take dataTextureLevel's extra ones.
           t.mipmaps?.length > 1)
       )
-        return this._resource(t, "data", t.version, (id, previous) =>
-          this.backend.dataTexture(id, t, previous?.count),
+        return this._resource(t, "data", t.source?.version ?? t.version, (id, previous) =>
+          this.backend.dataTexture(id, t, previous?.count, t.colorSpace===SRGBColorSpace),
         ).id;
       return t?.image
         ? this._resource(t, "map", t.source?.version ?? t.version, (id) =>
@@ -709,6 +710,7 @@ export function makeRenderer(connect) {
         const id = item?.id ?? this.serial++;
         item = { id, version, count: upload(id, item) };
         entry.slots.set(key, item);
+        if (obj.isTexture && key!=="target") obj.onUpdate?.(obj);
       }
       return item;
     }

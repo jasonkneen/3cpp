@@ -65,6 +65,7 @@ struct Program {
   unsigned localSerial = 0;
 };
 struct Context {
+  GLint maxAnisotropy = -1;
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = 0;
   GLuint ubo = 0, lights = 0;
   std::unordered_map<unsigned, Program> programs;
@@ -458,6 +459,13 @@ static void sample(GLenum target, unsigned how) {
   glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minFilter);
   glTexParameteri(target, GL_TEXTURE_MAG_FILTER,
                   how & NearMag ? GL_NEAREST : GL_LINEAR);
+  if (anisotropy(how)>1 && current->maxAnisotropy<0) {
+    current->maxAnisotropy = 1;
+    if (emscripten_webgl_enable_extension(current->ctx,"EXT_texture_filter_anisotropic"))
+      glGetIntegerv(0x84ff, &current->maxAnisotropy); // MAX_TEXTURE_MAX_ANISOTROPY_EXT
+  }
+  if (current->maxAnisotropy>1)
+    glTexParameteri(target, 0x84fe, std::min(int(anisotropy(how)),current->maxAnisotropy));
   wrap(GL_TEXTURE_WRAP_S, RepeatS);
   wrap(GL_TEXTURE_WRAP_T, RepeatT);
   if (target == GL_TEXTURE_3D)
@@ -596,16 +604,20 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
   // to 1x1 to exist.
   glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, level);
 }
-API void dataTextureLayer(unsigned id, int layer, int w, int h, unsigned channels,
+API void dataTextureRegion(unsigned id, int x, int y, int layer, int w, int h, unsigned channels,
                           unsigned kind, const void *bytes, unsigned how) {
   GLenum f, type, stored;
   dataFormats(channels, kind, f, type, stored);
-  edit(GL_TEXTURE_2D_ARRAY, current->textures.at(id).name);
+  const auto &texture = current->textures.at(id);
+  edit(texture.target, texture.name);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, w, h, 1, f, type, bytes);
+  if (texture.target == GL_TEXTURE_2D)
+    glTexSubImage2D(texture.target, 0, x, y, w, h, f, type, bytes);
+  else
+    glTexSubImage3D(texture.target, 0, x, y, layer, w, h, 1, f, type, bytes);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   if (how & GenerateMips)
-    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glGenerateMipmap(texture.target);
 }
 API GLuint textureName(unsigned id) {
   auto it = current->textures.find(id);

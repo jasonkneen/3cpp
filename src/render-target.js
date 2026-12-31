@@ -14,6 +14,14 @@ export const RGBAFormat = 1023,
   ClampToEdgeWrapping = 1001;
 let nextTextureId = 0;
 
+function wrapUv(value,mode) {
+  if (value>=0 && value<=1) return value;
+  if (mode===ClampToEdgeWrapping) return value<0 ? 0 : 1;
+  if (mode===1000) return value-Math.floor(value);
+  if (mode===1002) return Math.floor(value)&1 ? Math.ceil(value)-value : value-Math.floor(value);
+  return value;
+}
+
 // A texture view owns its sampler and transform, while clones share pixels.
 export class Source {
   isSource = true;
@@ -68,6 +76,32 @@ export class Texture extends Events {
   }
   matrix = new Matrix3();
   channel = 0;
+  unpackAlignment = 4;
+  premultiplyAlpha = false;
+  internalFormat = null;
+  mipmapsAutoUpdate = true;
+  onUpdate = null;
+  updateRanges = [];
+  addUpdateRange(start,count) { this.updateRanges.push({start,count}); }
+  clearUpdateRanges() { this.updateRanges.length = 0; }
+  setValues(values) {
+    for (const [key,value] of Object.entries(values ?? {})) {
+      const previous = this[key];
+      if (value===undefined || previous===undefined || typeof previous==="function") continue;
+      if ((previous?.isVector2 && value?.isVector2) ||
+          (previous?.isVector3 && value?.isVector3) ||
+          (previous?.isMatrix3 && value?.isMatrix3)) previous.copy(value);
+      else this[key] = value;
+    }
+  }
+  transformUv(uv) {
+    if (this.mapping!==UVMapping) return uv;
+    uv.applyMatrix3(this.matrix);
+    uv.x = wrapUv(uv.x,this.wrapS);
+    uv.y = wrapUv(uv.y,this.wrapT);
+    if (this.flipY) uv.y = 1-uv.y;
+    return uv;
+  }
   mapping = UVMapping;
   rotation = 0;
   matrixAutoUpdate = true;
@@ -98,6 +132,7 @@ export class Texture extends Events {
       this[key] = source[key].clone();
     this.userData = { ...source.userData };
     this.mipmaps = source.mipmaps.slice();
+    this.updateRanges = [];
     this.needsUpdate = true;
     return this;
   }
@@ -190,6 +225,12 @@ export class DepthTexture extends Texture {
     this.generateMipmaps = false;
   }
 }
+const targetDefaults = {
+  depthBuffer:true,stencilBuffer:false,samples:0,
+  resolveColorBuffer:true,resolveDepthBuffer:true,resolveStencilBuffer:true,
+  storeMultisampledColorBuffer:true,storeMultisampledDepthBuffer:true,storeMultisampledStencilBuffer:true,
+  multiview:false,useArrayDepthTexture:false,
+};
 export class WebGLRenderTarget extends Events {
   isRenderTarget = true;
   isWebGLRenderTarget = true;
@@ -197,8 +238,12 @@ export class WebGLRenderTarget extends Events {
     super();
     this.width = width;
     this.height = height;
-    this.depth = 1;
-    this.texture = Object.assign(new Texture({ width, height }), {
+    this.depth = options.depth ?? 1;
+    this.texture = Object.assign(new Texture({ width, height, depth:this.depth }), {
+      wrapS: options.wrapS ?? ClampToEdgeWrapping,
+      wrapT: options.wrapT ?? ClampToEdgeWrapping,
+      anisotropy: options.anisotropy ?? 1,
+      internalFormat: options.internalFormat ?? null,
       isRenderTargetTexture: true,
       flipY: false,
       type: options.type ?? UnsignedByteType,
@@ -216,7 +261,7 @@ export class WebGLRenderTarget extends Events {
     this.textures = [this.texture];
     for (let i = 1; i < (options.count ?? 1); i++) {
       const extra = this.texture.clone();
-      extra.source = new this.texture.source.constructor({ width, height });
+      extra.source = new Source({ width, height, depth:this.depth });
       this.textures.push(extra);
     }
     for (const texture of this.textures) texture.renderTarget = this;
@@ -225,33 +270,31 @@ export class WebGLRenderTarget extends Events {
       this.depthTexture.isRenderTargetTexture = true;
       this.depthTexture.renderTarget = this;
     }
-    this.depthBuffer = options.depthBuffer ?? true;
-    this.stencilBuffer = options.stencilBuffer ?? false;
-    this.samples = options.samples ?? 0;
+    for (const [key,value] of Object.entries(targetDefaults)) this[key] = options[key] ?? value;
   }
   clone() {
-    const options = {
-      ...this.texture,
-      count: this.textures.length,
-      depthBuffer: this.depthBuffer,
-      stencilBuffer: this.stencilBuffer,
-      samples: this.samples,
-      depthTexture: this.depthTexture?.clone(),
+    return new this.constructor().copy(this);
+  }
+  copy(source) {
+    if (source===this) return this;
+    // Release any attached framebuffers before replacing their texture list.
+    this.dispose();
+    for (const key of ["width","height","depth","scissorTest",...Object.keys(targetDefaults)])
+      this[key] = source[key];
+    this.viewport.copy(source.viewport);
+    this.scissor.copy(source.scissor);
+    const attachment = texture=>{
+      const result = texture.clone(), image = texture.image;
+      result.source = new Source(Array.isArray(image) ? image.map(face=>({...face})) : {...image});
+      result.isRenderTargetTexture = true;
+      result.renderTarget = this;
+      return result;
     };
-    if (options.depthTexture) options.depthTexture.source = new Source({ width:this.width, height:this.height });
-    const t = this.isRenderTarget3D || this.isWebGLArrayRenderTarget
-      ? new this.constructor(this.width, this.height, this.depth, options)
-      : this.isWebGLCubeRenderTarget ? new this.constructor(this.width,options)
-      : new this.constructor(this.width, this.height, options);
-    for (let i=0; i<this.textures.length; ++i) t.textures[i].name = this.textures[i].name;
-    for (let i=1; i<this.textures.length; i++) {
-      const { type, format, colorSpace, minFilter, magFilter } = this.textures[i];
-      Object.assign(t.textures[i], { type, format, colorSpace, minFilter, magFilter });
-    }
-    t.viewport.copy(this.viewport);
-    t.scissor.copy(this.scissor);
-    t.scissorTest = this.scissorTest;
-    return t;
+    this.textures = source.textures.map(attachment);
+    this.texture = this.textures[0];
+    const depth = source.depthTexture;
+    this.depthTexture = depth?.renderTarget===source ? attachment(depth) : depth;
+    return this;
   }
   setSize(width, height, depth = 1) {
     if (this.width === width && this.height === height && this.depth === depth)
@@ -260,7 +303,7 @@ export class WebGLRenderTarget extends Events {
     this.scissor.copy(this.viewport);
     Object.assign(this, { width, height, depth });
     for (const t of [...this.textures, this.depthTexture])
-      if (t) Object.assign(t.image, { width, height, depth });
+      if (t && !Array.isArray(t.image)) Object.assign(t.image, { width, height, depth });
     this.dispose();
   }
 }

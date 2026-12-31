@@ -70,8 +70,18 @@ enum Sampling : unsigned {
   MirrorS = 512,
   MirrorT = 1024,
   MirrorR = 2048,
-  ArrayLayers = 4096
+  ArrayLayers = 4096,
+  AnisotropyShift = 13
 };
+// WebGPU requires all three filters to be linear for anisotropic sampling.
+static unsigned anisotropy(unsigned how) {
+  if (!(how & MipLinear) || (how & (NearMin | NearMag))) return 1;
+  return ((how >> AnisotropyShift) & 15) + 1;
+}
+static unsigned samplerKey(unsigned how, bool mips, bool compare) {
+  // Keep the sampler cache flags clear of GenerateMips and MirrorS.
+  return how | (unsigned(mips) << 24) | (unsigned(compare) << 25);
+}
 // User samplers can be declared with or without a precision qualifier.
 static void findSamplers(const std::string &source, std::string &list) {
   const char *space = " \t\r\n";

@@ -1847,6 +1847,7 @@ export class InstancedMesh extends Mesh {
   }
 }
 export class DataTexture extends Texture {
+  unpackAlignment = 1;
   minFilter = NearestFilter;
   magFilter = NearestFilter;
   generateMipmaps = false;

@@ -1,5 +1,6 @@
 // Hands the renderer's work to the C++ engine: cpp/web.cpp or cpp/webgpu.cpp in
 // a browser and cpp/metal.hpp in the Mac app, which take the same calls.
+import { textureRegions } from "./texture-regions.js";
 import { writeRaster } from "./raster.js";
 import { submitBlocks } from "./compressed.js";
 import { open } from "#engine";
@@ -67,6 +68,7 @@ export const sampling = (t) =>
   (t?.wrapS === MirroredRepeatWrapping ? 512 : 0) |
   (t?.wrapT === MirroredRepeatWrapping ? 1024 : 0) |
   (t?.wrapR === MirroredRepeatWrapping ? 2048 : 0) |
+  ((Math.min(16, Math.max(1,Math.floor(t?.anisotropy || 1)))-1)<<13) |
   (t?.isDataArrayTexture || t?.isArrayTexture || t?.isCompressedArrayTexture ? 4096 : 0);
 // Reverses a data texture's rows so row 0 of the GPU upload is the image's
 // bottom row, the convention flipY: true asks for (see dataTexture() below).
@@ -160,6 +162,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     textureHandle: wasm.GL && handle,
     programHandle: wasm.GL && ((id) => wasm.GL.programs[wasm._programName(id)]),
     maxTextureSize: wasm.GL ? undefined : 16384,
+    maxAnisotropy: wasm.GL ? undefined : 16,
     forget() {
       wasm._forget();
       clearPass();
@@ -483,6 +486,10 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
             mip === MipLinear ? (nearest ? gl.NEAREST_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_LINEAR) :
             mip === MipNearest ? (nearest ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_NEAREST) :
             nearest ? gl.NEAREST : gl.LINEAR);
+          const ext = gl.getExtension("EXT_texture_filter_anisotropic");
+          if (ext) gl.texParameteri(target,ext.TEXTURE_MAX_ANISOTROPY_EXT,
+            mip===MipLinear && !(how&3) ? Math.min(1+((how>>13)&15),
+              gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1);
           if (t.generateMipmaps) gl.generateMipmap(target);
         } finally {
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
@@ -495,7 +502,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       return submitBlocks(wasm,copy,i,t,sampling(t),srgb,previous);
     },
-    dataTexture(i, t, previous) {
+    dataTexture(i, t, previous, srgb) {
       const { data, width: w, height: h, depth: d = 1 } = t.image;
       const layers = t.isData3DTexture || t.isDataArrayTexture ? d : 0;
       const channels = data.length / (w * h * d);
@@ -510,26 +517,35 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       // whether or not mipmaps[0] is image.data's own array.
       const hasMips = t.mipmaps?.length > 1;
       const how = sampling(t) | (hasMips ? Mips : t.generateMipmaps ? GenerateMips : 0);
-      const layout = t.isDataArrayTexture ? [w,h,d,channels,kind,how].join("/") : undefined;
-      // A layer update can only reuse an allocation with the same format and dimensions.
-      if (layout && layout === previous && !hasMips && t.layerUpdates.size) {
-        const stride = w * h * channels;
-        let pending = t.layerUpdates.size;
-        for (const layer of t.layerUpdates) {
-          if (!Number.isInteger(layer) || layer < 0 || layer >= d) throw RangeError("Invalid array layer");
-          const p = copy(data.subarray(layer * stride, (layer + 1) * stride));
-          wasm._dataTextureLayer(i, layer, w, h, channels, kind, p, --pending ? 0 : how);
-          wasm._free(p);
+      const encoded = srgb && !layers && channels===4 && kind===0;
+      const layout = [w,h,d,channels,kind,how,encoded,!!t.flipY].join("/");
+      const flip = t.flipY && !layers;
+      // Validate and merge all ranges before issuing the first write. An
+      // initial upload, format change or authored mip chain needs a full copy.
+      if (t.updateRanges?.length || t.layerUpdates?.size) {
+        const regions = textureRegions(t,channels,d);
+        if (layout===previous && !hasMips) {
+          let remaining = regions.length;
+          for (const region of regions) {
+            const {x,y,w:width,h:height,layer,data} = region;
+            const p = copy(flip && height>1 ? flipRows(data,width,height,channels) : data);
+            try {
+              wasm._dataTextureRegion(i,x,flip ? h-y-height : y,layer,width,height,channels,
+                kind,p,--remaining ? 0 : how);
+            } finally { wasm._free(p); }
+          }
+          t.clearLayerUpdates?.();
+          t.clearUpdateRanges?.();
+          return layout;
         }
-        t.clearLayerUpdates();
-        return layout;
       }
       // Unlike the RGBA8 path (pixels() in renderer.js), uploading here skips
       // the canvas, so nothing else has honoured flipY yet - an HDR loader's
       // row-major decode (RGBELoader, EXRLoader, UltraHDRLoader) relies on it.
-      const src = t.flipY && !layers ? flipRows(data, w, h, channels) : data;
+      const src = flip ? flipRows(data, w, h, channels) : data;
       const p = copy(src);
-      wasm._dataTexture(
+      if (encoded) wasm._texture(i,w,h,p,true,how);
+      else wasm._dataTexture(
         i,
         w,
         h,
@@ -543,7 +559,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       if (hasMips)
         t.mipmaps.slice(1).forEach(({ width, height, depth = 1, data }, level) => {
           const p = copy(data);
-          wasm._dataTextureLevel(
+          if (encoded) wasm._textureLevel(i,level+1,width,height,p,true);
+          else wasm._dataTextureLevel(
             i,
             level + 1,
             width,
@@ -556,6 +573,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           wasm._free(p);
         });
       t.clearLayerUpdates?.();
+      t.clearUpdateRanges?.();
       return layout;
     },
     texture(i, w, h, data, srgb, texture) {

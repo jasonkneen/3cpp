@@ -23,6 +23,11 @@ class LayeredTarget extends WebGLRenderTarget {
       Object.assign(new TextureClass(null, width, height, depth), {
         isRenderTargetTexture: true,
         renderTarget: this,
+        wrapS: old.wrapS,
+        wrapT: old.wrapT,
+        wrapR: options.wrapR ?? old.wrapS,
+        anisotropy: old.anisotropy,
+        internalFormat: old.internalFormat,
         type: old.type,
         format: old.format,
         minFilter: old.minFilter,

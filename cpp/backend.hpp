@@ -27,8 +27,9 @@ API void textureLevel(unsigned id, int level, int w, int h, const void *data,
                       bool srgb);
 API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                      unsigned kind, const void *data, unsigned how);
-// Replaces one generated or uploaded level with one the author supplied,
-// the way textureLevel does for an ordinary texture.
+// Update a rectangle within the existing base-level texture allocation.
+API void dataTextureRegion(unsigned id, int x, int y, int layer, int w, int h,
+                           unsigned channels, unsigned kind, const void *data, unsigned how);
 API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
                           unsigned channels, unsigned kind,
                           const void *data);
