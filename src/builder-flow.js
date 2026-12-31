@@ -11,11 +11,89 @@ export class BuilderFlow extends BuilderTypes {
     this.sequentialNodes=new Set();
     this.chaining=[];
     this.stacks=[];
+    this.activeStacks=[];
+    this.subBuildLayers=[];
+    this.subBuildFn=null;
+    this.flowBlock=null;
+    this.currentFunctionNode=null;
     this.stack=null;
     this.tab="\t";
     this.flowsData=new WeakMap();
     this.flowNodes={vertex:[],fragment:[],compute:[]};
     this.flowCode={vertex:"",fragment:"",compute:""};
+  }
+  getBaseStack() { return this.activeStacks[0]; }
+  getActiveStack() { return this.activeStacks.at(-1); }
+  setActiveStack(stack) { this.activeStacks.push(stack); }
+  removeActiveStack(stack) {
+    if (!this.activeStacks.length || this.getActiveStack()!==stack)
+      throw Error("Invalid active stack removal");
+    this.activeStacks.pop();
+  }
+  createBlock() {
+    const stack=this.getActiveStack();
+    return {parent:this.context.nodeBlock ?? null,context:this.context,stack,node:stack?._currentNode};
+  }
+  declareBeforeBlock(node) {
+    if (this.flowBlock!=null || this.activeStacks.some(stack=>stack.nodes.includes(node))) return;
+    // A declaration may cross a nested loop but never a context override:
+    // a different normal, UV or attribute binding could change its value.
+    let outer;
+    for (let block=this.context.nodeBlock; block; block=block.parent) {
+      if (!this.activeStacks.includes(block.stack)) break;
+      if (Object.keys(this.context).some(key=>key!=="nodeBlock" && key!=="nodeLoop" &&
+          this.context[key]!==block.context[key])) break;
+      outer=block;
+    }
+    if (!outer) return;
+    outer.stack.addToStackBefore(node,outer.node);
+    return outer.stack;
+  }
+  get subBuild() { return this.subBuildLayers.at(-1) ?? null; }
+  addSubBuild(name) { this.subBuildLayers.push(name); }
+  removeSubBuild() { return this.subBuildLayers.pop(); }
+  getClosestSubBuild(source) {
+    if (source?.isNode) {
+      if (source.isStackNode) source=[source.subBuild];
+      else if (source.isShaderCallNodeInternal) source=source.shaderNode.subBuilds;
+      else source=this.getDataFromNode(source,"any").subBuilds;
+    }
+    if (source instanceof Set) source=[...source];
+    if (!source) return null;
+    for (let i=source.length-1;i>=0;--i)
+      if (this.subBuildLayers.includes(source[i])) return source[i];
+    return null;
+  }
+  getSubBuildProperty(property="",node=null) {
+    const layer=node ? this.getClosestSubBuild(node) : this.subBuildFn;
+    return layer && property ? layer+"_"+property : layer || property;
+  }
+  getSubBuildOutput(node) { return this.getSubBuildProperty("outputNode",node); }
+  addInclude(node) {
+    const list=this.currentFunctionNode?.includes;
+    if (list && !list.includes(node)) list.push(node);
+  }
+  includes(node) { return Array.isArray(this.nodes) ? this.nodes.includes(node) : this.nodes.has(node); }
+  hasWriteUsage(node) {
+    const ref=node.getShared(this);
+    const data=(ref.isGlobal(this) ? this.globalCache : this.cache).getData(ref);
+    const written=entry=>entry.writeUsageCount>0 ||
+      (entry.subBuildsCache && Object.values(entry.subBuildsCache).some(written));
+    return !!data && Object.values(data).some(written);
+  }
+  isDeterministic(node) {
+    if (node.isVarNode && node.assignable) node=node.node;
+    if (node.isConstNode) return true;
+    if (node.isArrayNode) return (node.values ?? node.deps).every(n=>this.isDeterministic(n));
+    if (node.isOperatorNode || node.isMathNode)
+      return [node.aNode,node.bNode,node.cNode].every(n=>!n || this.isDeterministic(n));
+    return false;
+  }
+  flowBuildStage(node,stage,output=null) {
+    const previous=this.getBuildStage();
+    this.setBuildStage(stage);
+    try { return node.build(this,output); }
+    finally { this.setBuildStage(previous); }
   }
   getNodeFromHash(hash) { return this.hashNodes[hash]; }
   setHashNode(node,hash) { this.hashNodes[hash]=node; }

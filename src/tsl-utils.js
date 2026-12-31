@@ -138,9 +138,34 @@ export class NodeError extends Error {
   constructor(message,trace = null) { super(message); this.name = "NodeError"; this.stackTrace = trace; }
 }
 export class StackTrace {
-  constructor() { this.stack = new Error().stack; }
-  getLocation() { return this.stack?.split("\n")[2]?.trim() ?? ""; }
-  toString() { return this.stack ?? ""; }
+  constructor(source=null) {
+    this.isStackTrace=true;
+    const trace=source?.stack ?? source ?? new Error().stack ?? "";
+    this.stack=[];
+    // V8 supplies "at fn (url:line:column)", WebKit and Firefox use
+    // "fn@url:line:column". Keep line offsets but strip URL query strings.
+    for (const line of trace.split("\n")) {
+      const frame=line.trim().replace(/^at\s+/,"");
+      const match=/^(?:(.*?)\s+\(|(.*?)@)?([^()\s]+):(\d+):(\d+)\)?$/.exec(frame);
+      if (!match) continue;
+      const file=match[3].split("?")[0].split(/[/\\]/).at(-1);
+      if (/^(?:StackTrace|TSLCore|.*Node|three\.webgpu.*|3cpp(?:-tsl(?:-graph)?)?|tsl-(?:core|utils))\.js$/.test(file)) continue;
+      this.stack.push({fn:match[1] || match[2] || "",file,line:+match[4],column:+match[5]});
+    }
+  }
+  getLocation() {
+    const frame=this.stack[0];
+    if (!frame) return "[Unknown location]";
+    const name=frame.fn ? '"'+frame.fn+'()" at ' : "";
+    return name+'"'+frame.file+":"+frame.line+'"';
+  }
+  getError(message) {
+    return [message,...this.stack.map(({fn,file,line,column})=>{
+      const at=file+":"+line+":"+column;
+      return "    at "+(fn ? fn+" ("+at+")" : at);
+    })].join("\n");
+  }
+  toString() { return this.getError("").trimStart(); }
 }
 
 export function mergeContext(base,value) {

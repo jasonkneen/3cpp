@@ -1,19 +1,5 @@
-import { Node, nodeObject, addMethodChaining, append } from "./tsl-core.js";
-import { mergeContext } from "./tsl-utils.js";
-export class ContextNode extends Node {
-  constructor(node=null,value={}) {
-    super(node?.nodeType ?? "void",[],s=>node ? s.isolated(this.value,node) : "",true);
-    Object.assign(this,{node,value,isContextNode:true});
-    if (node?.structTypeNode) this.structTypeNode=node.structTypeNode;
-  }
-  getScope() { return this.node?.getScope() ?? this; }
-  getMemberType(builder,name) { return this.node?.getMemberType(builder,name) ?? "void"; }
-  getFlowContextData() {
-    let result={};
-    this.traverse(node=>{if(node.isContextNode) result=mergeContext(result,node.value);});
-    return result;
-  }
-}
+import { Node, ContextNode, nodeObject, addMethodChaining, append } from "./tsl-core.js";
+export { ContextNode };
 export const context = (node=null,value={}) => node?.isNode ?
   new ContextNode(node,value) : new ContextNode(null,node ?? value);
 export const uniformFlow = node => context(node,{uniformFlow:true});
@@ -52,10 +38,9 @@ export const cache = (node,parent=true) => isolate(node).setParent(parent);
 export class SubBuildNode extends Node {
   constructor(node,name,type=null) {
     super(type ?? node.nodeType,[],s=>{
-      const saved=s.subBuild;
-      s.subBuild=name;
+      s.addSubBuild(name);
       try { return node.build(s,type); }
-      finally { s.subBuild=saved; }
+      finally { s.removeSubBuild(); }
     },true);
     Object.assign(this,{node,name,isSubBuildNode:true});
   }

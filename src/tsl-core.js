@@ -1688,10 +1688,16 @@ export class NodeBuilder extends BuilderFlow {
     const data = this.getDataFromNode(node);
     return data.cache ??= new NodeCache(parent ? this.cache : null);
   }
-  getDataFromNode(node,stage=this.shaderStage) {
-    let data = this.cache.getData(node);
-    if (!data) this.cache.setData(node,data=Object.create(null));
-    return data[stage] ??= {};
+  getDataFromNode(node,stage=this.shaderStage,cache=null) {
+    cache ??= node.isGlobal?.(this) ? this.globalCache : this.cache;
+    let data=cache.getData(node);
+    if (!data) cache.setData(node,data=Object.create(null));
+    const entry=data[stage] ??= {};
+    if (!this.subBuildLayers.length) return entry;
+    const subBuilds=data.any?.subBuilds, layer=this.getClosestSubBuild(subBuilds);
+    if (!layer) return entry;
+    const scoped=entry.subBuildsCache ??= Object.create(null);
+    return scoped[layer] ??= {subBuilds};
   }
   unique(prefix) {
     return "node_" + prefix + (this.vertex ? "_v" : "_f") + this.count++;
@@ -1927,8 +1933,18 @@ function statement(emit) {
 function emitBlock(s, body, nested = false) {
   const names = s.names;
   if (nested) s.names = new Map(names);
-  try { for (const node of body.nodes) s.build(node); }
-  finally { s.names = names; }
+  const current=body._currentNode;
+  s.setActiveStack(body);
+  try {
+    for (const node of body.nodes) {
+      body._currentNode=node;
+      s.build(node);
+    }
+  } finally {
+    body._currentNode=current;
+    s.removeActiveStack(body);
+    s.names=names;
+  }
 }
 export function append(value) {
   if (block) block.addToStack(value);
@@ -2141,6 +2157,21 @@ export function Discard(condition) {
 Node.prototype.discard = function() { Discard(this); return this; };
 export const Break = () => statement(s => s.lines.push("break;"));
 export const Continue = () => statement(s => s.lines.push("continue;"));
+export class ContextNode extends Node {
+  constructor(node=null,value={}) {
+    super(node?.nodeType ?? "void",[],s=>node ? s.isolated(this.value,node) : "",true);
+    Object.assign(this,{node,value,isContextNode:true});
+    if (node?.structTypeNode) this.structTypeNode=node.structTypeNode;
+  }
+  getScope() { return this.node?.getScope() ?? this; }
+  getMemberType(builder,name) { return this.node?.getMemberType(builder,name) ?? "void"; }
+  getFlowContextData() {
+    let result={};
+    this.traverse(node=>{if(node.isContextNode) result=mergeContext(result,node.value);});
+    return result;
+  }
+}
+
 export class LoopNode extends Node {
   constructor(params) {
     super("void",[],s=>this.generate(s),true);
@@ -2169,9 +2200,23 @@ export class LoopNode extends Node {
     this.body = capture(() => callback(variables));
   }
   getVarName(i) { return String.fromCharCode(105+i); }
+  getProperties(builder) {
+    const properties=builder.getNodeProperties(this);
+    if (!properties.stackNode) {
+      // The body and update were captured at construction. Inspecting them
+      // must never invoke an author's callbacks a second time.
+      properties.stackNode=this.body;
+      const result=this.body.value?.isNode ? this.body.value : this.body;
+      properties.returnsNode=new ContextNode(result,{nodeLoop:this,nodeBlock:builder.createBlock()});
+      const step=this.loops[0]?.step;
+      if (step) properties.updateNode=new ContextNode(step,{nodeLoop:this});
+    }
+    return properties;
+  }
   generate(s) {
-    const names = s.names;
+    const {names,context}=s;
     s.names = new Map(names);
+    s.context={...context,nodeLoop:this,nodeBlock:s.createBlock()};
     try {
       for (const {test,counter,type,start,end,condition,reverse,update,step} of this.loops) {
         if (test) {
@@ -2206,7 +2251,7 @@ export class LoopNode extends Node {
       }
       emitBlock(s,this.body,true);
       for (const _ of this.loops) s.lines.push("}");
-    } finally { s.names = names; }
+    } finally { s.names=names; s.context=context; }
     return "";
   }
 }
@@ -2466,6 +2511,10 @@ export class StorageBufferNode extends BufferNode {
   toAtomic() { return this.setAtomic(true); }
   setAccess(access) { this.access = access; return this; }
   toReadOnly() { return this.setAccess("readOnly"); }
+  getAttributeData() {
+    const attribute=this.toAttribute();
+    return {attribute,varying:this._varying ??= varying(attribute)};
+  }
   toAttribute() {
     return this.attributeNode ??= new BufferAttributeNode(this.value, this.bufferType);
   }
@@ -2477,8 +2526,10 @@ export class StorageArrayElementNode extends ArrayElementNode {
     this.isStorageArrayElementNode = true;
     this.emit = s => {
       if (s.compute) return s.build(node) + "[CPP3_ACTIVE ? uint(" + s.build(index) + ") : 0u]";
-      if (index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex))
-        return s.build(node.toAttribute());
+      if (index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex)) {
+        const stream=node.getAttributeData();
+        return s.build(s.vertex ? stream.attribute : stream.varying);
+      }
       throw Error("This storage index requires a compute shader");
     };
   }

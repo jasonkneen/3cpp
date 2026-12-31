@@ -59,6 +59,10 @@ export class AnalyticLightNode extends LightingNode {
   update() {
     this.color.copy(this.light.color).multiplyScalar(this.light.intensity);
   }
+  // Light subclasses contribute either a punctual sample, an area sample,
+  // or only indirect irradiance. The base light has no direct contribution.
+  setupDirect() { return undefined; }
+  setupDirectRectArea() { return undefined; }
   setupShadowNode() { return shadow(this.light); }
   setupShadow(builder) {
     const custom=this.light.shadow.shadowNode;
@@ -81,9 +85,9 @@ export class AnalyticLightNode extends LightingNode {
       if (builder.object?.receiveShadow && builder.renderer.shadowMap.enabled) this.setupShadow(builder);
     } else this.disposeShadow();
     const lights=builder.lightsNode;
-    const data=this.setupDirect?.(builder);
+    const data=this.setupDirect(builder);
     if (data) lights.setupDirectLight(builder,this,data);
-    const panel=this.setupDirectRectArea?.(builder);
+    const panel=this.setupDirectRectArea(builder);
     if (panel) lights.setupDirectRectAreaLight(builder,this,panel);
   }
   disposeShadow() {
