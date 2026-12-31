@@ -845,6 +845,10 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   const attributes = new Map([...interpolated, ...vert.attributes]);
   shader.nodeAttributes = new Map();
   for (const [node,name] of link.buffers) {
+    if (node.resolveAttribute) {
+      shader.nodeAttributes.set(name,node.resolveAttribute);
+      continue;
+    }
     const data = node.value, size = Number(node.bufferType.at(-1)) || 1;
     const array = data.array ?? data;
     let attr;

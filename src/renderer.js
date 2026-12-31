@@ -1500,7 +1500,8 @@ export function makeRenderer(connect) {
               (m.envMap ? m.envMapIntensity : scene.environmentIntensity) ?? 1,
             ]);
           const bindings = attributes.map(({ name, size }, slot) => {
-            const a = nodeAttributes?.get(name) ?? g.attributes[name] ?? absent(g, name, size);
+            const input = nodeAttributes?.get(name);
+            const a = typeof input==="function" ? input(o) : input ?? g.attributes[name] ?? absent(g,name,size);
             if (a?.itemSize !== size)
               throw Error("Expected attribute " + name + " of size " + size);
             backend.attribute(mesh.id, slot, a, together);

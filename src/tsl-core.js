@@ -613,32 +613,93 @@ export class UniformNode extends InputNode {
     if (value !== undefined) this.value = value;
   }
 }
-export class ReferenceNode extends UniformNode {
-  constructor(property, type, object = null, count = null) {
-    super(null, type);
-    this.property = property;
-    this.properties = property.split(".");
-    this.object = object;
-    this.count = count;
-    this.isReferenceNode = true;
-    this.updateType = "object";
-  }
-  updateReference(frame) { return this.object ?? frame.object; }
-  update(frame) {
-    let obj = this.updateReference(frame);
-    for (const key of this.properties) obj = obj?.[key];
-    this.value = obj;
-  }
+function lookup(root,keys) {
+  for (const key of keys) root=root?.[key];
+  return root;
 }
+function referenceType(type) {
+  return type==="texture" || type==="cubeTexture" ? "vec4" : inferType(null,type);
+}
+export class ReferenceBaseNode extends UniformNode {
+  constructor(property,type,object=null,count=null) {
+    super(null,referenceType(type));
+    this.property=property;
+    this.properties=property.split(".");
+    this.uniformType=type;
+    this.reference=this.object=object;
+    this.count=count;
+    this.group=this.node=null;
+    this.updateType="object";
+    this.isReferenceNode=true;
+    this.emit=s=>s.build(this.setup(s));
+  }
+  updateReference(frame) { return this.reference=this.object ?? frame.object; }
+  getValueFromReference(object=this.reference) { return lookup(object,this.properties); }
+  setGroup(group) {
+    this.group=group;
+    this.node?.setGroup?.(group);
+    return super.setGroup(group);
+  }
+  setName(name) {
+    this.node?.setName?.(name);
+    return super.setName(name);
+  }
+  element(index) { return new ReferenceElementNode(this,nodeObject(index,"int")); }
+  setNodeType(type) {
+    this.nodeType=referenceType(type);
+    this.uniformType=type;
+    const value=this.getValueFromReference();
+    if (type==="texture" || type==="cubeTexture") {
+      this.fallback=type==="texture" ? new Texture() : new CubeTexture();
+      this.node=type==="texture" ? texture(value ?? this.fallback) : cubeTexture(value ?? this.fallback);
+      // Sampling a clone still updates its base, even when the reference
+      // itself is not an expression in the shader.
+      this.node.onObjectUpdate(frame=>{
+        const value=this.getValueFromReference(this.updateReference(frame));
+        this.node.value=value ?? this.fallback;
+      });
+    } else if (this.count!=null) {
+      this.node=new BufferNode(value,this.nodeType,this.count);
+    } else if (Array.isArray(value)) {
+      this.node=uniformArray(value,this.nodeType);
+    } else this.node=uniform(value,this.nodeType);
+    if (this.group) this.node.setGroup?.(this.group);
+    if (this.name) this.node.setName?.(this.name);
+  }
+  generateNodeType(builder) {
+    if (!this.node) this.setup(builder);
+    return this.node.nodeType;
+  }
+  setup(builder) {
+    if (builder) this.updateReference(builder);
+    this.updateValue();
+    return this.node;
+  }
+  update(frame) {
+    if (frame) this.updateReference(frame);
+    this.updateValue();
+  }
+  updateValue() {
+    if (!this.node) this.setNodeType(this.uniformType);
+    const value=this.getValueFromReference();
+    this.value=value;
+    this.node.value=value ?? this.fallback;
+    if (this.node.isUniformArrayNode) this.node.array=value;
+  }
+  sample(...args) { return this.setup().sample(...args); }
+  load(...args) { return this.setup().load(...args); }
+}
+export class ReferenceNode extends ReferenceBaseNode {}
+export const reference$1=(...args)=>new ReferenceBaseNode(...args);
 export class MaterialReferenceNode extends ReferenceNode {
   constructor(property, type, material = null) {
     super(property, type, material);
     this.isMaterialReferenceNode = true;
   }
-  updateReference(frame) { return this.object ?? frame.material; }
+  updateReference(frame) { return this.reference=this.object ?? frame.material; }
 }
 export class UserDataNode extends ReferenceNode {
-  updateReference(frame) { return this.object ?? frame.object.userData; }
+  updateReference(frame) { return this.reference=this.object ?? frame.object?.userData; }
 }
 export const uniform = (value, type) => new UniformNode(value?.isNode ? value.value : value, type ?? value?.nodeType);
 export const reference = (...args) => new ReferenceNode(...args);
@@ -665,6 +726,15 @@ export class ArrayElementNode extends Node {
     this.readOnly = node.readOnly;
     if (node.structTypeNode) this.structTypeNode = node.structTypeNode;
   }
+}
+export class ReferenceElementNode extends ArrayElementNode {
+  constructor(reference,index) {
+    super(reference,nodeObject(index,"int"));
+    this.nodeType=referenceType(reference.uniformType);
+    this.referenceNode=reference;
+    this.isReferenceElementNode=true;
+  }
+  generateNodeType() { return this.nodeType; }
 }
 export const element = (node, index) => nodeObject(node).element(index);
 
@@ -939,7 +1009,67 @@ export class AttributeNode extends Node {
   }
 }
 export const attribute = (...args) => new AttributeNode(...args);
-export const referenceAttribute = (name, type) => attribute(name,type);
+function attributeType(attribute) {
+  const n=attribute?.itemSize;
+  return n===16 ? "mat4" : n===9 ? "mat3" : VECTOR[n] ?? "float";
+}
+
+// Resolve each draw against the current object, including when another
+// mesh sharing the material replaces a stream without recompiling it.
+export class ReferenceAttributeNode extends Node {
+  constructor(property,type=null,object=null) {
+    const keys=property.split(".");
+    super(type ?? attributeType(lookup(object,keys)),[],s=>s.build(this.setup(s)),true);
+    this.property=property;
+    this.properties=keys;
+    this.object=object;
+    this.infer=type==null;
+    this._streams=new Map();
+  }
+  getValueFromReference(object) { return lookup(object,this.properties); }
+  getAttribute(object) {
+    const ref=this.object ?? object;
+    return this.getValueFromReference(ref) ?? ref?.geometry?.attributes?.[this.property];
+  }
+  getNodeType(builder) { return builder ? this.generateNodeType(builder) : this.nodeType; }
+  generateNodeType(builder) {
+    return this.infer ? attributeType(this.getAttribute(builder.object)) : this.nodeType;
+  }
+  setup(builder) {
+    const attribute=this.getAttribute(builder.object);
+    if (!attribute) throw Error("Missing reference attribute "+this.property);
+    const type=this.generateNodeType(builder);
+    this.nodeType=type;
+    if (this._streams.has(type)) return this._streams.get(type);
+    const width=Number(type.at(-1)) || 1, matrix=type.startsWith("mat");
+    if (!/^(float|vec[234]|mat[34])$/.test(type)) throw Error("Unsupported attribute type "+type);
+    const columns=Array.from({length:matrix ? width : 1},(_,column)=>{
+      const input=new BufferAttributeNode({itemSize:width},matrix ? "vec"+width : type);
+      const views=new WeakMap();
+      input.resolveAttribute=object=>{
+        const a=this.getAttribute(object);
+        if (a?.itemSize!==SIZE[type]) throw Error("Expected "+type+" stream at "+this.property);
+        if (!matrix) return a;
+        let view=views.get(a);
+        if (!view) {
+          view={
+            data:a.data ?? a,itemSize:width,count:a.count,meshPerAttribute:a.meshPerAttribute,
+            isInstancedBufferAttribute:!!a.isInstancedBufferAttribute || !!a.data?.isInstancedInterleavedBuffer,
+            getComponent:(i,j)=>a.getComponent(i,width*column+j),
+          };
+          for (const [j,axis] of ["X","Y","Z","W"].entries()) view["get"+axis]=i=>view.getComponent(i,j);
+          views.set(a,view);
+        }
+        return view;
+      };
+      return input;
+    });
+    const node=matrix ? construct(type,...columns) : columns[0];
+    this._streams.set(type,node);
+    return node;
+  }
+}
+export const referenceAttribute=(...args)=>new ReferenceAttributeNode(...args);
 export class BufferAttributeNode extends Node {
   constructor(value, type = null, stride = 0, offset = 0) {
     if (value.isStorageBufferNode) value = value.value;
@@ -1071,6 +1201,7 @@ export class CubeTextureNode extends TextureNode {
   setUpdateMatrix() { return this; }
 }
 function textureFor(Class,value,coord,level,bias) {
+  if (value?.isReferenceNode) value=value.setup();
   if (value?.isTextureNode) {
     let n = coord == null ? value.clone() : value.sample(coord);
     if (level != null) n = n.level(level);
@@ -1248,7 +1379,7 @@ export class NodeBuilder {
     return this.varyings.get(node);
   }
   sampler(value) {
-    if (value.updateBeforeType) this.updateNodes.add(value);
+    if (value.updateType || value.updateBeforeType || value.updateAfterType) this.updateNodes.add(value);
     if (value.passNode) (this.link.passes ??= new Set()).add(value.passNode);
     let index = this.textures.indexOf(value);
     if (index < 0) index = this.textures.push(value) - 1;

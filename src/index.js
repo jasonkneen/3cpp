@@ -25,6 +25,7 @@ export {
   StorageTextureNode, StorageTexture3DNode,
   Node, NodeBuilder, ArrayElementNode, AssignNode, AttributeNode, BufferAttributeNode,
   ConstNode, CubeTextureNode, InputNode, MaterialReferenceNode, PropertyNode, ReferenceNode,
+  ReferenceAttributeNode, ReferenceBaseNode, ReferenceElementNode,
   LoopNode, StackNode, Texture3DNode, TextureNode, TextureSizeNode, UniformArrayNode,
   UniformGroupNode, UniformNode, UserDataNode, VarNode, VaryingNode,
 } from "./tsl.js";

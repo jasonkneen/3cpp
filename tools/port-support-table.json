@@ -1896,6 +1896,18 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "ReferenceAttributeNode",
+      "status": "supported"
+    },
+    {
+      "name": "ReferenceBaseNode",
+      "status": "supported"
+    },
+    {
+      "name": "ReferenceElementNode",
+      "status": "supported"
+    },
+    {
       "name": "ReferenceNode",
       "status": "supported"
     },
@@ -2750,6 +2762,9 @@
     "PassNode",
     "PropertyNode",
     "RTTNode",
+    "ReferenceAttributeNode",
+    "ReferenceBaseNode",
+    "ReferenceElementNode",
     "ReferenceNode",
     "RenderOutputNode",
     "RendererReferenceNode",
@@ -3225,6 +3240,7 @@
     "rangeFogFactor",
     "reciprocal",
     "reference",
+    "reference$1",
     "referenceAttribute",
     "referenceBuffer",
     "reflect",
