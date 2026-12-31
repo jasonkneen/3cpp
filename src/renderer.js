@@ -1486,6 +1486,8 @@ export function makeRenderer(connect) {
       // What the view shows is settled before its shadows are drawn, as in
       // Three: whatever drawing them hides or reveals counts for them alone.
       const listed = [], shadowed = [];
+      // Bones are read once for a view, and its shadow maps share them.
+      const posed = scene.shadowView && this._posed || new WeakSet();
       if (!scene.shadowView) {
         scene.traverseVisible((o) => {
           const seen = camera.layers.test(o.layers);
@@ -1503,8 +1505,12 @@ export function makeRenderer(connect) {
           }
           frame.shadowGroups = shadowGroups;
         }
-        if (this.isWebGLRenderer) this.shadowMap.render(shadowed,scene,camera);
-        else this._shadowMaps(shadowed,scene,camera);
+        const outer = this._posed;
+        this._posed = posed;
+        try {
+          if (this.isWebGLRenderer) this.shadowMap.render(shadowed,scene,camera);
+          else this._shadowMaps(shadowed,scene,camera);
+        } finally { this._posed = outer; }
         // Light graphs draw what is missing here. A map the application chose
         // to keep as it was is not.
         for (const o of shadowed)
@@ -1866,7 +1872,6 @@ export function makeRenderer(connect) {
           backend.texture(0, 1, 1, new Uint8Array([255, 255, 255, 255]), false);
           this._white = true;
         }
-        const updatedSkeletons = new WeakSet();
         let backdropped = false;
         const before = scene.shadowView ? "onBeforeShadow" : "onBeforeRender";
         const after = scene.shadowView ? "onAfterShadow" : "onAfterRender";
@@ -2007,7 +2012,7 @@ export function makeRenderer(connect) {
           d[77] = m.clearcoat ?? 0;
           d[78] = m.clearcoatRoughness ?? 0;
           const batch = o.isInstancedMesh && backend.copies?.(o, mesh.id);
-          const morph = morphInputs(o, updatedSkeletons);
+          const morph = morphInputs(o, posed);
           const {
             id: program,
             attributes,
