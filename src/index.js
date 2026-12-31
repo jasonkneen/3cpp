@@ -19,6 +19,7 @@ export {
   MaxMipLevelNode, SampleNode, ScreenNode, ViewportDepthNode,
   FrontFacingNode, PointUVNode, VertexColorNode, IndexNode, RangeNode,
   ViewportTextureNode, ViewportSharedTextureNode, ViewportDepthTextureNode,
+  InspectorBase, InspectorNode, BuiltinNode,
   EventNode, ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
   ArrayNode, BufferNode, MemberNode, StructNode, StructTypeNode,
   AtomicFunctionNode, BarrierNode, WorkgroupInfoNode, SubgroupFunctionNode,

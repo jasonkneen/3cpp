@@ -78,3 +78,61 @@ export async function measure(T,backend,grab) {
   r.dispose();
   return {log,frames,renders,times,first,second,words,changed,pipeline};
 }
+
+export async function inspector(T,backend,grab) {
+  const S=T.TSL, log=[], result={};
+  const r=new T[backend]({preserveDrawingBuffer:true});
+  await r.init?.();
+  r.setSize(16,16);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  camera.position.z=2;
+  const m=new T.MeshBasicNodeMaterial(),geometry=new T.PlaneGeometry(1,2);
+  const value=S.uniform(.5).setName("gain");
+  const onRead=()=>log.push(3);
+  const texture=new T.FramebufferTexture(16,16);
+  let key;
+  class Monitor extends T.InspectorBase {
+    beginRender(uid,s,c) {
+      if (s===scene && c===camera) {
+        key=uid;
+        log.push(1);
+      }
+    }
+    inspect(node) {
+      if (node.isInspectorNode && node.node===value && node.getName()==="gain" &&
+          this.nodeFrame.renderer===r) log.push(2);
+      node.callback?.();
+    }
+    finishRender(uid) { if (key===uid) log.push(4); }
+    copyFramebufferToTexture(t) { if (t===texture) log.push(5); }
+  }
+  const old=r.inspector, monitor=new Monitor();
+  r.inspector=monitor;
+  monitor.addEventListener("dispose",()=>log.push(6));
+  result.binding=[+(old.getRenderer()===null),+(monitor.getRenderer()===r),
+    +(value.toInspector("",onRead)===value)];
+  const raw=S.builtin("0.25");
+  result.raw=[+raw.isBuiltinNode,+raw.isCacheable(),+(raw.generate()==="0.25")];
+  m.colorNode=S.vec3(raw,value,value.add(raw));
+  for (const x of [-.5,.5]) {
+    const mesh=new T.Mesh(geometry,m);
+    mesh.position.x=x;
+    scene.add(mesh);
+  }
+  r.render(scene,camera);
+  const pixels=grab(r,16);
+  result.color=pixels.slice(4*132,4*132+3);
+  const target=new T.RenderTarget(16,16);
+  r.setRenderTarget(target);
+  r.clear();
+  r.copyFramebufferToTexture(texture);
+  r.setRenderTarget(null);
+  target.dispose();
+  texture.dispose();
+  m.dispose();
+  geometry.dispose();
+  r.dispose();
+  result.events=log;
+  return result;
+}

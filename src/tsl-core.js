@@ -1410,6 +1410,7 @@ export class NodeBuilder {
     return this.varyings.get(node);
   }
   sampler(value) {
+    if (value._inspectorNode) this.updateNodes.add(value._inspectorNode);
     if (value.updateType || value.updateBeforeType || value.updateAfterType) this.updateNodes.add(value);
     if (value.passNode) (this.link.passes ??= new Set()).add(value.passNode);
     let index = this.textures.indexOf(value);
@@ -1442,6 +1443,7 @@ export class NodeBuilder {
           if (!done.has(dep)) stack.push([dep, false]);
         continue;
       }
+      if (node._inspectorNode) this.updateNodes.add(node._inspectorNode);
       if (node.updateType || node.updateBeforeType || node.updateAfterType) this.updateNodes.add(node);
       const expr = node.emit(this);
       if (node.inline) done.set(node, expr);

@@ -41,3 +41,7 @@ await compareScenes("node-frame",{
   words:[255,255,255,255,255,255],changed:[0,255,255,0,255,255],
   pipeline:[1,2,3,4,1,2,3,4],
 },{reference:false,tolerance:0,print:!!process.env.PRINT_FRAME});
+
+await compareScenes("node-frame",{
+  binding:[1,1,1],raw:[1,0,1],color:[64,128,191],events:[1,2,3,4,5,6],
+},{measure:"inspector",reference:"WebGPURenderer",tolerance:0,print:!!process.env.PRINT_FRAME});

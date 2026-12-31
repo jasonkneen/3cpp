@@ -224,6 +224,10 @@
       "status": "supported"
     },
     {
+      "name": "BuiltinNode",
+      "status": "supported"
+    },
+    {
       "name": "BumpMapNode",
       "status": "supported"
     },
@@ -847,6 +851,14 @@
     },
     {
       "name": "InputNode",
+      "status": "supported"
+    },
+    {
+      "name": "InspectorBase",
+      "status": "supported"
+    },
+    {
+      "name": "InspectorNode",
       "status": "supported"
     },
     {
@@ -2705,6 +2717,7 @@
     "Break",
     "BufferAttributeNode",
     "BufferNode",
+    "BuiltinNode",
     "BumpMapNode",
     "BypassNode",
     "ChainMap",
@@ -2742,6 +2755,8 @@
     "If",
     "IndexNode",
     "InputNode",
+    "InspectorBase",
+    "InspectorNode",
     "IsolateNode",
     "JoinNode",
     "Loop",
@@ -2901,6 +2916,7 @@
     "bool",
     "buffer",
     "bufferAttribute",
+    "builtin",
     "bumpMap",
     "bvec2",
     "bvec3",
@@ -3029,6 +3045,7 @@
     "hue",
     "increment",
     "incrementBefore",
+    "inspect",
     "instanceColor",
     "instanceIndex",
     "instancedArray",

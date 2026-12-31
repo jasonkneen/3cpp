@@ -12,6 +12,7 @@ export * from "./tsl-subgroup.js";
 export * from "./tsl-data.js";
 export * from "./tsl-flow.js";
 export * from "./tsl-events.js";
+export * from "./tsl-inspect.js";
 export * from "./tsl-textures.js";
 export * from "./tsl-materialx.js";
 export * from "./tsl-material.js";

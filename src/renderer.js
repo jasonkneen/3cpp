@@ -1,3 +1,4 @@
+import { InspectorBase } from "./tsl-inspect.js";
 import { NodeFrame } from "./node-frame.js";
 import { engine, indices, values } from "./engine.js";
 import { clippingContext } from "./clipping.js";
@@ -207,6 +208,7 @@ export function makeRenderer(connect) {
       this.toneMappingExposure = 1;
       this.nodeFrame = new NodeFrame();
       this.nodeFrame.renderer = this;
+      this.inspector = new InspectorBase();
       this._renderId = this._nodeDepth = 0;
       this.clippingPlanes = [];
       this.localClippingEnabled = false;
@@ -371,6 +373,7 @@ export function makeRenderer(connect) {
       // WebGL origin for callers of WebGLRenderer.
       const row = this.isWebGPURenderer ? source.height-y-h : y;
       this.backend.copyFramebuffer(id,x,row,w,h,texture,this.isWebGPURenderer ? height-h : 0);
+      this.inspector.copyFramebufferToTexture(texture);
     }
     _map(t) {
       const capture = this.resources.get(t)?.slots.get("capture");
@@ -771,17 +774,26 @@ export function makeRenderer(connect) {
       if (!this._submitObject) throw Error("renderObject requires an active render pass");
       this._submitObject(object,scene,camera,geometry,material,group,lightsNode,clippingContext,passId);
     }
+    set inspector(value) {
+      this._inspector?.setRenderer(null);
+      this._inspector = value ?? new InspectorBase();
+      this._inspector.setRenderer(this);
+    }
+    get inspector() { return this._inspector; }
     getAnimationLoop() { return this.loop ?? null; }
     setAnimationLoop(fn) {
       if (this.frame !== undefined) this._clock.cancelAnimationFrame(this.frame);
       this.frame = undefined;
       this.loop = fn;
+      if (this.inspector.isRunning) this.inspector.finish();
       if (!fn) return;
       const session = this.xr.getSession();
       const clock = this._clock = session ?? globalThis;
       const tick = (time,frame) => {
         this.frame = clock.requestAnimationFrame(tick);
+        if (this.inspector.isRunning) this.inspector.finish();
         this.nodeFrame.update();
+        this.inspector.begin();
         this._inTick = true;
         try {
           if (!session) return fn(time);
@@ -795,6 +807,7 @@ export function makeRenderer(connect) {
     dispose() {
       if (this.disposed) return;
       this.setAnimationLoop(null);
+      this.inspector.dispose();
       this.xr.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
@@ -1071,7 +1084,16 @@ export function makeRenderer(connect) {
     }
     render(scene,camera) {
       const previous = this._enterFrame(scene,camera);
-      try { return this._renderScene(scene,camera); }
+      const inspector = this.inspector;
+      try {
+        if (inspector.beginRender === InspectorBase.prototype.beginRender &&
+            inspector.finishRender === InspectorBase.prototype.finishRender)
+          return this._renderScene(scene,camera);
+        const uid = "r:"+this.nodeFrame.renderId+":"+scene.id+":f"+this.nodeFrame.frameId;
+        inspector.beginRender(uid,scene,camera,this.target);
+        try { return this._renderScene(scene,camera); }
+        finally { inspector.finishRender(uid); }
+      }
       finally { this._leaveFrame(previous); }
     }
     _renderScene(scene, camera) {
@@ -1771,7 +1793,17 @@ export const webgpu = (Base) =>
       if (!this.hasInitialized()) return this.computeAsync(nodes, size);
       if (!this.backend.compute) throw Error("Compute requires a WebGPU device");
       const previous = this._enterFrame();
-      try { this.backend.compute(this, nodes, size); }
+      const inspector = this.inspector;
+      try {
+        if (inspector.beginCompute === InspectorBase.prototype.beginCompute &&
+            inspector.finishCompute === InspectorBase.prototype.finishCompute)
+          return this.backend.compute(this,nodes,size);
+        const ids = Array.isArray(nodes) ? nodes.map(n=>n.id).join(",") : nodes.id;
+        const uid = "c:"+this.nodeFrame.renderId+":"+ids+":f"+this.nodeFrame.frameId;
+        inspector.beginCompute(uid,nodes);
+        try { this.backend.compute(this,nodes,size); }
+        finally { inspector.finishCompute(uid); }
+      }
       finally { this._leaveFrame(previous); }
     }
     async computeAsync(nodes, size) {

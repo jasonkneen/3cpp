@@ -14,13 +14,27 @@ export async function measure(T, backend, grab) {
     buffer.element(i).assign(S.float(i).mul(delta));
   })().compute(n).onInit(() => init++);
   const update = S.Fn(() => { buffer.element(i).addAssign(delta); })().compute(n,[32]);
+  const inspection=[];
+  let current;
+  class Monitor extends S.InspectorBase {
+    beginCompute(id,nodes) {
+      current=id;
+      inspection.push(nodes===fill ? 1 : nodes[1]===update ? 3 : 0);
+    }
+    inspect(node) { if (node.node===delta && node.getName()==="delta") inspection.push(2); }
+    finishCompute(id) { inspection.push(+(id===current)*4); }
+  }
+  S.inspect(delta,"delta");
+  const oldInspector=r.inspector;
+  r.inspector=new Monitor();
   await r.computeAsync(fill);
   delta.value = 2;
   r.compute([fill, update]);
+  r.inspector=oldInspector;
   const read = new Float32Array(await r.getArrayBufferAsync(data));
   const result = {
     backend:r.backend.isWebGPUBackend ? "webgpu" : r.backend.isMetalBackend ? "metal" : null, init,
-    length:read.length, guard:read[n],
+    inspection,length:read.length, guard:read[n],
     wrong:read.slice(0,n).findIndex((v,j) => v !== 2*j+2),
     partial:Array.from(new Float32Array(await r.getArrayBufferAsync(data,null,4*255,8))),
   };
