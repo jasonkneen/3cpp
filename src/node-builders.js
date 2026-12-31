@@ -3,6 +3,7 @@ import { compileCompute } from "./compute.js";
 import { GLSLNodeParser, lowerWGSL } from "./shader-function.js";
 import { IntType } from "./constants.js";
 import { NodeUniform } from "./node-frame.js";
+import { wgslTextures } from "./wgsl-textures.js";
 
 function packing(method,gpu) {
   const m=/^float(unpack|pack)_(snorm|unorm|float16)_(2x16|4x8)$/.exec(method);
@@ -147,7 +148,7 @@ export class GLSLNodeBuilder extends ProgramBuilder {
 }
 
 const scalar={int:"i32",uint:"u32",float:"f32",bool:"bool"};
-export class WGSLNodeBuilder extends ProgramBuilder {
+export class WGSLNodeBuilder extends wgslTextures(ProgramBuilder) {
   constructor(object,renderer) {
     const parser=new GLSLNodeParser();
     super(object,renderer,{parseFunction:source=>parser.parseFunction(lowerWGSL(source).code)});

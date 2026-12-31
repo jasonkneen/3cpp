@@ -1565,6 +1565,7 @@ export class NodeBuilder extends BuilderFlow {
     const stage = vertex ? "vertexHelpers" : "fragmentHelpers";
     const helpers = link[stage] ??= { functions:new Set(), structs:new Map() };
     this.functions = helpers.functions;
+    this.codes={};
     this.structs = helpers.structs;
     this.textures = textures;
     this.link = link;
@@ -1646,7 +1647,15 @@ export class NodeBuilder extends BuilderFlow {
     return this.getDataFromNode(node,stage)[key] ??= new NodeVar(name ?? this.unique("var"),type,readOnly,null,local);
   }
   getCodeFromNode(node,type,stage=this.shaderStage) {
-    return this.getDataFromNode(node,stage).code ??= new NodeCode(this.unique("code"),type);
+    const data=this.getDataFromNode(node,stage);
+    if (!data.code) {
+      data.code=new NodeCode(this.unique("code"),type);
+      (this.codes[stage] ??= []).push(data.code);
+    }
+    return data.code;
+  }
+  getCodes(stage=this.shaderStage) {
+    return (this.codes[stage] ?? []).map(entry=>entry.code+"\n").join("");
   }
   needsPreviousData() { return !!this.link.previous || !!this.renderer?.getMRT?.()?.has("velocity"); }
   getVertexIndex() { return "uint(gl_VertexID)"; }
