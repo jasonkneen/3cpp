@@ -12,6 +12,7 @@ import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
 import { Node, vec3, vec4, positionView, normalView, sRGBTransferEOTF, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
+import { prepareSurfaceFields } from "./tsl-surface.js";
 import { lightingSurface, overridesHook } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
@@ -922,11 +923,14 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
   if (shader.inspect) { shader.link=link;link.nodes=new Set(); }
   const customDiffuse=material.isNodeMaterial && !material.fragmentNode && overridesHook(material,"setupDiffuseColor");
-  const variants=material.isNodeMaterial && !material.fragmentNode && overridesHook(material,"setupVariants");
+  const variants=material.isNodeMaterial && !material.fragmentNode &&
+    (overridesHook(material,"setupVariants") || material.isMeshStandardMaterial && overridesHook(material,"setupSpecular"));
+  let fields="";
   if (customDiffuse || variants) {
     outputs.surface={node:new Node("void",[],s=>{
       // Place hook assignments after map/alpha processing and before either
       // the template or graph lighting reads the resulting surface.
+      if (variants) fields=prepareSurfaceFields(material,shader,link);
       s.context.inputDiffuse=new Node("vec4",[],()=>"nodeDiffuse",true);
       const stack=hookStack(s,()=>{
         if (customDiffuse) methods.setupDiffuseColor(s);
@@ -942,8 +946,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const frag = compileNodes(outputs, false, textures, link, material);
   if (link.replacedDiffuse) shader.fragmentShader=shader.fragmentShader.replace(
     /\/\*node_alpha\*\/[\s\S]*?\/\*node_surface\*\//,"/*node_surface*/");
-  if (link.surfaceBody) shader.fragmentShader=shader.fragmentShader.replace("/*node_surface*/",
-    "{vec4 nodeDiffuse=diffuseColor;\n"+link.surfaceBody+"\n}");
+  if (fields || link.surfaceBody) shader.fragmentShader=shader.fragmentShader.replace("/*node_surface*/",
+    fields+"{vec4 nodeDiffuse=diffuseColor;\n"+link.surfaceBody+"\n}");
   const last = {};
   const selective=shader.graphLighting=!!selection;
   if (selective) {

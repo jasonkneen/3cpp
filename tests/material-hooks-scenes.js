@@ -367,3 +367,59 @@ export async function surface(T,backend,grab) {
   render("lighting",adjust,grab);
   return end();
 }
+
+export async function specular(T,backend,grab) {
+  const S=T.TSL,{scene,render,end}=await start(T,backend);
+  const settings={color:new T.Color(.6,.3,.2),metalness:.25,roughness:.6};
+  class Standard extends T.MeshStandardNodeMaterial {
+    customProgramCacheKey() { return "Standard"+super.customProgramCacheKey(); }
+    setupSpecular() {
+      super.setupSpecular();
+      S.specularColor.mulAssign(S.vec3(.5,1,.25));
+      S.specularColorBlended.mulAssign(S.vec3(.5,1,.25));
+      S.specularF90.assign(.4);
+    }
+  }
+  class Physical extends T.MeshPhysicalNodeMaterial {
+    customProgramCacheKey() { return "Physical"+super.customProgramCacheKey(); }
+    setupVariants(builder) {
+      super.setupVariants(builder);
+      S.roughness.mulAssign(.5);
+      S.diffuseContribution.mulAssign(.5);
+      S.clearcoat.mulAssign(.5);
+    }
+  }
+  class Phong extends T.MeshPhongNodeMaterial {
+    customProgramCacheKey() { return "Phong"+super.customProgramCacheKey(); }
+    setupVariants(builder) {
+      super.setupVariants(builder);
+      S.shininess.addAssign(2);
+      S.specularColor.mulAssign(.5);
+    }
+  }
+  const standard=new Standard(settings);
+  const physical=new Physical({...settings,ior:1.7,clearcoat:.8,clearcoatRoughness:.3,
+    specularColor:new T.Color(.7,.8,.9),specularIntensity:.75});
+  const phong=new Phong({color:settings.color,shininess:6,specular:new T.Color(.3,.2,.1)});
+  function output(name,material,color) {
+    material.outputNode=S.vec4(color,1);
+    material.needsUpdate=true;
+    render(name,material,grab);
+  }
+  output("standard",standard,S.vec3(S.specularColor.r.mul(10),S.specularColorBlended.g,S.specularF90));
+  output("physical",physical,S.vec3(S.roughness,S.diffuseContribution.r,S.clearcoat));
+  output("fresnel",physical,S.vec3(S.specularColor.r.mul(10),S.specularColorBlended.g,S.specularF90));
+  output("phong",phong,S.vec3(S.shininess.mul(.1),S.specularColor.rg));
+  const lamp=new T.DirectionalLight(0xffffff,.8);
+  lamp.position.set(.25,0,1);
+  scene.add(lamp);
+  for (const [name,m] of Object.entries({standard,physical,phong})) {
+    m.outputNode=null;
+    m.needsUpdate=true;
+    render(name+"Lit",m,grab);
+    m.lightsNode=S.lights([lamp]);
+    m.needsUpdate=true;
+    render(name+"Graph",m,grab);
+  }
+  return end();
+}

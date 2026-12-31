@@ -5,7 +5,7 @@ import { ContextNode } from "./tsl-flow.js";
 import { hashArray } from "./tsl-utils.js";
 import { BRDF_Lambert, F_Schlick } from "./tsl-lighting.js";
 import {
-  materialShininess, materialSpecular, materialSpecularStrength, materialReflectivity,
+  shininess, specularColor, materialShininess, materialSpecular, materialSpecularStrength, materialReflectivity,
 } from "./tsl-material.js";
 import { MixOperation, AddOperation } from "./constants.js";
 
@@ -86,9 +86,10 @@ export class PhongLightingModel extends BasicLightingModel {
     if (!this.specular) return;
     const half=lightDirection.add(positionViewDirection).normalize();
     const {material}=builder;
-    const exponent=float(material.shininessNode ?? materialShininess).max(.0001);
+    const variant=builder.link.surfaceFields?.shininess;
+    const exponent=variant ? shininess : float(material.shininessNode ?? materialShininess).max(.0001);
     const d=normalView.dot(half).clamp().pow(exponent).mul(exponent.mul(.5).add(1),.25/Math.PI);
-    const f=F_Schlick({f0:material.specularNode ?? materialSpecular,f90:1,dotVH:positionViewDirection.dot(half).clamp()});
+    const f=F_Schlick({f0:variant ? specularColor : material.specularNode ?? materialSpecular,f90:1,dotVH:positionViewDirection.dot(half).clamp()});
     reflectedLight.directSpecular.addAssign(power.mul(f,d,materialSpecularStrength));
   }
   indirect({context}) {

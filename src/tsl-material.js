@@ -1,3 +1,4 @@
+import { surfaceProperty } from "./tsl-surface.js";
 import {Color, Matrix4, Vector2} from "./math.js";
 import { UVMapping } from "./render-target.js";
 import {ObjectSpaceNormalMap} from "./constants.js";
@@ -224,24 +225,24 @@ export const materialAO = new MaterialNode(MaterialNode.AO);
 // Live surface inputs for graphs without a custom lighting model.
 export const emissive = materialEmissive;
 export const ambientOcclusion = new Node("float",[],s=>s.vertex ? "1." : "indirectAO",true);
-export const diffuseRoughness = materialDiffuseRoughness;
-export const clearcoat = materialClearcoat;
-export const clearcoatRoughness = materialClearcoatRoughness;
+export const diffuseRoughness = surfaceProperty("diffuseRoughness",materialDiffuseRoughness);
+export const clearcoat = surfaceProperty("clearcoat",materialClearcoat);
+export const clearcoatRoughness = surfaceProperty("clearcoatRoughness",materialClearcoatRoughness);
 export const clearcoatNormalView = new Node("vec3",[],s=>{
   if (s.vertex || s.context.normalBuild) return s.build(normalView);
   return s.link.coatNormal ? "nodeCoatNormal" : s.isolated({normalBuild:true},materialClearcoatNormal);
 },true);
-export const iridescence = materialIridescence;
-export const iridescenceIOR = materialIridescenceIOR;
-export const iridescenceThickness = materialIridescenceThickness;
-export const sheen = materialSheen;
-export const sheenRoughness = materialSheenRoughness;
-export const shininess = materialShininess;
-export const ior = materialIOR;
-export const transmission = materialTransmission;
-export const thickness = materialThickness;
-export const attenuationDistance = materialAttenuationDistance;
-export const attenuationColor = materialAttenuationColor;
+export const iridescence = surfaceProperty("iridescence",materialIridescence);
+export const iridescenceIOR = surfaceProperty("iridescenceIOR",materialIridescenceIOR);
+export const iridescenceThickness = surfaceProperty("iridescenceThickness",materialIridescenceThickness);
+export const sheen = surfaceProperty("sheen",materialSheen);
+export const sheenRoughness = surfaceProperty("sheenRoughness",materialSheenRoughness);
+export const shininess = surfaceProperty("shininess",materialShininess);
+export const ior = surfaceProperty("ior",materialIOR);
+export const transmission = surfaceProperty("transmission",materialTransmission);
+export const thickness = surfaceProperty("thickness",materialThickness);
+export const attenuationDistance = surfaceProperty("attenuationDistance",materialAttenuationDistance);
+export const attenuationColor = surfaceProperty("attenuationColor",materialAttenuationColor);
 export const retroreflectivity = materialRetroreflectivity;
 export const dispersion = materialDispersion;
 export const dashSize = materialLineDashSize;
@@ -252,10 +253,10 @@ const axis = anisotropy.greaterThan(0).select(materialAnisotropy.normalize(),vec
 export const anisotropyT = TBNViewMatrix.mul(vec3(axis,0));
 export const anisotropyB = TBNViewMatrix.mul(vec3(axis.y.negate(),axis.x,0));
 export const alphaT = mix(roughness.pow2(),1,anisotropy.pow2());
-export const specularColor = ior.sub(1).div(ior.add(1)).pow2().mul(materialSpecularColor)
-  .min(1).mul(materialSpecularIntensity);
-export const specularColorBlended = mix(specularColor,diffuseColor.rgb,metalness);
-export const specularF90 = mix(materialSpecularIntensity,1,metalness);
+export const specularColor = surfaceProperty("specularColor",ior.sub(1).div(ior.add(1)).pow2().mul(materialSpecularColor)
+  .min(1).mul(materialSpecularIntensity));
+export const specularColorBlended = surfaceProperty("specularColorBlended",mix(specularColor,diffuseColor.rgb,metalness));
+export const specularF90 = surfaceProperty("specularF90",mix(materialSpecularIntensity,1,metalness));
 
 export const reflectView=positionViewDirection.negate().reflect(normalView);
 export const refractView=refract(positionViewDirection.negate(),normalView,materialRefractionRatio);

@@ -1618,6 +1618,14 @@ export class MeshStandardNodeMaterial extends withNodes(MeshStandardMaterial) {
 export class MeshPhysicalNodeMaterial extends withNodes(MeshPhysicalMaterial) {
   type = "MeshPhysicalNodeMaterial";
   isMeshPhysicalNodeMaterial = true;
+  get useClearcoat() { return this.clearcoat>0 || this.clearcoatNode!=null; }
+  get useDiffuseRoughness() { return this.diffuseRoughness>0 || this.diffuseRoughnessNode!=null; }
+  get useIridescence() { return this.iridescence>0 || this.iridescenceNode!=null; }
+  get useSheen() { return this.sheen>0 || this.sheenNode!=null; }
+  get useAnisotropy() { return this.anisotropy>0 || this.anisotropyNode!=null; }
+  get useTransmission() { return this.transmission>0 || this.transmissionNode!=null; }
+  get useDispersion() { return this.dispersion>0 || this.dispersionNode!=null; }
+  get useRetroreflection() { return this.retroreflectivity>0 || this.retroreflectivityNode!=null; }
 }
 export class MeshToonNodeMaterial extends withNodes(MeshToonMaterial) {
   type = "MeshToonNodeMaterial";

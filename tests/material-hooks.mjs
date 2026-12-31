@@ -14,6 +14,16 @@ assert.equal(material.opacity,1);
 assert.notEqual(material.value,source.value);
 assert.equal(material.factor,.1);
 assert.equal(new T.NodeMaterial().factor,undefined);
+const physical=new T.MeshPhysicalNodeMaterial();
+for (const name of ["Clearcoat","DiffuseRoughness","Iridescence","Sheen","Anisotropy","Transmission","Dispersion","Retroreflection"]) {
+  const field=name==="Retroreflection" ? "retroreflectivity" : name[0].toLowerCase()+name.slice(1);
+  assert.equal(physical["use"+name],false,name);
+  physical[field+"Node"]=T.TSL.float(0);
+  assert.equal(physical["use"+name],true,name);
+  physical[field+"Node"]=null;
+  physical[field]=.5;
+  assert.equal(physical["use"+name],true,name);
+}
 const print=!!process.env.PRINT_MATERIAL_HOOKS;
 await compareScenes("material-hooks",{
   basic:[102,102,26,255],output:[26,102,102,255],context:[13,51,51,255],
@@ -47,3 +57,8 @@ await compareScenes("material-hooks",{
   variant:[26,102,51,255],light:[26,51,102,255],backdrop:[70,51,77,255],
   emission:[96,102,153,255],fragment:[26,51,77,255],lit:[102,26,89,255],lighting:[38,32,64,255],
 },{measure:"surface",reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  standard:[51,27,102,255],physical:[77,57,102,255],fresnel:[90,27,207,255],phong:[204,38,26,255],
+  standardLit:[37,25,11,255],standardGraph:[37,25,11,255],physicalLit:[61,37,29,255],
+  physicalGraph:[61,37,29,255],phongLit:[49,26,16,255],phongGraph:[49,26,16,255],
+},{measure:"specular",reference:"WebGPURenderer",print,tolerance:1});

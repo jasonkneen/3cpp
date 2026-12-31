@@ -11,8 +11,10 @@ import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContex
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
 import { materialAO, ambientOcclusion, materialLightMap, materialPointSize, materialNormal,
   materialClearcoatNormal, materialColor, materialOpacity, materialAlphaTest, materialRoughness,
-  materialMetalness } from "./tsl-material.js";
-import { getRoughness } from "./tsl-lighting.js";
+  materialMetalness, materialIOR, materialSpecularIntensity, materialSpecularColor, materialSpecular,
+  materialShininess, shininess, ior, specularColor, specularF90, specularColorBlended,
+  clearcoatRoughness, diffuseRoughness } from "./tsl-material.js";
+import { getRoughness, diffuseContribution } from "./tsl-lighting.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
@@ -52,6 +54,10 @@ const nodeSlots = [
   "clearcoatRoughnessNode",
   "transmissionNode",
   "thicknessNode",
+  "attenuationDistanceNode",
+  "attenuationColorNode",
+  "dispersionNode",
+  "retroreflectivityNode",
   "sheenNode",
   "sheenRoughnessNode",
   "specularIntensityNode",
@@ -117,10 +123,34 @@ export const withNodes = (Base) =>
         diffuseColor.a.lessThanEqual(this.alphaTestNode ?? materialAlphaTest).discard();
       if (builder.isOpaque()) diffuseColor.a.assign(1);
     }
-    setupVariants() {
-      if (this.isMeshStandardMaterial) {
-        metalness.assign(float(this.metalnessNode ?? materialMetalness));
-        roughness.assign(getRoughness({roughness:this.roughnessNode ?? materialRoughness}));
+    setupSpecular() {
+      if (this.isMeshPhysicalMaterial) {
+        const tint=vec3(this.specularColorNode ?? materialSpecularColor);
+        const intensity=float(this.specularIntensityNode ?? materialSpecularIntensity);
+        ior.assign(float(this.iorNode ?? materialIOR));
+        const reflectance=ior.sub(1).div(ior.add(1)).pow2().mul(tint).min(1);
+        specularColor.assign(reflectance.mul(intensity));
+        specularF90.assign(mix(intensity,1,metalness));
+      } else {
+        specularColor.assign(vec3(.04));
+        specularF90.assign(1);
+      }
+      specularColorBlended.assign(mix(specularColor,diffuseColor.rgb,metalness));
+    }
+    setupVariants(builder) {
+      const template=builder?.context.inputDiffuse;
+      if (this.isMeshPhongMaterial) {
+        const value=template ? shininess : float(this.shininessNode ?? materialShininess);
+        shininess.assign(value.max(.0001));
+        if (!template) specularColor.assign(vec3(this.specularNode ?? materialSpecular));
+      } else if (this.isMeshStandardMaterial) {
+        if (!template) metalness.assign(float(this.metalnessNode ?? materialMetalness));
+        const value=template ? roughness : this.roughnessNode ?? materialRoughness;
+        roughness.assign(getRoughness({roughness:value}));
+        this.setupSpecular(builder);
+        diffuseContribution.assign(diffuseColor.rgb.mul(metalness.oneMinus()));
+        if (this.useClearcoat) clearcoatRoughness.assign(getRoughness({roughness:clearcoatRoughness}));
+        if (this.useDiffuseRoughness) diffuseRoughness.assign(diffuseRoughness.clamp());
       }
     }
     setupOutgoingLight() {

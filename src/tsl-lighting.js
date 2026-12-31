@@ -2,6 +2,7 @@ import {
   normalView, normalViewGeometry, positionViewDirection,
   float, vec2, vec3, mat3, mix, diffuseColor, metalness,
 } from "./tsl-core.js";
+import {surfaceProperty} from "./tsl-surface.js";
 import {alphaT, anisotropyT, anisotropyB, iridescence, sheen, sheenRoughness} from "./tsl-material.js";
 import {glsl,glslFn} from "./tsl-functions.js";
 import solidAngle from "./shaders/solid-angle.glsl";
@@ -9,7 +10,7 @@ import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 
 const invPi = 1/Math.PI;
-export const diffuseContribution = diffuseColor.rgb.mul(metalness.oneMinus());
+export const diffuseContribution = surfaceProperty("diffuseContribution",diffuseColor.rgb.mul(metalness.oneMinus()));
 export function getGeometryRoughness() {
   const delta = normalViewGeometry.dFdx().abs().max(normalViewGeometry.dFdy().abs());
   return delta.x.max(delta.y).max(delta.z);

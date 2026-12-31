@@ -38,12 +38,12 @@ export class PhysicalLightingModel extends LightingModel {
     Object.assign(this,{clearcoat,sheen,iridescence,anisotropy,transmission,dispersion,retroreflection,diffuseRoughness});
   }
   start(builder) {
-    this.width=getRoughness({roughness});
+    this.width=builder.link.surfaceFields?.specularColorBlended ? roughness : getRoughness({roughness});
     this.dfg=DFGLUT({roughness:this.width,dotNV:nv});
     const ess=this.dfg.x.add(this.dfg.y);
     this.multiScatteringCompensation=specularColorBlended.mul(ess.reciprocal().sub(1)).add(1);
     if (this.clearcoat) {
-      this.coatWidth=getRoughness({roughness:clearcoatRoughness});
+      this.coatWidth=builder.link.surfaceFields?.clearcoat ? clearcoatRoughness : getRoughness({roughness:clearcoatRoughness});
       this.clearcoatRadiance=vec3(0).toVar();
       this.clearcoatSpecularDirect=vec3(0).toVar();
       this.clearcoatSpecularIndirect=vec3(0).toVar();
