@@ -166,3 +166,43 @@ export async function blended(T,backend,grab) {
   r.dispose();
   return result;
 }
+
+// Without automatic clearing, as in a composed frame, no face may be hidden
+// behind what another face drew.
+export async function facesUncleared(T,backend,grab) {
+  const r=new T[backend]({antialias:false,preserveDrawingBuffer:true});
+  await r.init?.();
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  r.setSize(6,6);
+  r.autoClear=false;
+  const s=new T.Scene();
+  const colors=[0xff0000,0x00ff00,0x0000ff,0xffff00,0xff00ff,0x00ffff];
+  // Each side is further away than the one captured before it.
+  for (let i=0;i<6;i++) {
+    const side=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial({color:colors[i]}));
+    side.position.setComponent(i>>1,(i%2 ? -1 : 1)*(3+6*i));
+    side.scale.setScalar(3+10*i);
+    side.scale.setComponent(i>>1,1);
+    s.add(side);
+  }
+  const target=new (T.WebGLCubeRenderTarget ?? T.CubeRenderTarget)(16);
+  new T.CubeCamera(.1,100,target).update(r,s);
+  r.setRenderTarget(null);
+  const m=new T.ShaderMaterial({uniforms:{env:{value:target.texture}},depthTest:false,
+    fragmentShader:`uniform samplerCube env;
+    void main(){
+      float n=floor(gl_FragCoord.x),side=mod(n,2.)==0. ? 1. : -1.;
+      vec3 d=n<2. ? vec3(side,0.,0.) : n<4. ? vec3(0.,side,0.) : vec3(0.,0.,side);
+      gl_FragColor=vec4(textureCube(env,d).rgb,1.);
+    }`});
+  const camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  camera.position.z=3;
+  r.clear();
+  r.render(new T.Scene().add(new T.Mesh(new T.PlaneGeometry(2,2),m)),camera);
+  const pixels=grab(r,6);
+  const result={};
+  for (let i=0;i<6;i++) result["face"+i]=pixels.slice(4*(18+i),4*(18+i)+3);
+  target.dispose();
+  r.dispose();
+  return result;
+}

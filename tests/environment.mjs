@@ -12,3 +12,6 @@ const day={frontRough:[184,121,97],frontMetal:[228,127,52],upRough:[120,112,161]
 const blend={levels:[6],duskfrontRough:[79,49,53],duskfrontMetal:[95,51,33],duskupRough:[56,47,83],duskupMetal:[32,45,114]};
 for (const [name,color] of Object.entries(day)) blend["day"+name]=blend["copy"+name]=color;
 await compareScenes("environment",blend,{measure:"blended",tolerance:2});
+await compareScenes("environment",{
+  face0:[255,0,0],face1:[0,255,0],face2:[0,0,255],face3:[255,255,0],face4:[255,0,255],face5:[0,255,255],
+},{measure:"facesUncleared"});

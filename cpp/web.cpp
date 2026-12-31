@@ -1,5 +1,6 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -47,6 +48,10 @@ struct Offscreen {
   bool deep = false, stencil = false;
   GLenum colorFormat = 0, depthFormat = 0;
   int width = 0, height = 0;
+  // As in Three, each face of a cube has a depth buffer of its own, so that
+  // without a clear no face hides behind another. Made when first drawn to.
+  bool faced = false;
+  std::array<GLuint, 6> faces{};
 };
 // A uniform the engine sets itself, with the value the program last received.
 struct Setting {
@@ -860,16 +865,36 @@ static GLuint resolve() {
     glEnable(GL_SCISSOR_TEST);
   return t.many;
 }
+// Attaches a renderbuffer to the bound framebuffer, making it if needed.
+static void hold(GLuint &buffer, GLenum stored, GLenum at, int samples, int w, int h) {
+  const bool fresh = !buffer;
+  if (fresh)
+    glGenRenderbuffers(1, &buffer);
+  glBindRenderbuffer(GL_RENDERBUFFER, buffer);
+  if (fresh)
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, stored, w, h);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, at, GL_RENDERBUFFER, buffer);
+  glBindRenderbuffer(GL_RENDERBUFFER, 0);
+}
+static void holdFace(Offscreen &t, unsigned face) {
+  hold(t.faces[face], t.depthFormat,
+       t.depthFormat == GL_DEPTH24_STENCIL8 ? GL_DEPTH_STENCIL_ATTACHMENT
+                                            : GL_DEPTH_ATTACHMENT,
+       0, t.width, t.height);
+}
 // Draws go to this target, or to the canvas if there is no such target.
 API void bindTarget(unsigned id, unsigned face) {
   resolve();
   const auto it = current->targets.find(id);
-  const Offscreen t = it == current->targets.end() ? Offscreen{} : it->second;
+  Offscreen none;
+  Offscreen &t = it == current->targets.end() ? none : it->second;
   current->target = id;
   glBindFramebuffer(GL_FRAMEBUFFER, t.frame);
   if (t.cube)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                            GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, t.cube, t.level);
+  if (t.faced)
+    holdFace(t, face);
   if (t.volume)
     glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t.volume, t.level, face);
   for (unsigned i = 0; i < t.extraLayers.size(); ++i)
@@ -885,6 +910,7 @@ API void dropTarget(unsigned id) {
   const GLuint frames[] = {t.frame, t.many}, buffers[] = {t.buffer, t.colors};
   glDeleteFramebuffers(2, frames);
   glDeleteRenderbuffers(2, buffers);
+  glDeleteRenderbuffers(t.faces.size(), t.faces.data());
   current->targets.erase(it);
 }
 // Joins textures into a target. Depth is a texture, a buffer of its own, with
@@ -948,13 +974,6 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
       glGetInternalformativ(GL_RENDERBUFFER, stored, GL_SAMPLES, 1, &most);
       samples = std::min(samples, int(most));
     }
-  const auto hold = [&](GLuint &buffer, GLenum stored, GLenum at) {
-    glGenRenderbuffers(1, &buffer);
-    glBindRenderbuffer(GL_RENDERBUFFER, buffer);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, stored, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, at, GL_RENDERBUFFER, buffer);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-  };
   if (samples > 1) {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
       return false;
@@ -963,14 +982,19 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     t.deep = depth;
     glGenFramebuffers(1, &t.many);
     glBindFramebuffer(GL_FRAMEBUFFER, t.many);
-    hold(t.colors, it->second.stored, GL_COLOR_ATTACHMENT0);
+    hold(t.colors, it->second.stored, GL_COLOR_ATTACHMENT0, samples, w, h);
   } else
     samples = 0;
   if (t.many && depth)
-    hold(t.buffer, deep, at);
-  else if (!depth && buffer)
+    hold(t.buffer, deep, at, samples, w, h);
+  else if (!depth && buffer && t.cube) {
+    t.faced = true;
+    t.width = w;
+    t.height = h;
+    holdFace(t, 0);
+  } else if (!depth && buffer)
     hold(t.buffer, own,
-         stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT);
+         stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, samples, w, h);
   return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 // The viewport, then the scissor box.

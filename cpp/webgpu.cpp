@@ -296,6 +296,10 @@ viewOf(const wgpu::Texture &t, int level = -1, int face = 0,
     d.dimension = wgpu::TextureViewDimension::Cube;
   return t.CreateView(&d);
 }
+// Each face of a cube is drawn with depth of its own.
+static wgpu::TextureView depthView(const wgpu::Texture &t, unsigned face) {
+  return isCube(t) ? viewOf(t, 0, face) : viewOf(t);
+}
 static unsigned textureSerial = 0;
 static void keepTexture(Texture &at, wgpu::Texture data, unsigned how,
                         bool mips,
@@ -429,7 +433,6 @@ static unsigned place(Chunk &chunk, const void *data, size_t size) {
 static wgpu::Texture farthest(wgpu::Texture depth) {
   endPass();
   wgpu::RenderPassDepthStencilAttachment to;
-  to.view = viewOf(depth);
   to.depthClearValue = 1;
   to.depthLoadOp = wgpu::LoadOp::Clear;
   to.depthStoreOp = wgpu::StoreOp::Store;
@@ -440,7 +443,10 @@ static wgpu::Texture farthest(wgpu::Texture depth) {
   }
   wgpu::RenderPassDescriptor d;
   d.depthStencilAttachment = &to;
-  recording().BeginRenderPass(&d).End();
+  for (unsigned face = 0; face < depth.GetDepthOrArrayLayers(); ++face) {
+    to.view = depthView(depth, face);
+    recording().BeginRenderPass(&d).End();
+  }
   return depth;
 }
 API int activate(int id) {
@@ -596,7 +602,7 @@ static bool open() {
   d.colorAttachments = colors.data();
   wgpu::RenderPassDepthStencilAttachment depth;
   if (to.depth) {
-    depth.view = viewOf(to.depth);
+    depth.view = depthView(to.depth, c.face);
     depth.depthClearValue = c.clearDepthValue;
     depth.depthLoadOp = c.clearDepth ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
     depth.depthStoreOp = wgpu::StoreOp::Store;
@@ -1307,7 +1313,8 @@ API bool makeTarget(unsigned id, unsigned color, unsigned depth, int w, int h,
     t.depth = c.textures.at(depth).data;
   else if (own)
     t.depth = farthest(image(stencil ? F::Depth24PlusStencil8 : F::Depth24Plus,
-                             w, h, drawable | readable, {.samples = t.samples}));
+                             w, h, drawable | readable,
+                             {.cube = isCube(t.color), .samples = t.samples}));
   if (t.depth)
     t.deep = t.depth.GetFormat();
   c.targets[id] = t;
@@ -2055,6 +2062,11 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
     if (hasStencil(from.GetFormat())) {
       view.aspect = wgpu::TextureAspect::DepthOnly;
       view.format = F::Depth24Plus;
+    }
+    if (depth && isCube(from)) {
+      view.dimension = wgpu::TextureViewDimension::e2D;
+      view.baseArrayLayer = c.face;
+      view.arrayLayerCount = 1;
     }
     const int offset[] = {x, c.target ? y-offsetY : c.height-1-y+offsetY, 1, c.target ? 1 : -1};
     auto &chunk = room(512);
