@@ -17,7 +17,7 @@ import {
 } from "./resources.js";
 import { Vector4 } from "./spatial.js";
 import {
-  NoToneMapping, PCFShadowMap,
+  NoToneMapping, PCFShadowMap, VSMShadowMap,
   EquirectangularReflectionMapping,
   HalfFloatType,
   FloatType,
@@ -40,12 +40,12 @@ import { radiance, radianceFromCube } from "./environment.js";
 import { BufferAttribute } from "./geometry.js";
 import { XRManager } from "./xr.js";
 
-function shadowScene(scene,camera) {
+function shadowScene(scene,camera,variance) {
   return {
     shadowView:camera,
     traverseVisible(fn) {
       scene.traverseVisible(object => {
-        if (object.isClippingGroup || (object.isMesh && object.castShadow)) fn(object);
+        if (object.isClippingGroup || (object.isMesh && (object.castShadow || variance && object.receiveShadow))) fn(object);
       });
     },
   };
@@ -899,7 +899,8 @@ export function makeRenderer(connect) {
         this._shadowMaterials.set(material,depth);
       }
       // For single-sided geometry the far face normally casts the shadow.
-      depth.side = material.shadowSide ?? (material.side === DoubleSide ? DoubleSide :
+      depth.side = material.shadowSide ?? (this.shadowMap.type===VSMShadowMap ? material.side :
+        material.side === DoubleSide ? DoubleSide :
         material.side === BackSide ? 0 : BackSide);
       depth.map = material.map;
       depth.alphaMap = material.alphaMap;
@@ -954,7 +955,8 @@ export function makeRenderer(connect) {
           this.setRenderTarget(shadow.map);
           this.clear();
         }
-        this.render(shadowScene(scene,camera),eye);
+        this.render(shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap),eye);
+        shadow._depthVersion=(shadow._depthVersion ?? 0)+1;
         shadow.needsUpdate = false;
       } finally {
         if (!tile) this.setRenderTarget(prev, face, mip);
@@ -1040,7 +1042,7 @@ export function makeRenderer(connect) {
       const prev = this.target,
         face = this.cubeFace, mip = this.mipmapLevel,
         autoClear = this.autoClear;
-      const proxy = shadowScene(scene,camera);
+      const proxy = shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap);
       const whole=updates===blocks.length;
       try {
         if (updates) {
@@ -1077,7 +1079,10 @@ export function makeRenderer(connect) {
             if (!whole) this.clear();
             this.render(proxy, eye);
           }
-          if (update) shadow.needsUpdate = false;
+          if (update) {
+            shadow.needsUpdate = false;
+            shadow._depthVersion=(shadow._depthVersion ?? 0)+1;
+          }
           state.slots.set(light, slot);
           state.tile.set(
             [x / width, y / height, size / width, size / height],
@@ -1425,8 +1430,8 @@ export function makeRenderer(connect) {
       // Copied, because instances borrow the space these came from.
       // Node-based IBL performs its own cubemap filtering. Avoid also
       // constructing the classic radiance atlas when no draw consumes it.
-      const lighting=scene.environment && ordered.some(({m})=>
-        m.isMeshStandardMaterial && !m.envMap && !selectedLights(m,this)) ? this._lighting(scene) : null;
+      const lighting=scene.environment && ordered.some(({o,m})=>
+        m.isMeshStandardMaterial && !m.envMap && !selectedLights(m,this,o)) ? this._lighting(scene) : null;
       const lights = d.slice(128, 128 + 16 * d[79]);
       this.backend.lights(lights);
       ambient.toArray(d, 56);
@@ -1457,7 +1462,7 @@ export function makeRenderer(connect) {
       let nested = false, pipelineCallbacks;
       try {
         for (const {o,m,clip} of ordered) {
-          if (!m.isNodeMaterial && !selectedLights(m,this)) continue;
+          if (!m.isNodeMaterial && !selectedLights(m,this,o)) continue;
           const {nodePasses,pipelineEvents} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip,o);
           if (pipelineEvents && o._renderPipeline) {
             pipelineCallbacks = pipelineEvents;

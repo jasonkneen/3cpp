@@ -81,6 +81,8 @@ export class PhongLightingModel extends BasicLightingModel {
   }
 }
 
+const shadowed=light=>light.castShadow && light.shadow && !light.cascadeGroup &&
+  !(light.shadow.shadowNode ?? light.shadowNode)?.isCSMShadowNode;
 const projected=light=>light.isProjectorLight || (light.isSpotLight && (light.iesMap || light.map || light.colorNode));
 const wrappers=new WeakMap(),identifiers=new WeakMap();
 let nextID=1;
@@ -107,12 +109,14 @@ export class LightsNode extends Node {
   setLights(lights) {
     this._lights=lights;
     this.requiresNodes=lights.some(projected);
+    this.hasShadow=lights.some(shadowed);
     this.hasAreaLight=lights.some(light=>light.isRectAreaLight);
     return this;
   }
   addLight(light) {
     this._lights.push(light);
     if (projected(light)) this.requiresNodes=true;
+    if (shadowed(light)) this.hasShadow=true;
     if (light.isRectAreaLight) this.hasAreaLight=true;
   }
   customCacheKey() {

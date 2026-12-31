@@ -4,6 +4,7 @@ import {
 } from "./tsl-core.js";
 import { DepthTexture, LinearFilter, WebGLRenderTarget } from "./render-target.js";
 import { BasicShadowMap, PCFShadowMap, VSMShadowMap, NoBlending } from "./constants.js";
+import { ShadowMoments } from "./tsl-shadow-moments.js";
 import { BasicShadowFilter, PCFShadowFilter, VSMShadowFilter, shadowValue } from "./tsl-shadow-filters.js";
 
 export const shadowPositionWorld=property("vec3","shadowPositionWorld");
@@ -115,8 +116,9 @@ export class ShadowNode extends ShadowBaseNode {
     const type=builder.renderer.shadowMap.type;
     const shadowCoord=this.setupShadowCoord(builder,this.shadowPosition(builder));
     const filterFn=shadow.filterNode ?? this.getShadowFilterFn(type);
-    const depthTexture=this._depth;
-    depthTexture.shadowFilter=type===PCFShadowMap ? LinearFilter : 1003;
+    const variance=type===VSMShadowMap && !this.light.isPointLight;
+    const depthTexture=variance ? (this._moments ??= new ShadowMoments(this)).output : this._depth;
+    this._depth.shadowFilter=type===BasicShadowMap ? 1003 : LinearFilter;
     const visibility=this.setupShadowFilter(builder,{filterFn,shadowCoord,shadow,depthLayer,depthTexture});
     return mix(1,visibility,shadowValue(shadow,"intensity"));
   }
@@ -148,12 +150,24 @@ export class ShadowNode extends ShadowBaseNode {
       this.shadowMap=this.shadow.map;
     }
     this._depth.value=this.shadowMap.depthTexture;
+    if (frame.renderer.shadowMap.type===VSMShadowMap && this._moments) this.vsmPass(frame.renderer);
+  }
+  vsmPass(renderer) {
+    const moments=this._moments;
+    if (moments.version===this.shadow._depthVersion && moments.source===this.shadowMap &&
+        moments.renderer===renderer) return;
+    moments.update({renderer},this);
+    moments.version=this.shadow._depthVersion;
+    moments.source=this.shadowMap;
+    moments.renderer=renderer;
   }
   updateBefore(frame) {
     if (frame.renderer.shadowMap.enabled && frame.scene) this.updateShadow(frame);
   }
   dispose() {
     this.disposeShadowMaterial();
+    this._moments?.dispose();
+    this._moments=null;
     this.shadowAtlas?.dispose();
     this.shadowAtlas=this.shadowMap=null;
     super.dispose();

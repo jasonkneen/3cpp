@@ -836,7 +836,7 @@ const nodeTargets = {
   thicknessNode: "thickness",
 };
 // Lowers a material's node graph into the template at Three's anchors.
-export function selectedLights(material,renderer) {
+export function selectedLights(material,renderer,object) {
   if (material.fragmentShader || material.fragmentNode ||
       !(material.isMeshBasicMaterial || material.isMeshLambertMaterial ||
         material.isMeshPhongMaterial || material.isMeshStandardMaterial)) return null;
@@ -844,7 +844,8 @@ export function selectedLights(material,renderer) {
   const scene=renderer.nodeFrame.scene;
   const lights=renderer.lighting.getNode(scene);
   if (material.envNode || (material.isMeshStandardMaterial && (scene?.environmentNode || lights.hasAreaLight)) ||
-      (!material.isMeshBasicMaterial && lights.requiresNodes)) return lights;
+      (!material.isMeshBasicMaterial && (lights.requiresNodes ||
+        object?.receiveShadow && renderer.shadowMap.enabled && lights.hasShadow))) return lights;
   return null;
 }
 function applyNodes(material, shader, renderer, mrt, instanced, object, clippingContext, selection) {
@@ -1158,7 +1159,7 @@ export function materialPrograms(backend) {
     const toneMapping = material.toneMapped !== false && material.outputColorTransform !== false &&
       (!target || target === renderer.getOutputRenderTarget?.() || target.isXRRenderTarget) ?
       renderer.toneMapping : 0;
-    const selection=selectedLights(material,renderer);
+    const selection=selectedLights(material,renderer,object);
     if (toneMapping) lobes.push("tone"+toneMapping);
     if (material.isNodeMaterial || selection) {
       lobes.push("output"+renderer.outputColorSpace);
