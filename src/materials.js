@@ -998,6 +998,9 @@ export function materialPrograms(backend) {
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
     );
+    const pointUV=material.isPointsMaterial && !object?.geometry?.attributes.uv &&
+      !!(material.map || material.alphaMap);
+    if (pointUV) lobes.push("POINT_UV");
     const cascades = renderer._cascades?.count ?? 0;
     const target = renderer.getRenderTarget();
     const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;
@@ -1043,6 +1046,14 @@ export function materialPrograms(backend) {
           (material.map ? "#define USE_MAP\n" : "") + vertex,
         fragmentShader: material.fragmentShader ?? "#include <fog_pars_fragment>\n" + fragment,
       };
+      if (material.isPointsMaterial) {
+        // Use the projected vertex depth, including positionNode edits.
+        // extra[0].w is zero for constant screen sizes.
+        shader.vertexShader=shader.vertexShader.replace("#include <worldpos_vertex>",
+          "gl_PointSize*=extra[1].x;\n"+
+          "if(extra[0].w>0.&&!isOrthographic) gl_PointSize*=extra[0].w/max(1.e-6,-mvPosition.z);\n"+
+          "#include <worldpos_vertex>");
+      }
       if (material.isLineDashedMaterial)
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <color_fragment>",

@@ -4,6 +4,5 @@
   "Material.linewidth",
   "Material.precision",
   "Material.alphaToCoverage",
-  "Material.forceSinglePass",
-  "PointsMaterial.sizeAttenuation"
+  "Material.forceSinglePass"
 ]

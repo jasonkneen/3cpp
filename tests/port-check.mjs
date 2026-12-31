@@ -143,12 +143,15 @@ test("flags a defaults-unhonoured property set as an object-literal option or a 
         "const mat = new THREE.MeshStandardMaterial({ reflectivity: 0.5 });",
         "const light = new THREE.PointLight(0xffffff, 1);",
         "light.power = 800;",
+        "mat.precision = 'lowp';",
+        "const points = new THREE.PointsMaterial({ sizeAttenuation: true });",
       ].join("\n"),
     );
     const result = await check(dir);
     const findings = result.findings.filter((f) => f.kind === "default-unhonoured");
     assert.ok(findings.some((f) => f.detail.startsWith("reflectivity:") && f.status === "partial"));
-    assert.ok(findings.some((f) => f.detail.startsWith("power:") && f.status === "partial"));
+    assert.ok(findings.some((f) => f.detail.startsWith("precision:") && f.status === "partial"));
+    assert.ok(!findings.some((f) => /^(power|sizeAttenuation):/.test(f.detail)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

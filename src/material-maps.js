@@ -13,7 +13,8 @@ export function mappedFragment(shader, m, lobes) {
   // Attribute zero uses the base varying. glTF light maps and packed
   // textures may use a separate UV set from the diffuse surface.
   function coordinates(channel) {
-    if (!channel) return "baseUV";
+    if (!channel) return lobes.includes("POINT_UV") ?
+      "vec2(gl_PointCoord.x,1.-gl_PointCoord.y)" : "baseUV";
     if (!Number.isInteger(channel) || channel < 0) throw RangeError("Invalid texture channel");
     const name = "uv"+channel;
     if (!coords.has(channel)) {

@@ -1530,7 +1530,11 @@ export function makeRenderer(connect) {
           }
           d[63] = +m.vertexColors + (this._linear() ? 2 : 0);
           d[72] = m.alphaTest;
-          d[75] = (m.size ?? 1) * this.ratio;
+          if (m.isPointsMaterial) {
+            d[75] = m.size ?? 1;
+            d[99] = m.sizeAttenuation ? this.height*.5 : 0;
+            d[100] = this.ratio;
+          } else d[75] = (m.size ?? 1) * this.ratio;
           const matrix = new Matrix4(),
             tint = new Color(),
             instanceTint = new Color();

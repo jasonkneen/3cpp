@@ -1589,6 +1589,10 @@
       "status": "supported"
     },
     {
+      "name": "PointUVNode",
+      "status": "supported"
+    },
+    {
       "name": "PointerLockControls",
       "status": "supported",
       "caveat": "partly checked: driven with a real mousemove event (tests/controls2.mjs), checked for correct direction only, not diffed against three's own class"
@@ -2760,6 +2764,7 @@
     "Packed4x8IntegerNode",
     "ParameterNode",
     "PassNode",
+    "PointUVNode",
     "PropertyNode",
     "RTTNode",
     "ReferenceAttributeNode",
@@ -3220,6 +3225,7 @@
     "passTexture",
     "pcurve",
     "perspectiveDepthToViewZ",
+    "pointUV",
     "pointWidth",
     "positionGeometry",
     "positionLocal",

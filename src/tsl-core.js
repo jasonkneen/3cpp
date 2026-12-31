@@ -1814,6 +1814,16 @@ export class FrontFacingNode extends Node {
     return s.material?.side===1 ? "false" : "gl_FrontFacing";
   }
 }
+export class PointUVNode extends Node {
+  isPointUVNode = true;
+  constructor() { super("vec2",[],s=>this.generate(s),true); }
+  isCacheable() { return false; }
+  generate(s) {
+    if (s?.shaderStage && s.shaderStage!=="fragment") throw Error("pointUV requires a fragment shader");
+    return "vec2(gl_PointCoord.x,1.-gl_PointCoord.y)";
+  }
+}
+export const pointUV=new PointUVNode();
 export const frontFacing = new FrontFacingNode();
 export const faceDirection = float(frontFacing).mul(2).sub(1);
 export class VertexColorNode extends AttributeNode {
