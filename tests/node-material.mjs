@@ -77,3 +77,9 @@ await compareScenes("node-material",{
   short:[1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],defaults:inverse,
   half:[255,255,255,255,127,127],solid:[255,255,255,255,0,0],open:[255,255,255,255,255,255],
 },{measure:"variants",reference:"WebGPURenderer",tolerance:1,print:!!process.env.PRINT_MATERIAL});
+
+await compareScenes("node-material",{
+  off:[0,0,0,0,0,0],backlit:[153,51,20,153,51,20],oblique:[56,98,21,56,98,21],
+  gradient:[9,16,3,26,46,10],lit:[3,6,3,4,7,3],point:[10,17,4,23,40,9],
+  attenuated:[5,9,2,11,20,4],disabled:[0,0,0,0,0,0],
+},{measure:"scattering",reference:"WebGPURenderer",tolerance:1,print:!!process.env.PRINT_MATERIAL});

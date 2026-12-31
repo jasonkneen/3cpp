@@ -148,3 +148,55 @@ export async function variants(T,backend,grab) {
     receiver.material,receiver.geometry,caster.material,caster.geometry,sun.shadow,r]) res.dispose();
   return result;
 }
+
+export async function scattering(T,backend,grab) {
+  const r=new T[backend]({antialias:false,preserveDrawingBuffer:true});
+  await r.init?.();
+  r.setSize(32,32);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const S=T.TSL, result={}, scene=new T.Scene();
+  const view=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  view.position.z=2;
+  const sun=new T.DirectionalLight(0xffffff,.8);
+  sun.position.set(.04,0,-1);
+  const m=new T.MeshSSSNodeMaterial({color:0x224422,roughness:.7});
+  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),m);
+  scene.add(mesh,sun);
+  const read=name=>{
+    r.render(scene,view);
+    const bytes=grab(r,32);
+    result[name]=[8,24].flatMap(x=>bytes.slice(4*(16*32+x),4*(16*32+x)+3));
+  };
+  read("off");
+  const tint=S.uniform(new T.Color(.75,.25,.1));
+  m.thicknessColorNode=tint;
+  m.needsUpdate=true;
+  read("backlit");
+  tint.value.setRGB(.4,.7,.15);
+  sun.position.set(.6,0,-1);
+  read("oblique");
+  m.thicknessPowerNode=S.float(4);
+  m.thicknessScaleNode=S.float(6);
+  m.thicknessDistortionNode=S.float(.25);
+  m.thicknessAttenuationNode=S.uniform(.2);
+  m.thicknessAmbientNode=S.float(.05);
+  m.thicknessColorNode=S.uv().x.mul(tint);
+  m.needsUpdate=true;
+  read("gradient");
+  sun.position.set(.15,.4,1);
+  read("lit");
+  sun.visible=false;
+  const lamp=new T.PointLight(0xffffff,.75,4,2);
+  lamp.position.set(0,0,-1);
+  scene.add(lamp);
+  read("point");
+  m.thicknessAttenuationNode.value=.1;
+  read("attenuated");
+  m.thicknessColorNode=null;
+  m.needsUpdate=true;
+  read("disabled");
+  mesh.geometry.dispose();
+  m.dispose();
+  r.dispose();
+  return result;
+}

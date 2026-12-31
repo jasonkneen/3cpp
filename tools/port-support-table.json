@@ -1263,6 +1263,10 @@
       "status": "supported"
     },
     {
+      "name": "MeshSSSNodeMaterial",
+      "status": "supported"
+    },
+    {
       "name": "MeshStandardMaterial",
       "status": "supported"
     },

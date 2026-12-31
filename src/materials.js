@@ -70,6 +70,10 @@ vec3 sBase;
 float sDiffuseAmount;
 #endif
 float sRough,sF90,sNV,sMode;
+#ifdef USE_SSS
+vec3 scatterTint;
+float scatterDistortion,scatterAmbient,scatterAttenuation,scatterPower,scatterScale;
+#endif
 #ifdef USE_PHONG
 vec3 sPhong;
 float sShininess,sStrength;
@@ -140,6 +144,14 @@ vec3 evalIridescence(float outsideIOR,float eta2,float cosTheta1,float thickness
 #endif
 // Adds one light. Radiance carries colour, attenuation and shadowing.
 void shade(vec3 L,vec3 radiance){
+#ifdef USE_SSS
+ // Thin surfaces scatter light from the far side towards the viewer.
+ // Restore radiance before the common Lambertian 1/pi normalization.
+ vec3 incident=L+sN*scatterDistortion;
+ float transmitted=clamp(-dot(incident,sV)/max(length(incident),1.e-7),0.,1.);
+ float scatter=pow(transmitted,scatterPower)*scatterScale+scatterAmbient;
+ lightDiffuse+=radiance*scatterTint*(PI*scatterAttenuation*scatter);
+#endif
  if(sMode==3.){
   float band=dot(sN,L)*.5+.5,soft=fwidth(band)*.5;
   lightDiffuse+=radiance*sAlbedo*mix(.7,1.,smoothstep(.7-soft,.7+soft,band));
@@ -616,6 +628,7 @@ function features(m) {
     .filter(on)
     .map((key) => key.toUpperCase());
   if (m.isMeshPhongMaterial) list.push("PHONG");
+  if (m.thicknessColorNode) list.push("SSS");
   const tint = m.specularColor;
   if (
     m.isMeshPhysicalMaterial &&
@@ -779,6 +792,14 @@ const nodeTypes = {
   transmissionNode: "float",
   thicknessNode: "float",
 };
+const scatterInputs = {
+  thicknessColorNode:"scatterTint",
+  thicknessDistortionNode:"scatterDistortion",
+  thicknessAmbientNode:"scatterAmbient",
+  thicknessAttenuationNode:"scatterAttenuation",
+  thicknessPowerNode:"scatterPower",
+  thicknessScaleNode:"scatterScale",
+};
 const nodeTargets = {
   shininessNode: "sShininess",
   specularNode: "sPhong",
@@ -807,6 +828,9 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode"))
       outputs[key] = { node: material[key], type };
+  if (material.thicknessColorNode)
+    for (const key of Object.keys(scatterInputs))
+      outputs[key]={node:material[key],type:key==="thicknessColorNode" ? "vec3" : "float"};
   if (material.isLineDashedMaterial)
     for (const key of ["offsetNode","dashSizeNode","gapSizeNode"])
       if (material[key]!=null) outputs[key]={node:material[key],type:"float"};
@@ -859,6 +883,9 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   if (r.normalNode) assign += `normal=normalize(${r.normalNode});\n`;
   for (const [key, target] of Object.entries(nodeTargets))
     if (r[key]) assign += `${target}=${r[key]};\n`;
+  if (material.thicknessColorNode)
+    for (const [key,target] of Object.entries(scatterInputs))
+      assign+=target+"="+r[key]+";\n";
   const varyings = [];
   if (material.isSpriteMaterial) shader.project=spriteProjection(vert.results);
   if (material.isLineDashedMaterial) {
