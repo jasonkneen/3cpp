@@ -58,7 +58,7 @@ export class VelocityNode extends Node {
   setup() {
     // The inline vertex expressions run after displacement and positionNode.
     const now=varying(new Node("vec4",[],s=>
-      "("+s.build(this.currentProjectionMatrix)+"*modelViewMatrix*vec4(transformed,1.))",true));
+      "("+s.build(this.currentProjectionMatrix)+"*"+(s.link.localInstances ? "cpp3BaseView" : "modelViewMatrix")+"*vec4(transformed,1.))",true));
     const then=varying(new Node("vec4",[],s=>
       "("+s.build(this.previousProjectionMatrix)+"*"+s.build(this.previousCameraViewMatrix)+
         "*"+s.build(this.previousModelWorldMatrix)+"*vec4("+s.build(positionPrevious)+",1.))",true));

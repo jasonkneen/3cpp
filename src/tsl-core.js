@@ -829,7 +829,7 @@ export const normalLocal = input(
   "vec3",
   "normalLocal",
   "nodeNormalLocal",
-  "normal",
+  "objectNormal",
 );
 export const normalView = input(
   "vec3",
@@ -1819,7 +1819,7 @@ export const nodeObjects = values => Object.fromEntries(Object.entries(values).m
 export const nodeArray = values => values.map(v => nodeObject(v));
 
 export const positionGeometry = input("vec3","positionGeometry","nodePositionGeometry","position");
-export const normalGeometry = normalLocal;
+export const normalGeometry = input("vec3","normalGeometry","nodeNormalGeometry","normal");
 export const normalWorldGeometry = new Node("vec3", [normalViewGeometry], s =>
   "normalize(transpose(mat3(viewMatrix))*" + s.build(normalViewGeometry) + ")");
 export const modelViewMatrix = matrix(4, () => "modelViewMatrix");

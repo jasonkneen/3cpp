@@ -17,6 +17,7 @@ import { mappedFragment, vertexMaps } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
 import { morphVertex, vertexColors } from "./morph.js";
 import { previousVertex } from "./previous-pose.js";
+import { instanceTransform } from "./deform-shader.js";
 import { Vector4 } from "./spatial.js";
 import {
   ShaderChunk, BufferAttribute, InstancedBufferAttribute, InterleavedBuffer,
@@ -597,6 +598,10 @@ layout(std140) uniform Draw {
     return (
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
+      (vert && copies ? "#define cpp3InstanceTransform instanceMatrix\n" : "") +
+      (vert && shader.localInstances ? "#define cpp3BaseView " +
+        (all ? "meshModelView" : "(viewMatrix*objectToWorld)")+"\n#define cpp3BaseNormal "+
+        (all ? "mat3(meshNormalMatrix)" : "(mat3(normalMatrix)*transpose(mat3(instanceMatrix)))")+"\n" : "") +
       (body.includes("cpp3InstanceTint") ? "#define cpp3InstanceTint " +
         (all ? (vert ? "copyColor" : "copyTint") : "extra[1].yzw") + "\n" : "") +
       "layout(std140) uniform LocalLights {vec4 lights[1024];};\n" +
@@ -610,7 +615,7 @@ layout(std140) uniform Draw {
       body
         .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
         .replace("#include <project_vertex>", shader.project ?? projection)
-        .replace("#include <worldpos_vertex>", "vec4 worldPosition=modelMatrix*vec4(transformed,1.);")
+        .replace("#include <worldpos_vertex>", "vec4 worldPosition="+(shader.localInstances ? "objectToWorld" : "modelMatrix")+"*vec4(transformed,1.);")
         .replace(
           /#include <(common|opaque_fragment|uv_vertex|begin_vertex|color_fragment|roughnessmap_fragment|metalnessmap_fragment|normal_fragment_maps|emissivemap_fragment)>/g,
           "",
@@ -836,7 +841,10 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   if (material.isLineDashedMaterial)
     for (const key of ["offsetNode","dashSizeNode","gapSizeNode"])
       if (material[key]!=null) outputs[key]={node:material[key],type:"float"};
-  const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object };
+  // TSL sees local coordinates after applying the instance. Classic
+  // materials keep folding this into modelView in the standard draw path.
+  const localInstances=shader.localInstances=!!object?.isInstancedMesh && !material.isSpriteMaterial;
+  const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances };
   const frag = compileNodes(outputs, false, textures, link);
   const last = {};
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
@@ -891,6 +899,14 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
     for (const [key,target] of Object.entries(scatterInputs))
       assign+=target+"="+r[key]+";\n";
   const varyings = [];
+  if (localInstances) {
+    shader.project=projection.replace("modelView*","cpp3BaseView*");
+    shader.vertexShader=shader.vertexShader.replace("viewNormal=normalMatrix*objectNormal;",
+      "viewNormal=cpp3BaseNormal*objectNormal;");
+  }
+  if (link.instanceTint) {
+    varyings.push(["vec3","nodeInstanceTint",link.instanceTint]);
+  }
   if (material.isSpriteMaterial) shader.project=spriteProjection(vert.results);
   if (material.isLineDashedMaterial) {
     varyings.push(["float","nodeLineDistance","uv.x*("+(vert.results.dashScaleNode ?? "extra[0].x")+")"]);
@@ -901,8 +917,9 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   for (const [name, expr] of [
     ["nodePositionLocal", "transformed"],
     ["nodePositionGeometry", "position"],
-    ["nodePositionWorld", "(modelMatrix*vec4(transformed,1.)).xyz"],
-    ["nodeNormalLocal", "normal"],
+    ["nodePositionWorld", "("+(localInstances ? "objectToWorld" : "modelMatrix")+"*vec4(transformed,1.)).xyz"],
+    ["nodeNormalLocal", "objectNormal"],
+    ["nodeNormalGeometry", "normal"],
   ])
     if ([frag,final].some(s => s.inputs.has(name[4].toLowerCase() + name.slice(5))))
       varyings.push(["vec3", name, expr]);
@@ -978,6 +995,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
         "#include <begin_vertex>",
         "#include <begin_vertex>\n" +
           (previous ? "vec3 nodePreviousLocal="+previous+";\n" : "") +
+          (localInstances ? instanceTransform("cpp3InstanceTransform") : "") +
           vert.body +
           (vert.results.positionNode && !material.isSpriteMaterial
             ? "\ntransformed=" + vert.results.positionNode + ";"
@@ -990,6 +1008,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
           (vert.results.sizeNode ? "gl_PointSize="+vert.results.sizeNode+";" : "") +
           varyings.filter(v => v[2]).map(([, name, expr]) => name + "=" + expr + ";").join(""),
       );
+  if (link.instanceTint)
+    shader.fragmentShader=shader.fragmentShader.replaceAll("cpp3InstanceTint","nodeInstanceTint");
   return textures.length;
 }
 

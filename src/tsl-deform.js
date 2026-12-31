@@ -1,4 +1,5 @@
-import { Node, vec4, varying, instanceIndex, storage, uniform, StorageBufferAttribute } from "./tsl-core.js";
+import { Node, vec4, varying, instanceIndex, storage, uniform, StorageBufferAttribute, append, referenceAttribute } from "./tsl-core.js";
+import { instanceTransform } from "./deform-shader.js";
 import { values } from "./engine.js";
 
 // The atlas is evaluated once per vertex. A graph may supply its own
@@ -78,3 +79,26 @@ export function computeSkinning(mesh,toPosition=null) {
   if (toPosition) toPosition.assign(result);
   return result;
 }
+
+function copies(source,batched) {
+  return append(new Node("void",[],s=>{
+    if (!s.vertex) throw Error("Instance transforms require a vertex shader");
+    const current=batched ? s.object?._batchOwner===source : s.object===source ||
+      (s.object?.instanceMatrix && s.object.instanceMatrix===source.instanceMatrix);
+    if (batched && !current) throw Error("A batch node must address the current BatchedMesh");
+    if (!current && !source.instanceMatrix?.isInstancedBufferAttribute)
+      throw TypeError("Expected an instanced matrix attribute");
+    const matrix=current ? "cpp3InstanceTransform" :
+      s.build(referenceAttribute("instanceMatrix","mat4",source));
+    s.lines.push(instanceTransform(matrix));
+    if (!current && source.instanceColor)
+      s.link.instanceTint=s.build(referenceAttribute("instanceColor","vec3",source));
+    return "";
+  },true));
+}
+
+export function instance(matrices,colors=null) {
+  return copies({instanceMatrix:matrices,instanceColor:colors},false);
+}
+export function instancedMesh(mesh) { return copies(mesh,false); }
+export function batch(mesh) { return copies(mesh,true); }
