@@ -1271,8 +1271,35 @@ float localShadowed(int s,float kind,vec3 delta,vec3 N){
 `;
 
 export function materialPrograms(backend, inspect=false) {
-  const caches = [new WeakMap(), new WeakMap(), new WeakMap()],
-    variants = new Map();
+  // Objects sharing a material can each need another program: for copies and
+  // their colours, a morph or skin, lights, fog or the render target. Keep
+  // them all until the material's version changes, not just the last one.
+  const cache = new WeakMap(), variants = new Map();
+  // Keys name graphs, contexts and environments by id, so replacing those
+  // adds keys. Drop what was not drawn since the last sweep. The limit leaves
+  // room for twice the programs in use, whatever their number.
+  function sweep(saved) {
+    if (saved.variants.size<saved.limit) return;
+    for (const [key,variant] of saved.variants)
+      if (variant.used) variant.used=false;
+      else saved.variants.delete(key);
+    saved.limit=Math.max(32,2*saved.variants.size);
+  }
+  // A material has one set of hook uniforms, as in Three: the last hook call
+  // supplies them, and setting one there reaches programs built before it.
+  function shareUniforms(saved,shader,before) {
+    const latest=shader.uniforms;
+    saved.hooked=latest;
+    const names=Object.keys(latest).filter(name=>latest[name]!==before[name]);
+    if (!names.length) return;
+    for (const {layouts} of saved.variants.values()) for (const {hooked,values} of layouts.values())
+      for (const target of new Set([hooked,values])) {
+        if (target===latest) continue;
+        for (const name of names) if (Object.hasOwn(target,name))
+          Object.defineProperty(target,name,{enumerable:true,configurable:true,
+            get:()=>saved.hooked[name],set:value=>{ saved.hooked[name]=value; }});
+      }
+  }
   // Specialize only for attributes the graph actually queries. A material
   // shared by meshes with and without tangents can reuse both variants.
   function layout(inputs,object) {
@@ -1281,11 +1308,9 @@ export function materialPrograms(backend, inspect=false) {
     return key;
   }
   return (material, renderer, d, copies = Plain, morph = null, fog = null, clip = null, object = null) => {
-    // One material can cover plain meshes and copies at the same time.
-    const cache = caches[copies];
-    const saved = cache.get(material);
-    const layouts = saved?.layouts;
-    let entry = layouts ? layouts.get(layout(saved.inputs,object)) : saved;
+    let saved = cache.get(material);
+    if (saved?.version !== material.version)
+      cache.set(material, saved = { version:material.version, variants:new Map(), limit:32 });
     // Transmission reads the frame behind it, which a backend must provide.
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
@@ -1376,14 +1401,17 @@ export function materialPrograms(backend, inspect=false) {
       else if (material.envMap ? renderer._envLighting(material.envMap) : renderer._radiance)
         lobes.push("RADIANCE");
     }
-    if (
-      !entry ||
-      entry.morph !== morph?.key ||
-      entry.mrt !== mrt || entry.mrtVersion !== mrt?.version ||
-      entry.attachmentNames !== attachmentNames ||
-      entry.version !== material.version ||
-      entry.lobes !== lobes.join()
-    ) {
+    const variantKey = [copies, morph?.key ?? "", mrt?.id ?? "", attachmentNames, lobes.join()].join("|");
+    let variant = saved.variants.get(variantKey);
+    if (variant && variant.mrtVersion !== mrt?.version) {
+      // An edited output graph retires every program built from it.
+      for (const [key,{mrtId,mrtVersion}] of saved.variants)
+        if (mrtId===mrt.id && mrtVersion!==mrt.version) saved.variants.delete(key);
+      variant = null;
+    }
+    let entry = variant?.layouts.get(layout(variant.inputs,object));
+    if (entry) variant.used = true;
+    else {
       const shader = {
         inspect, nodeDepth, useFog, fogNode, outputHooks, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass || inspect ? {...material.uniforms} : material.uniforms ?? {},
@@ -1478,7 +1506,10 @@ export function materialPrograms(backend, inspect=false) {
         shader.vertexShader = shader.vertexShader.replace("void main(){", "void main() {");
         shader.fragmentShader = shader.fragmentShader.replace("void main(){", "void main() {");
       }
+      const unhooked = {...shader.uniforms};
       material.onBeforeCompile(shader, renderer);
+      const hooked = shader.uniforms;
+      if (!inspect) shareUniforms(saved, shader, unhooked);
       if (depthPass) for (const stage of ["vertexShader","fragmentShader"])
         shader[stage]=shader[stage].replace(depthAnchors,"");
       if (!material.isShaderMaterial) {
@@ -1652,13 +1683,10 @@ void main(){`,
         });
       }
       entry = {
-        mrt, mrtVersion:mrt?.version, attachmentNames,
         nodePasses:shader.nodePasses,
         graphLighting:shader.graphLighting,
         pipelineEvents:shader.pipelineEvents,
-        morph: morph?.key,
-        version: material.version,
-        lobes: lobes.join(),
+        hooked,
         id,
         together,
         attributes,
@@ -1667,19 +1695,27 @@ void main(){`,
         nodeUpdates: shader.nodeUpdates,
         values: shader.uniforms,
       };
+      // A hook may itself ask for an update. That covers this program too.
+      if (saved.version !== material.version) {
+        saved.version = material.version;
+        saved.variants.clear();
+        variant = null;
+      }
+      const inputs = new Set([...variant?.inputs ?? [], ...shader.geometryInputs ?? []]);
+      if (inputs.size !== variant?.inputs.size) {
+        sweep(saved);
+        variant = { mrtId:mrt?.id, mrtVersion:mrt?.version, inputs, layouts:new Map() };
+        saved.variants.set(variantKey, variant);
+      }
+      variant.used = true;
+      variant.layouts.set(layout(inputs,object), entry);
+    }
+    if (saved.current !== entry) {
+      saved.current = entry;
       Object.assign(renderer.properties.get(material), {
-        currentProgram: renderer.info.programs[id],
-        uniforms: shader.uniforms,
+        currentProgram: renderer.info.programs[entry.id],
+        uniforms: entry.values,
       });
-      if (shader.geometryInputs?.size) {
-        const same=layouts && saved.version===material.version &&
-          shader.geometryInputs.size===saved.inputs.size &&
-          [...shader.geometryInputs].every(name=>saved.inputs.has(name));
-        const inputs=same ? saved.inputs : shader.geometryInputs;
-        const variants=same ? layouts : new Map();
-        variants.set(layout(inputs,object),entry);
-        cache.set(material,{layouts:variants,inputs,version:material.version});
-      } else cache.set(material, entry);
     }
     return entry;
   };

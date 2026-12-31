@@ -66,3 +66,11 @@ await compareScenes("material-hooks",{
   depthAnchors:[13,12,1,1],depth:[0,1,1,0],distanceAnchors:[13,12,1,1],distance:[0,1,1,0],
 },{measure:"depthHooks",print,tolerance:0});
 await compareScenes("material-hooks",{shadow:[1,1,0,0]},{measure:"shadowHooks",print,tolerance:0});
+await compareScenes("material-hooks",{
+  first:[4,4],still:[0,0],programs:[1,1,1,1,1,1,1,1],live:[0,0,255,0,0,255,0,0,255,0,0,255],
+  replaced:[255,0,0,255,0,0,255,0,0,255,0,0],reused:[0],edited:[0,128,0,0,128,0,0,128,0,0,128,0],
+  rebuilt:[4,4],settled:[0],
+},{measure:"variants",print,tolerance:1});
+await compareScenes("material-hooks",{
+  still:[0,0],mask:[128,128,128],changed:[1,0],changedMask:[64,64,64],edited:[1,0],color:[0,0,255],
+},{measure:"graphVariants",reference:false,print,tolerance:1});

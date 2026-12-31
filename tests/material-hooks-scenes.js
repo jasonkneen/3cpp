@@ -494,3 +494,119 @@ export async function shadowHooks(T,backend,grab) {
   result.shadow=[2,6,11,14].map(x=>pixels[(8*16+x)*4]>128 ? 1 : 0);
   return end();
 }
+
+// One material drawn by a plain mesh, a morphed mesh and copies with and
+// without colours needs a program for each. Drawing one must not discard the
+// others, and a value set through the last hook call reaches all of them.
+export async function variants(T,backend,grab) {
+  const {r,mesh:plain,scene,camera,result,end}=await start(T,backend);
+  const g=plain.geometry.scale(.2,1,1);
+  const m=plain.material=new T.MeshBasicMaterial();
+  let builds=0,last,strength="1.";
+  m.onBeforeCompile=shader=>{
+    builds++;
+    last=shader;
+    shader.uniforms.hookTint={value:new T.Color(0,1,0)};
+    shader.fragmentShader=shader.fragmentShader
+      .replace("#include <common>","#include <common>\nuniform vec3 hookTint;")
+      .replace("#include <opaque_fragment>","outgoingLight=hookTint*"+strength+";\n#include <opaque_fragment>");
+  };
+  m.customProgramCacheKey=()=>strength;
+  const shape=g.clone();
+  shape.morphAttributes.position=[g.attributes.position.clone()];
+  const morphed=new T.Mesh(shape,m);
+  const copies=new T.InstancedMesh(g,m,1),colored=new T.InstancedMesh(g,m,1);
+  for (const o of [copies,colored]) o.setMatrixAt(0,new T.Matrix4());
+  colored.setColorAt(0,new T.Color(1,1,1));
+  const objects=[plain,morphed,copies,colored];
+  let programs=[],values=[];
+  objects.forEach((o,i)=>{
+    o.position.x=-.75+.5*i;
+    o.onAfterRender=()=>{
+      const p=r.properties.get(m);
+      programs.push(p.currentProgram);
+      values.push(+(p.uniforms.hookTint===last.uniforms.hookTint));
+    };
+    scene.add(o);
+  });
+  const frame=()=>{
+    builds=0;
+    programs=[];
+    values=[];
+    r.render(scene,camera);
+    const pixels=grab(r,16);
+    return [2,6,10,14].flatMap(x=>pixels.slice((8*16+x)*4,(8*16+x)*4+3));
+  };
+  frame();
+  const first=programs;
+  result.first=[builds,new Set(first).size];
+  result.still=[frame(),frame()].map(()=>builds);
+  result.programs=[...programs.map((p,i)=>+(p===first[i])),...values];
+  last.uniforms.hookTint.value.set(0,0,1);
+  result.live=frame();
+  last.uniforms.hookTint={value:new T.Color(1,0,0)};
+  result.replaced=frame();
+  result.reused=[builds];
+  strength=".5";
+  m.needsUpdate=true;
+  result.edited=frame();
+  result.rebuilt=[builds,new Set(programs).size];
+  frame();
+  result.settled=[builds];
+  return end();
+}
+
+// The same for node materials, whose programs also depend on the geometry's
+// attributes, the render target's outputs and the version of each output graph.
+export async function graphVariants(T,backend,grab) {
+  const S=T.TSL,{r,mesh,scene,camera,result,end}=await start(T,backend);
+  const g=mesh.geometry.scale(.4,1,1),m=mesh.material;
+  let builds=0;
+  m.onBeforeCompile=()=>{ builds++; };
+  const mark=S.attribute("mark","float");
+  m.colorNode=S.vec3(S.uv().x.mul(0).add(1),mark,0);
+  g.setAttribute("mark",new T.Float32BufferAttribute([1,1,1,1],1));
+  const other=new T.Mesh(g.clone(),m);
+  other.geometry.setAttribute("extra",new T.Float32BufferAttribute([1,1,1,1],1));
+  mesh.position.x=-.5;
+  other.position.x=.5;
+  scene.add(other);
+  const target=new T.RenderTarget(16,16,{count:2});
+  target.textures[0].name="output";
+  target.textures[1].name="mask";
+  const level=S.uniform(.5);
+  const one=S.mrt({output:S.output,mask:S.vec4(level)}),two=S.mrt({output:S.output,mask:S.vec4(1)});
+  const show=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicNodeMaterial());
+  show.material.colorNode=S.texture(target.textures[1]).rgb;
+  const view=new T.Scene().add(show);
+  let mask;
+  function frame() {
+    builds=0;
+    for (const outputs of [one,two,one]) {
+      r.setRenderTarget(target);
+      r.setMRT(outputs);
+      r.render(scene,camera);
+    }
+    r.setMRT(null);
+    r.setRenderTarget(null);
+    r.render(scene,camera);
+    const count=builds;
+    r.render(view,camera);
+    mask=grab(r,16).slice((8*16+4)*4,(8*16+4)*4+3);
+    return count;
+  }
+  frame();
+  result.still=[frame(),frame()];
+  result.mask=mask;
+  one.outputs.mask=S.vec4(.25);
+  one.needsUpdate=true;
+  result.changed=[Math.min(1,frame()),frame()];
+  result.changedMask=mask;
+  m.colorNode=S.vec3(0,0,1);
+  m.needsUpdate=true;
+  result.edited=[Math.min(1,frame()),frame()];
+  r.render(scene,camera);
+  result.color=grab(r,16).slice((8*16+4)*4,(8*16+4)*4+3);
+  target.dispose();
+  return end();
+}
