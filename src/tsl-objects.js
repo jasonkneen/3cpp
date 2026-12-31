@@ -1,6 +1,6 @@
 import { Matrix3, Matrix4, Vector3 } from "./math.js";
 import {
-  uniform, renderGroup, vec3, vec4, varying, positionGeometry, positionView,
+  Node, uniform, renderGroup, vec3, vec4, varying, positionGeometry, positionView,
   positionWorld, cameraProjectionMatrix, cameraViewMatrix, modelWorldMatrix, modelScale,
   cameraPosition, modelPosition,
 } from "./tsl-core.js";
@@ -21,7 +21,9 @@ export const cameraViewport = uniform([0,0,1,1],"vec4").setGroup(renderGroup).on
 export const cameraNormalMatrix = uniform(new Matrix3()).setGroup(renderGroup)
   .onRenderUpdate(({camera})=>camera.normalMatrix);
 export const mediumpModelViewMatrix = cameraViewMatrix.mul(modelWorldMatrix);
-export const modelViewProjection = varying(cameraProjectionMatrix.mul(vec4(positionView,1)));
+const defaultProjection=cameraProjectionMatrix.mul(vec4(positionView,1));
+export const modelViewProjection = varying(new Node("vec4",[],s=>
+  s.build(s.context.setupModelViewProjection?.() ?? defaultProjection),true));
 
 const sources = new WeakMap();
 function fromLight(light,key,create) {

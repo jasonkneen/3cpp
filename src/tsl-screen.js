@@ -4,7 +4,6 @@ import {
   positionView, output, viewZToPerspectiveDepth, viewZToOrthographicDepth,
   perspectiveDepthToViewZ, logarithmicDepthToViewZ,
 } from "./tsl-core.js";
-import {modelViewProjection} from "./tsl-objects.js";
 
 export class ScreenNode extends Node {
   static COORDINATE = "coordinate";
@@ -78,7 +77,11 @@ export const depth = new ViewportDepthNode("depth");
 // fragment depth register and can be appended to a stack independently.
 depth.assign=value=>new ViewportDepthNode(ViewportDepthNode.DEPTH_BASE,value);
 export const linearDepth = (value=null)=>new ViewportDepthNode("linearDepth",value);
-export const clipSpace = modelViewProjection;
+export const clipSpace = new Node("vec4",[],s=>{
+  if (s.vertex) return "vec4(0.)";
+  s.inputs.add("clipSpace");
+  return "nodeClipSpace";
+},true);
 export const isBackgroundDepth = value => new Node("bool",[],s=>s.build(
   s.renderer?.reversedDepthBuffer ? float(value).lessThanEqual(0) : float(value).greaterThanEqual(1)));
 export const projectionDepth = (value,near=cameraNear,far=cameraFar)=>new Node("float",[],s=>s.build(

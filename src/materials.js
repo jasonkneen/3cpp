@@ -11,7 +11,7 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { Node, vec4, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
+import { Node, vec4, positionView, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
 import { lightingSurface, overridesHook } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
@@ -969,6 +969,25 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     if (material.rotationNode!=null) vertexOutputs.rotationNode={node:material.rotationNode,type:"float"};
     if (material.scaleNode!=null) vertexOutputs.scaleNode={node:material.scaleNode,type:"vec2"};
   }
+  const vertexHook=material.isNodeMaterial && !wide && (material.geometryNode ||
+    (material.vertexNode && material.positionNode) ||
+    ["setupVertex","setupPosition","setupPositionView","setupModelViewProjection"].some(k=>overridesHook(material,k)));
+  if (vertexHook) {
+    delete vertexOutputs.positionNode;
+    vertexOutputs.vertexNode={node:new Node("vec4",[],s=>{
+      let view,projection;
+      s.context.setupPositionView=()=>view ??= methods.setupPositionView(s);
+      s.context.setupModelViewProjection=()=>projection ??= methods.setupModelViewProjection(s);
+      const stack=hookStack(s,()=>{
+        if (material.geometryNode) s.stack.addToStack(material.geometryNode);
+        const projected=methods.setupVertex(s);
+        return s.context.clipSpace=material.vertexNode ?? projected;
+      });
+      return s.build(stack);
+    },true),type:"vec4"};
+    if (overridesHook(material,"setupPositionView"))
+      vertexOutputs.view={node:positionView,type:"vec3"};
+  }
   if (wide) vertexOutputs.vertexNode={node:wide.vertexNode,type:"vec4"};
   if (material.isLineDashedMaterial && !wide && material.dashScaleNode!=null)
     vertexOutputs.dashScaleNode={node:material.dashScaleNode,type:"float"};
@@ -1026,6 +1045,11 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   ])
     if ([frag,final].some(s => s.inputs.has(name[4].toLowerCase() + name.slice(5))))
       varyings.push(["vec3", name, expr]);
+  if (frag.inputs.has("clipSpace") || final.inputs.has("clipSpace")) {
+    // Interpolate the final clip coordinates after the vertex override.
+    // The template still uses the GL [-w,w] depth convention at this point.
+    varyings.push(["vec4","nodeClipSpace","vec4(gl_Position.xy,(gl_Position.z+gl_Position.w)*.5,gl_Position.w)"]);
+  }
   const interpolated = new Map([...frag.attributes,...final.attributes]);
   for (const [name, type] of interpolated)
     varyings.push([type, "nodeAttribute_" + name, name]);
@@ -1106,6 +1130,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       .replace(
         "#include <project_vertex>",
         "#include <project_vertex>\n" +
+          (vert.results.view ? "mvPosition.xyz="+vert.results.view+";" : "") +
           (vert.results.vertexNode ? "gl_Position="+vert.results.vertexNode+";gl_Position.z=2.*gl_Position.z-gl_Position.w;" : "") +
           (vert.results.sizeNode ? "gl_PointSize="+vert.results.sizeNode+";" : "") +
           varyings.filter(v => v[2]).map(([, name, expr]) => name + "=" + expr + ";").join(""),

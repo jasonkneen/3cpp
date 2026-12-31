@@ -1,6 +1,8 @@
 import { BasicEnvironmentNode, EnvironmentNode } from "./tsl-light-environment.js";
 import { depth } from "./tsl-screen.js";
-import { cameraNear, cameraFar, positionView, viewZToLogarithmicDepth, viewZToOrthographicDepth,
+import { modelViewProjection } from "./tsl-objects.js";
+import { cameraNear, cameraFar, cameraProjectionMatrix, modelViewMatrix, positionView,
+  positionLocal, vec3, viewZToLogarithmicDepth, viewZToOrthographicDepth,
   materialReference, output, vec4 } from "./tsl-core.js";
 import { premultiplyAlpha } from "./tsl-color.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
@@ -16,6 +18,7 @@ const nodeSlots = [
   "fragmentNode",
   "mrtNode",
   "vertexNode",
+  "geometryNode",
   "outputNode",
   "sizeNode",
   "colorNode",
@@ -80,6 +83,18 @@ export const withNodes = (Base) =>
       for (const [key,descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(source)))) {
         if (descriptor.get && !(key in proto)) Object.defineProperty(proto,key,descriptor);
       }
+    }
+    setupPosition() {
+      // The vertex template has already applied morphs, skinning,
+      // displacement, batching and the instance transform to positionLocal.
+      if (this.positionNode!=null) positionLocal.assign(vec3(this.positionNode));
+      return positionLocal;
+    }
+    setupPositionView() { return modelViewMatrix.mul(vec4(positionLocal,1)).xyz; }
+    setupModelViewProjection() { return cameraProjectionMatrix.mul(vec4(positionView,1)); }
+    setupVertex(builder) {
+      this.setupPosition(builder);
+      return modelViewProjection;
     }
     setupDepth(builder) {
       const {renderer,camera}=builder;

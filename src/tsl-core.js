@@ -895,11 +895,12 @@ const input = (type, name, fragment, vertex = fragment) =>
     [],
     (s) => {
       s.inputs.add(name);
-      return s.vertex ? vertex : fragment;
+      if (!s.vertex) return fragment;
+      return typeof vertex==="function" ? vertex(s) : vertex;
     },
     true,
   ),{inputName:name});
-const viewPoint = "(modelViewMatrix*vec4(position,1.)).xyz";
+const viewPoint = "(modelViewMatrix*vec4(transformed,1.)).xyz";
 export const positionLocal = input(
   "vec3",
   "positionLocal",
@@ -910,19 +911,19 @@ export const positionWorld = input(
   "vec3",
   "positionWorld",
   "nodePositionWorld",
-  "(modelMatrix*vec4(position,1.)).xyz",
+  "(modelMatrix*vec4(transformed,1.)).xyz",
 );
 export const positionView = input(
   "vec3",
   "positionView",
   "(-vViewPosition)",
-  viewPoint,
+  s=>s.context.setupPositionView ? s.build(vec3(s.context.setupPositionView())) : viewPoint,
 );
 export const positionViewDirection = input(
   "vec3",
   "viewDirection",
   "(projectionMatrix[3][3]==1.?vec3(0.,0.,1.):normalize(vViewPosition))",
-  "(projectionMatrix[3][3]==1.?vec3(0.,0.,1.):normalize(-" + viewPoint + "))",
+  s=>"(projectionMatrix[3][3]==1.?vec3(0.,0.,1.):normalize(-" + s.build(positionView) + "))",
 );
 export const normalLocal = input(
   "vec3",

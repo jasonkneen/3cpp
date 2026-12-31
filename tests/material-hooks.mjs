@@ -27,3 +27,8 @@ await compareScenes("material-hooks",{
 await compareScenes("material-hooks",{
   ortho:[75,75,75,255],perspective:[188,188,188,255],custom:[32,32,32,255],
 },{measure:"logDepth",reference:"WebGPURenderer",print,tolerance:1});
+await compareScenes("material-hooks",{
+  position:[0,0,0,0,255,255],combined:[0,0,255,255,0,0],view:[16,143,0,0,0,0],
+  clip:[0,0,0,0,255,255],vertex:[255,255,0,0,0,0],explicit:[0,0,255,255,0,0],
+  clipSpace:[0,0,0,0,169,41],geometry:[0,0,0,0,255,255],
+},{measure:"vertex",reference:"WebGPURenderer",print,tolerance:1});

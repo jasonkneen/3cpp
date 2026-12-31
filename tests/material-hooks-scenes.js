@@ -128,3 +128,62 @@ export async function logDepth(T,backend,grab) {
   target.dispose();
   return end();
 }
+
+export async function vertex(T,backend,grab) {
+  const S=T.TSL,{r,mesh,scene,camera,result,end}=await start(T,backend);
+  mesh.geometry.scale(.28,.28,1);
+  function sample(key,m) {
+    mesh.material=m;
+    r.render(scene,camera);
+    const pixels=grab(r,16);
+    result[key]=[4,8,12].flatMap(x=>pixels.slice(512+x*4,514+x*4));
+  }
+  class Position extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "Position"+super.customProgramCacheKey(); }
+    setupPosition(builder) {
+      const value=super.setupPosition(builder);
+      S.positionLocal.addAssign(S.vec3(.5,0,0));
+      return value;
+    }
+  }
+  class View extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "View"+super.customProgramCacheKey(); }
+    setupPositionView(builder) {
+      return super.setupPositionView(builder).sub(S.vec3(.5,0,0));
+    }
+  }
+  class Clip extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "Clip"+super.customProgramCacheKey(); }
+    setupModelViewProjection(builder) {
+      return super.setupModelViewProjection(builder).add(S.vec4(.5,0,0,0));
+    }
+  }
+  class Vertex extends T.MeshBasicNodeMaterial {
+    customProgramCacheKey() { return "Vertex"+super.customProgramCacheKey(); }
+    setupVertex(builder) {
+      return super.setupVertex(builder).sub(S.vec4(.5,0,0,0));
+    }
+  }
+  const local=new Position();
+  sample("position",local);
+  local.positionNode=S.positionLocal.sub(S.vec3(.5,0,0));
+  local.needsUpdate=true;
+  sample("combined",local);
+  const view=new View();
+  view.colorNode=S.vec3(S.positionView.x.add(.5),S.positionLocal.x.add(.5),0);
+  sample("view",view);
+  sample("clip",new Clip());
+  const v=new Vertex();
+  sample("vertex",v);
+  v.vertexNode=S.cameraProjectionMatrix.mul(S.vec4(S.positionView,1));
+  v.needsUpdate=true;
+  sample("explicit",v);
+  const projected=new T.MeshBasicNodeMaterial();
+  projected.vertexNode=S.modelViewProjection.add(S.vec4(.5,0,0,0));
+  projected.colorNode=S.vec3(S.clipSpace.x.add(.1),S.modelViewProjection.x.add(.1),0);
+  sample("clipSpace",projected);
+  const geo=new T.MeshBasicNodeMaterial();
+  geo.geometryNode=S.Fn(()=>{ S.positionLocal.addAssign(S.vec3(.5,0,0)); })();
+  sample("geometry",geo);
+  return end();
+}
