@@ -885,7 +885,12 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   let assign = "";
   const alpha=shader.vertexAlpha ? "vertexAlpha*" : "";
   if (r.colorNode)
-    assign += `diffuseColor=${r.colorNode}*vec4(vertexTint*materialColor.rgb,${alpha}${r.opacityNode ? "1." : "materialColor.a"});\n`;
+    assign += `diffuseColor=${r.colorNode}*vec4(vertexTint,${alpha}${r.opacityNode ? "1." : "materialColor.a"});\n`;
+  if (material.isMeshBasicNodeMaterial && !r.fragmentNode)
+    assign += "diffuseColor.rgb*=indirectAO;\n";
+  if (r.gi)
+    shader.fragmentShader=shader.fragmentShader.replace("vec3 indirect=ambient.rgb;",
+      "vec3 indirect=ambient.rgb;indirect+=("+r.gi+")/PI;");
   if (r.opacityNode)
     assign += r.colorNode || material._castNode
       ? `diffuseColor.a*=${r.opacityNode};\n`
@@ -1124,7 +1129,12 @@ export function materialPrograms(backend) {
       (!target || target === renderer.getOutputRenderTarget?.() || target.isXRRenderTarget) ?
       renderer.toneMapping : 0;
     if (toneMapping) lobes.push("tone"+toneMapping);
-    if (material.isNodeMaterial) lobes.push("output"+renderer.outputColorSpace);
+    if (material.isNodeMaterial) {
+      lobes.push("output"+renderer.outputColorSpace);
+      for (const context of [renderer.contextNode,material.contextNode])
+        if (context) lobes.push("context"+context.id+"_"+context.version);
+      if (material.transparent) lobes.push("transparent");
+    }
     if (material.premultipliedAlpha) lobes.push("premultiplied");
     if (material.alphaHash) lobes.push("hashed");
     if (material.dithering) lobes.push("dither");

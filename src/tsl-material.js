@@ -223,7 +223,7 @@ export const materialAO = new MaterialNode(MaterialNode.AO);
 
 // Live surface inputs for graphs without a custom lighting model.
 export const emissive = materialEmissive;
-export const ambientOcclusion = materialAO;
+export const ambientOcclusion = new Node("float",[],s=>s.vertex ? "1." : "indirectAO",true);
 export const diffuseRoughness = materialDiffuseRoughness;
 export const clearcoat = materialClearcoat;
 export const clearcoatRoughness = materialClearcoatRoughness;

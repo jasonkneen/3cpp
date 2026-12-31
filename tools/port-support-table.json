@@ -2963,6 +2963,8 @@
     "buffer",
     "bufferAttribute",
     "builtin",
+    "builtinAOContext",
+    "builtinGIContext",
     "bumpMap",
     "bvec2",
     "bvec3",

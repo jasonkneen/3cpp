@@ -83,7 +83,7 @@ export function mappedFragment(shader, m, lobes) {
       get value() { return [m.normalScale?.x ?? 1,m.normalScale?.y ?? 1,m.aoMapIntensity ?? 1]; },
     };
   }
-  if (m.aoMap) shading += "indirectAO=mix(1.,texel" + register("aoMap") + ".r,mapStrength.z);\n";
+  if (m.aoMap && !m.isNodeMaterial) shading += "indirectAO=mix(1.,texel" + register("aoMap") + ".r,mapStrength.z);\n";
   if (m.emissiveMap) shading += "totalEmissiveRadiance*=texel" + register("emissiveMap") + ".rgb;\n";
   // Node materials convert the sampled vec4 to a scalar. The classic
   // shaders explicitly use green for extra precision in RGB565 textures.
@@ -127,7 +127,7 @@ export function mappedFragment(shader, m, lobes) {
     if (m.isMeshBasicMaterial) shading += "diffuseColor.rgb*=" + baked + ";\n";
     else source = source.replace("vec3 indirect=ambient.rgb;", "vec3 indirect=ambient.rgb+"+baked+";");
   }
-  if (m.isMeshBasicMaterial && m.aoMap) shading += "diffuseColor.rgb*=indirectAO;\n";
+  if (m.isMeshBasicMaterial && !m.isNodeMaterial && m.aoMap) shading += "diffuseColor.rgb*=indirectAO;\n";
 
   // Channel assignments follow the physical surface parameters. Skip
   // textures for disabled lobes so they don't consume sampler bindings.

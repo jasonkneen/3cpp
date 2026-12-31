@@ -18,6 +18,7 @@ export * from "./tsl-textures.js";
 export * from "./tsl-materialx.js";
 export * from "./tsl-material.js";
 export * from "./tsl-lighting.js";
+export * from "./tsl-light-context.js";
 export * from "./tsl-objects.js";
 export * from "./tsl-velocity.js";
 export * from "./tsl-deform.js";

@@ -1,3 +1,4 @@
+import { materialAO } from "./tsl-material.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
@@ -10,6 +11,8 @@ const nodeSlots = [
   "outputNode",
   "sizeNode",
   "colorNode",
+  "contextNode",
+  "aoNode",
   "opacityNode",
   "alphaTestNode",
   "depthNode",
@@ -42,6 +45,11 @@ export const withNodes = (Base) =>
     constructor(opts) {
       super(opts);
       for (const key of nodeSlots) this[key] ??= null;
+    }
+    setupAmbientOcclusion(builder) {
+      const ao=this.aoNode ?? (builder.material?.aoMap ? materialAO : null);
+      const {getAO}=builder.context;
+      builder.context.ambientOcclusion=getAO ? getAO(ao,builder) : ao;
     }
     setupClipping(builder) {
       const clip=builder.clippingContext;

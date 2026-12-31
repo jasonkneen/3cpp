@@ -1502,17 +1502,26 @@ export class NodeBuilder {
 
 // Lowers named outputs to statements for one shader stage. Returns the body,
 // each output's expression, the surface inputs read and resources to bind.
-export function compileNodes(outputs, vertex = false, textures = [], link = {}, clipMaterial = null) {
+export function compileNodes(outputs, vertex = false, textures = [], link = {}, nodeMaterial = null) {
   const stage = new NodeBuilder(vertex, textures, link);
-  if (stage.clippingContext && clipMaterial?.isNodeMaterial) {
+  const methods = nodeMaterial?.nodeMaterial ?? nodeMaterial;
+  if (stage.clippingContext && nodeMaterial?.isNodeMaterial) {
     stage.stack = new StackNode();
-    const coverage = vertex ? clipMaterial.setupHardwareClipping(stage) : clipMaterial.setupClipping(stage);
+    const coverage = vertex ? methods.setupHardwareClipping.call(nodeMaterial,stage) :
+      methods.setupClipping.call(nodeMaterial,stage);
     stage.materialClipping = true;
     stage.build(stage.stack);
     if (coverage) stage.build(coverage);
     stage.materialClipping = false;
   }
   const results = {};
+  if (nodeMaterial?.isNodeMaterial && !vertex && !nodeMaterial.fragmentNode) {
+    methods.setupAmbientOcclusion.call(nodeMaterial,stage);
+    const ao=stage.context.ambientOcclusion;
+    if (ao!=null) stage.lines.push("indirectAO="+nodeObject(ao).build(stage,"float")+";");
+    const indirect=stage.context.getGI?.(null,stage);
+    if (indirect!=null) results.gi=nodeObject(indirect).build(stage,"vec3");
+  }
   for (const [key, { node, type }] of Object.entries(outputs)) {
     const value = nodeObject(node);
     results[key] = value.build(stage,type);

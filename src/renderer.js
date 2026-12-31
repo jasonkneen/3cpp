@@ -1,3 +1,4 @@
+import { context } from "./tsl-flow.js";
 import { InspectorBase } from "./tsl-inspect.js";
 import { NodeFrame } from "./node-frame.js";
 import { engine, indices, values } from "./engine.js";
@@ -209,6 +210,7 @@ export function makeRenderer(connect) {
       this.toneMapping = NoToneMapping;
       this.toneMappingExposure = 1;
       this.nodeFrame = new NodeFrame();
+      this.contextNode = context();
       this.nodeFrame.renderer = this;
       this.inspector = new InspectorBase();
       this._renderId = this._nodeDepth = 0;
