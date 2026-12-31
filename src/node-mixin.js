@@ -1,7 +1,7 @@
 import { BasicEnvironmentNode, EnvironmentNode } from "./tsl-light-environment.js";
 import { materialReference } from "./tsl-core.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
-import { BasicLightingModel, PhongLightingModel, lightingContext } from "./tsl-light-graph.js";
+import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
 import { materialAO, ambientOcclusion, materialLightMap } from "./tsl-material.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
@@ -58,6 +58,7 @@ export const withNodes = (Base) =>
       for (const key of nodeSlots) this[key] ??= null;
     }
     setupLightingModel() {
+      if (this.isShadowMaterial) return new ShadowMaskModel();
       if (this.isMeshStandardMaterial) {
         const uses=name=>this[name]>0 || this[name+"Node"]!=null;
         return new PhysicalLightingModel(...["clearcoat","sheen","iridescence","anisotropy",

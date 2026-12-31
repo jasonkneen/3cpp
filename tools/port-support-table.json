@@ -167,8 +167,7 @@
     },
     {
       "name": "BasicShadowMap",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "BatchedMesh",
@@ -1638,8 +1637,7 @@
     },
     {
       "name": "PCFShadowMap",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "PCFSoftShadowMap",
@@ -2624,8 +2622,7 @@
     },
     {
       "name": "VSMShadowMap",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "VarNode",

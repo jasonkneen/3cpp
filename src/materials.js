@@ -489,6 +489,9 @@ layout(std140) uniform Draw {
       text = text
         .replace(/\bmodelMatrix\b/g, "objectToWorld")
         .replace(/\bmodelViewMatrix\b/g, "(viewMatrix*objectToWorld)");
+    // A hook may request the base model matrix to compose its own copy.
+    // The world-space shadow varying still needs the full draw transform.
+    if (vert) text=text.replaceAll("cpp3DrawModel","modelMatrix");
     if (!shader.custom)
       text = text.replace(/\bmodelViewMatrix\b/g, "modelView")
         .replace(/\bprojectionMatrix\b/g, "projection");
@@ -838,7 +841,7 @@ const nodeTargets = {
 // Lowers a material's node graph into the template at Three's anchors.
 export function selectedLights(material,renderer,object) {
   if (material.fragmentShader || material.fragmentNode ||
-      !(material.isMeshBasicMaterial || material.isMeshLambertMaterial ||
+      !(material.isMeshBasicMaterial || material.isShadowMaterial || material.isMeshLambertMaterial ||
         material.isMeshPhongMaterial || material.isMeshStandardMaterial)) return null;
   if (material.lightsNode) return material.lightsNode;
   const scene=renderer.nodeFrame.scene;
@@ -862,7 +865,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       if (material[key]!=null) outputs[key]={node:material[key],type:"float"};
   // TSL sees local coordinates after applying the instance. Classic
   // materials keep folding this into modelView in the standard draw path.
-  const localInstances=shader.localInstances=!!object?.isInstancedMesh && !material.isSpriteMaterial;
+  const localInstances=shader.localInstances=!!object?.isInstancedMesh && !!material.isNodeMaterial && !material.isSpriteMaterial;
   const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
   const frag = compileNodes(outputs, false, textures, link, material);
   const last = {};
@@ -876,6 +879,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       s.environmentNode=scene?.environmentNode ?? (scene?.environment && texture(scene.environment));
       const value=s.build(lightingSurface(material).setupLighting(s));
       s.lines.push("nodeOutput.rgb="+value+"+totalEmissiveRadiance;");
+      if (material.isShadowMaterial) s.lines.push("nodeOutput.a=diffuseColor.a;");
       return "";
     },true),type:"void"};
     shader.fragmentShader=shader.fragmentShader.replace("if(direction.w>.5){","if(false){");
@@ -956,7 +960,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   for (const [name, expr] of [
     ["nodePositionLocal", "transformed"],
     ["nodePositionGeometry", "cpp3GeometryPosition"],
-    ["nodePositionWorld", "("+(localInstances ? "objectToWorld" : "modelMatrix")+"*vec4(transformed,1.)).xyz"],
+    ["nodePositionWorld", "("+(localInstances ? "objectToWorld" : "cpp3DrawModel")+"*vec4(transformed,1.)).xyz"],
     ["nodeNormalLocal", "cpp3GeometryNormal"],
     ["nodeNormalGeometry", "cpp3GeometryNormal"],
   ])
@@ -1349,7 +1353,7 @@ export function materialPrograms(backend) {
       let { vs, fs, attributes } = made;
       if (morph) vs = morphVertex(vs, morph, attributes, shader.morphRGBA);
       vs=vs.replaceAll("cpp3GeometryPosition","position").replaceAll("cpp3GeometryNormal","normal");
-      if (material.isShadowMaterial) {
+      if (material.isShadowMaterial && !shader.graphLighting) {
         // The receiver contributes opacity only where a shadow map occludes
         // the light. Keep the common fog, opacity and output transforms.
         fs = fs.replace(/if\(direction\.w>\.5\)\{[\s\S]*?vec3 outgoingLight=rgb;/, `

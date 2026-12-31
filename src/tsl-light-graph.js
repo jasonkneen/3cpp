@@ -48,6 +48,22 @@ export class LightingModel {
   indirect() {}
   ambientOcclusion() {}
 }
+// A shadow catcher masks opacity by the combined direct-light visibility.
+// Multiplication keeps a fully occluded light dark even with a lit neighbor.
+export class ShadowMaskModel extends LightingModel {
+  start(builder) {
+    this.visibility=float(1).toVar();
+    super.start(builder);
+  }
+  direct({lightNode},builder) {
+    if (lightNode.shadowNode && lightNode.light?.castShadow && builder.object?.receiveShadow &&
+        builder.renderer.shadowMap.enabled) this.visibility.mulAssign(lightNode.shadowNode);
+  }
+  finish({context}) {
+    diffuseColor.a.mulAssign(this.visibility.oneMinus());
+    context.outgoingLight.assign(diffuseColor.rgb);
+  }
+}
 export class BasicLightingModel extends LightingModel {
   indirect({context}) {
     const {reflectedLight,irradianceLightMap,ambientOcclusion}=context;
