@@ -1842,6 +1842,8 @@ export function makeRenderer(connect) {
           else o[name](this, scene, camera, ...rest);
           afterHook(frame);
         };
+        // Filled in again for every draw.
+        const matrix = new Matrix4(), tint = new Color(), instanceTint = new Color();
         const submit = ({o,m,group,item,clip,geometry},g=geometry ?? o.geometry) => {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
             backend.backdrop?.(this);
@@ -1933,10 +1935,10 @@ export function makeRenderer(connect) {
           const flags = rasterFlags(m,mask,both ? 0 : m.side);
           const rear = both ? rasterFlags(m,mask,BackSide) : 0;
           d[51] = m.opacity;
-          (m.emissive ?? new Color(0))
-            .clone()
-            .multiplyScalar(m.emissiveIntensity ?? 0)
-            .toArray(d, 52);
+          const glow = m.emissive ? m.emissiveIntensity ?? 0 : 0;
+          d[52] = glow && m.emissive.r * glow;
+          d[53] = glow && m.emissive.g * glow;
+          d[54] = glow && m.emissive.b * glow;
           d[55] = m.roughness ?? 0.7;
           d[59] = m.metalness ?? 0;
           d[67] = m.isMeshToonMaterial
@@ -2045,9 +2047,6 @@ export function makeRenderer(connect) {
             d[99] = m.sizeAttenuation ? this.height*.5 : 0;
             d[100] = this.ratio;
           } else d[75] = (m.size ?? 1) * this.ratio;
-          const matrix = new Matrix4(),
-            tint = new Color(),
-            instanceTint = new Color();
           const draws = together ? Math.min(1, instances) : instances,
             copies = together ? instances : 1,
             apart = o.isInstancedMesh && !batched;

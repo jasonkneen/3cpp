@@ -87,6 +87,11 @@ function flatten(v, out, offset, size) {
     out[offset] = v;
     return;
   }
+  const n = v.isVector3 || v.isColor ? 3 : v.isVector2 ? 2 : v.isVector4 ? 4 : 0;
+  if (n && n <= size) {
+    v.toArray(out, offset);
+    return;
+  }
   v = v.elements ?? v.toArray?.() ?? v;
   if (typeof v[0] === "object")
     v = Array.from(v).flatMap((x) => x.elements ?? x.toArray());
@@ -146,7 +151,9 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
   // The next draw, built up in the engine's memory.
   function next() {
     const p = call.reserve((at.values + widest) * 4) >> 2;
-    return { p, ...heap() };
+    const views = heap();
+    views.p = p;
+    return views;
   }
   const clearCall = () => {
     const { p, u32, f32 } = next();
