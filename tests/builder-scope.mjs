@@ -95,3 +95,45 @@ assert.equal(b.subBuild,null);
 assert.equal(new T.StackTrace("Error").getLocation(),"[Unknown location]");
 assert.equal(new T.StackTrace("Error").getError("bad"),"bad");
 console.log("Builder scopes, nested writes, diagnostics and loop metadata passed");
+
+async function flow(T) {
+  const S=T.TSL,phases=[];
+  class Constant extends T.Node {
+    constructor() {
+      super("vec4");
+      this.updateType="object";
+      this.updateBeforeType="frame";
+      this.updateAfterType="render";
+    }
+    generate() { return "vec4(0.25,0.5,0.75,1.0)"; }
+  }
+  const a=new Constant();
+  class Test extends T.NodeBuilder {
+    prebuild() {
+      this.addFlow("fragment",a);
+      this.addFlow("vertex",S.vec4(1,1,0,1));
+    }
+    buildCode() { this.result=this.getFlowData(a).result; }
+  }
+  const b=new Test(null,{getRenderTarget(){return null;},debug:{diagnostics:{keywords:false}}},null);
+  const built=await b.buildAsync(()=>phases.push(b.buildStage+" "+b.shaderStage));
+  return [built===b,b.shaderStage,b.buildStage,!!b.result,b.updateNodes.includes(a),
+    b.updateBeforeNodes.includes(a),b.updateAfterNodes.includes(a),phases];
+}
+const phases=await flow(T);
+assert.deepEqual(phases.slice(0,7),[true,null,null,true,true,true,true]);
+assert.equal(phases[7].length,9);
+if (process.env.THREE_BUILD) {
+  const G=await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.webgpu.js")));
+  assert.deepEqual(phases,await flow(G));
+}
+const retry=new T.NodeBuilder();
+retry.addFlow("fragment",S.vec4(1));
+await assert.rejects(retry.buildAsync(()=>{throw Error("stop");}),/stop/);
+assert.equal(retry.getBuildStage(),null);
+assert.equal(retry.getShaderStage(),null);
+retry.build();
+assert.match(retry.fragmentShader,/fragColor = vec4/);
+const previous=retry.fragmentShader;
+await retry.buildAsync();
+assert.equal(retry.fragmentShader,previous);

@@ -46,7 +46,7 @@ export class BuilderTypes extends TextureBuilder {
   getElementType(type) { return this.isMatrix(type) ? this.getVectorFromMatrix(type) : this.getComponentType(type); }
   getVectorFromMatrix(type) { return type.replace("mat","vec"); }
   getOutputType(index=0) {
-    const texture=this.renderer?.getRenderTarget()?.textures[index];
+    const texture=this.renderer?.getRenderTarget?.()?.textures[index];
     return texture ? NodeUtils.getTextureType(texture) : "vec4";
   }
   getComponentTypeFromTexture(texture) { return this.getComponentType(NodeUtils.getTextureType(texture)); }

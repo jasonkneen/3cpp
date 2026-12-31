@@ -32,6 +32,13 @@ export async function measure(T,backend,grab) {
       b.scene=scene;b.camera=camera;
       let yields=0;
       const built=await b.buildAsync(()=>yields++);
+      const base=new T.NodeBuilder(mesh,r);
+      base.scene=scene;
+      base.camera=camera;
+      const result=await base.buildAsync();
+      results[prefix+"Base"]=[+(result===base),+(base.vertexShader===b.vertexShader),
+        +(base.fragmentShader===b.fragmentShader),+base.uniforms.fragment.some(u=>u.node===tint),
+        +base.getBindings().some(g=>g.bindings.some(u=>u.isUniformsGroup))];
       const Class=gpu ? T.WGSLNodeBuilder : T.GLSLNodeBuilder;
       results[prefix+"Builder"]=[+(b instanceof Class),+(b instanceof T.NodeBuilder),+(built===b),+(yields>0),
         +(b.object===mesh),+(b.material===material),+(b.geometry===geometry),+(b.renderer===r),
@@ -60,6 +67,29 @@ export async function measure(T,backend,grab) {
       geometry.dispose();material.dispose();r.dispose();
     }
   }
+  const gl=document.createElement("canvas").getContext("webgl2");
+  const flow=new T.NodeBuilder(),S=T.TSL;
+  flow.addFlow("vertex",S.expression("vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.)","vec4"));
+  flow.addFlow("fragment",S.vec4(S.vec3(.1,.2,.3).mul(S.uniform(2)),1));
+  flow.build();
+  const program=gl.createProgram();
+  for (const [type,source] of [[gl.VERTEX_SHADER,flow.vertexShader],[gl.FRAGMENT_SHADER,flow.fragmentShader]]) {
+    const shader=gl.createShader(type);
+    gl.shaderSource(shader,source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader)+"\n"+source);
+    gl.attachShader(program,shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.uniform1f(gl.getUniformLocation(program,"nodeUniform0"),2);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  const bytes=new Uint8Array(4);
+  gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+  results.standalone=Array.from(bytes);
+  gl.deleteProgram(program);
   return results;
 }
 
@@ -79,6 +109,10 @@ export async function kernels(T,backend) {
     const b=r.backend.createNodeBuilder(k,r);
     const result={};
     b.build();
+    const base=new T.NodeBuilder(k,r);
+    base.build();
+    result.base=[+(base.computeShader===b.computeShader),+(base.resources[0].node===buffer),
+      +base.getBindings().some(g=>g.bindings.some(u=>u.isStorageBuffer))];
     result.source=[+!!b.computeShader,+(b.computeShader.includes(gpu?"@compute":"local_size_x")),
       +b.resources.some(entry=>entry.node===buffer),count,submitted.length];
     await r.compileComputeAsync(k);

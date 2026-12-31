@@ -1,14 +1,16 @@
-import { BuilderDeclarations } from "./builder-declarations.js";
+import { BuilderStages } from "./builder-stages.js";
 import { NodeCache } from "./node-frame.js";
 
 // Expressions compiled by the engine and statements emitted by user nodes
 // use the same instruction stream. Capture a private stream for nested flows.
-export class BuilderFlow extends BuilderDeclarations {
+export class BuilderFlow extends BuilderStages {
   constructor() {
     super();
     this.hashNodes=Object.create(null);
     this.nodes=new Set();
     this.sequentialNodes=new Set();
+    this.updateBeforeNodes=[];
+    this.updateAfterNodes=[];
     this.chaining=[];
     this.stacks=[];
     this.activeStacks=[];
@@ -156,8 +158,12 @@ export class BuilderFlow extends BuilderDeclarations {
     }
   }
   flowStagesNode(node,output=null) {
-    const {cache,buildStage,names,tab}=this;
+    const {cache,buildStage,names,tab,vars,declarations,flowBlock,stack}=this;
     this.cache=new NodeCache();
+    this.vars={};
+    this.declarations=Object.create(null);
+    this.flowBlock=null;
+    this.stack=null;
     this.names=new Map();
     this.tab="\t";
     try {
@@ -166,9 +172,11 @@ export class BuilderFlow extends BuilderDeclarations {
       this.buildStage="analyze";
       node.build(this);
       this.buildStage="generate";
-      return this.flowChildNode(node,output);
+      const flow=this.flowChildNode(node,output);
+      flow.vars=this.getVars(this.shaderStage);
+      return flow;
     } finally {
-      Object.assign(this,{cache,buildStage,names,tab});
+      Object.assign(this,{cache,buildStage,names,tab,vars,declarations,flowBlock,stack});
     }
   }
   flowNodeFromShaderStage(stage,node,output=null,propertyName=null) {

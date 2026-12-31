@@ -63,9 +63,10 @@ if (process.env.THREE_BUILD) {
   assert.deepEqual(gpu,surface(G,false));
   console.log(report.matches+" WebGPU exports and both builders' type, declaration and builtin checks matched.");
 }
-const shaders={};
+const shaders={standalone:[51,102,153,255]};
 for (const prefix of ["glsl","wgsl"]) {
   shaders[prefix+"Builder"]=[1,1,1,1,1,1,1,1,1,1,1,1,1,0,0];
+  shaders[prefix+"Base"]=[1,1,1,1,1];
   shaders[prefix+"Initial"]=[64,128,191,255];
   shaders[prefix+"Source"]=[1,1,1,1];
   shaders[prefix+"Live"]=[255,0,0,255];
@@ -74,7 +75,7 @@ for (const prefix of ["glsl","wgsl"]) {
 }
 await compareScenes("builder",shaders,{webgpuOnly:true,reference:false,tolerance:0});
 await compareScenes("builder",{
-  source:[1,1,1,0,0],compiled:[1,1,0,-7,-7,-7,-7],executed:[1,1,2,3,4,5],
+  base:[1,1,1],source:[1,1,1,0,0],compiled:[1,1,0,-7,-7,-7,-7],executed:[1,1,2,3,4,5],
 },{compute:true,reference:false,measure:"kernels",tolerance:0});
 await compareScenes("builder",{
   plane:[255,255,255,255],resized:[255,0,0,255],

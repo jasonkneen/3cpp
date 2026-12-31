@@ -92,13 +92,6 @@ class ProgramBuilder extends NodeBuilder {
     this.sortBindingGroups();
     this.buildUpdateNodes(shader.nodeUpdates);
   }
-  buildUpdateNodes(nodes=this.nodes) {
-    for (const node of nodes) {
-      if (node.getUpdateType?.(this)!=="none" && node.update) this.updateNodes.add(node);
-      if (node.getUpdateBeforeType?.(this)!=="none" && node.updateBefore) this.updateBeforeNodes.push(node);
-      if (node.getUpdateAfterType?.(this)!=="none" && node.updateAfter) this.updateAfterNodes.push(node);
-    }
-  }
   build(node) {
     if (node!==undefined) return super.build(node);
     this.prebuild();

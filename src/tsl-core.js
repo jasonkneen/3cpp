@@ -4,6 +4,7 @@
 import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
+import { UpdateList } from "./builder-stages.js";
 import { FunctionBuilder, functionLayout, functionArgs } from "./builder-functions.js";
 import { pboTexture, texelRead } from "./storage-pbo.js";
 import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
@@ -1564,6 +1565,7 @@ export class NodeBuilder extends FunctionBuilder {
       textures=[];
       vertex=false;
       this._stage=null;
+      this.nodes=[];
     }
     this.vertex = vertex;
     this.lines = [];
@@ -1583,7 +1585,7 @@ export class NodeBuilder extends FunctionBuilder {
     this.clippingContext = link.clippingContext ?? null;
     this.hardwareClipping = !!this.clippingContext?.hardware;
     this.globalCache = this.cache = new NodeCache();
-    this.updateNodes = link.updateNodes ??= new Set();
+    this.updateNodes = link.updateNodes ??= this._stage===null ? new UpdateList() : new Set();
     this.parameters = link.parameters ??= new Map();
     this.varyings = link.varyings ??= new Map();
     this.buffers = link.buffers ??= new Map();
@@ -1885,6 +1887,10 @@ export class NodeBuilder extends FunctionBuilder {
   }
   // Emits dependencies first without recursing through long hash chains.
   build(root) {
+    if (root===undefined) {
+      for (const _ of this._buildSteps()) { /* finish each pass synchronously */ }
+      return this;
+    }
     const done = this.names;
     const stack = [[root, false]];
     while (stack.length) {
