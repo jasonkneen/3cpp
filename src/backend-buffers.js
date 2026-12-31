@@ -165,6 +165,7 @@ export class BackendBuffers {
       version:key.version,sourceLength:array.byteLength,sourceType:array.constructor});
     const destroy=()=>{
       key.removeEventListener?.("dispose",destroy);
+      if (record.transformBuffer) this.gl.deleteBuffer(record.transformBuffer);
       if (record.bufferGPU) this.gl.deleteBuffer(record.bufferGPU);
       else if (shared || record.copy) this.releaseStorage(record.copy ?? key);
       else record.buffer.destroy();

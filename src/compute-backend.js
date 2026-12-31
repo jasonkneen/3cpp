@@ -143,6 +143,18 @@ export function computeBackend(device, engine, activate) {
   }
 
   return {
+    compileMetalKernel(source) {
+      activate();
+      const id=serial++,text=Uint8Array.from(source,c=>c.charCodeAt(0));
+      run("makeKernel",[id,text,text.length,0]);
+      return id;
+    },
+    freeMetalKernel(id) { activate();wasm._freeKernel(id); },
+    runMetalKernel(id,resources,work,indirect) {
+      activate();
+      if (!run("dispatchKernel",[id,new Uint32Array(4),16,new Uint32Array(resources),
+        resources.length/3,...work,indirect])) throw Error("Failed to bind Metal kernel");
+    },
     storageId(attribute) { return storage(attribute).id; },
     storageResource(attribute,force) { activate();return storage(attribute,force); },
     releaseStorage(attribute) { buffers.get(attribute)?.release(); },

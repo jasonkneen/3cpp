@@ -1,5 +1,5 @@
 import { renderKey, updateState } from "./backend-state.js";
-import { BackendBindings } from "./backend-bindings.js";
+import { BackendPrograms } from "./backend-programs.js";
 import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
 import { connect } from "./webgl.js";
@@ -43,7 +43,7 @@ export class WebGLCapabilities {
 
 // Renderer-independent metadata lives as long as the backend. The driver
 // methods are installed on this same object once the C++ device is ready.
-export class Backend extends BackendBindings {
+export class Backend extends BackendPrograms {
   constructor(parameters={}) {
     super();
     this.parameters={...parameters};
@@ -67,7 +67,8 @@ export class Backend extends BackendBindings {
       driver.dispose();
       throw Error("Backend was disposed during initialization");
     }
-    const {dispose,getArrayBufferAsync,...calls}=driver;
+    const {dispose,getArrayBufferAsync,compute,...calls}=driver;
+    this._dispatchNodes=compute;
     this._readStorage=getArrayBufferAsync;
     this._release=()=>dispose.call(driver);
     Object.assign(this,calls);
@@ -177,6 +178,7 @@ export class Backend extends BackendBindings {
   async dispose() {
     if (this.disposed) return;
     this.disposed=true;
+    this._disposePrograms();
     this._disposeBuffers();
     this._layouts.clear();
     this._samplers.clear();
