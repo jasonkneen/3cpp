@@ -1,5 +1,5 @@
 export async function measure(T,backend,grab) {
-  const r = new T[backend]({antialias:false,preserveDrawingBuffer:true});
+  const r = new T[backend]({alpha:false,antialias:false,preserveDrawingBuffer:true});
   await r.init?.();
   r.outputColorSpace = T.LinearSRGBColorSpace;
   const size = 32;
@@ -101,7 +101,7 @@ export async function measure(T,backend,grab) {
 }
 
 export async function sides(T,backend,grab) {
-  const r=new T[backend]({preserveDrawingBuffer:true,antialias:false});
+  const r=new T[backend]({alpha:false,preserveDrawingBuffer:true,antialias:false});
   await r.init?.();
   r.outputColorSpace=T.LinearSRGBColorSpace;
   r.setSize(16,16);

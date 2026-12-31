@@ -1,3 +1,4 @@
+import { NormalBlending } from "./constants.js";
 import coverage from "./shaders/coverage.glsl";
 import solidAngle from "./shaders/solid-angle.glsl";
 import panelLight from "./shaders/area-light.glsl";
@@ -231,6 +232,8 @@ void main(){
  #include <metalnessmap_fragment>
  #include <normal_fragment_maps>
  #include <emissivemap_fragment>
+ if(diffuseColor.a<options.x)discard;
+ /*opaque_alpha*/
  vec3 rgb=diffuseColor.rgb;
  if(direction.w>.5){
    vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition),L=direction.xyz,H=normalize(V+L);
@@ -400,7 +403,6 @@ void main(){
  #include <opaque_fragment>
  rgb=outgoingLight;
  #include <fog_fragment>
- if(diffuseColor.a<options.x)discard;
  resultColor=vec4(sun.w>=2.?rgb:toSRGB(rgb),diffuseColor.a);
 }`;
 
@@ -1158,6 +1160,10 @@ export function materialPrograms(backend) {
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
     );
+    // Test coverage before discarding an opaque material's authored alpha.
+    // Fragment and output nodes can still write their own final alpha.
+    const opaque=!material.transparent && material.blending===NormalBlending && !material.alphaToCoverage;
+    if (opaque) lobes.push("OPAQUE");
     const tint=material.vertexColors && !material.isShaderMaterial;
     const rgbaAttribute=tint && object?.geometry?.attributes.color?.itemSize===4;
     const tintTargets=tint && morph?.atlas && object.geometry.morphAttributes.color?.length ?
@@ -1297,6 +1303,8 @@ export function materialPrograms(backend) {
           vec3 outgoingLight=diffuseColor.rgb*${material.matcap
             ? "texture(matcapLut,capUV).rgb" : "vec3(mix(.2,.8,capUV.y))"};`);
       }
+      if (!material.fragmentShader && opaque)
+        shader.fragmentShader=shader.fragmentShader.replace("/*opaque_alpha*/","diffuseColor.a=1.;");
       if ((!material.fragmentShader || depthPass) && material.alphaHash) {
         shader.vertexShader = "varying vec3 hashPosition;\n" + shader.vertexShader.replace(
           "#include <project_vertex>", "hashPosition=position;\n#include <project_vertex>");
@@ -1304,6 +1312,9 @@ export function materialPrograms(backend) {
           "if(diffuseColor.a<options.x)discard;",
           "if(diffuseColor.a<options.x || diffuseColor.a<coverageThreshold(hashPosition))discard;");
       }
+      if (material.isNodeMaterial && !material.fragmentShader)
+        shader.fragmentShader=shader.fragmentShader.replace("diffuseColor.a<options.x",
+          material.alphaTestNode ? "false" : "(options.x>0. && diffuseColor.a<=options.x)");
       if (!material.fragmentShader && (material.premultipliedAlpha || material.dithering)) {
         const suffix = (material.premultipliedAlpha ? "resultColor.rgb*=resultColor.a;" : "") +
           (material.dithering ? "float noiseDither=fract(dot(gl_FragCoord.xy,vec2(.754877666,.569840296)));" +
