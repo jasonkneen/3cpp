@@ -166,6 +166,10 @@
       "status": "supported"
     },
     {
+      "name": "BasicNodeLibrary",
+      "status": "supported"
+    },
+    {
       "name": "BasicShadowMap",
       "status": "supported"
     },
@@ -2341,6 +2345,10 @@
     },
     {
       "name": "StackTrace",
+      "status": "supported"
+    },
+    {
+      "name": "StandardNodeLibrary",
       "status": "supported"
     },
     {

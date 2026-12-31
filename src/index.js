@@ -9,6 +9,7 @@ export { CanvasTarget } from "./canvas-target.js";
 export { ReadbackBuffer } from "./readback.js";
 export { PMREMNode, CubeMapNode } from "./tsl-environment.js";
 export * from "./node-frame.js";
+export { BasicNodeLibrary, StandardNodeLibrary } from "./node-library.js";
 export { MeshSSSNodeMaterial } from "./sss-material.js";
 export { NodeMaterialInstance } from "./node-material-instance.js";
 export { NodeMaterialObserver } from "./tsl-observer.js";

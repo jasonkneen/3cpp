@@ -1,3 +1,4 @@
+import { StandardNodeLibrary } from "./node-library.js";
 import { Lighting } from "./tsl-light-graph.js";
 import { context } from "./tsl-flow.js";
 import { InspectorBase } from "./tsl-inspect.js";
@@ -221,6 +222,7 @@ export function makeRenderer(connect) {
       this.nodeFrame = new NodeFrame();
       this.contextNode = context();
       this.lighting = new Lighting();
+      this.library = new StandardNodeLibrary();
       this.nodeFrame.renderer = this;
       this.inspector = new InspectorBase();
       this._renderId = this._nodeDepth = 0;
@@ -335,7 +337,7 @@ export function makeRenderer(connect) {
           const done = o.isInstancedMesh ? batched : materials;
           if (m && !done.has(m)) {
             this.program(
-              m,
+              this.library._forDraw(m),
               this,
               scratch,
               this._copies(o, this.backend.copies),
@@ -1364,10 +1366,10 @@ export function makeRenderer(connect) {
         if (!placements[2 * item + 1]) return;
         const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
         for (const group of groups) {
-          const own = group ? o.material[group.materialIndex] : o.material;
+          const own = this.library._forDraw(group ? o.material[group.materialIndex] : o.material);
           if (!own?.visible) continue;
           const m = scene.shadowView ? this._caster(o,own,scene.pointShadow)
-            : own.allowOverride === false ? own : scene.overrideMaterial ?? own;
+            : own.allowOverride === false || !scene.overrideMaterial ? own : this.library._forDraw(scene.overrideMaterial);
           if (!m?.visible) continue;
           if (!scene.shadowView && !(translucent(m) ? this.transparent : this.opaque)) continue;
           if (m.isMeshDistanceMaterial && scene.pointShadow) {

@@ -121,7 +121,9 @@ export class ToneMappingNode extends Node {
   constructor(mapping,exposure = toneMappingExposure,color = null) {
     super("vec4",[],s => {
       const c = vec4(this.colorNode ?? s.context.color);
-      return s.build(vec4(toneRGB(this._toneMapping,c.rgb,this.exposureNode),c.a));
+      const mapping=s.renderer?.library?.getToneMappingFunction(this._toneMapping);
+      const result=mapping ? mapping(c.rgb,this.exposureNode) : toneRGB(this._toneMapping,c.rgb,this.exposureNode);
+      return s.build(vec4(result,c.a));
     });
     this._toneMapping = mapping;
     this.colorNode = color == null ? null : nodeObject(color);

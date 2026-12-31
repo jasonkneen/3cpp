@@ -10,7 +10,7 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { Node, texture, compileNodes } from "./tsl.js";
+import { Node, texture, compileNodes, toneMappingExposure } from "./tsl.js";
 import { lightingSurface } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
@@ -902,6 +902,11 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       writes.push([key,i]);
     }
   }
+  if (shader.customTone) {
+    const rgb=new Node("vec3",[],()=>"nodeOutput.rgb",true);
+    const color=last.outputNode?.node.rgb ?? rgb;
+    last.tone={node:shader.customTone(color,toneMappingExposure),type:"vec3"};
+  }
   const final = compileNodes(last, false, textures, link);
   const vertexOutputs = {};
   for (const [key,type] of [["positionNode","vec3"],["vertexNode","vec4"],["sizeNode","float"]])
@@ -1012,11 +1017,12 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   if (material.outputColorTransform === false)
     shader.fragmentShader = shader.fragmentShader.replace("sun.w>=2.?rgb:toSRGB(rgb)","rgb");
   let output = r.fragmentNode ? "outgoingLight="+r.fragmentNode+".rgb;diffuseColor.a="+r.fragmentNode+".a;" : "";
-  if (last.lighting || final.results.outputNode || writes.length) {
+  if (last.lighting || final.results.outputNode || final.results.tone || writes.length) {
     output += "{vec4 nodeOutput=vec4(outgoingLight,diffuseColor.a);\n" + final.body + "\n";
     if (final.results.outputNode) output += "nodeOutput=" + final.results.outputNode + ";";
     for (const [key,i] of writes)
       output += (i ? key : "nodeOutput") + "=" + final.results[key] + ";";
+    if (final.results.tone) output += "nodeOutput.rgb="+final.results.tone+";";
     output += "outgoingLight=nodeOutput.rgb;diffuseColor.a=nodeOutput.a;}";
   }
   shader.subgroups = link.subgroups && !renderer.backend.isWebGPUBackend;
@@ -1164,7 +1170,9 @@ export function materialPrograms(backend) {
       (!target || target === renderer.getOutputRenderTarget?.() || target.isXRRenderTarget) ?
       renderer.toneMapping : 0;
     const selection=selectedLights(material,renderer,object);
-    if (toneMapping) lobes.push("tone"+toneMapping);
+    const customTone=toneMapping && !toneName[toneMapping] && !material.fragmentShader ?
+      renderer.library.getToneMappingFunction(toneMapping) : null;
+    if (toneMapping) lobes.push("tone"+toneMapping+(customTone ? "_graph" : ""));
     if (material.isNodeMaterial || selection) {
       lobes.push("output"+renderer.outputColorSpace);
       if (renderer.shadowMap.enabled) lobes.push("shadow"+renderer.shadowMap.type+"_"+!!object?.receiveShadow);
@@ -1202,7 +1210,7 @@ export function materialPrograms(backend) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        useFog, toneMapping, premultiplied:material.premultipliedAlpha,
+        useFog, toneMapping, customTone, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass ? {...material.uniforms} : material.uniforms ?? {},
         vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
@@ -1282,7 +1290,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || selection || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
+      if (material.isNodeMaterial || selection || material._castNode || mrt || customTone) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
       if (tint) vertexColors(shader,material,tintTargets);
       if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of

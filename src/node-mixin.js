@@ -55,6 +55,8 @@ export const withNodes = (Base) =>
     isNodeMaterial = true;
     constructor(opts) {
       super(opts);
+      this.lights ??= this.type==="MeshBasicMaterial" || !!(this.isMeshPhongMaterial ||
+        this.isMeshLambertMaterial || this.isMeshStandardMaterial || this.isMeshToonMaterial || this.isShadowMaterial);
       for (const key of nodeSlots) this[key] ??= null;
     }
     setupLightingModel() {
