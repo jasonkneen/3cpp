@@ -7,7 +7,7 @@ import { engine, indices, values } from "./engine.js";
 import { clippingContext } from "./clipping.js";
 import { rasterFlags } from "./raster.js";
 import { writeLight } from "./lights.js";
-import { drawNodePass } from "./render-pipeline.js";
+import { backgroundMesh, drawNodePass } from "./render-pipeline.js";
 import { morphInputs } from "./morph.js";
 import {
   ShaderMaterial,
@@ -583,6 +583,14 @@ export function makeRenderer(connect) {
     getRenderTarget() {
       return this.target;
     }
+    get isOutputTarget() { return this.target==null || this.target===this._outputTarget; }
+    setOutputRenderTarget(target) { this._outputTarget=target ?? null; }
+    getOutputRenderTarget() { return this._outputTarget ?? null; }
+    _activeDirect() {
+      const state=this._directPipeline;
+      return state && this.isOutputTarget && state.depth===this._nodeDepth && state.scene===this.nodeFrame.scene ?
+        state.pipeline : null;
+    }
     setMRT(mrt) {
       if (mrt && !mrt.isMRTNode) throw TypeError("Expected an MRTNode");
       this._mrt = mrt ?? null;
@@ -1148,6 +1156,8 @@ export function makeRenderer(connect) {
       this.nodeFrame = previous;
     }
     render(scene,camera) {
+      const output=!this.target && this._outputTarget && !this._nodeDepth;
+      if (output) this.setRenderTarget(this._outputTarget);
       const previous = this._enterFrame(scene,camera);
       this.lighting.beginRender(scene);
       const inspector = this.inspector;
@@ -1163,6 +1173,7 @@ export function makeRenderer(connect) {
       finally {
         this.lighting.finishRender(scene);
         this._leaveFrame(previous);
+        if (output) this.setRenderTarget(null);
         if (!this._nodeDepth && this.shadowMap.enabled) this.shadowMap.needsUpdate=false;
       }
     }
@@ -1181,6 +1192,8 @@ export function makeRenderer(connect) {
       if (camera.parent) camera.updateWorldMatrix(true, false);
       else if (camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
       if (scene.isScene) scene.onBeforeRender(this,scene,camera,this.target);
+      const direct=this._activeDirect();
+      const background=backgroundMesh(this,scene,direct);
       const sky = scene.background?.isTexture ? scene.background : null;
       if (scene.background && !sky && !scene.background.isColor)
         throw Error("Unsupported background");
@@ -1334,7 +1347,8 @@ export function makeRenderer(connect) {
           found.push(o);
         }
       });
-      if (sky) {
+      if (background) record(background,found.length,false);
+      else if (sky) {
         if (!this.skyMesh) {
           const material = new ShaderMaterial({
             ...ShaderLib.backgroundCube,
@@ -1357,7 +1371,7 @@ export function makeRenderer(connect) {
       const eye = new Float64Array(32);
       eye.set(projection.elements);
       eye.set(view.elements, 16);
-      const count = found.length + !!sky,
+      const count = found.length + !!(sky || background),
         level = depth;
       placements = fit(placements, 2 * count);
       this.backend.arrange(level, records, count, eye, placements);
@@ -1421,10 +1435,10 @@ export function makeRenderer(connect) {
         }
         ordered=solid.concat(blended);
       }
-      if (sky)
+      if (sky || background)
         ordered.unshift({
-          o: this.skyMesh,
-          m: this.skyMesh.material,
+          o: background ?? this.skyMesh,
+          m: (background ?? this.skyMesh).material,
           group: null,
           item: found.length,
         });
@@ -1463,12 +1477,15 @@ export function makeRenderer(connect) {
       let nested = false, pipelineCallbacks;
       try {
         for (const {o,m,clip} of ordered) {
-          if (!m.isNodeMaterial && !selectedLights(m,this,o)) continue;
+          if (!direct && !m.isNodeMaterial && !selectedLights(m,this,o)) continue;
           const {nodePasses,pipelineEvents} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip,o);
-          if (pipelineEvents && o._renderPipeline) {
-            pipelineCallbacks = pipelineEvents;
-            for (const event of pipelineEvents)
-              if (event.eventType === "beforeRenderPipeline") event.callback();
+          if (pipelineEvents && (direct || o._renderPipeline)) {
+            const events=direct ? this._directPipeline.events : (pipelineCallbacks ??= new Set());
+            for (const event of pipelineEvents) {
+              if (events.has(event)) continue;
+              events.add(event);
+              if (event.eventType==="beforeRenderPipeline") event.callback();
+            }
           }
           if (!nodePasses) continue;
           for (const pass of nodePasses) {
@@ -1912,12 +1929,6 @@ export const webgpu = (Base) =>
     async waitForGPU() {
       await this.init();
       await this.backend.waitForGPU?.();
-    }
-    setOutputRenderTarget(target) {
-      this._outputTarget = target ?? null;
-    }
-    getOutputRenderTarget() {
-      return this._outputTarget ?? null;
     }
     async renderAsync(scene, camera) {
       await this.init();

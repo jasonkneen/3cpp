@@ -572,6 +572,10 @@
       "status": "supported"
     },
     {
+      "name": "DirectRenderPipeline",
+      "status": "supported"
+    },
+    {
       "name": "DirectionalLight",
       "status": "supported"
     },

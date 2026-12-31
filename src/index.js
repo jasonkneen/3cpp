@@ -92,7 +92,7 @@ import { mergeWith } from "./weld.js";
 export const mergeVertices = (geometry, tolerance = 1e-4) =>
   mergeWith(wasm, geometry, Math.max(Number.EPSILON, tolerance));
 export * from "./passes.js";
-export { RenderPipeline, PostProcessing, QuadMesh } from "./render-pipeline.js";
+export { RenderPipeline, DirectRenderPipeline, PostProcessing, QuadMesh } from "./render-pipeline.js";
 export class DataUtils {
   static toHalfFloat(value) { return wasm._toHalf(value); }
   static fromHalfFloat(value) { return wasm._fromHalf(value); }

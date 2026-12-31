@@ -10,7 +10,7 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { Node, texture, compileNodes, toneMappingExposure } from "./tsl.js";
+import { Node, vec4, texture, compileNodes, toneMappingExposure } from "./tsl.js";
 import { lightingSurface } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
@@ -884,7 +884,17 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     },true),type:"void"};
     shader.fragmentShader=shader.fragmentShader.replace("if(direction.w>.5){","if(false){");
   }
-  if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
+  if (shader.direct) {
+    // Material output becomes the input of the pipeline graph. Isolate the
+    // second evaluation so cached expressions cannot read pre-effect output.
+    const pipeline=shader.direct;
+    last.direct={node:new Node("void",[],s=>{
+      if (material.outputNode) s.lines.push("nodeOutput="+s.build(vec4(material.outputNode))+";");
+      const value=s.isolated({renderPipeline:pipeline},vec4(pipeline.outputNode));
+      s.lines.push("nodeOutput="+value+";");
+      return "";
+    },true),type:"void"};
+  } else if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
   const declarations = [], writes = [];
   if (mrt || struct) {
     const attachments = renderer.getRenderTarget()?.textures ?? [null];
@@ -1014,10 +1024,10 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     shader.uniforms["nodeTexture" + i] = node;
   });
   shader.nodePasses = link.passes;
-  if (material.outputColorTransform === false)
+  if (material.outputColorTransform === false || shader.direct?.outputColorTransform===false)
     shader.fragmentShader = shader.fragmentShader.replace("sun.w>=2.?rgb:toSRGB(rgb)","rgb");
   let output = r.fragmentNode ? "outgoingLight="+r.fragmentNode+".rgb;diffuseColor.a="+r.fragmentNode+".a;" : "";
-  if (last.lighting || final.results.outputNode || final.results.tone || writes.length) {
+  if (last.lighting || last.direct || final.results.outputNode || final.results.tone || writes.length) {
     output += "{vec4 nodeOutput=vec4(outgoingLight,diffuseColor.a);\n" + final.body + "\n";
     if (final.results.outputNode) output += "nodeOutput=" + final.results.outputNode + ";";
     for (const [key,i] of writes)
@@ -1166,14 +1176,17 @@ export function materialPrograms(backend) {
     const attachmentNames = mrt || material.mrtNode || material.fragmentNode?.isOutputStructNode
       ? target?.textures.map(t => t.name).join("\0") : "";
     const useFog = !!fog && material.fog !== false;
+    const direct=!material.fragmentShader && renderer._activeDirect();
+    if (direct) lobes.push("direct"+direct._version+"_"+direct.outputNode.version);
     const toneMapping = material.toneMapped !== false && material.outputColorTransform !== false &&
+      direct?.outputColorTransform!==false &&
       (!target || target === renderer.getOutputRenderTarget?.() || target.isXRRenderTarget) ?
       renderer.toneMapping : 0;
     const selection=selectedLights(material,renderer,object);
     const customTone=toneMapping && !toneName[toneMapping] && !material.fragmentShader ?
       renderer.library.getToneMappingFunction(toneMapping) : null;
     if (toneMapping) lobes.push("tone"+toneMapping+(customTone ? "_graph" : ""));
-    if (material.isNodeMaterial || selection) {
+    if (material.isNodeMaterial || selection || direct) {
       lobes.push("output"+renderer.outputColorSpace);
       if (renderer.shadowMap.enabled) lobes.push("shadow"+renderer.shadowMap.type+"_"+!!object?.receiveShadow);
       for (const context of [renderer.contextNode,material.contextNode])
@@ -1210,7 +1223,7 @@ export function materialPrograms(backend) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        useFog, toneMapping, customTone, premultiplied:material.premultipliedAlpha,
+        useFog, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass ? {...material.uniforms} : material.uniforms ?? {},
         vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
@@ -1290,7 +1303,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || selection || material._castNode || mrt || customTone) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
+      if (material.isNodeMaterial || selection || material._castNode || mrt || customTone || direct) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
       if (tint) vertexColors(shader,material,tintTargets);
       if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of
