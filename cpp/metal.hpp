@@ -1096,7 +1096,7 @@ API void draw(Call *call) {
 }
 API void finish() {}
 API bool copyFramebuffer(unsigned dest, int x, int y, int w, int h, int width,
-                         int height, unsigned how, bool depth) {
+                         int height, unsigned how, bool depth, int offsetY) {
   auto &c = *current;
   open();
   endPass();
@@ -1117,7 +1117,7 @@ API bool copyFramebuffer(unsigned dest, int x, int y, int w, int h, int width,
              sourceOrigin:MTLOriginMake(x, y, from.textureType == MTLTextureType3D ? c.face : 0)
                sourceSize:MTLSizeMake(w, h, 1)
                 toTexture:to.data destinationSlice:0 destinationLevel:0
-        destinationOrigin:MTLOriginMake(0, 0, 0)];
+        destinationOrigin:MTLOriginMake(0, offsetY, 0)];
     [blit endEncoding];
   } else {
     // Both Metal surfaces store the bottom row first. Only the final
@@ -1132,14 +1132,14 @@ API bool copyFramebuffer(unsigned dest, int x, int y, int w, int h, int width,
       d.colorAttachments[0].pixelFormat = format;
       state = build(d);
     }
-    const int offset[] = {x, y, 1, 1};
+    const int offset[] = {x, y-offsetY, 1, 1};
     auto d = [MTLRenderPassDescriptor renderPassDescriptor];
     d.colorAttachments[0].texture = to.data;
     d.colorAttachments[0].loadAction = MTLLoadActionLoad;
     d.colorAttachments[0].storeAction = MTLStoreActionStore;
     auto draws = [working() renderCommandEncoderWithDescriptor:d];
     [draws setRenderPipelineState:state];
-    [draws setScissorRect:MTLScissorRect{0, 0, NSUInteger(w), NSUInteger(h)}];
+    [draws setScissorRect:MTLScissorRect{0, NSUInteger(offsetY), NSUInteger(w), NSUInteger(h)}];
     [draws setFragmentBytes:offset length:sizeof(offset) atIndex:0];
     [draws setFragmentTexture:from atIndex:0];
     [draws drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];

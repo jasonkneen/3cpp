@@ -8,8 +8,8 @@ export class QuadMesh extends Mesh {
   isQuadMesh = true;
   constructor(material = null) {
     const geometry = new BufferGeometry();
-    geometry.setAttribute("position",new Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
-    geometry.setAttribute("uv",new Float32BufferAttribute([0,0,2,0,0,2],2));
+    geometry.setAttribute("position",new Float32BufferAttribute([-1,3,0,-1,-1,0,3,-1,0],3));
+    geometry.setAttribute("uv",new Float32BufferAttribute([0,-1,0,1,2,1],2));
     super(geometry,material);
     this.camera = new OrthographicCamera(-1,1,1,-1,0,1);
     this.frustumCulled = false;

@@ -15,9 +15,10 @@ export function textureExpression(s,node,coord) {
     if (cube) throw Error("A cubemap does not have a texel offset");
     p = "("+p+"+"+offsetNode.build(s,cast)+(sampler?"/"+size:"")+")";
   }
-  // TSL viewport UVs start at the top. All backends keep copied rows
-  // bottom-up for compatibility with conventional framebuffer textures.
-  if (base.isViewportTextureNode) p = sampler ?
+  // TSL's render textures start at the top. The underlying attachments
+  // are stored bottom-up for use by WebGL materials.
+  const t = base.value;
+  if (!cube && !volume && (t.isRenderTargetTexture || t.isFramebufferTexture || t.isDepthTexture)) p = sampler ?
     "vec2(("+p+").x,1.0-("+p+").y)" :
     "ivec2(("+p+").x,int("+size+".y)-1-("+p+").y)";
   const z = layer ? (node.depthNode ?? (coord.nodeType.endsWith("3") ? coord.z : null)) : null;

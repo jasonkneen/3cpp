@@ -14,3 +14,16 @@ for (const [tag,size] of [["",32],["small",16],["target",32],["resized",16]]) {
 }
 const print=!!process.env.PRINT_VIEWPORT;
 await compareScenes("viewport",expected,{print,reference:"WebGPURenderer",tolerance:1});
+
+const near=[255,64,0], far=[0,191,255];
+const crops={
+  passTop:red,passBottom:blue,passRight:red,
+  coordsTop:[68,68,0],coordsBottom:[68,195,0],coordsRight:[195,68,0],released:[2],
+};
+for (const source of ["window","target"]) {
+  for (const side of ["Top","Bottom","Right"]) {
+    crops[source+side]=near;
+    crops[source+"Part"+side]=side==="Top" ? far : near;
+  }
+}
+await compareScenes("viewport",crops,{print,measure:"copies",reference:false,tolerance:1});

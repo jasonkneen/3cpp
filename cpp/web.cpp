@@ -81,8 +81,10 @@ struct Context {
   Sun sun{};
   Local local{};
   unsigned sunTexture = nothing, localTexture = nothing, localSerial = 0;
-  GLuint copyFrame = 0;
-  bool canvasStencil = false;
+  GLuint copyFrame = 0, cropFrame = 0, cropBuffer = 0;
+  GLenum cropFormat = 0;
+  int cropWidth = 0, cropHeight = 0;
+  bool canvasStencil = false, canvasAlpha = true;
   GLuint backdrop = 0, decoded = 0, decodeBuffer = 0, blankArray = 0;
   // What the GL context currently has set. Anything unknown is set again.
   GLuint program = 0, array = 0;
@@ -227,6 +229,7 @@ API int attachSurface(const char *selector, int aa, int alpha, int preserve, int
   if (id <= 0)
     return 0;
   contexts[id].ctx = id;
+  contexts[id].canvasAlpha = alpha;
 #ifdef __EMSCRIPTEN__
   // Browser drawing buffers use packed storage even when WebGL hides
   // the stencil aspect. Depth blits require the actual format to match.
@@ -1138,9 +1141,28 @@ API void draw(Call *call) {
 API void finish() { useUnit(0); }
 
 API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
-                         int height, unsigned how, bool depth) {
+                         int height, unsigned how, bool depth, int offsetY) {
   auto &c = *current;
-  const auto *src = c.target ? &c.targets.at(c.target) : nullptr;
+  const auto target = c.targets.find(c.target);
+  const auto *src = target != c.targets.end() ? &target->second : nullptr;
+  // An opaque browser canvas is RGB. WebGL forbids copying it into
+  // RGBA. A texture subimage copy also resolves antialiasing at an
+  // arbitrary origin, unlike a multisample framebuffer blit.
+  if (!src && !depth) {
+    auto &to = textureAt(id, GL_TEXTURE_2D);
+    const GLenum f = c.canvasAlpha ? GL_RGBA8 : GL_RGB8;
+    if (to.stored != f || to.width != width || to.height != height) {
+      glTexImage2D(GL_TEXTURE_2D, 0, f, width, height, 0, c.canvasAlpha ? GL_RGBA : GL_RGB,
+                   GL_UNSIGNED_BYTE, nullptr);
+      to.width = width;
+      to.height = height;
+      to.stored = f;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, offsetY, x, y, w, h);
+    if (how & GenerateMips) glGenerateMipmap(GL_TEXTURE_2D);
+    sample(GL_TEXTURE_2D, how & GenerateMips ? how : how & ~(MipNearest | MipLinear));
+    return true;
+  }
   const GLenum stored = depth
       ? (src ? src->depthFormat : c.canvasStencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24)
       : (src ? src->colorFormat : GL_RGBA8);
@@ -1163,15 +1185,37 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
   const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
   if (scissor) glDisable(GL_SCISSOR_TEST);
   if (!c.copyFrame) glGenFramebuffers(1, &c.copyFrame);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, c.copyFrame);
   const GLenum point = packed ? GL_DEPTH_STENCIL_ATTACHMENT :
                        depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
-  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, point, GL_TEXTURE_2D, to.name, 0);
   const GLenum draw = depth ? GL_NONE : GL_COLOR_ATTACHMENT0;
+  // GLES requires identical source and destination bounds during MSAA
+  // resolve. Resolve at the original origin before moving a depth crop.
+  if (depth && (x || y != offsetY) && (!src || (many && !src->deep))) {
+    if (!c.cropFrame) {
+      glGenFramebuffers(1, &c.cropFrame);
+      glGenRenderbuffers(1, &c.cropBuffer);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, c.cropFrame);
+    if (c.cropFormat != stored || c.cropWidth < x+w || c.cropHeight < y+h) {
+      glBindRenderbuffer(GL_RENDERBUFFER, c.cropBuffer);
+      glRenderbufferStorage(GL_RENDERBUFFER, stored, x+w, y+h);
+      glBindRenderbuffer(GL_RENDERBUFFER, 0);
+      glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+      glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, point, GL_RENDERBUFFER, c.cropBuffer);
+      glDrawBuffers(1, &draw);
+      c.cropFormat = stored;
+      c.cropWidth = x+w;
+      c.cropHeight = y+h;
+    }
+    glBlitFramebuffer(x, y, x+w, y+h, x, y, x+w, y+h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, c.cropFrame);
+  }
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, c.copyFrame);
+  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, point, GL_TEXTURE_2D, to.name, 0);
   glDrawBuffers(1, &draw);
   const bool ready = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   if (ready)
-    glBlitFramebuffer(x, y, x+w, y+h, 0, 0, w, h,
+    glBlitFramebuffer(x, y, x+w, y+h, 0, offsetY, w, offsetY+h,
                       depth ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT, GL_NEAREST);
   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, point, GL_TEXTURE_2D, 0, 0);
   glBindFramebuffer(GL_FRAMEBUFFER, many ? many : src ? src->frame : 0);
@@ -1308,6 +1352,8 @@ API void destroy(int id) {
   glDeleteBuffers(1, &current->ubo);
   glDeleteBuffers(1, &current->lights);
   glDeleteFramebuffers(1, &current->copyFrame);
+  glDeleteFramebuffers(1, &current->cropFrame);
+  glDeleteRenderbuffers(1, &current->cropBuffer);
   glDeleteTextures(1, &current->backdrop);
   glDeleteTextures(1, &current->decoded);
   glDeleteFramebuffers(1, &current->decodeBuffer);

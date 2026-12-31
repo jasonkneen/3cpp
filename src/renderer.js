@@ -356,13 +356,17 @@ export function makeRenderer(connect) {
       const w=rectangle?.isVector4 ? Math.floor(rectangle.z) : width;
       const h=rectangle?.isVector4 ? Math.floor(rectangle.w) : height;
       const source = this.target ?? this.domElement;
-      const limit = this.backend.maxTextureSize ?? this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE);
+      const limit = this._maxCopySize ??= this.backend.device?.limits.maxTextureDimension2D ??
+        this.backend.maxTextureSize ?? this.getContext().getParameter(this.getContext().MAX_TEXTURE_SIZE);
       if (![x,y,w,h,width,height].every(Number.isSafeInteger) || x<0 || y<0 ||
           w<1 || h<1 || w>width || h>height || x+w>source.width || y+h>source.height ||
           width>limit || height>limit)
         throw RangeError("Framebuffer copy exceeds source or destination");
       const {id} = this._resource(texture,"capture",texture.version,()=>{});
-      this.backend.copyFramebuffer(id,x,y,w,h,texture);
+      // WebGPU rectangles count from the top. Preserve the native
+      // WebGL origin for callers of WebGLRenderer.
+      const row = this.isWebGPURenderer ? source.height-y-h : y;
+      this.backend.copyFramebuffer(id,x,row,w,h,texture,this.isWebGPURenderer ? height-h : 0);
     }
     _map(t) {
       const capture = this.resources.get(t)?.slots.get("capture");

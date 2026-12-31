@@ -1465,7 +1465,7 @@ API void draw(Call *call) {
 // The canvas has to be drawn before the browser takes it to show.
 API void finish() { submit(); }
 API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
-                         int height, unsigned how, bool depth) {
+                         int height, unsigned how, bool depth, int offsetY) {
   auto &c = *current;
   if (!open()) return false;
   endPass();
@@ -1485,6 +1485,7 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
     src.texture = from;
     src.origin = {unsigned(x), unsigned(y), c.face};
     dst.texture = to.data;
+    dst.origin.y = offsetY;
     const wgpu::Extent3D extent{unsigned(w), unsigned(h), 1};
     recording().CopyTextureToTexture(&src, &dst, &extent);
   } else {
@@ -1511,14 +1512,14 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
       view.aspect = wgpu::TextureAspect::DepthOnly;
       view.format = F::Depth24Plus;
     }
-    const int offset[] = {x, c.target ? y : c.height-1-y, 1, c.target ? 1 : -1};
+    const int offset[] = {x, c.target ? y-offsetY : c.height-1-y+offsetY, 1, c.target ? 1 : -1};
     auto &chunk = room(512);
     const auto at = place(chunk, offset, sizeof(offset));
     auto pass = beginPass(viewOf(to.data, 0), wgpu::LoadOp::Load);
     pass.SetPipeline(pipeline);
     pass.SetBindGroup(0, group(pipeline.GetBindGroupLayout(0),
                               {bind(0, from.CreateView(&view)), bind(1, chunk.data, 16, at)}));
-    pass.SetScissorRect(0, 0, w, h);
+    pass.SetScissorRect(0, offsetY, w, h);
     pass.Draw(3);
     pass.End();
   }

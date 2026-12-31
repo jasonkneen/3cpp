@@ -65,3 +65,66 @@ export async function measure(T,backend,grab) {
   r.dispose();
   return values;
 }
+
+// Check the renderer API without using viewport nodes. WebGPU rectangles
+// count rows from the top, WebGL from the bottom. Both samples below
+// intentionally select the same strip of the image.
+export async function copies(T,backend,grab) {
+  const r=new T[backend]({antialias:true,stencil:true,preserveDrawingBuffer:true});
+  await r.init?.();
+  r.setSize(32,32);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const S=T.TSL, values={}, gpu=backend==="WebGPURenderer";
+  const camera=new T.OrthographicCamera(-1,1,1,-1,1,9);
+  camera.position.z=5;
+  const scene=new T.Scene(), plane=new T.PlaneGeometry(2,2);
+  for (const [y,z,color] of [[.5,2,0xff0000],[-.5,-2,0x0000ff]]) {
+    const mesh=new T.Mesh(plane,new T.MeshBasicMaterial({color}));
+    mesh.scale.y=.5;
+    mesh.position.set(0,y,z);
+    scene.add(mesh);
+  }
+  const m=new T.MeshBasicNodeMaterial(), quad=new T.QuadMesh(m);
+  const target=new T.RenderTarget(32,32,{samples:4,stencilBuffer:true});
+  const color=new T.FramebufferTexture(8,8), depth=new T.DepthTexture(8,8);
+  const present=(tag,node)=>{
+    m.fragmentNode=S.vec4(node,1);
+    m.needsUpdate=true;
+    r.setRenderTarget(null);
+    quad.render(r);
+    const data=grab(r,32);
+    for (const [side,x,y] of [["Top",8,8],["Bottom",8,24],["Right",24,8]]) {
+      const k=4*(32*y+x);
+      // A partial copy starts at the destination's native origin.
+      const label=!gpu && tag.endsWith("Part") && side!=="Right" ?
+        (side==="Top" ? "Bottom" : "Top") : side;
+      values[tag+label]=data.slice(k,k+3);
+    }
+  };
+  for (const [key,source] of [["window",null],["target",target]]) {
+    r.setRenderTarget(source);
+    r.render(scene,camera);
+    const rect=new T.Vector2(6.8,gpu ? 3.7 : 21.4);
+    r.copyFramebufferToTexture(color,rect);
+    r.copyFramebufferToTexture(depth,rect);
+    const read=S.texture(color), range=S.texture(depth);
+    present(key,S.vec3(read.r,range,read.b));
+    r.setRenderTarget(source);
+    r.render(scene,camera);
+    // Replace just the first four rows and columns of the destination.
+    const part=new T.Vector4(5,gpu ? 20 : 8,4,4);
+    r.copyFramebufferToTexture(color,part);
+    r.copyFramebufferToTexture(depth,part);
+    present(key+"Part",S.vec3(read.r,range,read.b));
+  }
+  present("pass",S.texture(target.texture).rgb);
+  present("coords",S.vec3(S.uv(),0));
+  const before=r.info.memory.textures;
+  color.dispose();
+  depth.dispose();
+  values.released=[before-r.info.memory.textures];
+  target.dispose();
+  quad.dispose?.();
+  r.dispose();
+  return values;
+}

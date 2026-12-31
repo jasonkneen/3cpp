@@ -59,7 +59,7 @@ API void constant(unsigned slot, float x, float y, float z, float w);
 API void backdrop(bool target, bool alpha);
 // Copy the lower-left rectangle to level zero without a CPU readback.
 API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
-                         int height, unsigned how, bool depth);
+                         int height, unsigned how, bool depth, int offsetY);
 // The program's own values follow the Call in memory.
 API void draw(Call *call);
 API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur);
