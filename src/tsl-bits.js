@@ -61,6 +61,7 @@ const counters = {
   countOneBits:"nodeCountOnes", countLeadingZeros:"nodeCountLeading", countTrailingZeros:"nodeCountTrailing",
 };
 export class BitcountNode extends Node {
+  getInputType(builder) { return this.aNode.getNodeType(builder); }
   static COUNT_ONE_BITS = "countOneBits";
   static COUNT_LEADING_ZEROS = "countLeadingZeros";
   static COUNT_TRAILING_ZEROS = "countTrailingZeros";

@@ -21,10 +21,7 @@ import { morphVertex, vertexColors } from "./morph.js";
 import { previousVertex } from "./previous-pose.js";
 import { instanceTransform } from "./deform-shader.js";
 import { Vector4 } from "./spatial.js";
-import {
-  ShaderChunk, BufferAttribute, InstancedBufferAttribute, InterleavedBuffer,
-  InstancedInterleavedBuffer, InterleavedBufferAttribute,
-} from "./core.js";
+import { ShaderChunk } from "./core.js";
 const vertex = `
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -1005,26 +1002,15 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       shader.nodeAttributes.set(name,node.resolveAttribute);
       continue;
     }
-    const data = node.value, size = Number(node.bufferType.at(-1)) || 1;
-    const array = data.array ?? data;
-    let attr;
-    if (node.bufferStride || node.bufferOffset) {
-      const Buffer = node.instanced ? InstancedInterleavedBuffer : InterleavedBuffer;
-      const b = new Buffer(array, node.bufferStride || size);
-      attr = new InterleavedBufferAttribute(b, size, node.bufferOffset, data.normalized);
-    } else if (data.isBufferAttribute && node.instanced === !!data.isInstancedBufferAttribute)
-      attr = data;
-    else {
-      const Buffer = node.instanced ? InstancedBufferAttribute : BufferAttribute;
-      attr = new Buffer(array, size, data.normalized);
-    }
-    shader.nodeAttributes.set(name, attr);
+    node.setup();
+    shader.nodeAttributes.set(name,node.getObjectAttribute());
   }
   let shared = "precision highp int;\n";
   for (const [type, name] of varyings)
     shared += (/^(?:int|uint|[iu]vec)/.test(type) ? "flat " : "") + `varying ${type} ${name};\n`;
+  const precision=node=>/^(?:low|medium|high)$/.test(node.precision) ? node.precision+"p " : "";
   for (const [node, name] of link.parameters) {
-    shared += "uniform " + node.nodeType + " " + name + (node.count ? "[" + node.count + "]" : "") + ";\n";
+    shared += "uniform " + precision(node) + node.nodeType + " " + name + (node.count ? "[" + node.count + "]" : "") + ";\n";
     shader.uniforms[name] = node;
   }
   shader.nodeUpdates = [...link.updateNodes];
@@ -1032,7 +1018,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   shader.geometryInputs = link.geometryInputs;
   shader.pipelineEvents = link.pipelineEvents;
   textures.forEach((node, i) => {
-    shared += `uniform ${node.samplerType} nodeTexture${i};\n`;
+    shared += `uniform ${precision(node)}${node.samplerType} nodeTexture${i};\n`;
     shader.uniforms["nodeTexture" + i] = node;
   });
   shader.nodePasses = link.passes;

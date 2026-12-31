@@ -1,8 +1,6 @@
-import { Node, nodeObject, uint, addMethodChaining, invocationSubgroupIndex } from "./tsl-core.js";
+import { ComputeBuiltinNode, Node, nodeObject, uint, addMethodChaining, invocationSubgroupIndex } from "./tsl-core.js";
 
-export const subgroupSize=new Node("uint",[],s=>s.getSubgroupSize(),true);
-subgroupSize.builtinName="subgroupSize";
-subgroupSize.isComputeBuiltinNode=true;
+export const subgroupSize=new ComputeBuiltinNode("subgroupSize","uint");
 const quadGL={
   quadBroadcast:"subgroupQuadBroadcast",quadSwapX:"subgroupQuadSwapHorizontal",
   quadSwapY:"subgroupQuadSwapVertical",quadSwapDiagonal:"subgroupQuadSwapDiagonal",

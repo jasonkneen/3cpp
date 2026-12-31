@@ -403,11 +403,11 @@ function baseUpdateWorldMatrix(up, down, whole = false) {
 function baseUpdateMatrixWorld() {
   this.updateWorldMatrix(false, true, true);
 }
+export { DynamicDrawUsage } from "./constants.js";
 export const DoubleSide = 2,
   BackSide = 1,
   FrontSide = 0,
   SRGBColorSpace = "srgb",
-  DynamicDrawUsage = 35048,
   RepeatWrapping = 1000,
   NoColorSpace = "";
 export const ShaderChunk = {

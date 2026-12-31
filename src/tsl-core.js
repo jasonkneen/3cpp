@@ -10,8 +10,10 @@ import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { textureExpression } from "./tsl-sampling.js";
 import { WebGLRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
-import { HalfFloatType } from "./constants.js";
+import { DynamicDrawUsage, HalfFloatType, StaticDrawUsage } from "./constants.js";
 import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
+import { BufferAttribute, InstancedBufferAttribute, InterleavedBuffer, InstancedInterleavedBuffer,
+  InterleavedBufferAttribute } from "./geometry.js";
 export { StorageBufferAttribute, StorageInstancedBufferAttribute };
 
 import { SIZE, scalarType, vectorType, VECTOR, isInteger } from "./tsl-types.js";
@@ -314,15 +316,26 @@ export class JoinNode extends TempNode {
     this.isJoinNode = true;
   }
 }
-export class ConstNode extends Node {
+export class InputNode extends Node {
+  constructor(value,type,emit=null,inline=true) {
+    super(inferType(value,type),[],emit ?? (s=>s.parameter(this)),inline);
+    this.value=value;
+    this.precision=null;
+    this.isInputNode=true;
+  }
+  isCacheable() { return false; }
+  getInputType(builder) { return this.value?.isColor ? "color" : this.getNodeType(builder); }
+  setPrecision(precision) { this.precision=precision; return this; }
+}
+export class ConstNode extends InputNode {
+  generateConst(builder) { return builder.generateConst(this.getNodeType(builder),this.value); }
   constructor(value, nodeType = NodeUtils.getValueType(value)) {
     const type = nodeType === "color" ? "vec3" : nodeType;
-    super(type, [], () => {
+    super(value,type, () => {
       if (SIZE[type] === 1) return literal(type,this.value);
       const values = this.value?.elements ?? this.value?.toArray?.() ?? this.value;
       return type+"("+Array.from(values,x=>literal(scalarType(type),x)).join(",")+")";
     }, true);
-    this.value = value;
     this.isConstNode = true;
     this.assignable = true;
     this.readOnly = true;
@@ -649,6 +662,7 @@ export function remapClamp(value, inLow, inHigh, outLow = 0, outHigh = 1) {
 function inferType(value, explicit) {
   if (explicit === "color") return "vec3";
   if (explicit) return explicit;
+  if (value?.isMatrix2) return "mat2";
   if (value?.isMatrix3) return "mat3";
   if (value?.isMatrix4) return "mat4";
   if (value?.isColor || value?.isVector3) return "vec3";
@@ -672,22 +686,23 @@ export const sharedUniformGroup = (name, order) => new UniformGroupNode(name, tr
 export const objectGroup = uniformGroup("object");
 export const renderGroup = sharedUniformGroup("render");
 export const frameGroup = sharedUniformGroup("frame");
-export class InputNode extends Node {
-  constructor(value, type) {
-    super(inferType(value, type), [], s => s.parameter(this), true);
-    this.value = value;
-    this.isInputNode = true;
-  }
-}
 export class UniformNode extends InputNode {
-  constructor(value, type) {
-    super(value, type);
+  constructor(value,type,emit=null,inline=true) {
+    super(value,type,emit,inline);
     this.isUniformNode = true;
     this.groupNode = objectGroup;
     this.name = "";
   }
   setName(name) { this.name = name; return this; }
   label(name) { return this.setName(name); }
+  getUniformHash(builder) { return this.getHash(builder); }
+  getSharedNode(builder) {
+    const hash=this.getUniformHash(builder);
+    const node=builder.getNodeFromHash(hash);
+    if (node) return node;
+    builder.setHashNode(this,hash);
+    return this;
+  }
   setGroup(group) { this.groupNode = group; return this; }
   getGroup() { return this.groupNode; }
   onRenderUpdate(fn) { this.callback = fn; this.updateType = "render"; return this; }
@@ -1082,15 +1097,41 @@ export function uv(index = 0) {
   return index ? attribute("uv" + index, "vec2") : input("vec2", "uv", "baseUV", "uv");
 }
 export class AttributeNode extends Node {
-  constructor(name, type = "vec3") {
-    if (!/^[A-Za-z_]\w*$/.test(name)) throw Error("Invalid attribute name");
-    if (!/^(float|vec[234])$/.test(type)) throw Error("Unsupported attribute type " + type);
-    super(type, [], s => {
-      s.attributes.set(name, type);
-      return s.vertex ? name : "nodeAttribute_" + name;
-    }, true);
-    this.attributeName = name;
-    this.isAttributeNode = true;
+  constructor(name,type=null) {
+    if (type && !/^(float|vec[234])$/.test(type)) throw Error("Unsupported attribute type "+type);
+    super(type ?? "vec3",[],s=>this.generate(s),true);
+    this.infer=type==null;
+    this.setAttributeName(name);
+    this.isAttributeNode=true;
+  }
+  getAttributeName() { return this.attributeName; }
+  setAttributeName(name) {
+    if (typeof name!=="string" || !/^[A-Za-z_]\w*$/.test(name)) throw Error("Invalid attribute name");
+    this.attributeName=name;
+    return this;
+  }
+  getHash(builder) { return this.getAttributeName(builder); }
+  getContextAttribute(builder) {
+    return builder.context.getAttribute?.(this.getAttributeName(builder),builder) ?? null;
+  }
+  generateNodeType(builder) {
+    if (!builder) return this.nodeType;
+    const node=this.getContextAttribute(builder);
+    if (node && node!==this) return node.getNodeType(builder);
+    return this.infer ? attributeType(builder.getGeometryAttribute(this.getAttributeName(builder))) : this.nodeType;
+  }
+  generate(s) {
+    const name=this.getAttributeName(s),node=this.getContextAttribute(s);
+    if (node && node!==this)
+      return cast(s.isolated({getAttribute:null},node),node.getNodeType(s),this.nodeType);
+    if (name==="uv") return uv().build(s,this.nodeType);
+    if (name==="position") return positionGeometry.build(s,this.nodeType);
+    if (name==="normal") return normalGeometry.build(s,this.nodeType);
+    const attr=s.getGeometryAttribute(name);
+    if (s.geometry && !attr) return s.generateConst(this.nodeType);
+    const type=attr ? attributeType(attr) : this.nodeType;
+    s.attributes.set(name,type);
+    return cast(s.vertex ? name : "nodeAttribute_"+name,type,this.nodeType);
   }
 }
 export const attribute = (...args) => new AttributeNode(...args);
@@ -1155,40 +1196,66 @@ export class ReferenceAttributeNode extends Node {
   }
 }
 export const referenceAttribute=(...args)=>new ReferenceAttributeNode(...args);
-export class BufferAttributeNode extends Node {
+export class BufferAttributeNode extends InputNode {
   constructor(value, type = null, stride = 0, offset = 0) {
     if (value.isStorageBufferNode) value = value.value;
     const resolved = type ?? VECTOR[value.itemSize];
     if (!resolved) throw TypeError("Buffer attribute type is required");
-    super(resolved, [], s => {
+    super(value,resolved,s => {
       if (!s.buffers.has(this)) s.buffers.set(this, "nodeBuffer" + s.buffers.size);
       const name = s.buffers.get(this);
       s.attributes.set(name, resolved);
       return s.vertex ? name : "nodeAttribute_" + name;
     }, true);
-    this.value = value;
+    this.attribute=value.isBufferAttribute && !stride && !offset ? value : null;
+    this.usage=value.usage ?? value.data?.usage ?? StaticDrawUsage;
     this.bufferType = resolved;
     this.bufferStride = stride;
     this.bufferOffset = offset;
-    this.instanced = !!value.isInstancedBufferAttribute;
+    this.instanced = !!(value.isInstancedBufferAttribute || value.isInstancedInterleavedBuffer || value.data?.isInstancedInterleavedBuffer);
     this.isBufferAttributeNode = true;
   }
-  setInstanced(flag = true) { this.instanced = flag; return this; }
+  getInputType() { return "bufferAttribute"; }
+  getObjectAttribute() { return this.attribute; }
+  setInstanced(flag=true) {
+    if (this.instanced!==flag) this.attribute=null;
+    this.instanced=flag;
+    return this;
+  }
+  setUsage(value) {
+    this.usage=value;
+    const buffer=this.attribute?.data ?? this.attribute;
+    if (buffer) buffer.usage=value;
+    return this;
+  }
+  setup() {
+    if (this.attribute || this.resolveAttribute) return;
+    const value=this.value,size=SIZE[this.bufferType],array=value.array ?? value;
+    if (this.bufferStride || this.bufferOffset || value.isInterleavedBuffer) {
+      const Buffer=this.instanced ? InstancedInterleavedBuffer : InterleavedBuffer;
+      const buffer=value.isInterleavedBuffer ? value : new Buffer(array,this.bufferStride || size);
+      buffer.setUsage(this.usage);
+      this.attribute=new InterleavedBufferAttribute(buffer,size,this.bufferOffset,value.normalized);
+    } else {
+      const Buffer=this.instanced ? InstancedBufferAttribute : BufferAttribute;
+      this.attribute=new Buffer(array,size,value.normalized).setUsage(this.usage);
+    }
+  }
 }
 export const bufferAttribute = (...args) => new BufferAttributeNode(...args);
 export const instancedBufferAttribute = (...args) => bufferAttribute(...args).setInstanced();
-export const dynamicBufferAttribute = bufferAttribute;
-export const instancedDynamicBufferAttribute = instancedBufferAttribute;
+export const dynamicBufferAttribute = (...args)=>bufferAttribute(...args).setUsage(DynamicDrawUsage);
+export const instancedDynamicBufferAttribute = (...args)=>instancedBufferAttribute(...args).setUsage(DynamicDrawUsage);
 
 function textureResource(value) {
   return value?.isTextureNode ? value : new TextureNode(value);
 }
-export class TextureNode extends Node {
+export class TextureNode extends UniformNode {
   constructor(value = new Texture(), coordinate = null, level = null, bias = null) {
     const array = !!value?.isDataArrayTexture || !!value?.isArrayTexture || !!value?.isCompressedArrayTexture;
     const threeD = !!value?.isData3DTexture || !!value?.isStorage3DTexture;
     const cube = !!value?.isCubeTexture;
-    super("vec4", [], s => {
+    super(value,"vec4",s => {
       const contextual = (this.defaultUV || s.context.forceUVContext) && s.context.getUV;
       let coord = contextual ? contextual(this,s) ?? this.uvNode : this.uvNode;
       if (this.updateMatrix && this.sampler) coord = this.getTransformedUV(coord);
@@ -1196,8 +1263,7 @@ export class TextureNode extends Node {
       const result = textureExpression(s,this,coord);
       return this.value.isDepthTexture && !this.gatherNode && !this.compareNode ?
         "("+result+").r" : result;
-    });
-    this.value = value;
+    },false);
     if (value?.isDepthTexture) this.nodeType = "float";
     this.defaultUV = coordinate == null;
     this.uvNode = this.defaultUV ? this.getDefaultUV() : nodeObject(coordinate);
@@ -1215,7 +1281,11 @@ export class TextureNode extends Node {
     else this._value=value;
   }
   getBase() { return this.referenceNode?.getBase() ?? this; }
-  getUniformHash() { return this.mergeable ? this.value.uuid : this.uuid; }
+  getUniformHash(builder) {
+    const base=this.getBase();
+    if (!base.mergeable) return base.getHash(builder);
+    return this.mergeable ? this.value.uuid : this.getHash(builder);
+  }
   getInputType() { return this.value.isDepthTexture ? "depthTexture" : "texture"; }
   getDefaultUV() { return uv(this.value?.channel ?? 0); }
   setUpdateMatrix(value) { this.updateMatrix = value; return this; }
@@ -1230,7 +1300,7 @@ export class TextureNode extends Node {
   _copyTo(n) {
     n.referenceNode = this.getBase();
     for (const field of ["uvNode","levelNode","depthNode","offsetNode","compareNode","gradNode",
-        "gatherNode","biasNode","sampler","defaultUV","updateMatrix","mergeable","nodeType"])
+        "gatherNode","biasNode","sampler","defaultUV","updateMatrix","mergeable","nodeType","precision","groupNode"])
       n[field] = this[field];
     return n;
   }
@@ -1548,6 +1618,10 @@ export class NodeBuilder extends BuilderFlow {
     if (!this.compute) throw Error("subgroupIndex requires a compute shader");
     return this.subgroupInput("cpp3SubgroupId","gl_SubgroupID");
   }
+  hasBuiltin(name) {
+    return this.shaderStage==="compute" && (Object.hasOwn(computeSymbols,name) ||
+      Object.values(computeSymbols).includes(name) || (name==="subgroupSize" && this.isAvailable("subgroups")));
+  }
   getInvocationLocalIndex() {
     if (!this.compute) throw Error("invocationLocalIndex requires a compute shader");
     return "gl_LocalInvocationIndex";
@@ -1578,6 +1652,7 @@ export class NodeBuilder extends BuilderFlow {
     return "node_" + prefix + (this.vertex ? "_v" : "_f") + this.count++;
   }
   parameter(node) {
+    if (node.getSharedNode) node=node.getSharedNode(this);
     if (!this.parameters.has(node))
       this.parameters.set(node, "nodeUniform" + this.parameters.size);
     return this.parameters.get(node);
@@ -1592,6 +1667,7 @@ export class NodeBuilder extends BuilderFlow {
     if (value.updateType || value.updateBeforeType || value.updateAfterType) this.updateNodes.add(value);
     if (value.passNode && !(this.object?.isQuadMesh && value.passNode.isReflectorBaseNode))
       (this.link.passes ??= new Set()).add(value.passNode);
+    if (value.getSharedNode) value=value.getSharedNode(this);
     let index = this.textures.indexOf(value);
     if (index < 0) index = this.textures.push(value) - 1;
     return "nodeTexture" + index;
@@ -2170,11 +2246,13 @@ export class VertexColorNode extends AttributeNode {
   }
   getAttributeName() { return this.attributeName; }
   generate(s) {
+    const override=this.getContextAttribute(s);
+    if (override && override!==this) return cast(s.isolated({getAttribute:null},override),override.nodeType,"vec4");
     const name=this.getAttributeName(), a=s.getGeometryAttribute(name);
     if (!a) return "vec4(1.)";
     // RGB is already in the interleaved vertex stream even when the
     // material's automatic vertex-color multiplication is disabled.
-    if (!this.index && a.itemSize===3) return s.build(rgbAttribute);
+    if (name==="color" && a.itemSize===3) return s.build(rgbAttribute);
     const type=a.itemSize===4 ? "vec4" : "vec3";
     s.attributes.set(name,type);
     return cast(s.vertex ? name : "nodeAttribute_"+name,type,"vec4");
@@ -2355,20 +2433,38 @@ export function textureStore(resource, coordinate, value) {
   return append((t.isStorage3DTexture ? storageTexture3D : storageTexture)(t, coordinate, value));
 }
 
+const computeSymbols={
+  globalId:"gl_GlobalInvocationID", localId:"gl_LocalInvocationID",
+  workgroupId:"gl_WorkGroupID", numWorkgroups:"gl_NumWorkGroups",
+};
 export class ComputeBuiltinNode extends Node {
-  constructor(type, name) {
-    super(type, [], s => {
-      if (!s.compute) throw Error(name + " is only available in compute shaders");
-      return name;
-    }, true);
-    this.isComputeBuiltinNode = true;
-    this.builtinName = name;
+  constructor(name,type) {
+    // Also accept the original 3cpp (type, GLSL symbol) spelling.
+    if (SIZE[name] && !SIZE[type]) [name,type]=[type,name];
+    super(type,[],s=>this.generate(s),true);
+    this.isComputeBuiltinNode=true;
+    this.setBuiltinName(name);
+  }
+  setBuiltinName(name) {
+    if (typeof name!=="string" || !/^[a-zA-Z_]\w*$/.test(name)) throw TypeError("Invalid compute builtin");
+    this.builtinName=name;
+    return this;
+  }
+  getBuiltinName() { return this.builtinName; }
+  hasBuiltin(builder) { return !!builder.hasBuiltin?.(this.builtinName); }
+  getHash() { return this.builtinName; }
+  generate(builder,output) {
+    const name=this.getBuiltinName();
+    if (name==="subgroupSize") return builder.getSubgroupSize();
+    if (builder.shaderStage!=="compute") throw Error(name+" is only available in compute shaders");
+    const expr=builder.webgpu && builder.getBuiltin ? name : computeSymbols[name] ?? name;
+    return builder.format(expr,this.nodeType,output);
   }
 }
-export const globalId = new ComputeBuiltinNode("uvec3", "gl_GlobalInvocationID");
-export const localId = new ComputeBuiltinNode("uvec3", "gl_LocalInvocationID");
-export const workgroupId = new ComputeBuiltinNode("uvec3", "gl_WorkGroupID");
-export const numWorkgroups = new ComputeBuiltinNode("uvec3", "gl_NumWorkGroups");
+export const globalId = new ComputeBuiltinNode("globalId","uvec3");
+export const localId = new ComputeBuiltinNode("localId","uvec3");
+export const workgroupId = new ComputeBuiltinNode("workgroupId","uvec3");
+export const numWorkgroups = new ComputeBuiltinNode("numWorkgroups","uvec3");
 
 function dimensions(size) {
   const a = typeof size === "number" ? [size] : Array.from(size);
