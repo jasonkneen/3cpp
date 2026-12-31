@@ -137,14 +137,29 @@ class ComputeBuilder extends NodeBuilder {
       this.lines.push("barrier();");
     }
   }
-  storageImage(node) {
-    const t = node.value;
-    if (this.slots.has(t)) return this.slots.get(t);
-    if (!t.isStorageTexture) throw TypeError("textureStore expects a StorageTexture");
-    const slot = this.bind(node, 1), name = "target" + slot;
-    this.slots.set(t, name);
-    this.layout.push("layout(" + storageFormats[storageFormat(t)] + ",set=0,binding=" + slot +
-      ") writeonly uniform image" + (t.isArrayTexture ? "2DArray " : t.isStorage3DTexture ? "3D " : "2D ") + name + ";");
+  storageImage(node,write) {
+    const t=node.value,level=node.mipLevel,access=node.access;
+    if (!t.isStorageTexture) throw TypeError("Expected a storage texture");
+    if (write && access==="readOnly") throw Error("Cannot write a read-only storage texture");
+    if (!write && access==="writeOnly") throw Error("Cannot load a write-only storage texture");
+    const {width,height,depth}=t.image;
+    const last=t.generateMipmaps ? Math.floor(Math.log2(Math.max(width,height,t.is3DTexture ? depth : 1))) : 0;
+    if (level>last) throw RangeError("Storage mip level exceeds the texture size");
+    // A read/write pair at the same level shares one binding. Distinct mip
+    // levels occupy disjoint subresources, including all slices of an array.
+    let levels=this.slots.get(t);
+    if (!levels) this.slots.set(t,levels=new Map());
+    if (levels.has(level)) {
+      const existing=levels.get(level);
+      if (existing.access!==access) throw Error("Use one access mode per storage texture level");
+      return existing.name;
+    }
+    const slot=this.bind(node,3+level),name="target"+slot;
+    levels.set(level,{name,access});
+    const qualifier=access==="readOnly" ? "readonly " : access==="writeOnly" ? "writeonly " : "";
+    const dimension=t.isArrayTexture ? "2DArray" : t.isStorage3DTexture ? "3D" : "2D";
+    this.layout.push("layout("+storageFormats[storageFormat(t)]+",set=0,binding="+slot+") "+
+      qualifier+"uniform image"+dimension+" "+name+";");
     return name;
   }
   sampledTextures() {

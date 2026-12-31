@@ -44,6 +44,7 @@ struct Texture {
   Form shape = Form::Flat;
   // Whether it holds depth, and whether only its exact values can be read.
   bool deep = false, plain = false, foreign = false;
+  std::vector<wgpu::TextureView> storageViews;
 };
 struct Offscreen {
   wgpu::Texture color, depth;

@@ -36,6 +36,7 @@ struct Texture {
   bool mips = false;
   // How a shader sees it, where that is not simply `data`.
   id<MTLTexture> view = nil;
+  std::vector<id<MTLTexture>> storageViews;
 };
 struct Offscreen {
   // Draws go to `many` when there are several samples a pixel, and end up in

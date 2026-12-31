@@ -1,7 +1,7 @@
 import { storageReadbacks } from "./readback.js";
 import { compileCompute } from "./compute.js";
 import { storageFormat } from "./storage-format.js";
-import { sampling } from "./webgl.js";
+import { Mips, sampling } from "./webgl.js";
 
 function dispatch(kernel, size, limits) {
   const [x,y,z] = kernel.workgroupSize, threads = x*y*z;
@@ -37,7 +37,7 @@ function packed(a) {
 
 export function computeBackend(device, engine, activate) {
   const {wasm, run} = engine;
-  const kernels = new Map(), buffers = new Map();
+  const kernels = new Map(), buffers = new Map(), pendingMips=new WeakSet();
   let serial = 1;
   const limits = device?.limits ?? {
     // The native pipeline also checks the compiled kernel's actual limit.
@@ -119,8 +119,16 @@ export function computeBackend(device, engine, activate) {
     storageId(attribute) { return storage(attribute).id; },
     storageTexture(id, texture) {
       const {width, height, depth} = texture.image;
-      if (!wasm._storageImage(id, width, height, depth ?? 0, storageFormat(texture), sampling(texture)))
+      pendingMips.delete(texture);
+      const how=sampling(texture) | (texture.generateMipmaps ? Mips : 0);
+      if (!wasm._storageImage(id, width, height, depth ?? 0, storageFormat(texture), how))
         throw RangeError("Invalid storage texture dimensions");
+    },
+    sampleStorage(id,texture) {
+      if (pendingMips.delete(texture) && texture.generateMipmaps && texture.mipmapsAutoUpdate) {
+        activate();
+        wasm._cubeMipmaps(id);
+      }
     },
     compileCompute(renderer,list) {
       for (const node of Array.isArray(list) ? list : [list]) {
@@ -142,11 +150,15 @@ export function computeBackend(device, engine, activate) {
         for (const [i, {slot, node, kind}] of resources.entries()) {
           bindings[3*i] = slot;
           bindings[3*i+1] = kind;
-          bindings[3*i+2] = kind === 0 ? storage(node.value).id : renderer._map(node.value);
+          bindings[3*i+2] = kind === 0 ? storage(node.value).id : renderer._map(node.value,kind>=3);
         }
         if (!run("dispatchKernel", [id, uniforms.bytes, uniforms.bytes.byteLength, bindings,
           resources.length, ...groups]))
           throw Error("Failed to bind WebGPU compute resources");
+        for (const {kind,node} of resources) {
+          if (kind===3 && node.access!=="readOnly" && node.value.generateMipmaps && node.value.mipmapsAutoUpdate)
+            pendingMips.add(node.value);
+        }
         renderer.info.compute.calls++;
         frame.after(updates);
       }

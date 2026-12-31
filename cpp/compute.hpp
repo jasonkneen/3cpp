@@ -35,11 +35,12 @@ API bool storageImage(unsigned id, unsigned w, unsigned h, unsigned depth,
   Kinds kind;
   kind.solid = depth != 0 && !(how & ArrayLayers);
   kind.layers = depth ? depth : 1;
+  kind.mips = (how & Mips) != 0;
   const auto data = image(formats[format], w, h,
                           readable | copyable | writable | drawable |
                               wgpu::TextureUsage::StorageBinding,
                           kind);
-  keepTexture(current->textures[id], data, how, false);
+  keepTexture(current->textures[id], data, how, kind.mips);
   return true;
 }
 
@@ -82,11 +83,33 @@ API bool dispatchKernel(unsigned id, const void *params, size_t bytes,
     } else {
       if (!c.textures.count(key))
         return false;
-      const auto &t = c.textures.at(key);
+      auto &t = c.textures.at(key);
       if (kind == 1)
         entries.push_back(bind(slot, t.view));
-      else
+      else if (kind == 2)
         entries.push_back(bind(slot, sampler(t.how, t.mips)));
+      else {
+        // A storage view selects one mip, retaining the whole array or
+        // volume. The sampled view of this image still spans every level.
+        const unsigned level = kind - 3;
+        const unsigned levels = t.data.GetMipLevelCount();
+        if (level >= levels) return false;
+        if (t.storageViews.empty()) t.storageViews.resize(levels);
+        auto &view = t.storageViews[level];
+        if (levels == 1) view = t.view;
+        if (view) {
+          entries.push_back(bind(slot, view));
+          continue;
+        }
+        wgpu::TextureViewDescriptor d;
+        d.dimension = (t.how & ArrayLayers) ? wgpu::TextureViewDimension::e2DArray
+            : t.data.GetDimension() == wgpu::TextureDimension::e3D
+                  ? wgpu::TextureViewDimension::e3D : wgpu::TextureViewDimension::e2D;
+        d.baseMipLevel = level;
+        d.mipLevelCount = 1;
+        view = t.data.CreateView(&d);
+        entries.push_back(bind(slot, view));
+      }
     }
   }
 

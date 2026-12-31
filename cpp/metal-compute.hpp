@@ -47,11 +47,12 @@ API bool storageImage(unsigned key, unsigned w, unsigned h, unsigned depth,
       MTLPixelFormatRGBA32Float, MTLPixelFormatR32Float};
   if (format >= std::size(formats) || !w || !h)
     return false;
-  const auto data = image(formats[format], w, h, false,
+  const bool mips = (how & Mips) != 0;
+  const auto data = image(formats[format], w, h, mips,
                           (how & ArrayLayers) ? MTLTextureType2DArray :
                           depth ? MTLTextureType3D : MTLTextureType2D,
                           depth ? depth : 1, 1, true);
-  current->textures[key] = {data, how, false};
+  current->textures[key] = {data, how, mips};
   return true;
 }
 
@@ -113,6 +114,8 @@ API bool dispatchKernel(unsigned key, const void *params, size_t bytes,
     const auto [slot, kind, id] = resources[i];
     if (kind == 0 ? !c.storage.count(id) : !c.textures.count(id))
       return false;
+    if (kind >= 3 && kind - 3 >= c.textures.at(id).data.mipmapLevelCount)
+      return false;
   }
   endPass();
   const auto commands = [working() computeCommandEncoder];
@@ -126,10 +129,23 @@ API bool dispatchKernel(unsigned key, const void *params, size_t bytes,
     if (kind == 0)
       [commands setBuffer:c.storage.at(id) offset:0 atIndex:slot];
     else {
-      const auto &t = c.textures.at(id);
+      auto &t = c.textures.at(id);
       if (kind == 1)
         [commands setTexture:t.view ?: t.data atIndex:slot];
-      else if (k.samplers.count(slot))
+      else if (kind >= 3) {
+        // texture.write() targets level zero of the supplied view.
+        const auto texture = t.data;
+        if (t.storageViews.empty()) t.storageViews.resize(texture.mipmapLevelCount);
+        auto &view = t.storageViews[kind - 3];
+        if (!view) {
+          view = texture.mipmapLevelCount == 1 ? texture :
+              [texture newTextureViewWithPixelFormat:texture.pixelFormat
+                       textureType:texture.textureType levels:NSMakeRange(kind - 3, 1)
+                       slices:NSMakeRange(0, texture.arrayLength)];
+          need(view, "Cannot create storage mip view");
+        }
+        [commands setTexture:view atIndex:slot];
+      } else if (k.samplers.count(slot))
         [commands setSamplerState:sampler(t.how, t.mips, false)
                           atIndex:k.samplers.at(slot)];
     }

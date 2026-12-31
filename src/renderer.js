@@ -451,7 +451,9 @@ export function makeRenderer(connect) {
       if (capture) return capture.id;
       if (t?.isStorageTexture) {
         if (!this.backend.storageTexture) throw Error("Storage textures require WebGPU");
-        return this._resource(t, "storage", t.version, id => this.backend.storageTexture(id, t)).id;
+        const {id}=this._resource(t,"storage",t.version,id=>this.backend.storageTexture(id,t));
+        if (!copying) this.backend.sampleStorage(id,t);
+        return id;
       }
       if (t?.isExternalTexture && t.sourceTexture) return t.sourceTexture;
       if (t?.isRenderTargetTexture) {

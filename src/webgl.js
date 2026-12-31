@@ -43,7 +43,7 @@ const KEEP = 0xffffffff,
 // Mips tells dataTexture its author is about to overwrite more levels with
 // dataTextureLevel; GenerateMips tells it to build them itself instead
 // (generateMipmaps with no author-supplied levels).
-const Mips = 32,
+export const Mips = 32,
   MipNearest = 64,
   MipLinear = 128,
   GenerateMips = 256;

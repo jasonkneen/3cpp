@@ -6,7 +6,7 @@ import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
 import { BuilderFlow } from "./builder-flow.js";
 import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
-import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
+import { NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { textureExpression } from "./tsl-sampling.js";
@@ -2436,34 +2436,71 @@ export const attributeArray = (count, type = "float") => makeArray(StorageBuffer
 export const instancedArray = (count, type = "float") => makeArray(StorageInstancedBufferAttribute, count, type);
 
 export class StorageTextureNode extends TextureNode {
-  constructor(texture, coordinate = null, value = null) {
-    super(texture, coordinate);
-    this.isStorageTextureNode = true;
-    this.storeNode = value == null ? null : nodeObject(value);
-    if (this.storeNode) {
-      this.inline = true;
-      this.nodeType = "void";
-      this.emit = s => {
-        if (!s.compute) throw Error("textureStore needs a compute shader");
-        const name = s.storageImage(this);
-        const at = this.uvNode, v = this.storeNode;
-        const dim = texture.isStorage3DTexture || texture.isArrayTexture ? "ivec3" : "ivec2";
-        s.lines.push("if(CPP3_ACTIVE) imageStore(" + name + "," + cast(s.build(at),at.nodeType,dim) +
-          "," + cast(s.build(v),v.nodeType,"vec4") + ");");
-        return "";
-      };
-    } else this.sampler = false;
+  constructor(texture,coordinate=null,value=null) {
+    super(texture,coordinate);
+    this.isStorageTextureNode=true;
+    this.access=NodeAccess.WRITE_ONLY;
+    this.mipLevel=0;
+    this.storeNode=value==null ? null : nodeObject(value);
+    this.nodeType=this.storeNode ? "void" : getTextureType(texture);
+    this.inline=!!this.storeNode;
+    this.updateMatrix=false;
+    const sampled=this.emit;
+    this.emit=s=>{
+      if (this.storeNode) return this.generateStore(s);
+      const expr=s.compute ? "imageLoad("+s.storageImage(this,false)+","+this._location(s)+")" : sampled(s);
+      return cast(expr,"vec4",this.nodeType);
+    };
   }
-  store(position, value) { return textureStore(this.value, position, value); }
+  getInputType() { return "storageTexture"; }
+  setAccess(value) {
+    if (!Object.values(NodeAccess).includes(value)) throw TypeError("Invalid storage texture access");
+    this.access=value;
+    return this;
+  }
+  toReadOnly() { return this.setAccess(NodeAccess.READ_ONLY); }
+  toWriteOnly() { return this.setAccess(NodeAccess.WRITE_ONLY); }
+  toReadWrite() { return this.setAccess(NodeAccess.READ_WRITE); }
+  setMipLevel(level) {
+    if (!Number.isSafeInteger(level) || level<0) throw RangeError("Invalid storage mip level");
+    this.mipLevel=level;
+    return this;
+  }
+  clone() {
+    const node=this._copyTo(new this.constructor(this.value,this.uvNode,this.storeNode));
+    return node.setAccess(this.access).setMipLevel(this.mipLevel);
+  }
+  store(position,value) {
+    const node=new this.constructor(this.value,position,value);
+    node.referenceNode=this.getBase();
+    node.depthNode=this.depthNode;
+    return append(node.setAccess(this.access).setMipLevel(this.mipLevel));
+  }
+  _location(s) {
+    const at=this.uvNode;
+    if (this.value.isArrayTexture && this.depthNode)
+      return "ivec3("+at.build(s,"ivec2")+","+this.depthNode.build(s,"int")+")";
+    return at.build(s,this.value.isStorage3DTexture || this.value.isArrayTexture ? "ivec3" : "ivec2");
+  }
+  generateStore(s) {
+    if (!s.compute) throw Error("textureStore needs a compute shader");
+    if (!this.storeNode) throw TypeError("Missing storage texture value");
+    const name=s.storageImage(this,true),at=this._location(s),value=this.storeNode.build(s,"vec4");
+    s.lines.push("if(CPP3_ACTIVE) imageStore("+name+","+at+","+value+");");
+    return "";
+  }
 }
 export class StorageTexture3DNode extends StorageTextureNode {
-  isStorageTexture3DNode = true;
+  isStorageTexture3DNode=true;
+  getDefaultUV() { return vec3(uv(),0); }
 }
 export const storageTexture = (...args) => new StorageTextureNode(...args);
 export const storageTexture3D = (...args) => new StorageTexture3DNode(...args);
-export function textureStore(resource, coordinate, value) {
-  const t = resource.isTextureNode ? resource.value : resource;
-  return append((t.isStorage3DTexture ? storageTexture3D : storageTexture)(t, coordinate, value));
+export function textureStore(resource,coordinate,value) {
+  if (resource.isStorageTextureNode) return resource.store(coordinate,value);
+  const t=resource.isTextureNode ? resource.value : resource;
+  const node=(t.isStorage3DTexture ? storageTexture3D : storageTexture)(t,coordinate,value);
+  return value==null ? node : append(node);
 }
 
 const computeSymbols={
