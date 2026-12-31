@@ -5,6 +5,7 @@ import { Loader, FileLoader, ImageLoader } from "./loaders.js";
 import { CubeTexture, LoaderUtils } from "./textures.js";
 import { DataArrayTexture, Data3DTexture } from "./resources.js";
 import { MaterialLoader } from "./material-loader.js";
+import { NodeLoader, NodeMaterialLoader } from "./node-loader.js";
 import { AnimationClip } from "./animation.js";
 import { Sprite, BatchedMesh } from "./objects.js";
 import { readBatch } from "./batch-document.js";
@@ -125,7 +126,7 @@ export class ObjectLoader extends Loader {
     const shapes = this.parseShapes(json.shapes);
     const geometry = this.parseGeometries(json.geometries,shapes);
     const textures = this.parseTextures(json.textures,images);
-    const materials = this.parseMaterials(json.materials,textures);
+    const materials = this.parseMaterials(json.materials,textures,json.nodes);
     const animations = this.parseAnimations(json.animations);
     const root = this.parseObject(json.object,geometry,materials,textures,animations);
     this.bindSkeletons(root,this.parseSkeletons(json.skeletons,root));
@@ -134,8 +135,10 @@ export class ObjectLoader extends Loader {
   }
   parseShapes(items) { return byID(items,item => new T.Shape().fromJSON(item)); }
   parseAnimations(items) { return byID(items,item => AnimationClip.parse(item)); }
-  parseMaterials(items,textures) {
-    const loader = new MaterialLoader(this.manager).setTextures(textures);
+  parseMaterials(items,textures,nodes) {
+    const loader=nodes ? new NodeMaterialLoader(this.manager).setNodes(
+      new NodeLoader(this.manager).setTextures(textures).parseNodes(nodes)) : new MaterialLoader(this.manager);
+    loader.setTextures(textures);
     return byID(items,item => loader.parse(item));
   }
   parseGeometries(items,shapes = {}) {
@@ -325,5 +328,23 @@ export class ObjectLoader extends Loader {
       if (o.isLight && typeof o.target === "string")
         o.target = root.getObjectByProperty("uuid",o.target) ?? new T.Object3D();
     });
+  }
+}
+
+export class NodeObjectLoader extends ObjectLoader {
+  constructor(manager) {
+    super(manager);
+    this.nodes={};
+    this.nodeMaterials={};
+  }
+  setNodes(classes) { this.nodes=classes; return this; }
+  setNodeMaterials(classes) { this.nodeMaterials=classes; return this; }
+  parseNodes(items,textures) {
+    return new NodeLoader(this.manager).setNodes(this.nodes).setTextures(textures).parseNodes(items);
+  }
+  parseMaterials(items,textures,nodeData) {
+    const loader=new NodeMaterialLoader(this.manager).setNodeMaterials(this.nodeMaterials)
+      .setTextures(textures).setNodes(this.parseNodes(nodeData,textures));
+    return byID(items,item=>loader.parse(item));
   }
 }

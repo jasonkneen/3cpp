@@ -1,6 +1,7 @@
 // Node graphs for 3cpp materials. Callers build expressions with the same
 // surface as Three's shading language and the material pipeline lowers them
 // to GLSL ES 3.00 statements inside the shared fragment template.
+import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
 import { NodeCache } from "./node-frame.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
@@ -59,6 +60,9 @@ export class Node {
     this.inline = inline;
     return new Proxy(this, handler);
   }
+  toJSON(meta) { return nodeJSON(this,meta); }
+  serialize(data) { writeNode(this,data); }
+  deserialize(data) { Object.assign(this,readInputs(data.inputNodes,data.meta.nodes)); }
   swizzle(key) { return new SplitNode(this,key); }
   get uuid() { return this._uuid ??= MathUtils.generateUUID(); }
   set uuid(value) { this._uuid = value; }
@@ -400,6 +404,7 @@ export const select = (...args)=>new ConditionalNode(...args);
 // genType overload whatever mix of scalars and vectors the graph supplies.
 const mathTypes = new Map();
 export class MathNode extends TempNode {
+  static isMethod(name) { return name==="clamp" || mathTypes.has(name); }
   constructor(method,a,b = null,c = null) {
     const nodes = [a,b,c].filter(v=>v!=null).map(v=>nodeObject(v));
     const {glsl=method,result="wide",template,input} = mathTypes.get(method) ?? {};
@@ -792,7 +797,7 @@ Node.prototype.toVec3 = function () {
 
 // Surface inputs resolve to the names each shader stage uses for them.
 const input = (type, name, fragment, vertex = fragment) =>
-  new Node(
+  Object.assign(new Node(
     type,
     [],
     (s) => {
@@ -800,7 +805,7 @@ const input = (type, name, fragment, vertex = fragment) =>
       return s.vertex ? vertex : fragment;
     },
     true,
-  );
+  ),{inputName:name});
 const viewPoint = "(modelViewMatrix*vec4(position,1.)).xyz";
 export const positionLocal = input(
   "vec3",
@@ -1610,6 +1615,7 @@ export class VarNode extends Node {
     }, true);
     this.name = name;
     this.readOnly = readOnly;
+    this.node=node;
     this.isVarNode = true;
     if (node.count) this.count = node.count;
     if (node.structTypeNode) this.structTypeNode = node.structTypeNode;

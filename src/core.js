@@ -1457,7 +1457,7 @@ export class Material extends Events {
     const get = id => textures instanceof Map ? textures.get(id) :
       Object.hasOwn(textures,id) ? textures[id] : null;
     for (const [key,value] of Object.entries(json)) {
-      if (["metadata","type","id","version","__proto__","constructor","prototype"].includes(key) ||
+      if (["metadata","type","id","version","inputNodes","nodes","textures","images","__proto__","constructor","prototype"].includes(key) ||
           key.startsWith("is") || typeof this[key] === "function") continue;
       if (key === "uniforms") {
         this.uniforms = Object.fromEntries(Object.entries(value).map(([name,u]) => {

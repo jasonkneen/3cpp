@@ -108,6 +108,10 @@ export function serializeMaterial(m,cache) {
   const meta = root ? {} : cache;
   const data = {uuid:m.uuid,type:m.type};
   for (const [key,v] of Object.entries(m)) {
+    if (m.isNodeMaterial && v?.isNode) {
+      (data.inputNodes ??= {})[key] = resource(meta,"nodes",v);
+      continue;
+    }
     if (["id","uuid","type","version","uniformsGroups"].includes(key) || key.startsWith("_") ||
         key.startsWith("is") || typeof v === "function" || v?.isNode) continue;
     if (key === "uniforms")
@@ -119,7 +123,7 @@ export function serializeMaterial(m,cache) {
   }
   if (root) {
     data.metadata = {version:4.6,type:"Material",generator:"3cpp"};
-    for (const k of ["images","textures"]) if (meta[k]) data[k] = Object.values(meta[k]);
+    for (const k of ["images","textures","nodes"]) if (meta[k]) data[k] = Object.values(meta[k]);
   }
   return data;
 }

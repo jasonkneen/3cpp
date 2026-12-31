@@ -76,12 +76,12 @@ export async function updates(T,backend,grab) {
   const projector=new T.ProjectorLight();
   projector.map=dim;
   projector.aspect=1.25;
-  const lamps=new T.Group();
-  lamps.add(light,light.target,projector);
-  const [a,,b]=new T.ObjectLoader().parse(JSON.parse(JSON.stringify(lamps))).children;
+  scene.add(light,light.target,projector);
+  const [mesh,a,,b]=new T.ObjectLoader().parse(JSON.parse(JSON.stringify(scene))).children;
+  if (!mesh.material.isMeshLambertNodeMaterial) throw Error("Node material was lost on reload");
   if (!a.isIESSpotLight || !b.isProjectorLight || a.iesMap!==b.map || b.aspect!==1.25)
     throw Error("Shared IES and projector map failed to round trip");
-  scene.add(light,light.target);
+  scene.remove(projector);
   read("dim");
   light.iesMap=bright;
   read("bright",mat,false);

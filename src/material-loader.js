@@ -3,6 +3,9 @@ import { Loader, FileLoader } from "./loaders.js";
 import {
   Material,
   MeshBasicMaterial,
+  NodeMaterial, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial,
+  MeshLambertNodeMaterial, MeshPhongNodeMaterial, MeshMatcapNodeMaterial, MeshNormalNodeMaterial,
+  MeshToonNodeMaterial, PointsNodeMaterial, LineBasicNodeMaterial, ShadowNodeMaterial,
   MeshStandardMaterial,
   MeshPhysicalMaterial,
   MeshToonMaterial,
@@ -12,12 +15,17 @@ import {
   LineBasicMaterial,
   PointsMaterial,
 } from "./core.js";
-import { LineDashedMaterial, SpriteMaterial } from "./objects.js";
+import { MeshSSSNodeMaterial } from "./sss-material.js";
+import { LineDashedNodeMaterial, SpriteNodeMaterial, LineDashedMaterial, SpriteMaterial } from "./objects.js";
 import { MeshDepthMaterial, MeshDistanceMaterial, RawShaderMaterial, ShaderMaterial } from "./resources.js";
 
 const customMaterials = {};
 
 const materialLib = {
+  NodeMaterial, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial,
+  MeshLambertNodeMaterial, MeshPhongNodeMaterial, MeshMatcapNodeMaterial, MeshNormalNodeMaterial,
+  MeshToonNodeMaterial, PointsNodeMaterial, LineBasicNodeMaterial, ShadowNodeMaterial,
+  LineDashedNodeMaterial, SpriteNodeMaterial, MeshSSSNodeMaterial,
   SpriteMaterial,
   MeshDepthMaterial, MeshDistanceMaterial, RawShaderMaterial,
   ShaderMaterial,
