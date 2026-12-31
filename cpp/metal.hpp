@@ -603,6 +603,20 @@ static MTLPixelFormat dataFormat(unsigned channels, unsigned kind) {
        MTLPixelFormatRGBA32Float, MTLPixelFormatRGBA32Float}};
   return formats[kind][channels - 1];
 }
+API void cubeFace(unsigned id, int face, int size, unsigned channels, unsigned kind,
+                  const void *data, bool srgb, unsigned how) {
+  const bool mips = (how & GenerateMips) != 0;
+  std::vector<char> padded;
+  if (channels == 3) data = pad(data, size_t(size)*size, kind, padded);
+  const unsigned stride = (channels==3 ? 4 : channels) << kind;
+  auto &t = current->textures[id];
+  if (!face) {
+    const auto format = srgb ? MTLPixelFormatRGBA8Unorm_sRGB : dataFormat(channels,kind);
+    t = {image(format,size,size,mips,MTLTextureTypeCube),how,mips};
+  }
+  fillLevel(t.data,0,size,size,1,data,stride,face);
+  if (face==5 && mips && size>1) [uploading() generateMipmapsForTexture:t.data];
+}
 // One to four channels of bytes, half floats or floats, flat or in layers.
 // The author supplies more levels with dataTextureLevel when how has Mips;
 // GenerateMips asks for them instead. Either way, or if minFilter's own
@@ -1124,7 +1138,7 @@ static id<MTLRenderPipelineState> probeFor(MTLPixelFormat format) {
   return probe = build(d);
 }
 API bool compileProbe() { return probeFor(MTLPixelFormatRGBA16Float) != nil; }
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur) {
   auto &c = *current;
   if (src == dst || !c.textures.count(src) ||
       !c.textures.count(dst))
@@ -1147,12 +1161,12 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
       const struct {
         int face;
         float rough;
-      } loose{face, float(level) / std::max(1, levels)};
+      } loose{face, probeRoughness(level,levels,blur)};
       char block[16]{};
       std::memcpy(block, &loose, sizeof(loose));
       [draws setFragmentBytes:block length:16 atIndex:LooseData];
       [draws setFragmentTexture:from atIndex:0];
-      [draws setFragmentSamplerState:sampler(0, true, false) atIndex:0];
+      [draws setFragmentSamplerState:sampler(MipLinear,c.textures.at(src).mips,false) atIndex:0];
       [draws drawPrimitives:MTLPrimitiveTypeTriangle
                 vertexStart:0
                 vertexCount:3];

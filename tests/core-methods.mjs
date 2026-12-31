@@ -56,6 +56,13 @@ function exercise(T) {
           ...c.projectionMatrixInverse.elements,...f.planes.flatMap(p=>[...p.normal.toArray(),p.constant])];
       }
   assert.throws(()=>new T.Matrix4().makePerspective(-1,1,1,-1,.1,10,999));
+  const cube = new T.CubeCamera(.1,20,new T.WebGLCubeRenderTarget(16));
+  for (const cs of [2000,2001]) {
+    cube.coordinateSystem = cs;
+    cube.updateCoordinateSystem();
+    result["cube"+cs] = cube.children.flatMap(c=>[...c.up.toArray(),...c.getWorldDirection(v()).toArray()]);
+  }
+  result.roughness = [0,1,2,3,4,5].map(lod=>T.PMREMGenerator.lodToRoughness(lod,5));
   const lod = new T.LOD();
   const a = new T.Object3D(), b = new T.Object3D();
   lod.addLevel(b,-10,.2).addLevel(a);

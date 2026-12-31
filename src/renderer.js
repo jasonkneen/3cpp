@@ -166,9 +166,11 @@ function pixels(t) {
 // One CubeTexture face: plain top-down RGBA8, same canvas extraction pixels()
 // falls back to, but CubeTexture.flipY is always false so no row flip here.
 function pixelsOf(image) {
+  if (image.isDataTexture) image = image.image;
   const { width: w, height: h } = image;
   if (!Number.isInteger(w) || !Number.isInteger(h) || w !== h || w < 1)
     throw Error("CubeTexture faces must be square images of equal size");
+  if (ArrayBuffer.isView(image.data)) return image;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -190,6 +192,7 @@ function renderProjection(camera) {
 
 export function makeRenderer(connect) {
   return class WebGLRenderer {
+    coordinateSystem = 2000;
     constructor(opts = {}) {
       this.domElement = opts.canvas ?? document.createElement("canvas");
       this.backend = connect(this.domElement, opts);
@@ -286,6 +289,8 @@ export function makeRenderer(connect) {
     // does, not the probeMap path this replaces.
     _envLighting(env) {
       if (!this.backend.radiance) return null;
+      if (env?.isPMREMTexture && env.isCubeTexture)
+        return {texture:env,info:[0,0,Math.max(0,env.mipmaps.length-1),1]};
       if (env?.isRadianceAtlas) return { texture: env, info: env.radianceInfo };
       if (env?.mapping === EquirectangularReflectionMapping)
         return env.isRenderTargetTexture ? null : radiance(this, env);
@@ -1577,6 +1582,7 @@ export const webgpu = (Base) =>
       super(opts);
       this.isWebGLRenderer = false;
       this.isWebGPURenderer = true;
+      this.coordinateSystem = 2001;
       this.info.compute = { calls:0 };
     }
     async init() {

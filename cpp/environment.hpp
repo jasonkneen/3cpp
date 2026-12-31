@@ -475,32 +475,33 @@ inline void radianceDraw(
 // relinks; a context's programs/meshes otherwise persist across calls (see
 // current, set by use()), so recompiling only on firstUse is sound, not a
 // one-time-only static C++ flag that could straddle more than one context.
-inline bool radianceBuild(unsigned src, unsigned atlasFrame,
-                          unsigned atlasColor, unsigned scratchFrame,
-                          unsigned scratchColor, int cube, bool firstUse,
-                          bool cubeSource, float blur, float *info) {
-  if (firstUse &&
-      (!compileProgram(radianceProjectKey, radianceCommonVertex,
+inline bool compileRadiance() {
+  if (!compileProgram(radianceProjectKey, radianceCommonVertex,
                        radianceProjectFragment().c_str()) ||
        !compileProgram(radianceCubeProjectKey, radianceCommonVertex,
                        radianceCubeProjectFragment().c_str()) ||
        !compileProgram(radianceFilterKey, radianceCommonVertex,
                        radianceFilterFragment().c_str()) ||
        !compileProgram(radianceCopyKey, radianceCommonVertex,
-                       radianceCopyFragment)))
+                       radianceCopyFragment))
     return false;
   // A full-screen quad; its geometry carries no meaning beyond covering
   // every fragment of whatever viewport is set once, each draw below.
-  if (firstUse) {
-    const Vertex quad[4] = {
-        {{-1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 0}},
-        {{1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 0}},
-        {{1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 1}},
-        {{-1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 1}},
-    };
-    const unsigned ix[6] = {0, 1, 2, 0, 2, 3};
-    upload(radianceQuad, quad, 4, ix, 6);
-  }
+  const Vertex quad[4] = {
+      {{-1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 0}},
+      {{1, -1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 0}},
+      {{1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {1, 1}},
+      {{-1, 1, 0}, {0, 0, 1}, {1, 1, 1}, {0, 1}},
+  };
+  const unsigned ix[6] = {0, 1, 2, 0, 2, 3};
+  upload(radianceQuad, quad, 4, ix, 6);
+  return true;
+}
+inline bool radianceBuild(unsigned src, unsigned atlasFrame,
+                          unsigned atlasColor, unsigned scratchFrame,
+                          unsigned scratchColor, int cube, bool firstUse,
+                          bool cubeSource, float blur, float *info) {
+  if (firstUse && !compileRadiance()) return false;
 
   // lodMax stays a double, as it does in the JS this replaces: cube need
   // not be a power of two, so log2(cube) need not be a whole number, and

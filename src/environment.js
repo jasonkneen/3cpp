@@ -102,22 +102,22 @@ function atlasTarget(width, height) {
 // equirectangular or cube, live or pre-filtered, the way three has one
 // reflection path rather than filterProbe's separate cube-to-cube one.
 function buildAtlas(renderer, texture, cube, cubeFace, blur = 0) {
+  if (!Number.isFinite(cube) || cube<=0) throw RangeError("Invalid environment dimensions");
+  // The roughness lookup reserves six extra 16px faces beneath the mip chain.
+  cube = Math.max(16,Math.floor(cube));
   let made = built.get(renderer);
   if (!made) {
     made = new WeakMap();
     built.set(renderer, made);
   }
   let entry = made.get(texture);
-  // A render target's texture (every cube source) can change without its
-  // version changing: GPU writes, not a CPU re-upload. CubeCamera.update()
-  // marks that with needsPMREMUpdate (consumed, then cleared, below) - the
-  // flag the engine this replaced already set for the same reason.
+  // GPU writes increment pmremVersion independently of image uploads.
+  // Every renderer using this texture must observe the change.
   if (
-    entry?.version === texture.version &&
-    !texture.needsPMREMUpdate
+    entry?.version === texture.version && entry.blur===blur &&
+    entry.pmremVersion === texture.pmremVersion
   )
     return entry;
-  texture.needsPMREMUpdate = false;
   entry?.target.dispose();
   const width = 3 * Math.max(cube, 16 * 7),
     height = 4 * cube;
@@ -131,17 +131,17 @@ function buildAtlas(renderer, texture, cube, cubeFace, blur = 0) {
   // one), and again after - the backend is left with the atlas bound.
   const previous = renderer.getRenderTarget(),
     face = renderer.getActiveCubeFace();
-  renderer.setRenderTarget(atlas);
-  renderer.setRenderTarget(scratch);
-  renderer.setRenderTarget(previous, face);
-  const srcId = renderer._map(texture),
-    atlasColor = renderer._map(atlas.texture),
-    scratchColor = renderer._map(scratch.texture),
-    atlasFrame = renderer.targets.get(atlas).frame,
-    scratchFrame = renderer.targets.get(scratch).frame;
-  const firstUse = !compiledOn.has(renderer);
   let ok;
   try {
+    renderer.setRenderTarget(atlas);
+    renderer.setRenderTarget(scratch);
+    renderer.setRenderTarget(previous, face);
+    const srcId = renderer._map(texture),
+      atlasColor = renderer._map(atlas.texture),
+      scratchColor = renderer._map(scratch.texture),
+      atlasFrame = renderer.targets.get(atlas).frame,
+      scratchFrame = renderer.targets.get(scratch).frame;
+    const firstUse = !compiledOn.has(renderer);
     ok = cubeFace
       ? renderer.backend.radianceFilterCube(
           srcId,
@@ -165,29 +165,36 @@ function buildAtlas(renderer, texture, cube, cubeFace, blur = 0) {
           info,
         );
     if (ok) compiledOn.add(renderer);
+    if (!ok) throw Error("Could not build the radiance atlas");
   } finally {
     renderer.setRenderTarget(previous, face);
-  }
-  scratch.dispose();
-  if (!ok) {
-    atlas.dispose();
-    throw Error("Could not build the radiance atlas");
+    scratch.dispose();
+    if (!ok) atlas.dispose();
   }
   entry = {
-    version: texture.version,
+    version:texture.version,pmremVersion:texture.pmremVersion,blur,
     target: atlas,
     texture: atlas.texture,
     info: Array.from(info),
     dispose: () => atlas.dispose(),
   };
   // So _lighting() can recognize this atlas's own texture directly if a
-  // caller sets it as scene.environment or material.envMap (PMREMGenerator's
-  // fromCubemap/fromScene return entry.texture for exactly that) - it is
+  // caller sets it as scene.environment or material.envMap. It is
   // already built, so it should be read as-is, not treated as a fresh
   // source to project and filter again.
   atlas.texture.isRadianceAtlas = true;
   atlas.texture.radianceInfo = entry.info;
-  texture.addEventListener?.("dispose", () => atlas.dispose());
+  const release = ()=>{
+    entry.detach();
+    atlas.dispose();
+  };
+  entry.detach = ()=>{
+    texture.removeEventListener?.("dispose",release);
+    atlas.removeEventListener("dispose",entry.detach);
+    if (made.get(texture)===entry) made.delete(texture);
+  };
+  atlas.addEventListener("dispose",entry.detach);
+  texture.addEventListener?.("dispose",release);
   made.set(texture, entry);
   return entry;
 }
@@ -201,7 +208,8 @@ export function radiance(renderer, texture) {
 // is fromScene's own sigma (background blur, in radians); a live
 // scene.environment/envMap CubeTexture has none, so _lighting() leaves it 0.
 export function radianceFromCube(renderer, texture, blur = 0) {
-  return buildAtlas(renderer, texture, texture.image[0].width, true, blur);
+  const image = texture.image[0];
+  return buildAtlas(renderer, texture, image?.image?.width ?? image?.width, true, blur);
 }
 
 // Room dimensions and light placements from the Space reference environment.

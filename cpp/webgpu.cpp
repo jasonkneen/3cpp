@@ -892,6 +892,21 @@ static wgpu::TextureFormat dataFormat(unsigned channels, unsigned kind) {
       {F::R32Float, F::RG32Float, F::RGBA32Float, F::RGBA32Float}};
   return formats[kind][channels - 1];
 }
+API void cubeFace(unsigned id, int face, int size, unsigned channels, unsigned kind,
+                  const void *data, bool srgb, unsigned how) {
+  const bool mips = (how & GenerateMips) != 0;
+  std::vector<char> padded;
+  if (channels == 3) data = pad(data, size_t(size)*size, kind, padded);
+  const unsigned stride = (channels==3 ? 4 : channels) << kind;
+  auto &t = current->textures[id];
+  if (!face) {
+    const auto format = srgb ? wgpu::TextureFormat::RGBA8UnormSrgb : dataFormat(channels,kind);
+    const auto made = image(format,size,size,readable|writable|drawable,{.cube=true,.mips=mips});
+    keepTexture(t,made,how,mips);
+  }
+  fillLevel(t.data,0,size,size,1,data,stride,face);
+  if (face==5 && mips && size>1) shrink(t.data,t.data.GetFormat());
+}
 // One to four channels of bytes, half floats or floats, flat or in layers.
 // The author supplies more levels with dataTextureLevel when how has Mips;
 // GenerateMips asks for them instead. Either way, or if minFilter's own
@@ -1500,7 +1515,7 @@ static wgpu::RenderPipeline probeFor(wgpu::TextureFormat format) {
 API bool compileProbe() {
   return probeFor(wgpu::TextureFormat::RGBA16Float) != nullptr;
 }
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur) {
   auto &c = *current;
   if (src == dst || !c.textures.count(src) || !c.textures.count(dst))
     return false;
@@ -1516,7 +1531,7 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
         int face;
         float rough;
       } loose{{-1, float(size >> level)}, face,
-              float(level) / std::max(1, levels)};
+              probeRoughness(level,levels,blur)};
       auto &chunk = room(512);
       const auto at = place(chunk, &loose, sizeof(loose));
       const auto pass =
@@ -1524,7 +1539,7 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
       pass.SetPipeline(probe);
       pass.SetBindGroup(0, group(probe.GetBindGroupLayout(0),
                                  {bind(2, chunk.data, 32, at),
-                                  bind(3, from.view), bind(4, sampler(0, true))}));
+                                  bind(3, from.view), bind(4, sampler(MipLinear,from.mips))}));
       pass.Draw(3);
       pass.End();
     }

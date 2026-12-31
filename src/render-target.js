@@ -80,6 +80,11 @@ export class Texture extends Events {
   premultiplyAlpha = false;
   internalFormat = null;
   mipmapsAutoUpdate = true;
+  isPMREMTexture = false;
+  pmremVersion = 0;
+  set needsPMREMUpdate(value) {
+    if (value) this.pmremVersion++;
+  }
   onUpdate = null;
   updateRanges = [];
   addUpdateRange(start,count) { this.updateRanges.push({start,count}); }

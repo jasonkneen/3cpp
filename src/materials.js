@@ -735,7 +735,14 @@ function physicalInputs(m, shader, list) {
     inputs +=
       "float transmission=physicalTransmission.x,thickness=physicalTransmission.y,attenuationDistance=physicalTransmission.z;vec3 attenuationColor=physicalAttenuation.rgb;";
   }
-  if (list.includes("RADIANCE")) header += radiancePars;
+  if (list.includes("PMREM_CUBE")) header += `
+uniform highp samplerCube radianceMap;
+uniform vec4 radianceInfo;
+vec3 radianceSample(vec3 d,float r) {
+  return textureLod(radianceMap,d,r*(2.-r)*radianceInfo.z).rgb;
+}
+`;
+  else if (list.includes("RADIANCE")) header += radiancePars;
   shader.fragmentShader =
     header + shader.fragmentShader.replace("/*physical_inputs*/", inputs);
 }
@@ -1014,12 +1021,13 @@ export function materialPrograms(backend) {
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
     // Image-based lighting compiles in only while the scene has an environment.
-    if (
-      renderer._radiance &&
-      material.isMeshStandardMaterial &&
-      !material.fragmentShader
-    )
-      lobes.push("RADIANCE");
+    if (material.isMeshStandardMaterial && !material.fragmentShader) {
+      const environment = material.envMap ?? renderer._radiance?.texture;
+      if (environment?.isPMREMTexture && environment.isCubeTexture)
+        lobes.push("RADIANCE","PMREM_CUBE");
+      else if (material.envMap ? renderer._envLighting(material.envMap) : renderer._radiance)
+        lobes.push("RADIANCE");
+    }
     if (
       !entry ||
       entry.morph !== morph?.key ||

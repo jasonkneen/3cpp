@@ -25,6 +25,8 @@ API void texture(unsigned id, int w, int h, const void *data, bool srgb,
                  unsigned how);
 API void textureLevel(unsigned id, int level, int w, int h, const void *data,
                       bool srgb);
+API void cubeFace(unsigned id, int face, int size, unsigned channels, unsigned kind,
+                  const void *data, bool srgb, unsigned how);
 API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
                      unsigned kind, const void *data, unsigned how);
 // Update a rectangle within the existing base-level texture allocation.
@@ -57,7 +59,7 @@ API void constant(unsigned slot, float x, float y, float z, float w);
 API void backdrop(bool target, bool alpha);
 // The program's own values follow the Call in memory.
 API void draw(Call *call);
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels);
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur);
 API void finish();
 // Image-based lighting draws its own full-screen passes with these ops, so
 // it is included last, once Call/API/owned above are all in scope.

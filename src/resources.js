@@ -4,7 +4,12 @@ export { DepthTexture, WebGLRenderTarget } from "./render-target.js";
 import {
   DataTexture,
   Texture,
+  Mesh,
+  BoxGeometry,
+  BackSide,
+  LinearMipmapLinearFilter,
   Vector3,
+  Matrix4,
   Material,
   Object3D,
   PerspectiveCamera,
@@ -17,9 +22,9 @@ import {
   RGDepthPacking,
   EquirectangularReflectionMapping,
   HalfFloatType,
+  LinearSRGBColorSpace,
 } from "./constants.js";
 import { native } from "./native.js";
-import { radianceFromCube } from "./environment.js";
 
 export class ShaderMaterial extends Material {
   type = "ShaderMaterial";
@@ -204,32 +209,56 @@ export class CubeRenderTarget extends WebGLCubeRenderTarget {
 // (filterProbe, already in C++) instead of the coarse CPU raycast fallback.
 export class CubeCamera extends Object3D {
   type = "CubeCamera";
+  coordinateSystem = null;
+  activeMipmapLevel = 0;
   constructor(near, far, target) {
     super();
     this.renderTarget = target;
-    const q = Math.PI / 2;
-    for (const [x, y] of [
-      [0, -q],
-      [0, q],
-      [q, 0],
-      [-q, 0],
-      [0, Math.PI],
-      [0, 0],
-    ]) {
+    for (let i=0; i<6; ++i) {
       const camera = new PerspectiveCamera(-90, 1, near, far);
       camera.layers = this.layers;
-      camera.rotation.set(x, y, 0);
       this.add(camera);
     }
   }
+  updateCoordinateSystem() {
+    if (this.coordinateSystem!==2000 && this.coordinateSystem!==2001)
+      throw RangeError("Invalid cube coordinate system");
+    const sign = this.coordinateSystem===2001 ? -1 : 1;
+    const center = new Vector3(), axis = new Vector3(), basis = new Matrix4();
+    for (let i=0; i<6; ++i) {
+      const camera = this.children[i];
+      const dir = i%2 ? -1 : 1;
+      if (i<2) axis.set(sign*dir,0,0);
+      else if (i<4) axis.set(0,dir,0);
+      else axis.set(0,0,dir);
+      if (i===2 || i===3) camera.up.set(0,0,-sign*dir);
+      else camera.up.set(0,sign,0);
+      camera.quaternion.setFromRotationMatrix(basis.lookAt(center,axis,camera.up));
+      camera.updateMatrixWorld(true);
+    }
+  }
   update(renderer, scene) {
+    const cs = renderer.coordinateSystem ?? 2000;
+    if (this.coordinateSystem!==cs) {
+      this.coordinateSystem = cs;
+      this.updateCoordinateSystem();
+    }
     const previous = renderer.getRenderTarget(),
       face = renderer.getActiveCubeFace();
     try {
       this.updateWorldMatrix(true, true);
       for (let i = 0; i < 6; i++) {
-        renderer.setRenderTarget(this.renderTarget, i);
-        renderer.render(scene, this.children[i]);
+        // The engine exposes the WebGPU camera directions while the shared
+        // cube sampler uses GL face order and orientation on all backends.
+        const eye = this.children[i], gpu = cs===2001;
+        renderer.setRenderTarget(this.renderTarget,gpu && i<2 ? 1-i : i);
+        if (gpu) {
+          eye.projectionMatrix.elements[0] *= -1;
+          eye.projectionMatrix.elements[5] *= -1;
+          eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+        }
+        try { renderer.render(scene,eye); }
+        finally { if (gpu) eye.updateProjectionMatrix(); }
       }
       if (this.renderTarget.texture.generateMipmaps)
         renderer.generateCubeMipmaps(this.renderTarget);
@@ -243,26 +272,86 @@ export class PMREMGenerator {
   constructor(renderer) {
     this.renderer = renderer;
   }
+  static lodToRoughness(lod,maxLod) {
+    return maxLod>0 ? 1-Math.sqrt(1-lod/maxLod) : 0;
+  }
   compileCubemapShader() {
     this.renderer.backend.compileProbe();
   }
-  // Builds (or returns the cached) filtered atlas for a captured cube
-  // texture, the same one radianceFromCube() builds for a live
-  // scene.environment/envMap that is a plain CubeTexture - one reflection
-  // path for both, as three has. The result is cached per texture+version
-  // (see src/environment.js buildAtlas), so calling this again with the
-  // same source, even via a different `target` (kept as a parameter only
-  // for call-site compatibility; there is no longer a cube-shaped
-  // destination to fill), returns the same entry, not a rebuilt one.
-  fromCubemap(texture) {
-    if (!texture?.isCubeTexture || !texture.isRenderTargetTexture)
-      throw Error("Expected a captured cube map");
-    return radianceFromCube(this.renderer, texture);
+  _projectionScene() {
+    if (this.projection) return this.projection;
+    const material = new ShaderMaterial({
+      ...ShaderLib.backgroundCube,
+      side:BackSide,depthTest:false,depthWrite:false,toneMapped:false,
+      uniforms:{backgroundIntensity:{value:1}},
+    });
+    const sky = new Mesh(new BoxGeometry(),material);
+    sky.frustumCulled = false;
+    return this.projection = new Scene().add(sky);
   }
-  // Convolved in C++ (cpp/environment.hpp prefilterEquirect): a direction
-  // looks one texel up in the source with no filtering, same as the loop
-  // this replaced, then the GGX cone integration below.
-  fromEquirectangular(texture) {
+  compileEquirectangularShader() {
+    this.compileCubemapShader();
+    this.renderer.compile(this._projectionScene(),new PerspectiveCamera());
+  }
+  _size(resolution) {
+    if (!Number.isFinite(resolution) || resolution<=0) throw RangeError("Invalid environment dimensions");
+    return Math.max(256,2**Math.floor(Math.log2(resolution)));
+  }
+  _cube(size,depthBuffer=false) {
+    return new WebGLCubeRenderTarget(size,{
+      type:HalfFloatType,depthBuffer,minFilter:LinearMipmapLinearFilter,
+      colorSpace:LinearSRGBColorSpace,generateMipmaps:true,
+    });
+  }
+  _filter(source,size,target,blur=0) {
+    if (target && (!target.isWebGLCubeRenderTarget || target.texture===source))
+      throw TypeError("Expected a separate cube destination");
+    const renderer = this.renderer;
+    const saved = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
+    const dst = target ?? this._cube(size);
+    const levels = blur>0 ? 0 : Math.log2(size)-3;
+    dst.setSize(size);
+    dst.texture.name = "PMREM";
+    dst.texture.isPMREMTexture = true;
+    dst.texture.minFilter = LinearMipmapLinearFilter;
+    dst.texture.generateMipmaps = false;
+    dst.texture.mipmaps = Array.from({length:levels+1},(_,i)=>({width:size>>i,height:size>>i}));
+    let ok = false;
+    try {
+      if (saved?.texture===source || saved===dst) renderer.setRenderTarget(null);
+      const from = renderer._map(source);
+      const to = renderer.targetIds(dst).texture;
+      if (!from) throw Error("Environment source is not ready");
+      renderer.backend.filterProbe(from,to,size,levels,blur);
+      dst.texture.needsPMREMUpdate = true;
+      ok = true;
+      return dst;
+    } finally {
+      renderer.setRenderTarget(saved,face);
+      if (!ok && !target) dst.dispose();
+    }
+  }
+  fromCubemap(texture,target) {
+    if (!texture?.isCubeTexture || texture.image?.length!==6)
+      throw TypeError("Expected six cube faces");
+    const face = texture.image[0];
+    return this._filter(texture,this._size(face?.image?.width ?? face?.width),target);
+  }
+  fromEquirectangular(texture,target) {
+    if (this.renderer?.backend?.filterProbe) {
+      const size = this._size(texture.image.width/4);
+      const capture = this._cube(size);
+      const scene = this._projectionScene(), sky = scene.children[0];
+      sky.material.map = texture;
+      try {
+        new CubeCamera(.1,10,capture).update(this.renderer,scene);
+        return this._filter(capture.texture,size,target);
+      } finally {
+        sky.material.map = null;
+        capture.dispose();
+      }
+    }
+    // Renderer-free tools can still request CPU pixels from the native filter.
     const { data, width: w, height: h } = texture.image;
     if (!data || data.length !== 4 * w * h)
       throw Error("Expected RGBA environment pixels");
@@ -283,37 +372,31 @@ export class PMREMGenerator {
     }
     return targetFromLevels(levels);
   }
-  // Captures the scene with a CubeCamera, then reuses fromCubemap's GPU
-  // filter (the atlas path, radianceFromCube) instead of the single-
-  // ray-per-texel CPU estimate this replaced - the quality RoomEnvironment
-  // needs as a real light probe. `sigma` (background blur, in radians) is
-  // applied to the captured mip 0 before the roughness filter runs, same
-  // as three's PMREMGenerator - see cpp/environment.hpp radianceBuild's
-  // `blur` parameter. This is NOT yet a port of three's actual Gaussian
-  // _halfBlur: it reuses the per-level GGX filter directly, which measured
-  // worse at low roughness than doing nothing scale-matched (tried
-  // sqrt(sigma) to counter the filter's own alpha=level.x^2, made the
-  // RoomEnvironment low-roughness error worse, not better - reverted).
-  // Left as sigma itself pending an actual port; see the message to main.
-  fromScene(
-    scene,
-    sigma = 0,
-    near = 0.1,
-    far = 100,
-    { position = new Vector3(), size = 256 } = {},
-  ) {
-    const capture = new WebGLCubeRenderTarget(size, {
-        type: HalfFloatType,
-        depthBuffer: true,
-      }),
-      camera = new CubeCamera(near, far, capture);
+  fromScene(scene,sigma=0,near=.1,far=100,{position=new Vector3(),size=256}={}) {
+    size = this._size(size);
+    const capture = this._cube(size,true);
+    const camera = new CubeCamera(near,far,capture);
     camera.position.copy(position);
-    camera.update(this.renderer, scene);
-    const result = radianceFromCube(this.renderer, capture.texture, sigma);
-    capture.dispose();
-    return result;
+    let temp;
+    try {
+      camera.update(this.renderer,scene);
+      if (sigma>0) {
+        const blur = Math.min(Math.PI,sigma)*Math.SQRT1_2;
+        temp = this._filter(capture.texture,size,null,blur);
+        this._filter(temp.texture,size,capture,blur);
+        this.renderer.generateCubeMipmaps(capture);
+      }
+      return this._filter(capture.texture,size);
+    } finally {
+      temp?.dispose();
+      capture.dispose();
+    }
   }
   dispose() {
+    const sky = this.projection?.children[0];
+    sky?.material.dispose();
+    sky?.geometry.dispose();
+    this.projection = null;
     this.renderer = null;
   }
 }

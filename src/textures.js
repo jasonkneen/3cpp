@@ -100,9 +100,8 @@ export class DataTextureLoader extends Loader {
 export class CubeTexture extends Texture {
   isCubeTexture = true;
   flipY = false;
-  mapping = CubeReflectionMapping;
-  constructor(images = []) {
-    super(images);
+  constructor(images = [], mapping = CubeReflectionMapping, ...options) {
+    super(images,mapping,...options);
   }
   get images() {
     return this.image;

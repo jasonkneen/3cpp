@@ -150,7 +150,8 @@ static Samplers findUnits(const char *vertex, const char *fragment) {
     return found;
   };
   lit("highp sampler2D transmissionMap;", "transmissionMap", 12);
-  s.radiance = lit("highp sampler2D radianceMap;", "radianceMap", 11);
+  s.radiance = lit("highp sampler2D radianceMap;", "radianceMap", 11) ||
+               lit("highp samplerCube radianceMap;", "radianceMap", 11);
   s.local = lit("sampler2DShadow localShadowMap;", "localShadowMap", 13);
   s.sun = lit("uniform highp sampler2D sunDepth;", "sunDepth", 14);
   s.probe = lit("uniform highp samplerCube probeMap;", "probeMap", 15);
@@ -172,6 +173,12 @@ static Samplers findUnits(const char *vertex, const char *fragment) {
     if (unit < units) s.units.push_back({name, int(unit++)});
   }
   return s;
+}
+// The inverse lookup in the material is lod = roughness*(2-roughness)*levels.
+// Negative roughness requests an angular Gaussian capture blur.
+static float probeRoughness(int level, int levels, float blur) {
+  if (blur>0) return -blur;
+  return levels ? 1.f-std::sqrt(1.f-float(level)/levels) : 0.f;
 }
 // Filters a cube texture for one roughness, one face at a time.
 static const char *const probeVertex = R"(#version 300 es
@@ -197,7 +204,20 @@ void main(){
   if(rough==0.){color=textureLod(source,n,0.);return;}
   vec3 x=normalize(cross(abs(n.z)<.999?vec3(0,0,1):vec3(1,0,0),n));
   vec3 y=cross(n,x);
+  if(rough<0.){
+    vec3 total=vec3(0.);
+    // Equal-area angular samples from the radial Gaussian CDF.
+    for(int i=0;i<64;i++){
+      float phase=2.39996323*float(i);
+      float angle=min(3.14159265,-rough*sqrt(-2.*log(1.-(float(i)+.5)/64.)));
+      vec3 direction=n*cos(angle)+sin(angle)*(x*cos(phase)+y*sin(phase));
+      total+=textureLod(source,direction,0.).rgb;
+    }
+    color=vec4(total/64.,1.);
+    return;
+  }
   float a=rough*rough;
+  float width=float(textureSize(source,0).x);
   vec3 sum=vec3(0);
   float weight=0.;
   // Hammersley sequence, importance sampled GGX half-vectors.
@@ -211,7 +231,9 @@ void main(){
     vec3 h=n*c+(x*cos(phi)+y*sin(phi))*sqrt(max(0.,1.-c*c));
     vec3 l=reflect(-n,h);
     float w=max(0.,dot(l,n));
-    sum+=w*textureLod(source,l,0.).rgb;
+    float f=c*c*(a*a-1.)+1.;
+    float lod=.5*log2(max(1.,6.*width*width*f*f/(128.*a*a)));
+    sum+=w*textureLod(source,l,lod).rgb;
     weight+=w;
   }
   color=vec4(sum/weight,1.);

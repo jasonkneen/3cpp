@@ -232,9 +232,9 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       if (!wasm._compileProbe()) throw Error("Probe shader compilation failed");
     },
-    filterProbe(src, dst, size, levels) {
+    filterProbe(src, dst, size, levels, blur=0) {
       use();
-      if (!wasm._filterProbe(src, dst, size, levels))
+      if (!wasm._filterProbe(src, dst, size, levels, blur))
         throw Error("Probe filtering failed");
     },
     // cpp/environment.hpp's GPU atlas filter for an equirectangular source,
@@ -594,11 +594,16 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       const size = faces[0].width;
       if (faces.some((f) => f.width !== size || f.height !== size))
         throw Error("CubeTexture faces must all be the same size");
-      const how = sampling(texture);
+      const how = sampling(texture) | (texture.generateMipmaps ? GenerateMips : 0);
+      const data = faces[0].data, channels = data.length/(size*size);
+      const kind = data instanceof Uint16Array ? 1 : data instanceof Float32Array ? 2 : 0;
+      if (![1,2,3,4].includes(channels) || faces.some(f=>f.data.length!==data.length ||
+          f.data.constructor!==data.constructor || f.data.BYTES_PER_ELEMENT!==(1<<kind)))
+        throw TypeError("Expected six cube faces of the same pixel type and layout");
       faces.forEach(({ data }, face) => {
         const p = copy(data);
-        wasm._cubeFace(i, face, size, size, p, srgb, face === 5, how);
-        wasm._free(p);
+        try { wasm._cubeFace(i,face,size,channels,kind,p,srgb && !kind && channels>=3,how); }
+        finally { wasm._free(p); }
       });
     },
     morph(atlas, weights, bones) {

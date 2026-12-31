@@ -7,7 +7,8 @@
   BIND(blockTexture) BIND(blockLevel)                                         \
   BIND(attribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
-  BIND(compileProgram) BIND(constant) BIND(cubeMipmaps) BIND(dataTexture)     \
+  BIND(compileProgram) BIND(constant) BIND(cubeFace)                          \
+  BIND(cubeMipmaps) BIND(dataTexture)                                         \
   BIND(dataTextureRegion) BIND(dataTextureLevel) BIND(destroy) BIND(draw) BIND(dropCopies)            \
   BIND(dropTarget) BIND(exrDecode) BIND(exrHeader)                            \
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \

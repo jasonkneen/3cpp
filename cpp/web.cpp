@@ -662,20 +662,21 @@ API void cubeMipmaps(unsigned id) {
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
 }
-// One face of a loaded CubeTexture (CubeTextureLoader's six separate RGBA8
-// images, not the atlas a render-target probe fills) - three's +X,-X,+Y,
-// -Y,+Z,-Z order. Call once per face, then mipmaps(true) on the sixth.
-API void cubeFace(unsigned id, int face, int w, int h, const void *bytes,
-                  bool srgb, bool mipmaps, unsigned how) {
-  textureAt(id, GL_TEXTURE_CUBE_MAP);
-  glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0,
-               srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA,
-               GL_UNSIGNED_BYTE, bytes);
-  if (mipmaps) {
-    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
-    // A full chain was just generated: always blend it trilinearly, the way
-    // cubeMipmaps does, regardless of how's own NearMin/mip bits.
-    sample(GL_TEXTURE_CUBE_MAP, (how & ~NearMin) | MipLinear);
+// Loaded faces arrive in +X, -X, +Y, -Y, +Z, -Z order. Build the mip
+// chain only when all six have been uploaded.
+API void cubeFace(unsigned id, int face, int size, unsigned channels, unsigned kind,
+                  const void *data, bool srgb, unsigned how) {
+  if (kind==2) emscripten_webgl_enable_extension(current->ctx,"OES_texture_float_linear");
+  GLenum f, type, stored;
+  dataFormats(channels,kind,f,type,stored);
+  if (srgb) stored = channels==3 ? GL_SRGB8 : GL_SRGB8_ALPHA8;
+  textureAt(id,GL_TEXTURE_CUBE_MAP);
+  glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+  glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,0,stored,size,size,0,f,type,data);
+  glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+  if (face==5) {
+    if (how & GenerateMips) glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    sample(GL_TEXTURE_CUBE_MAP,how & GenerateMips ? how : how & ~(MipNearest|MipLinear));
   }
 }
 // Averages what was drawn into the current target's textures, and leaves
@@ -1216,8 +1217,8 @@ API void destroy(int id) {
   current = nullptr;
 }
 
-// Convolve the captured scene into a separate mip chain. Each mip encodes
-// roughness linearly. Never read from a face attached to the draw buffer.
+// Convolve the captured scene into a separate mip chain. Never read from
+// a face attached to the draw buffer.
 constexpr GLuint probeKey = ~0u;
 API bool compileProbe() {
   if (current->programs.count(probeKey))
@@ -1227,7 +1228,7 @@ API bool compileProbe() {
   current->programs.erase(probeKey);
   return false;
 }
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur) {
   if (!compileProbe() || src == dst || !current->textures.count(src) ||
       !current->textures.count(dst))
     return false;
@@ -1235,12 +1236,17 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
   useProgram(p);
   useArray(0);
   useUnit(0);
+  // The generic material reflector reserves unit zero for baseMap. This
+  // standalone program binds its only cube explicitly on that unit.
+  glUniform1i(glGetUniformLocation(p,"source"),0);
   const auto out = current->textures.at(dst).name;
   glBindTexture(GL_TEXTURE_CUBE_MAP, out);
   glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER,
                   GL_LINEAR_MIPMAP_LINEAR);
   glBindTexture(GL_TEXTURE_CUBE_MAP, current->textures.at(src).name);
+  glColorMask(true,true,true,true);
+  glDisable(GL_STENCIL_TEST);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glDisable(GL_BLEND);
@@ -1253,7 +1259,7 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels) {
   bool ok = true;
   for (int level = 0; level <= levels && ok; level++) {
     glViewport(0, 0, size >> level, size >> level);
-    glUniform1f(rough, float(level) / std::max(1, levels));
+    glUniform1f(rough, probeRoughness(level,levels,blur));
     for (int f = 0; f < 6; f++) {
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                              GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, out, level);
