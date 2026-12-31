@@ -458,6 +458,8 @@ export function makeRenderer(connect) {
     _map(t,copying=false) {
       const capture = this.resources.get(t)?.slots.get("capture");
       if (capture) return capture.id;
+      if (t?.pboAttribute && this.backend._buffers?.get(t.pboAttribute)?.feedbackVersion)
+        return this.backend._feedbackTexture(t);
       if (t?.isStorageTexture) {
         if (!this.backend.storageTexture) throw Error("Storage textures require WebGPU");
         const {id}=this._resource(t,"storage",t.version,id=>this.backend.storageTexture(id,t));

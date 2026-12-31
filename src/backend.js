@@ -1,4 +1,5 @@
 import { renderKey, updateState } from "./backend-state.js";
+import { glCompute } from "./gl-compute.js";
 import { BackendPrograms } from "./backend-programs.js";
 import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
@@ -178,6 +179,7 @@ export class Backend extends BackendPrograms {
   async dispose() {
     if (this.disposed) return;
     this.disposed=true;
+    if (this._feedbackKernels) for (const k of this._feedbackKernels.values()) k.release();
     this._disposePrograms();
     this._disposeBuffers();
     this._layouts.clear();
@@ -198,6 +200,10 @@ export class WebGLBackend extends Backend {
     if (this.activate) return;
     this._install((nativeGPU ? connectGPU : connect)(this.getDomElement(),this.parameters));
     this.gl=this.parameters.context ?? this.domElement.getContext?.("webgl2") ?? null;
+    if (this.gl) {
+      this._dispatchNodes=(r,list,size)=>glCompute(this,r,list,size);
+      this.compileCompute=(r,list)=>glCompute(this,r,list,null,true);
+    }
     this.extensions=renderer.extensions;
     this.disjoint=this.gl?.getExtension?.("EXT_disjoint_timer_query_webgl2") ?? null;
     this.trackTimestamp &&= this.hasTimestamp;

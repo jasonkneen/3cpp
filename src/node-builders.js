@@ -1,5 +1,6 @@
 import { NodeBuilder, TextureNode } from "./tsl-core.js";
 import { pboTexture, texelRead } from "./storage-pbo.js";
+import { feedbackSource } from "./gl-compute.js";
 import { compileCompute } from "./compute.js";
 import { GLSLNodeParser, lowerWGSL } from "./shader-function.js";
 import { IntType } from "./constants.js";
@@ -50,7 +51,9 @@ class ProgramBuilder extends NodeBuilder {
   buildCode() {
     const {renderer,compute,webgpu}=this,{backend}=renderer;
     if (compute) {
-      const program=compileCompute(compute,webgpu,!webgpu || renderer.hasFeature("subgroups"));
+      const program=backend.gl ? feedbackSource(compute,renderer) :
+        compileCompute(compute,webgpu,!webgpu || renderer.hasFeature("subgroups"));
+      if (program.transforms) this.transforms=program.transforms;
       this.computeShader=webgpu ? backend.computeWGSL(program.source) : program.source;
       this.resources=program.resources;
       this.parameters=new Map(program.parameters);

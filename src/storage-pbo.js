@@ -28,6 +28,7 @@ export function pboTexture(node,TextureNode) {
   const format=(component==="float" ? formats : integers)[itemSize-1];
   const t=new DataTexture(data,width,height,format,type);
   t.isPBOTexture=true;
+  t.pboAttribute=a;
   t.pboKind=kind;
   t.pboComponent=component;
   const sampler=new TextureNode(t).setPrecision("high");

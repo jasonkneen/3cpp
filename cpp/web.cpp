@@ -723,6 +723,25 @@ API void dataTextureRegion(unsigned id, int x, int y, int layer, int w, int h, u
   if (how & GenerateMips)
     glGenerateMipmap(texture.target);
 }
+// WebGL2 exposes a transform feedback result as a pixel unpack buffer.
+// Keep indexed material reads on the device, including a short final row.
+API bool uploadStorageTexels(unsigned id, GLuint buffer, unsigned width,
+                             unsigned count, unsigned channels, unsigned kind) {
+  if (!buffer || !width || !count || channels < 1 || channels > 4 ||
+      kind < 2 || kind > 4 || !current->textures.count(id)) return false;
+  GLenum format, type, stored;
+  dataFormats(channels,kind,format,type,stored);
+  textureAt(id,GL_TEXTURE_2D);
+  glBindBuffer(GL_PIXEL_UNPACK_BUFFER,buffer);
+  const unsigned rows = count / width, remaining = count % width;
+  if (rows)
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,rows,format,type,nullptr);
+  if (remaining)
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,rows,remaining,1,format,type,
+      reinterpret_cast<void *>(size_t(rows)*width*channels*4));
+  glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+  return true;
+}
 API GLuint textureName(unsigned id) {
   auto it = current->textures.find(id);
   return it == current->textures.end() ? 0 : it->second.name;
@@ -1054,6 +1073,21 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
   glEnableVertexAttribArray(slot + 4);
   glVertexAttribPointer(slot + 4, width, GL_FLOAT, GL_FALSE, 0, nullptr);
   glVertexAttribDivisor(slot + 4, divisor);
+  return true;
+}
+// The associated storage attribute owns this buffer. Do not put it in
+// Mesh::extra, which is deleted when the geometry is disposed.
+API bool glStorageStream(unsigned id, unsigned slot, GLuint buffer,
+                         unsigned width, unsigned divisor) {
+  if (!buffer || slot >= 12 || width < 1 || width > 4 ||
+      !current->meshes.count(id)) return false;
+  auto &mesh = current->meshes.at(id);
+  useArray(mesh.vao);
+  if (slot >= 7) unbindCopies(mesh);
+  glBindBuffer(GL_ARRAY_BUFFER,buffer);
+  glEnableVertexAttribArray(slot+4);
+  glVertexAttribPointer(slot+4,width,GL_FLOAT,GL_FALSE,0,nullptr);
+  glVertexAttribDivisor(slot+4,divisor);
   return true;
 }
 API int uploadCopies(unsigned id, const float *matrices, unsigned count,

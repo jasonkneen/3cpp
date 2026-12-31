@@ -2677,6 +2677,7 @@ export class StorageArrayElementNode extends ArrayElementNode {
     this.deps = [];
     this.isStorageArrayElementNode = true;
     this.emit = s => {
+      if (s.compute && s.storageElement) return s.storageElement(this);
       if (s.compute) return s.build(node) + "[CPP3_ACTIVE ? uint(" + s.build(index) + ") : 0u]";
       if (s.renderer?.backend?.storageId) return drawBuffer(s,node,index);
       if (!node.isPBO && index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex)) {

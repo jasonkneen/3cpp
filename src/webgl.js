@@ -171,6 +171,15 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     return known;
   }
   const handle = (id) => wasm.GL.textures[wasm._textureName(id)];
+  // Emscripten only needs a name for the duration of the GL call. VAOs
+  // retain the browser buffer, and its lifetime belongs to BackendBuffers.
+  let borrowed;
+  function borrow(buffer,use) {
+    borrowed ??= wasm.GL.getNewId(wasm.GL.buffers);
+    wasm.GL.buffers[borrowed]=buffer;
+    try { return use(borrowed); }
+    finally { wasm.GL.buffers[borrowed]=null; }
+  }
   const batches = new WeakMap();
   let batchSerial = 0,
     disposed = false;
@@ -184,6 +193,18 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
   return {
     ...scene,
     textureHandle: wasm.GL && handle,
+    _feedbackTexture(t) {
+      use();
+      const a=t.pboAttribute,record=this._buffers.get(a);
+      if (record.version!==a.version) this.updateAttribute(a);
+      const {width,height}=t.image;
+      const version=record.id+"/"+record.version+"/"+record.feedbackVersion;
+      return this.renderer._resource(t,"data",version,(id,old)=>{
+        if (!old) wasm._dataTexture(id,width,height,0,a.itemSize,t.pboKind,0,sampling(t));
+        if (!borrow(record.bufferGPU,name=>wasm._uploadStorageTexels(id,name,width,a.count,a.itemSize,t.pboKind)))
+          throw Error("Cannot bind WebGL storage texels");
+      }).id;
+    },
     gpuTextureHandle: device && (id=>wasm.WebGPU.getJsObject(wasm._textureName(id))),
     programHandle: wasm.GL && ((id) => wasm.GL.programs[wasm._programName(id)]),
     maxTextureSize: wasm.GL ? undefined : 16384,
@@ -846,6 +867,19 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       const version = a.data?.version ?? a.version;
       const instanced=!!a.isInstancedBufferAttribute || !!a.data?.isInstancedInterleavedBuffer;
       const single = instanced && !together;
+      const data=wasm.GL && this._buffers?.get(a);
+      if (data?.feedbackVersion) {
+        if (single || !(a.array instanceof Float32Array))
+          throw Error("Storage vertex streams require a floating-point attribute");
+        if (data.version!==version) this.updateAttribute(a);
+        if (list[slot]?.storage!==data.bufferGPU) {
+          if (!borrow(data.bufferGPU,name=>wasm._glStorageStream(mesh,slot,name,a.itemSize,
+            instanced ? a.meshPerAttribute ?? 1 : 0))) throw Error("Invalid feedback stream");
+          list[slot]={storage:data.bufferGPU};
+          extras.set(mesh,list);
+        }
+        return;
+      }
       if (storageId && (a.isStorageBufferAttribute || a.isStorageInstancedBufferAttribute)) {
         if (single || (a.meshPerAttribute ?? 1) !== 1 || !(a.array instanceof Float32Array))
           throw Error("Storage vertex streams require a float attribute with one value per vertex or instance");

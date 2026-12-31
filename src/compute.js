@@ -4,7 +4,7 @@ import { storageFormats, storageFormat } from "./storage-format.js";
 
 // One 16-byte column per value, including scalars. Use typed columns so
 // integer IDs keep all 32 bits and matrices keep their std140 column stride.
-function parameters(nodes) {
+export function parameters(nodes) {
   const layout = ["uvec4 run;"], names = [], updates = [];
   let slots = 1;
   for (const [node, name] of nodes) {
@@ -55,7 +55,7 @@ function parameters(nodes) {
   };
 }
 
-class ComputeBuilder extends NodeBuilder {
+export class ComputeBuilder extends NodeBuilder {
   compute = true;
   sampled = new Set();
   resources = [];

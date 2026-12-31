@@ -91,7 +91,7 @@ export function vertexState(backend,owner,attributes,index=null) {
     gl.enableVertexAttribArray(i);
     if (isInteger) gl.vertexAttribIPointer(i,a.itemSize,type,stride,offset);
     else gl.vertexAttribPointer(i,a.itemSize,type,a.normalized,stride,offset);
-    gl.vertexAttribDivisor(i,key.isInstancedBufferAttribute || key.isInstancedInterleavedBuffer ? key.meshPerAttribute ?? 1 : 0);
+    gl.vertexAttribDivisor(i,!owner.vertexDispatch && (key.isInstancedBufferAttribute || key.isInstancedInterleavedBuffer) ? key.meshPerAttribute ?? 1 : 0);
   });
   if (index) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices.bufferGPU);
   info.vaoGPU=vao;
@@ -142,12 +142,13 @@ export function feedback(backend,node,bindings,pipeline,size) {
     if (!discard) gl.enable(gl.RASTERIZER_DISCARD);
     gl.beginTransformFeedback(gl.POINTS);
     try {
-      if (attributes[0]?.isStorageInstancedBufferAttribute) gl.drawArraysInstanced(gl.POINTS,0,1,n);
+      if (!pipeline.vertexDispatch && attributes[0]?.isStorageInstancedBufferAttribute) gl.drawArraysInstanced(gl.POINTS,0,1,n);
       else gl.drawArrays(gl.POINTS,0,n);
     } finally { gl.endTransformFeedback(); }
     saved.forEach((data,i)=>{
       gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,i,null);
       [data.bufferGPU,data.transformBuffer]=[data.transformBuffer,data.bufferGPU];
+      data.feedbackVersion=(data.feedbackVersion ?? 0)+1;
     });
   } finally {
     if (!discard) gl.disable(gl.RASTERIZER_DISCARD);
