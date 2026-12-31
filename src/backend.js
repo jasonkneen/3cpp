@@ -1,3 +1,4 @@
+import { renderKey, updateState } from "./backend-state.js";
 import { BackendBuffers } from "./backend-buffers.js";
 import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
@@ -84,6 +85,15 @@ export class Backend extends BackendBuffers {
     return new Builder(object,renderer);
   }
   getBufferAttribute(attr) { return attr.isInterleavedBufferAttribute ? attr.data : attr; }
+  getContext() { return this.parameters.context; }
+  getRenderCacheKey(renderObject) { return this.isWebGLBackend ? "" : renderKey(this,renderObject); }
+  needsRenderUpdate(renderObject) { return !this.isWebGLBackend && updateState(this,renderObject); }
+  updateSize() {
+    const target=this.renderer.getCanvasTarget();
+    this.get(target).releaseAttachments?.();
+    if (!this.isWebGLBackend) this.delete(target);
+    this.renderer._applyViewport();
+  }
   getDrawingBufferSize() { return this.renderer.getDrawingBufferSize(); }
   getClearColor() {
     const color=this.renderer.getClearColor(new Color4());

@@ -439,7 +439,7 @@ export class BufferGeometry extends Events {
   }
   setIndex(ix) {
     this.index = Array.isArray(ix)
-      ? new BufferAttribute(Uint32Array.from(ix), 1)
+      ? (ix.some(i=>i>=65535) ? new Uint32BufferAttribute(ix,1) : new Uint16BufferAttribute(ix,1))
       : ix;
     return this;
   }
@@ -579,7 +579,9 @@ export class BufferGeometry extends Events {
     this.setAttribute("position", new Float32BufferAttribute(position, 3));
     this.setAttribute("normal", new Float32BufferAttribute(normal, 3));
     this.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-    if (count) this.setIndex(new BufferAttribute(index, 1));
+    // 0xffff is the Uint16 primitive restart value, not a vertex.
+    if (count) this.setIndex(n<=65535 || !index.some(i=>i>=65535)
+      ? new Uint16BufferAttribute(index,1) : new Uint32BufferAttribute(index,1));
     for (let i = 0; i < parts; i++)
       if (groups[2 * i + 1])
         this.addGroup(groups[2 * i], groups[2 * i + 1], materialIndex(i));

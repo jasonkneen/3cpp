@@ -34,3 +34,11 @@ await compareScenes("device",expected,options);
 await compareScenes("device",{
   fallback:[1,1,1,255,0,255,255],async:[1],auto:[1,1,1,2000],external:[1,1,0,255,255,255],
 },{...options,reference:false,measure:"fallback"});
+const off=Array(15).fill(0),widths=[2,4,4];
+await compareScenes("device",{
+  needs:[1,0,0,1,1,1,1,1,1,1,1,1,1,1,1],keys:[1,0,0,0,1,1,1,1,0,1,1,1,1,1,0],
+  state:off,layout:[1,1,1],depth:[1,1],line:[1,1],widths,size:[0],
+},{...options,webgpuOnly:false,compute:true,measure:"cache"});
+await compareScenes("device",{
+  needs:off,keys:[1,...off.slice(1)],state:off,layout:[0,0,0],depth:[0,0],line:[0,0],widths,size:[1],
+},{...options,measure:"glCache"});

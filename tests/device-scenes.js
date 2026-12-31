@@ -97,3 +97,62 @@ export async function fallback(T,unused,grab) {
   await device.queue.onSubmittedWorkDone();
   return result;
 }
+
+export const cache=T=>renderKeys(T,false);
+export const glCache=T=>renderKeys(T,true);
+async function renderKeys(T,forceWebGL) {
+  const r=new T.WebGPURenderer({forceWebGL,outputType:T.UnsignedByteType});
+  await r.init();
+  const b=r.backend,material=new T.MeshBasicMaterial(),geometry=new T.PlaneGeometry();
+  const object=new T.Mesh(geometry,material);
+  const context={textures:null,depth:true,depthTexture:null,stencil:false};
+  const inter=new T.InterleavedBuffer(new Float32Array(20),5);
+  const attributes=[new T.InterleavedBufferAttribute(inter,3,0),new T.InterleavedBufferAttribute(inter,2,3),
+    new T.InstancedBufferAttribute(new Uint8Array(12),4,true)];
+  const ro={object,material,geometry,context,geometryVersion:0,clippingContextCacheKey:"scene",getAttributes:()=>attributes};
+  const needs=[],keys=[],state=[],out={needs,keys,state};
+  const key=()=>b.getRenderCacheKey(ro);
+  let last=null;
+  function check() {
+    const value=key();
+    needs.push(+b.needsRenderUpdate(ro));
+    keys.push(+(last!==value));
+    state.push(+b.needsRenderUpdate(ro));
+    last=value;
+  }
+  try {
+    check();check();
+    out.layout=[+last.endsWith("20,vertex,0,0,float32x3,1,12,float32x2,4,instance,2,0,unorm8x4,,scene"),
+      +last.includes("triangle-list"),+last.includes("depth24plus")];
+    material.color.set(0xff0000);check();
+    material.needsUpdate=true;check();
+    material.transparent=true;check();
+    material.depthWrite=false;check();
+    material.wireframe=true;check();
+    object.scale.x=-1;object.updateMatrixWorld();check();
+    ro.geometryVersion++;check();
+    ro.clippingContextCacheKey="next";check();
+    context.textures=[new T.Texture()];
+    context.sampleCount=4;
+    b.get(context.textures[0]).format="rgba16float";
+    check();
+    context.stencil=true;check();
+    out.depth=[+last.includes("depth24plus-stencil8"),+last.includes("rgba16float")];
+    ro.object=new T.Line(geometry,material);
+    check();
+    out.line=[+last.includes("line-strip,uint16")];
+    geometry.setIndex(new T.Uint32BufferAttribute([0,1],1));
+    check();
+    out.line.push(+last.includes("line-strip,uint32"));
+    const index=new T.BufferGeometry();
+    out.widths=[65534,65535,65536].map(i=>index.setIndex([0,1,i]).index.array.BYTES_PER_ELEMENT);
+    index.dispose();
+    ro.material=material.clone();check();
+    b.get(r.getCanvasTarget()).cached=true;
+    b.updateSize();
+    out.size=[+(b.get(r.getCanvasTarget()).cached===true)];
+    ro.material.dispose();
+    context.textures[0].dispose();
+    return out;
+  } finally { material.dispose();geometry.dispose();r.dispose(); }
+}

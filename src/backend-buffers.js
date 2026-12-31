@@ -11,7 +11,7 @@ const glType=new Map([
 
 // Preserve the caller's typed array. Only the GPU representation needs
 // widening when a vertex stride cannot be represented by the device.
-function gpuLayout(attribute,kind) {
+export function gpuLayout(attribute,kind) {
   const a=attribute.isInterleavedBufferAttribute ? attribute.data : attribute;
   const {array}=a;
   let Type=array.constructor;
