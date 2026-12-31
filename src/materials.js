@@ -383,8 +383,10 @@ const normalBegin = flat => `float faceDirection=gl_FrontFacing?1.:-1.;
 const environmentLight = `
 #ifdef USE_RADIANCE
    mat3 envWorld=transpose(mat3(viewMatrix));
-   radiance+=radianceSample(envWorld*normalize(mix(reflect(-V,envNormal),envNormal,pow(rough,4.))),rough)*radianceInfo.w;
    iblIrradiance+=radianceSample(envWorld*normal,1.)*(radianceInfo.w*PI);
+#ifdef RE_IndirectSpecular
+   radiance+=radianceSample(envWorld*normalize(mix(reflect(-V,envNormal),envNormal,pow(rough,4.))),rough)*radianceInfo.w;
+#endif
 #ifdef USE_CLEARCOAT
    clearcoatRadiance+=radianceSample(envWorld*normalize(mix(reflect(-V,sCoatN),sCoatN,pow(sCoatRough,4.))),sCoatRough)*radianceInfo.w;
 #endif
@@ -696,6 +698,10 @@ layout(std140) uniform Draw {
   return { vs, fs, attributes };
 }
 
+// Lambert and Phong take ambient light from the scene's environment, too.
+// Their own envMap is a plain reflection instead, see material-maps.js.
+export const environmentLit = m => m.isMeshStandardMaterial ||
+  (m.isMeshLambertMaterial || m.isMeshPhongMaterial) && !m.isNodeMaterial && !m.envMap;
 // Optional lobes compile in only for materials that use them.
 function features(m) {
   const on = (key) => (m[key] ?? 0) > 0 || !!m[key + "Node"];
@@ -1436,7 +1442,7 @@ export function materialPrograms(backend, inspect=false) {
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
     // Image-based lighting compiles in only while the scene has an environment.
-    if (!selection && material.isMeshStandardMaterial && !material.fragmentShader) {
+    if (!selection && environmentLit(material) && !material.fragmentShader) {
       const environment = material.envMap ?? renderer._radiance?.texture;
       if (environment?.isPMREMTexture && environment.isCubeTexture)
         lobes.push("RADIANCE","PMREM_CUBE");

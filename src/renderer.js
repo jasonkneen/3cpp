@@ -39,7 +39,7 @@ import {
   OneCopy,
   Plain,
   drawFloats,
-  materialPrograms, selectedLights,
+  materialPrograms, selectedLights, environmentLit,
 } from "./materials.js";
 import { EnvironmentProbes } from "./environment-probes.js";
 import { radiance, radianceFromCube } from "./environment.js";
@@ -1692,7 +1692,7 @@ export function makeRenderer(connect) {
       // Node-based IBL performs its own cubemap filtering. Avoid also
       // constructing the classic radiance atlas when no draw consumes it.
       const lighting=scene.environment && ordered.some(({o,m})=>
-        m.isMeshStandardMaterial && !m.envMap && !selectedLights(m,this,o)) ? this._lighting(scene) : null;
+        environmentLit(m) && !m.envMap && !selectedLights(m,this,o)) ? this._lighting(scene) : null;
       const lights = d.slice(128, 128 + 16 * d[79]);
       this.backend.lights(lights);
       ambient.toArray(d, 56);
@@ -1979,7 +1979,7 @@ export function makeRenderer(connect) {
           // (the same one scene-wide lighting uses - see _envLighting),
           // not a separate cube path, so it gets its own cache entry and
           // intensity rather than reusing this._radiance's.
-          const lit = !graphLighting && m.isMeshStandardMaterial && (m.envMap ? this._envLighting(m.envMap) : this._radiance);
+          const lit = !graphLighting && environmentLit(m) && (m.envMap ? this._envLighting(m.envMap) : this._radiance);
           if (lit)
             backend.radiance(program, this._map(lit.texture), [
               lit.info[0],

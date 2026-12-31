@@ -867,3 +867,27 @@ export async function vertexAnchors(T,backend,grab) {
   extent("moved");extent("movedDepth");
   return end();
 }
+
+// The scene's environment also gives Lambert and Phong surfaces ambient light.
+export async function litByEnvironment(T,backend,grab) {
+  const {scene,render,end}=await start(T,backend);
+  const env=new T.DataTexture(new Uint8Array(Array.from({length:32*16},()=>[204,128,64,255]).flat()),32,16);
+  env.mapping=T.EquirectangularReflectionMapping;
+  env.colorSpace=T.LinearSRGBColorSpace;
+  env.needsUpdate=true;
+  scene.environment=env;
+  scene.environmentIntensity=.75;
+  const color=new T.Color(.8,.9,1);
+  render("lambert",new T.MeshLambertMaterial({color}),grab);
+  render("phong",new T.MeshPhongMaterial({color,specular:0x000000}),grab);
+  render("toon",new T.MeshToonMaterial({color}),grab);
+  render("basic",new T.MeshBasicMaterial({color}),grab);
+  render("standard",new T.MeshStandardMaterial({color}),grab);
+  const light=new T.AmbientLight(0xffffff,.5);
+  scene.add(light);
+  render("added",new T.MeshLambertMaterial({color}),grab);
+  scene.remove(light);
+  scene.environment=null;
+  render("removed",new T.MeshLambertMaterial({color}),grab);
+  return end();
+}

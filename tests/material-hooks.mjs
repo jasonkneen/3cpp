@@ -93,3 +93,7 @@ await compareScenes("material-hooks",{
   bind:[80,80,127],began:[80,80,127],skinned:[239,80,127],normal:[127,127,223],weights:[255,64,64],rigid:[127,127,127],
   morphBegan:[175,80,127],morphed:[255,80,127],moved:[6,0,13,7],movedDepth:[6,0,13,7],
 },{measure:"vertexAnchors",print,tolerance:1});
+await compareScenes("material-hooks",{
+  lambert:[122,86,48,255],phong:[122,86,48,255],toon:[0,0,0,255],basic:[204,229,255,255],
+  standard:[123,87,48,255],added:[155,123,89,255],removed:[0,0,0,255],
+},{measure:"litByEnvironment",print,tolerance:1});
