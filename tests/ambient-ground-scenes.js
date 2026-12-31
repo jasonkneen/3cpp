@@ -52,7 +52,19 @@ export async function measure(T,backend,grab) {
         gl_FragColor=vec4(z/10.,0.,0.,1.);
       }`,
   });
-  screen.add(new T.Mesh(plane,read));
+  const quad=new T.Mesh(plane,read);
+  screen.add(quad);
+  const u={direction:{value:new T.Vector2(.25,.5)},sun:{value:new T.Vector3(0,.25,0)},
+    tint:{value:new T.Vector3(0,0,.2)},ambient:{value:.7}};
+  const custom=new T.ShaderMaterial({
+    uniforms:u,
+    fragmentShader:`
+      uniform vec2 direction;
+      uniform vec3 sun;
+      uniform vec3 tint;
+      uniform float ambient;
+      void main(){ gl_FragColor=vec4(direction.x,sun.g+tint.b,ambient,1.); }`,
+  });
   try {
     out.baked=pixels(scene,camera);
     mat.aoMapIntensity=.5;
@@ -65,9 +77,15 @@ export async function measure(T,backend,grab) {
     out.depth=pixels(screen,eye);
     read.uniforms.mode.value=1;
     out.packed=pixels(screen,eye);
+    quad.material=custom;
+    r.render(screen,eye);
+    out.custom=grab(r,n).slice(0,4);
+    u.direction.value.x=.75; u.sun.value.y=.5; u.tint.value.z=.1; u.ambient.value=.25;
+    r.render(screen,eye);
+    out.changed=grab(r,n).slice(0,4);
     return out;
   } finally {
     mat.dispose(); ramp.dispose(); floor.dispose(); read.dispose(); plane.dispose();
-    packed.dispose(); target.dispose();r.dispose();
+    custom.dispose();packed.dispose(); target.dispose();r.dispose();
   }
 }

@@ -2181,6 +2181,10 @@
       "status": "supported"
     },
     {
+      "name": "SAOPass",
+      "status": "supported"
+    },
+    {
       "name": "SIGNED_R11_EAC_Format",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -2212,6 +2216,10 @@
       "name": "SRGBTransfer",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
+    },
+    {
+      "name": "SSAOPass",
+      "status": "supported"
     },
     {
       "name": "STLExporter",
@@ -4063,6 +4071,16 @@
       "exportName": "BokehPass"
     },
     {
+      "path": "postprocessing/SSAOPass",
+      "status": "supported",
+      "exportName": "SSAOPass"
+    },
+    {
+      "path": "postprocessing/SAOPass",
+      "status": "supported",
+      "exportName": "SAOPass"
+    },
+    {
       "path": "shaders/FXAAShader",
       "status": "supported",
       "exportName": "FXAAShader"
@@ -4151,14 +4169,6 @@
     },
     {
       "path": "renderers/CSS3DRenderer",
-      "status": "missing"
-    },
-    {
-      "path": "postprocessing/SSAOPass",
-      "status": "missing"
-    },
-    {
-      "path": "postprocessing/SAOPass",
       "status": "missing"
     },
     {

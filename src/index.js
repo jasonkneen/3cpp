@@ -107,6 +107,7 @@ export * from "./skeleton.js";
 export * from "./lines.js";
 export * from "./environment.js";
 export * from "./effects.js";
+export { SSAOPass, SAOPass } from "./ambient-occlusion.js";
 export * from "./legacy.js";
 export { toCreasedNormals } from "./buffer-geometry-utils.js";
 export * from "./transform.js";

@@ -66,6 +66,38 @@ function groups(text,shader,blocks) {
   return text;
 }
 
+// The engine's draw blocks are anonymous in GLSL. A shader can legally
+// declare e.g. a blur direction or a sky sun without knowing those fields.
+// Rename only declared user uniforms, before injecting the engine preamble.
+const drawFields = new Set([
+  "projection","modelView","meshModelView","meshNormalMatrix","materialColor","meshColor",
+  "emission","ambient","sun","direction","fog","options","coating","extra","reserved",
+  "objectToWorld","lights","tint","copyColor","copyTint","gpuFrame","resultColor",
+]);
+
+function separateUniforms(shader) {
+  const source=shader.vertexShader+"\n"+shader.fragmentShader;
+  const declarations=/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+([^;{}]+);/g;
+  const clashes=new Set();
+  for (const [,names] of source.matchAll(declarations)) {
+    for (const field of names.split(",")) {
+      const name=field.trim().match(/^\w+/)?.[0];
+      if (drawFields.has(name)) clashes.add(name);
+    }
+  }
+  if (!clashes.size) return;
+  const original=shader.uniforms;
+  shader.uniforms={...original};
+  for (const name of clashes) {
+    let alias="cpp3User_"+name;
+    while (source.includes(alias) || alias in shader.uniforms) alias+="_";
+    Object.defineProperty(shader.uniforms,alias,{enumerable:true,get:()=>original[name]});
+    const word=new RegExp("(?<!\\.)\\b"+name+"\\b","g");
+    shader.vertexShader=shader.vertexShader.replace(word,alias);
+    shader.fragmentShader=shader.fragmentShader.replace(word,alias);
+  }
+}
+
 export function shaderInterface(material,shader) {
   shader.raw = material.isRawShaderMaterial;
   if (material.uniformsGroups?.length) shader.uniforms = {...shader.uniforms};
@@ -73,6 +105,7 @@ export function shaderInterface(material,shader) {
     const source = groups(shader[key],shader,material.uniformsGroups);
     shader[key] = declarations(source,key === "vertexShader",shader);
   }
+  separateUniforms(shader);
   if (shader.rgbaAttribute && !/attribute\s+vec4\s+color\s*;/.test(shader.vertexShader))
     shader.vertexShader = "attribute vec4 color;\n" + shader.vertexShader;
 }

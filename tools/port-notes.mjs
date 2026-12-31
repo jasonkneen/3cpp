@@ -64,6 +64,8 @@ export const addonMap = {
   "postprocessing/UnrealBloomPass": "UnrealBloomPass",
   "postprocessing/SMAAPass": "SMAAPass",
   "postprocessing/BokehPass": "BokehPass",
+  "postprocessing/SSAOPass": "SSAOPass",
+  "postprocessing/SAOPass": "SAOPass",
   "shaders/FXAAShader": "FXAAShader",
   "environments/RoomEnvironment": "RoomEnvironment",
 };
@@ -132,8 +134,6 @@ export const knownMissingAddons = [
   "exporters/GLTFExporter",
   "renderers/CSS2DRenderer",
   "renderers/CSS3DRenderer",
-  "postprocessing/SSAOPass",
-  "postprocessing/SAOPass",
   "postprocessing/OutlinePass",
   "postprocessing/AfterimagePass",
   "geometries/TextGeometry",
