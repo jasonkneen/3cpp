@@ -14,6 +14,7 @@ export {
   BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
   RTTNode, PassNode, OutputStructNode, MRTNode,
+  BumpMapNode, MaterialNode, NormalMapNode,
   MaxMipLevelNode, SampleNode,
   EventNode, ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
   ArrayNode, BufferNode, MemberNode, StructNode, StructTypeNode,

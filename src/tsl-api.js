@@ -11,3 +11,4 @@ export * from "./tsl-flow.js";
 export * from "./tsl-events.js";
 export * from "./tsl-textures.js";
 export * from "./tsl-materialx.js";
+export * from "./tsl-material.js";

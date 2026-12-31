@@ -1541,6 +1541,10 @@ export class MeshStandardMaterial extends Material {
 export class MeshPhysicalMaterial extends MeshStandardMaterial {
   type = "MeshPhysicalMaterial";
   isMeshPhysicalMaterial = true;
+  get iridescenceThicknessMinimum() { return this.iridescenceThicknessRange[0]; }
+  set iridescenceThicknessMinimum(value) { this.iridescenceThicknessRange[0] = value; }
+  get iridescenceThicknessMaximum() { return this.iridescenceThicknessRange[1]; }
+  set iridescenceThicknessMaximum(value) { this.iridescenceThicknessRange[1] = value; }
   constructor({ sheenColor, specularColor, attenuationColor, ...opts } = {}) {
     super({
       clearcoat: 0,

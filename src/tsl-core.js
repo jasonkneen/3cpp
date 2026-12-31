@@ -1059,11 +1059,11 @@ function dependsOnTexture(root) {
 // Forward differences of the height are taken by resampling textures at
 // neighbouring pixels. A height with no texture input has no such difference,
 // so the shading normal is the interpolated one, as in Three.
-export function bumpMap(height, scale = 1) {
+function bumpExpression(height,scale,normal) {
   const h = nodeObject(height),
     k = nodeObject(scale);
-  if (!dependsOnTexture(h)) return normalView;
-  return new Node("vec3", [h, k, normalView], (s) => {
+  if (!dependsOnTexture(h)) return normal;
+  return new Node("vec3", [h, k, normal], (s) => {
     const sample = (shift) =>
       cast(s.isolated({ shiftUV: shift }, h), h.nodeType, "float");
     const base = sample((at) => at);
@@ -1071,7 +1071,7 @@ export function bumpMap(height, scale = 1) {
     const dy = sample((at) => add(at, dFdy(at)));
     s.functions.add("bump");
     return (
-      "nodePerturbNormal(geometryNormal,vec2(" +
+      "nodePerturbNormal("+s.build(normal)+",vec2(" +
       dx +
       "-" +
       base +
@@ -1085,6 +1085,15 @@ export function bumpMap(height, scale = 1) {
     );
   });
 }
+
+export class BumpMapNode extends TempNode {
+  constructor(textureNode,scaleNode=null,normalNode=normalView) {
+    const result = bumpExpression(textureNode,scaleNode ?? 1,normalNode);
+    super("vec3",[result],s=>s.build(result),true);
+    Object.assign(this,{textureNode,scaleNode,normalNode,isBumpMapNode:true});
+  }
+}
+export const bumpMap = (...args)=>new BumpMapNode(...args);
 
 const chunks = {
   noise,
@@ -1592,13 +1601,6 @@ export const diffuseColor = input("vec4","diffuseColor","diffuseColor","material
 export const output = input("vec4","output","nodeOutput","materialColor");
 export const roughness = input("float","roughness","roughnessFactor","emission.w");
 export const metalness = input("float","metalness","metalnessFactor","ambient.w");
-export const materialColor = materialReference("color","vec3");
-export const materialEmissive = materialReference("emissive","vec3").mul(materialReference("emissiveIntensity","float"));
-export const materialRoughness = materialReference("roughness","float");
-export const materialMetalness = materialReference("metalness","float");
-export const materialOpacity = materialReference("opacity","float");
-export const materialNormal = input("vec3","materialNormal","normal","normal");
-export const materialPointSize = materialReference("size","float");
 export const screenDPR = uniform(1).onRenderUpdate(({renderer}) => renderer.getPixelRatio());
 export const screenSize = uniform([1,1],"vec2").onRenderUpdate(({renderer}) => {
   const target = renderer.getRenderTarget();
