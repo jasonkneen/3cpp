@@ -284,7 +284,7 @@ export function makeRenderer(connect) {
       this._clearAlpha = opts.alpha ? 0 : 1;
       this.resources = new Map();
       this._residentSources = new WeakMap();
-      this.attributes = new WeakMap();
+      this._streamStamps = new WeakMap();
       this.serial = 1;
       this.state = {
         useProgram: (program) => this.getContext().useProgram(program),
@@ -1033,6 +1033,24 @@ export function makeRenderer(connect) {
         obj.addEventListener("dispose", free);
       }
       return entry;
+    }
+    // A number that changes when any stream a mesh is made of does: which
+    // attribute it is, its version or its length.
+    _streamStamp(g, attrs) {
+      let known = this._streamStamps.get(g);
+      if (!known) this._streamStamps.set(g, known = { stamp:0, seen:[] });
+      const { seen } = known;
+      let same = true;
+      for (let i = 0, at = 0; i < attrs.length; i++, at += 3) {
+        const a = attrs[i] ?? null, version = a && (a.data ?? a).version, count = a && a.count;
+        if (seen[at] === a && seen[at + 1] === version && seen[at + 2] === count) continue;
+        seen[at] = a;
+        seen[at + 1] = version;
+        seen[at + 2] = count;
+        same = false;
+      }
+      if (!same) known.stamp++;
+      return known.stamp;
     }
     _resource(obj, key, version, upload, image, force=false) {
       const entry = this._resourceEntry(obj);
@@ -1862,22 +1880,10 @@ export function makeRenderer(connect) {
             g.attributes.lineDistance,
             g.attributes.color,
           ];
-          const version = attrs
-            .map((a) => {
-              if (!a) return "-";
-              if (!this.attributes.has(a))
-                this.attributes.set(a, this.serial++);
-              return [
-                this.attributes.get(a),
-                (a.data ?? a).version,
-                a.count,
-              ].join(":");
-            })
-            .join("/");
           const mesh = this._resource(
             g,
             wire ? "wire" : o.isLineLoop ? "loop" : "solid",
-            version,
+            this._streamStamp(g, attrs),
             (id) => {
               const given = planes(g, wire, o.isLineLoop);
               let count;

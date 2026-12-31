@@ -72,3 +72,27 @@ export async function changes(T,backend) {
   done();
   return result;
 }
+// A mesh is uploaded again exactly when one of its streams changes.
+export async function uploads(T,backend) {
+  const {r,scene,camera,casters:[mesh],done}=setup(T,backend);
+  await r.init?.();
+  const g=mesh.geometry, name=r.backend.uploadPlanes ? "uploadPlanes" : "upload", own=r.backend[name];
+  let count=0;
+  r.backend[name]=function(...a){count++;return own.apply(this,a)};
+  const frame=change=>{count=0;change?.();r.render(scene,camera);return [count]};
+  frame();
+  const first=g.attributes.position, other=first.clone();
+  const result={
+    still:frame(),
+    version:frame(()=>{first.needsUpdate=true}),
+    replaced:frame(()=>{g.setAttribute("position",other)}),
+    swappedBack:frame(()=>{g.setAttribute("position",first)}),
+    removed:frame(()=>{g.deleteAttribute("uv")}),
+    index:frame(()=>{g.index.needsUpdate=true}),
+    wire:frame(()=>{mesh.material=new T.MeshBasicMaterial({wireframe:true})}),
+    after:frame(),
+  };
+  r.backend[name]=own;
+  done();
+  return result;
+}
