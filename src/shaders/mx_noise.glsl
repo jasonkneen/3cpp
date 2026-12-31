@@ -95,23 +95,88 @@ float mx_fractal_noise_float(vec3 p,int octaves,float lacunarity,float diminish)
  }
  return result;
 }
-float mx_worley_distance(vec3 p,int x,int y,int z,int xoff,int yoff,int zoff,float jitter,int metric){
- vec3 off=mx_cell_noise_vec3(vec3(float(x+xoff),float(y+yoff),float(z+zoff)));
- off=(off-.5)*jitter+.5;
- vec3 diff=vec3(float(x),float(y),float(z))+off-p;
- if(metric==2)return abs(diff.x)+abs(diff.y)+abs(diff.z);
- if(metric==3)return max(abs(diff.x),max(abs(diff.y),abs(diff.z)));
- return dot(diff,diff);
+
+// The 2D lattice has its own hash seed, eight gradient directions and a
+// different normalization. A 3D slice at z=0 gives a different field.
+uint mx_hash2(ivec2 q) {
+  uint s=0xdeadbeefu+21u;
+  return mx_bjfinal(s+uint(q.x),s+uint(q.y),s);
 }
-vec2 mx_worley_noise_vec2(vec3 p,float jitter,int metric){
- int X,Y,Z;
- vec3 local=vec3(mx_floorfrac(p.x,X),mx_floorfrac(p.y,Y),mx_floorfrac(p.z,Z));
- vec2 sqdist=vec2(1.e6);
- for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){
-  float dist=mx_worley_distance(local,x,y,z,X,Y,Z,jitter,metric);
-  if(dist<sqdist.x){sqdist.y=sqdist.x;sqdist.x=dist;}
-  else if(dist<sqdist.y)sqdist.y=dist;
- }
- if(metric==0)sqdist=sqrt(sqdist);
- return sqdist;
+float mx_cell_noise_float(vec2 p) {
+  return mx_bits_to_01(mx_hash2(ivec2(floor(p))));
+}
+vec3 mx_cell_noise_vec3(vec2 p) {
+  ivec2 q=ivec2(floor(p));
+  return vec3(mx_bits_to_01(mx_hash_int(q.x,q.y,0)),
+              mx_bits_to_01(mx_hash_int(q.x,q.y,1)),
+              mx_bits_to_01(mx_hash_int(q.x,q.y,2)));
+}
+float mx_dot2(uint h,vec2 d) {
+  vec2 a=(h&4u)==0u?d:d.yx;
+  return ((h&1u)==0u?a.x:-a.x)+((h&2u)==0u?2.:-2.)*a.y;
+}
+vec3 mx_grad2(ivec2 q,vec2 d) {
+  uint h=mx_hash2(q);
+  return vec3(mx_dot2(h,d),mx_dot2(h>>8,d),mx_dot2(h>>16,d));
+}
+vec3 mx_perlin_noise_vec3(vec2 p) {
+  ivec2 q=ivec2(floor(p));
+  vec2 f=fract(p);
+  float a=mx_fade(f.x),b=mx_fade(f.y);
+  vec3 lo=mix(mx_grad2(q,f),mx_grad2(q+ivec2(1,0),f-vec2(1,0)),a);
+  vec3 hi=mix(mx_grad2(q+ivec2(0,1),f-vec2(0,1)),mx_grad2(q+ivec2(1),f-1.),a);
+  return .6616*mix(lo,hi,b);
+}
+float mx_perlin_noise_float(vec2 p) { return mx_perlin_noise_vec3(p).x; }
+float mx_fractal_noise_2d(vec2 p,int octaves,float scale,float decay) {
+  float value=0.,a=1.;
+  for (int i=0;i<octaves;++i) {
+    value+=a*mx_perlin_noise_float(p);
+    p*=scale;
+    a*=decay;
+  }
+  return value;
+}
+vec3 mx_fractal_noise_vec3(vec3 p,int octaves,float scale,float decay) {
+  vec3 value=vec3(0.);
+  float a=1.;
+  for (int i=0;i<octaves;++i) {
+    value+=a*mx_perlin_noise_vec3(p);
+    p*=scale;
+    a*=decay;
+  }
+  return value;
+}
+// A fixed neighborhood is enough for the first three feature distances.
+// Compute the winning cell concurrently so colored Worley needs one search.
+vec3 mx_worley3(vec3 p,float jitter,int metric,int mode) {
+  vec3 best=vec3(1e6),feature=vec3(0.);
+  for(int x=-1;x<=1;++x)for(int y=-1;y<=1;++y)for(int z=-1;z<=1;++z){
+    vec3 cell=floor(p)+vec3(x,y,z);
+    vec3 delta=cell+.5+(mx_cell_noise_vec3(cell)-.5)*jitter-p;
+    vec3 a=abs(delta);
+    float d=metric==2?a.x+a.y+a.z:metric==3?max(a.x,max(a.y,a.z)):dot(delta,delta);
+    if(d<best.x){ feature=delta;best=vec3(d,best.xy); }
+    else if(d<best.y)best.yz=vec2(d,best.y);
+    else best.z=min(best.z,d);
+  }
+  if(mode==1)return mx_cell_noise_vec3(p+feature);
+  if(mode==2)return vec3(mx_cell_noise_float(p+feature));
+  return metric==0?sqrt(best):best;
+}
+vec3 mx_worley2(vec2 p,float jitter,int metric,int mode) {
+  vec3 best=vec3(1e6);
+  vec2 feature=vec2(0.);
+  for(int x=-1;x<=1;++x)for(int y=-1;y<=1;++y){
+    vec2 cell=floor(p)+vec2(x,y);
+    vec2 delta=cell+.5+(mx_cell_noise_vec3(cell).xy-.5)*jitter-p;
+    vec2 a=abs(delta);
+    float d=metric==2?a.x+a.y:metric==3?max(a.x,a.y):dot(delta,delta);
+    if(d<best.x){ feature=delta;best=vec3(d,best.xy); }
+    else if(d<best.y)best.yz=vec2(d,best.y);
+    else best.z=min(best.z,d);
+  }
+  if(mode==1)return mx_cell_noise_vec3(p+feature);
+  if(mode==2)return vec3(mx_cell_noise_float(p+feature));
+  return metric==0?sqrt(best):best;
 }

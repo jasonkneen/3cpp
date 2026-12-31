@@ -163,6 +163,15 @@ export async function measure(T, backend, grab) {
   result.timing = [tickA[0]>0,tickB[0]-tickA[0],tickB[1],...frameEvents];
   tick.dispose();
   ticks.value.dispose();
+  const kind = S.uniform(0,"int"), noise = S.attributeArray(3,"float");
+  const dynamicNoise = S.Fn(()=>{
+    const p = S.vec2(-1.327,3.591);
+    noise.element(S.uint(kind)).assign(S.mx_unifiednoise2d(kind,p));
+  })().compute(1);
+  for (kind.value=0;kind.value<3;kind.value++) r.compute(dynamicNoise);
+  result.noise = Array.from(new Float32Array(await r.getArrayBufferAsync(noise.value)),v=>Math.round(v*255));
+  dynamicNoise.dispose();
+  noise.value.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);

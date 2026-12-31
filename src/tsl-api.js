@@ -10,3 +10,4 @@ export * from "./tsl-data.js";
 export * from "./tsl-flow.js";
 export * from "./tsl-events.js";
 export * from "./tsl-textures.js";
+export * from "./tsl-materialx.js";

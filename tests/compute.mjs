@@ -16,7 +16,7 @@ try {
   const expected = {
     backend:"webgpu", init:1, length:258, guard:-1, wrong:-1, partial:[512,514],
     left:[r,k], right:[k,r], hostUnchanged:true, positions:true, range:true,
-    functions:[1,3,5,7],
+    functions:[1,3,5,7], noise:[152,161,37],
     timing:[true,1,1,1,2,3,4,3,4,1,2,3,4],
     records:[3,6,1,12,2,4,0,4,9,12,2,28,6,8,1,4,15,18,3,52,10,12,2,4],
     changedBuffer:9, control:[6,6,10,9,3,0],

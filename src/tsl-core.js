@@ -1086,58 +1086,6 @@ export function bumpMap(height, scale = 1) {
   });
 }
 
-function noiseCall(name, type, pairs) {
-  return new Node(
-    type,
-    pairs.map(([node]) => node),
-    (s) => {
-      s.functions.add("noise");
-      return (
-        name +
-        "(" +
-        pairs.map(([n, to]) => cast(s.build(n), n.nodeType, to)).join(",") +
-        ")"
-      );
-    },
-  );
-}
-const point = (value) => {
-  const node = nodeObject(value ?? uv());
-  if (node.nodeType === "vec2")
-    throw Error("Two dimensional MaterialX noise is not implemented");
-  return [node, "vec3"];
-};
-const arg = (value, type) => [nodeObject(value, type), type];
-export const mx_noise_float = (coordinate, amplitude = 1, pivot = 0) =>
-  noiseCall("mx_perlin_noise_float", "float", [point(coordinate)])
-    .mul(amplitude)
-    .add(pivot);
-export const mx_noise_vec3 = (coordinate, amplitude = 1, pivot = 0) =>
-  noiseCall("mx_perlin_noise_vec3", "vec3", [point(coordinate)])
-    .mul(amplitude)
-    .add(pivot);
-export const mx_cell_noise_float = (coordinate) =>
-  noiseCall("mx_cell_noise_float", "float", [point(coordinate)]);
-export const mx_worley_noise_vec2 = (coordinate, jitter = 1) =>
-  noiseCall("mx_worley_noise_vec2", "vec2", [
-    point(coordinate),
-    arg(jitter, "float"),
-    arg(int(1), "int"),
-  ]);
-export const mx_fractal_noise_float = (
-  position,
-  octaves = 3,
-  lacunarity = 2,
-  diminish = 0.5,
-  amplitude = 1,
-) =>
-  noiseCall("mx_fractal_noise_float", "float", [
-    point(position),
-    arg(int(octaves), "int"),
-    arg(lacunarity, "float"),
-    arg(diminish, "float"),
-  ]).mul(amplitude);
-
 const chunks = {
   noise,
   frame: `

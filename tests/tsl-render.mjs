@@ -22,6 +22,12 @@ const expected = {
   gather:[125,225,75], resample:[125,115,105], customUV:[25,15,5],
   mipCount:[128,128,128], bicubic:[145,135,125],
   volumeLevel:[125,115,105], volumeLoad:[225,215,205], volumeNormal:[0,0,255], bias:[75,65,55],
+  mxRamp:[80,129,107], mxRotate:[119,116,182], mxPlace:[87,152,93], mxMath:[191,66,71],
+  mxSelect:[178,178,10], mxHSV:[145,182,186], mxRGB:[161,186,89], mxNormal:[83,128,247],
+  perlin2:[145,107,173], perlin3:[126,151,142], perlin4:[141,97,145], cell2:[207,162,133],
+  cell3:[64,74,200], cells:[161,162,126], fbm2:[154,135,66], fbm3:[135,142,66],
+  worley2:[12,172,236], worley3:[78,203,240], worleyMetric:[18,209,255], worleyStyle:[64,74,200],
+  worleyFloat:[8,162,163], unified2:[152,161,37], unified3:[126,162,163], unifiedFractal:[149,126,185],
 };
 const server = serve(), failures = [];
 await once(server,"listening");

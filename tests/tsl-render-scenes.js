@@ -1,3 +1,5 @@
+import { materialX } from "./materialx-scenes.js";
+
 // Each case is a public TSL expression run unchanged by 3cpp and the optional
 // r187 reference renderer. Sample an interior pixel in linear color space.
 export async function measure(T,backend,grab) {
@@ -104,6 +106,7 @@ export async function measure(T,backend,grab) {
   check("volumeLoad",S.texture3DLoad(volume,S.ivec3(1,0,1)).rgb);
   check("volumeNormal",S.texture3D(volume).normal(S.vec3(.5,.5,.0)));
   check("bias",S.texture(linear,p).bias(0).rgb);
+  materialX(S,check);
   // Compile eight independent columns together. They share a shader and
   // uniforms but have separate pixel checks, including on the reference GPU.
   const columns = 8, width = size / columns;
