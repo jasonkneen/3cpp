@@ -895,7 +895,7 @@ const input = (type, name, fragment, vertex = fragment) =>
     [],
     (s) => {
       s.inputs.add(name);
-      if (!s.vertex) return fragment;
+      if (!s.vertex) return typeof fragment==="function" ? fragment(s) : fragment;
       return typeof vertex==="function" ? vertex(s) : vertex;
     },
     true,
@@ -934,13 +934,13 @@ export const normalLocal = input(
 export const normalView = input(
   "vec3",
   "normalView",
-  "geometryNormal",
+  s=>s.context.normalBuild ? "geometryNormal" : "normal",
   "normalize(normalMatrix*normal)",
 );
 export const normalWorld = input(
   "vec3",
   "normalWorld",
-  "normalize(transpose(mat3(viewMatrix))*geometryNormal)",
+  s=>"normalize(transpose(mat3(viewMatrix))*"+s.build(normalView)+")",
   "normalize(mat3(modelMatrix)*normal)",
 );
 export const cameraPosition = input("vec3", "cameraPosition", "cameraPosition");

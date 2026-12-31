@@ -250,3 +250,52 @@ export async function pointSprite(T,backend,grab) {
   sprite.geometry.dispose();
   return end();
 }
+
+export async function normals(T,backend,grab) {
+  const S=T.TSL,{scene,render,end}=await start(T,backend);
+  const show=n=>S.vec4(n.mul(.5).add(.5),1);
+  const mapped=new T.MeshStandardNodeMaterial();
+  mapped.normalNode=S.vec3(.6,0,.8);
+  mapped.fragmentNode=show(S.normalView);
+  render("view",mapped,grab);
+  mapped.fragmentNode=show(S.normalWorld);
+  mapped.needsUpdate=true;
+  render("world",mapped,grab);
+  mapped.fragmentNode=show(S.normalViewGeometry);
+  mapped.needsUpdate=true;
+  render("geometry",mapped,grab);
+  class Tilt extends T.MeshStandardNodeMaterial {
+    setupNormal(builder) {
+      return super.setupNormal(builder).add(S.vec3(0,.75,0)).normalize();
+    }
+  }
+  const tilt=new Tilt();
+  tilt.fragmentNode=show(S.normalView);
+  render("override",tilt,grab);
+  const nested=new Tilt();
+  nested.normalNode=S.normalView.xzy;
+  nested.fragmentNode=show(S.normalView);
+  render("nested",nested,grab);
+  class Coat extends T.MeshPhysicalNodeMaterial {
+    setupClearcoatNormal(builder) {
+      return super.setupClearcoatNormal(builder).xzy;
+    }
+  }
+  const coat=new Coat({clearcoat:1});
+  coat.clearcoatNormalNode=S.vec3(.6,0,.8);
+  coat.fragmentNode=show(S.clearcoatNormalView);
+  render("coat",coat,grab);
+  const light=new T.DirectionalLight(0xffffff,Math.PI);
+  light.position.set(0,0,3);
+  scene.add(light);
+  const diffuse=new T.MeshLambertNodeMaterial({color:new T.Color(.5,.25,.125)});
+  diffuse.normalNode=S.vec3(0,.8,.6);
+  render("direct",diffuse,grab);
+  diffuse.lightsNode=S.lights([light]);
+  diffuse.needsUpdate=true;
+  render("graph",diffuse,grab);
+  const normalPaint=new T.MeshNormalNodeMaterial();
+  normalPaint.normalNode=S.vec3(.6,0,.8);
+  render("packed",normalPaint,grab);
+  return end();
+}

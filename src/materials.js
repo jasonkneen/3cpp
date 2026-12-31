@@ -11,7 +11,7 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { Node, vec4, positionView, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
+import { Node, vec3, vec4, positionView, normalView, sRGBTransferEOTF, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
 import { lightingSurface, overridesHook } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
@@ -792,7 +792,6 @@ const nodeTypes = {
   depthNode: "float",
   maskNode: "bool",
   shadowAlphaNode: "vec4",
-  normalNode: "vec3",
   shininessNode: "float",
   specularNode: "vec3",
   roughnessNode: "float",
@@ -874,6 +873,26 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     },true),type:"void"};
   }
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
+  const coatNormal=material.isMeshPhysicalNodeMaterial &&
+    (material.clearcoatNormalNode || overridesHook(material,"setupClearcoatNormal"));
+  if (material.isNodeMaterial && (material.normalNode || overridesHook(material,"setupNormal") || coatNormal)) {
+    // Evaluate normal graphs against the unperturbed frame. Subsequent reads
+    // in color, lighting and MRT graphs must see the new shading normal.
+    outputs.normals={node:new Node("void",[],s=>{
+      function build(name) {
+        const stack=hookStack(s,()=>vec3(methods[name](s)));
+        return s.isolated({normalBuild:true,getUV:null,getTextureLevel:null},stack);
+      }
+      if (material.normalNode || overridesHook(material,"setupNormal"))
+        s.lines.push("normal="+build("setupNormal")+";");
+      if (coatNormal) {
+        s.lines.push("vec3 nodeCoatNormal="+build("setupClearcoatNormal")+";");
+        s.link.coatNormal=true;
+      }
+      return "";
+    },true),type:"void"};
+    if (coatNormal) shader.fragmentShader=shader.fragmentShader.replace("sCoatN=geometryNormal;","sCoatN=nodeCoatNormal;");
+  }
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode") &&
         !(material.isNodeMaterial && key==="depthNode"))
@@ -881,6 +900,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   if (material.thicknessColorNode)
     for (const key of Object.keys(scatterInputs))
       outputs[key]={node:material[key],type:key==="thicknessColorNode" ? "vec3" : "float"};
+  if (material.isMeshNormalNodeMaterial && !material.fragmentNode)
+    outputs.colorNode={node:vec4(sRGBTransferEOTF(normalView.mul(.5).add(.5)),1),type:"vec4"};
   const wide=material.isLine2NodeMaterial && material.setupLine(renderer,object?.geometry);
   if (wide) {
     for (const key of ["maskNode","opacityNode","colorNode"])
@@ -1015,7 +1036,6 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     assign += `if(diffuseColor.a<=${r.alphaTestNode})discard;\n`;
   if (r.depthNode) assign += `gl_FragDepth=${r.depthNode};\n`;
   if (r.maskNode) assign += `if(!(${r.maskNode}))discard;\n`;
-  if (r.normalNode) assign += `normal=normalize(${r.normalNode});\n`;
   for (const [key, target] of Object.entries(nodeTargets))
     if (r[key]) assign += `${target}=${r[key]};\n`;
   if (material.thicknessColorNode)
@@ -1357,7 +1377,7 @@ export function materialPrograms(backend, inspect=false) {
             (area ? "if(source.w==4.){shadePanel(source.xyz+vViewPosition,power.xyz,axis.xyz,params.xyz);continue;}\n" : "") +
             (probe ? "if(source.w==5.){indirect+=probeLight(k,transpose(mat3(viewMatrix))*normal);i+=2;continue;}" : ""));
       }
-      if (material.isMeshNormalMaterial)
+      if (material.isMeshNormalMaterial && !material.isMeshNormalNodeMaterial)
         shader.fragmentShader = shader.fragmentShader.replace("vec3 outgoingLight=rgb;",
           "vec3 outgoingLight=normal*.5+.5;");
       if (material.isMeshMatcapMaterial) {

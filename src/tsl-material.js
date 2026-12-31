@@ -227,7 +227,10 @@ export const ambientOcclusion = new Node("float",[],s=>s.vertex ? "1." : "indire
 export const diffuseRoughness = materialDiffuseRoughness;
 export const clearcoat = materialClearcoat;
 export const clearcoatRoughness = materialClearcoatRoughness;
-export const clearcoatNormalView = materialClearcoatNormal;
+export const clearcoatNormalView = new Node("vec3",[],s=>{
+  if (s.vertex || s.context.normalBuild) return s.build(normalView);
+  return s.link.coatNormal ? "nodeCoatNormal" : s.isolated({normalBuild:true},materialClearcoatNormal);
+},true);
 export const iridescence = materialIridescence;
 export const iridescenceIOR = materialIridescenceIOR;
 export const iridescenceThickness = materialIridescenceThickness;

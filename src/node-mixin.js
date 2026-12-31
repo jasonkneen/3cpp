@@ -3,13 +3,13 @@ import { depth, screenDPR, viewportSize } from "./tsl-screen.js";
 import { rotate } from "./tsl-uv.js";
 import { modelViewProjection } from "./tsl-objects.js";
 import { cameraNear, cameraFar, cameraProjectionMatrix, modelViewMatrix, positionView,
-  positionLocal, positionGeometry, vec2, vec3, uniform, renderGroup, viewZToLogarithmicDepth, viewZToOrthographicDepth,
+  positionLocal, positionGeometry, normalViewGeometry, negateOnBackSide, vec2, vec3, uniform, renderGroup, viewZToLogarithmicDepth, viewZToOrthographicDepth,
   materialReference, output, vec4 } from "./tsl-core.js";
 import { premultiplyAlpha } from "./tsl-color.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
-import { materialAO, ambientOcclusion, materialLightMap, materialPointSize } from "./tsl-material.js";
+import { materialAO, ambientOcclusion, materialLightMap, materialPointSize, materialNormal, materialClearcoatNormal } from "./tsl-material.js";
 import { clipping, clippingAlpha, hardwareClipping } from "./tsl-clipping.js";
 import { NodeMaterialObserver } from "./tsl-observer.js";
 
@@ -38,6 +38,7 @@ const nodeSlots = [
   "receivedShadowPositionNode",
   "receivedShadowNode",
   "normalNode",
+  "clearcoatNormalNode",
   "positionNode",
   "emissiveNode",
   "roughnessNode",
@@ -96,6 +97,13 @@ export const withNodes = (Base) =>
     setupVertex(builder) {
       this.setupPosition(builder);
       return modelViewProjection;
+    }
+    setupNormal() {
+      if (this.isMeshBasicNodeMaterial) return negateOnBackSide(normalViewGeometry);
+      return this.normalNode!=null ? vec3(this.normalNode) : materialNormal;
+    }
+    setupClearcoatNormal() {
+      return this.clearcoatNormalNode!=null ? vec3(this.clearcoatNormalNode) : materialClearcoatNormal;
     }
     setupDepth(builder) {
       const {renderer,camera}=builder;
