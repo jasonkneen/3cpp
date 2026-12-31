@@ -1,4 +1,5 @@
-import { DirectionalLight, Group, Vector2, Vector3 } from "./core.js";
+import { DirectionalLight, Group, Matrix4, Vector2, Vector3 } from "./core.js";
+import { Box3 } from "./spatial.js";
 
 import { Node } from "./tsl.js";
 
@@ -28,6 +29,7 @@ export class CSM {
       light.castShadow = true;
       light.shadow.mapSize.set(shadowMapSize, shadowMapSize);
       light.shadow.bias = shadowBias;
+      Object.assign(light.shadow.camera, { near: lightNear, far: lightFar });
       light.cascadeGroup = this;
       parent.add(light, light.target);
       this.lights.push(light);
@@ -74,47 +76,45 @@ export class CSM {
       return points;
     };
     this.frustums = breaks.map((b, i) => {
-      const start = i ? breaks[i - 1] * far : near;
-      const end = b * far;
-      const overlap = this.fade && i ? 0.08 * (start - (i > 1 ? breaks[i - 2] * far : near)) : 0;
-      const vertices = { near: at(start - overlap), far: at(end) };
-      const corners = vertices.near.concat(vertices.far);
-      const center = new Vector3();
-      for (const v of corners) center.add(v);
-      center.multiplyScalar(1 / corners.length);
-      const radius = Math.max(...corners.map(v => center.distanceTo(v)));
-      const r = Math.ceil((radius + radius / Math.max(1, this.shadowMapSize - 1)) * 16) / 16;
+      const vertices = { near: at(i ? breaks[i - 1] * far : near), far: at(b * far) };
+      // As in Three: as wide as the slice's longest diagonal, however it is
+      // turned, and with a fade a margin more. Texels, and the biases that
+      // applications derive from their size, come out the same.
+      const corner = vertices.far[0], from = v => corner.distanceTo(v);
+      let width = Math.max(from(vertices.far[3]), from(vertices.near[3]));
+      if (this.fade) {
+        const range = Math.max(camera.far, this.maxFar) - near;
+        width += .25 * (corner.z / range) ** 2 * range;
+      }
+      const r = width / 2;
       const eye = this.lights[i].shadow.camera;
-      Object.assign(eye, { left: -r, right: r, bottom: -r, top: r,
-        near: this.lightNear, far: Math.max(this.lightFar + this.lightMargin, 2 * r + this.lightMargin + this.lightNear) });
+      Object.assign(eye, { left: -r, right: r, bottom: -r, top: r });
       eye.updateProjectionMatrix();
-      return { vertices, center, radius: r, start, end };
+      return { vertices };
     });
     this.updateUniforms();
   }
 
   update() {
-    const d = this.lightDirection.clone().normalize();
-    const up = Math.abs(d.y) > .99 ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
-    const right = new Vector3().crossVectors(d, up).normalize();
-    up.crossVectors(right, d);
+    const d = this.lightDirection;
+    const turn = new Matrix4().lookAt(new Vector3(), d, new Vector3(0, 1, 0));
     this.camera.updateWorldMatrix(true, false);
     this.parent.updateWorldMatrix(true, false);
     const inverse = this.parent.matrixWorld.clone().invert();
+    const view = turn.clone().invert().multiply(this.camera.matrixWorld);
     this.lights.forEach((light, i) => {
-      const { center, radius } = this.frustums[i];
-      const target = center.clone().applyMatrix4(this.camera.matrixWorld);
-      const step = 2 * radius / this.shadowMapSize;
-      // Quantise the two in-plane coordinates to keep a stationary world
-      // point on the same shadow texel as the camera moves.
-      for (const axis of [right, up]) {
-        const t = target.dot(axis);
-        target.addScaledVector(axis, Math.round(t / step) * step - t);
-      }
-      light.shadow.camera.up.copy(up);
-      light.target.position.copy(target).applyMatrix4(inverse);
-      light.position.copy(target).addScaledVector(d,
-        -(radius + this.lightMargin + this.lightNear)).applyMatrix4(inverse);
+      const { near, far } = this.frustums[i].vertices, box = new Box3(), at = new Vector3();
+      for (const v of near.concat(far)) box.expandByPoint(at.copy(v).applyMatrix4(view));
+      box.getCenter(at);
+      // Whole texels keep a still world point on the same one as the camera
+      // moves.
+      const { left, right } = light.shadow.camera, step = (right - left) / this.shadowMapSize;
+      at.x = Math.floor(at.x / step) * step;
+      at.y = Math.floor(at.y / step) * step;
+      at.z = box.max.z + this.lightMargin;
+      at.applyMatrix4(turn);
+      light.target.position.copy(at).add(d).applyMatrix4(inverse);
+      light.position.copy(at).applyMatrix4(inverse);
       light.updateMatrixWorld();
       light.target.updateMatrixWorld();
     });
@@ -144,10 +144,16 @@ export class CSM {
   uniformsFor(camera) {
     const uniforms = {};
     this.lights.forEach(({ shadow }, i) => {
-      const { start, end } = this.frustums[i];
+      // Two cascades mix over a band around their border, and the last one
+      // fades out over its own. Three's node version ends that band at the
+      // far distance, and measures depth from the near plane.
+      const end = this.breaks[i], band = this.fade ? .25 * end ** 2 : 0;
+      const inside = this.graph && i === this.cascades - 1;
+      const { near } = this.camera, range = this.far - near;
       uniforms["cascadeMatrix" + i] = { value: shadow._clipMatrix.clone().multiply(camera.matrixWorld) };
       uniforms["cascadeRange" + i] = { value: [
-        end, this.fade ? .08 * (end - start) : 0, shadow.bias, shadow.normalBias,
+        (end + (inside ? 0 : band / 2)) * range + (this.graph ? near : 0), band * range,
+        shadow.bias, shadow.normalBias,
       ] };
     });
     return { count: this.cascades, uniforms };
@@ -198,6 +204,7 @@ export class CSMShadowNode extends Node {
     if (!this.group || this.group.cascades !== cascades) {
       this.group?.dispose();
       this.group = new CSM({...options,parent:new Group()});
+      this.group.graph = true;
     } else {
       Object.assign(this.group,options);
       const projection = [camera.near,camera.far,...camera.projectionMatrix.elements,mode,
@@ -212,6 +219,11 @@ export class CSMShadowNode extends Node {
       for (const k of ["bias","normalBias","radius","intensity","autoUpdate","needsUpdate"])
         slice.shadow[k] = shadow[k];
       slice.shadow.mapSize.set(shadowMapSize,shadowMapSize);
+      const {near,far} = shadow.camera, eye = slice.shadow.camera;
+      if (eye.near !== near || eye.far !== far) {
+        Object.assign(eye,{near,far});
+        eye.updateProjectionMatrix();
+      }
     }
     return this.group;
   }

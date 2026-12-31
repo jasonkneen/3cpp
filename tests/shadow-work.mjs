@@ -9,3 +9,9 @@ await compareScenes("shadow-work",{
   proxy:[0,0,180,0,180],called:[1,1],kept:[180,0,180,0,180],moved:[180,180,180,0,180],parts:[1,1,0,0],
 },{measure:"wraps",tolerance:1});
 await compareScenes("shadow-work",{near:[0],far:[0],changes:[1],left:[1]},{...options,measure:"slices"});
+// Worked out with Three's own CSM.
+await compareScenes("shadow-work",{
+  plain:[208.687,1,600,-55.977,80.629,-134.489,1,416.333,1,600,-67.528,109.555,-268.043,1],
+  faded:[41.884,1,600,-31.832,57.281,-43.701,1,441.364,1,600,-82.175,109.815,-251.392,1],
+  band:[0,64,128],sharp:[0,0,0],
+},{...options,measure:"cascades",tolerance:1});

@@ -231,3 +231,52 @@ export async function slices(T,backend,grab) {
   done();
   return result;
 }
+// What each cascade covers, and how the last one ends.
+export async function cascades(T,backend,grab) {
+  const fit=(options,fade)=>{
+    const parent=new T.Scene(), camera=new T.PerspectiveCamera(60,1.5,.5,400);
+    camera.position.set(3,20,5);
+    camera.lookAt(30,0,-40);
+    camera.updateMatrixWorld();
+    const c=new T.CSM({camera,parent,cascades:2,maxFar:200,shadowMapSize:1024,
+      lightDirection:new T.Vector3(.58,-.63,.52).normalize(),lightNear:1,lightFar:600,lightMargin:50,...options});
+    c.fade=fade;
+    c.updateFrustums();
+    c.update();
+    return c.lights.flatMap(({position:p,target,shadow:{camera:e}})=>
+      [e.right-e.left,e.near,e.far,p.x,p.y,p.z,target.position.distanceTo(p)].map(v=>+v.toFixed(3)));
+  };
+  const result={
+    plain:fit({mode:"uniform"},false),
+    faded:fit({mode:"custom",customSplitsCallback:(n,near,far,out)=>out.push(.1,1)},true),
+  };
+  const r=new T[backend]({canvas:document.createElement("canvas"),antialias:false});
+  await r.init?.();
+  r.setSize(16,16,false);
+  r.shadowMap.enabled=true;
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(20,1,1,101);
+  const sheet=new T.Mesh(new T.PlaneGeometry(80,80),new T.MeshLambertMaterial());
+  sheet.receiveShadow=true;
+  const roof=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false,depthWrite:false}));
+  roof.castShadow=true;
+  roof.frustumCulled=false;
+  scene.add(sheet,roof);
+  const sun=new T.CSM({camera,parent:scene,cascades:2,mode:"uniform",maxFar:101,shadowMapSize:128,
+    lightIntensity:Math.PI,lightDirection:new T.Vector3(0,0,-1),lightMargin:20,lightFar:400});
+  sun.setupMaterial(sheet.material);
+  for (const [name,fade] of [["band",true],["sharp",false]]) {
+    sun.fade=fade;
+    sun.updateFrustums();
+    // Linear depth counts from the camera, over far less near.
+    result[name]=[.86,.9375,.9999].map(t=>{
+      sheet.position.z=-100*t;
+      roof.position.z=sheet.position.z+5;
+      sun.update();
+      r.render(scene,camera);
+      return grab(r,16)[4*(16*8+8)+1];
+    });
+  }
+  r.dispose();
+  return result;
+}

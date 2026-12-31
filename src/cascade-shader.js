@@ -11,7 +11,7 @@ export function cascadeShader(count) {
   if(-pos.z<=cascadeRange${i}.x){
     float lit=${sample(i)};
     float edge=cascadeRange${i}.x+pos.z, width=cascadeRange${i}.y;
-    if(edge<width)lit=mix(${i + 1 < count ? sample(i + 1) : "1."},lit,smoothstep(0.,width,edge));
+    if(edge<width)lit=mix(${i + 1 < count ? sample(i + 1) : "1."},lit,edge/width);
     return mix(1.,lit,sunParams.x);
   }`;
   }
