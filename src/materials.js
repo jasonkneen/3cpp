@@ -974,6 +974,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
       .replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\n" +
+          (link.previous ? "vec3 nodePreviousLocal=position;\n" : "") +
           vert.body +
           (vert.results.positionNode && !material.isSpriteMaterial
             ? "\ntransformed=" + vert.results.positionNode + ";"

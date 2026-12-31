@@ -20,7 +20,7 @@ export {
   RTTNode, PassNode, OutputStructNode, MRTNode,
   BumpMapNode, MaterialNode, NormalMapNode, Object3DNode, ModelNode,
   MaxMipLevelNode, SampleNode, ScreenNode, ViewportDepthNode,
-  FrontFacingNode, PointUVNode, VertexColorNode, IndexNode, RangeNode,
+  FrontFacingNode, PointUVNode, VertexColorNode, IndexNode, RangeNode, VelocityNode,
   ViewportTextureNode, ViewportSharedTextureNode, ViewportDepthTextureNode,
   InspectorBase, InspectorNode, BuiltinNode,
   EventNode, ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,

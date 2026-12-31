@@ -2518,6 +2518,10 @@
       "status": "supported"
     },
     {
+      "name": "VelocityNode",
+      "status": "supported"
+    },
+    {
       "name": "VertexColorNode",
       "status": "supported"
     },
@@ -2879,6 +2883,7 @@
     "Var",
     "VarNode",
     "VaryingNode",
+    "VelocityNode",
     "VertexColorNode",
     "ViewportDepthNode",
     "ViewportDepthTextureNode",
@@ -3302,6 +3307,7 @@
     "pointWidth",
     "positionGeometry",
     "positionLocal",
+    "positionPrevious",
     "positionView",
     "positionViewDirection",
     "positionWorld",
@@ -3477,6 +3483,7 @@
     "vec3",
     "vec4",
     "vectorComponents",
+    "velocity",
     "vertexColor",
     "vertexIndex",
     "vertexStage",
