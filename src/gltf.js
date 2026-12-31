@@ -38,6 +38,7 @@ import { Bone, SkinnedMesh, Skeleton } from "./skeleton.js";
 import { AnimationClip, PropertyBinding } from "./animation.js";
 import { native, wasm } from "./native.js";
 import { Loader, FileLoader } from "./loaders.js";
+import { LinearSRGBColorSpace } from "./constants.js";
 const types = {
   5120: Int8Array,
   5121: Uint8Array,
@@ -59,6 +60,45 @@ const names = {
   TEXCOORD_3: "uv3",
   COLOR_0: "color",
 };
+function semantic(key) {
+  return Object.hasOwn(names,key) ? names[key] : key.toLowerCase();
+}
+
+// Our built-in decoder can read directly from a view into the GLB. A
+// decoder exposing only the public callback API may transfer its input to
+// a worker, so pass a private ArrayBuffer containing just that bufferView.
+async function decodeCompressed(loader, data, ext, primitive, accessors) {
+  if (typeof loader.decodePrimitive === "function")
+    return loader.decodePrimitive(data,ext,primitive,accessors);
+  if (typeof loader.decodeDracoFile !== "function")
+    throw Error("A DRACOLoader with decodeDracoFile is required for compressed geometry");
+  const ids=Object.create(null), formats=Object.create(null), normalized=Object.create(null);
+  for (const [key,id] of Object.entries(ext.attributes)) {
+    const name=semantic(key), spec=accessors[primitive.attributes[key]];
+    const type=types[spec?.componentType];
+    if (!type || !Number.isInteger(id) || id<0 || id>0xffffffff)
+      throw Error("Invalid Draco attribute "+key);
+    ids[name]=id;
+    formats[name]=type.name;
+    normalized[name]=!!spec.normalized;
+  }
+  const g=await new Promise((resolve,reject)=>{
+    const result=loader.decodeDracoFile(data.slice().buffer,resolve,ids,formats,
+      LinearSRGBColorSpace,reject);
+    // Some decoders report failures only through the returned promise.
+    if (typeof result?.then==="function")
+      result.then(value=>{ if (value?.attributes) resolve(value); },reject);
+  });
+  const decoded=Object.create(null);
+  for (const key of Object.keys(ext.attributes)) {
+    const name=semantic(key), attr=g?.attributes?.[name];
+    if (!attr?.array) throw Error("Invalid Draco attribute "+key);
+    decoded[key]=new BufferAttribute(attr.array,attr.itemSize,normalized[name]);
+  }
+  if (g.index) decoded.index=new BufferAttribute(g.index.array,1);
+  return decoded;
+}
+
 // The GLB container's framing: a 12-byte header then a JSON chunk and an
 // optional BIN chunk. DataView throws (caught below) on anything running
 // past the buffer, so this needs no extra bounds arithmetic of its own; a
@@ -593,7 +633,8 @@ export class GLTFLoader extends Loader {
             throw Error("A DRACOLoader is required for compressed geometry");
           compressed.set(
             p,
-            await this.dracoLoader.decodePrimitive(
+            await decodeCompressed(
+              this.dracoLoader,
               bytes(ext.bufferView),
               ext,
               p,
@@ -620,12 +661,8 @@ export class GLTFLoader extends Loader {
           const g = new BufferGeometry();
           if (p.extras) g.userData = { ...p.extras };
           for (const [key, index] of Object.entries(p.attributes))
-            if (names[key])
-              g.setAttribute(
-                names[key],
-                compressed.get(p)?.[key] ?? attribute(index),
-              );
-          if (compressed.has(p)) g.setIndex(compressed.get(p).index);
+            g.setAttribute(semantic(key),compressed.get(p)?.[key] ?? attribute(index));
+          if (compressed.get(p)?.index) g.setIndex(compressed.get(p).index);
           else if (p.indices != null) g.setIndex(attribute(p.indices));
           // Morph targets are always displacements in glTF, never absolute
           // positions - three's GLTFLoader hardcodes morphTargetsRelative

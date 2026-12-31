@@ -12,6 +12,8 @@ import { DRACOLoader } from "../src/draco.js";
 import { AnimationMixer } from "../src/animation.js";
 import { clone } from "../src/skeleton.js";
 import {
+  BufferGeometry,
+  BufferAttribute,
   Vector3,
   Matrix4,
   NoColorSpace,
@@ -450,6 +452,45 @@ const float = { componentType: 5126 };
     triangles(index.array, attributes.position.array),
     triangles(faces, points),
   );
+}
+
+// setDRACOLoader also accepts the documented callback API. Simulate a
+// decoder transferring just the compressed slice to another thread.
+{
+  const positions=[0,0,0,1,0,0,0,1,0],colors=[255,0,0,0,255,0,0,0,255];
+  const file=await dracoModel(positions,[0,1,2],{
+    COLOR_0:{data:colors,size:3,type:5121,normalized:true},
+    _FRAME:{data:[2,4,8],size:1,type:5123},
+  });
+  const loader=new GLTFLoader().setDRACOLoader({
+    decodeDracoFile(buffer,callback,ids,types,space) {
+      assert.equal(new TextDecoder().decode(new Uint8Array(buffer,0,5)),"DRACO");
+      assert.deepEqual({...ids},{position:0,color:1,_frame:2});
+      assert.deepEqual({...types},{position:"Float32Array",color:"Uint8Array",_frame:"Uint16Array"});
+      assert.equal(space,"srgb-linear");
+      structuredClone(buffer,{transfer:[buffer]});
+      const g=new BufferGeometry();
+      g.setAttribute("position",new BufferAttribute(new Float32Array(positions),3));
+      g.setAttribute("color",new BufferAttribute(new Uint8Array(colors),3));
+      g.setAttribute("_frame",new BufferAttribute(new Uint16Array([2,4,8]),1));
+      g.setIndex([0,1,2]);
+      queueMicrotask(()=>callback(g));
+    },
+  });
+  const {scene}=await loader.parseAsync(file);
+  assert.ok(file.byteLength>0);
+  const {attributes,index}=scene.children[0].geometry;
+  assert.equal(attributes.color.normalized,true);
+  assert.equal(attributes.color.getX(0),1);
+  assert.equal(attributes._frame.getX(2),8);
+  assert.equal(index.count,3);
+  loader.setDRACOLoader({decodeDracoFile(_b,_cb,_i,_t,_s,fail){fail(Error("decoder rejected"));}});
+  await assert.rejects(loader.parseAsync(file),/decoder rejected/);
+  loader.setDRACOLoader({decodeDracoFile:async()=>{throw Error("decoder unavailable");}});
+  await assert.rejects(loader.parseAsync(file),/decoder unavailable/);
+  loader.setDRACOLoader(new DRACOLoader());
+  const actual=await loader.parseAsync(file);
+  assert.deepEqual([...actual.scene.children[0].geometry.attributes._frame.array].sort(),[2,4,8]);
 }
 
 // Counts on legacy exports can refer to the source mesh. Draco may weld
