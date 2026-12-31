@@ -10,28 +10,22 @@ npm run dev     # or whatever starts the dev server
 
 ## Most common first-run failures
 
-**404 or MIME-type error loading `webgpu.wasm` / `naga.wasm` /
-`draco_decoder_gltf.wasm`.** (The WebGL2 engine itself starts synchronously with no
-separate `.wasm` file — these are the remaining sidecars, only needed if your project
-touches `three/webgpu` or glTF Draco decoding.) 3cpp's JS loads these by filename, next
-to wherever the JS file itself was served from (Emscripten's `locateFile`, or `new
-URL(..., import.meta.url)`). They must end up as siblings of the bundled
-`three`-replacement chunk in the production output, with their exact names, served with
-`Content-Type: application/wasm`. Vite and webpack handle this automatically; esbuild's
-`threePlugin()` copies them itself in an `onEnd` hook (already wired if you followed
-switch.md) since esbuild's own `.wasm: "copy"` loader only fires for files actually
-resolved through an `import`/`require`, not Emscripten's `new URL(...)` idiom. If you see
-this in dev but not in a production build (or vice versa), the dev server and the
-production server are serving `dist/` differently — check both are pointed at the same
-output directory that your bundler actually wrote the wasm files into.
+**A WASM request fails.** Check the network tab for the decoder used by compressed
+models (`draco_decoder_gltf.wasm`) and the WebGPU assets (`webgpu.mjs`, `webgpu.wasm`,
+`naga.wasm`). Serve WASM responses with `Content-Type: application/wasm`. The
+browser must receive the matching build of each asset. A successful response
+containing an HTML fallback page will still fail.
 
-**Two renderers, or `instanceof` checks failing, or a blank screen with no error.** Some
-dependency pulled in a second copy of `three` (its own `node_modules/three`, or a
-`peerDependencies` resolution that didn't go through your alias). The switch configs in
-`references/switch.md` are supposed to fail the build when this happens; if you got a
-blank screen instead of a build error, run `npx --no-install 3cpp check .` — it flags any
-`three`/`addons` import it can't map, and a stray `node_modules/three` copy usually shows
-up as an "unknown" or "missing" classification worth investigating by hand.
+Vite and webpack 5 can generate hashed filenames and rewrite the corresponding
+URLs. Preserve their generated directory layout under the deployment base URL.
+For esbuild, `threePlugin()` copies the assets beside the renderer chunks when
+writing to disk. Check both the development server and the production output.
+
+**Two renderers, failed `instanceof` checks or a blank screen.** Check
+`npm ls three`, the bundler's module list and the scripts and workers the
+browser loads. A dependency may have bundled its own runtime. The
+`npx --no-install 3cpp check .` command checks application imports and skips
+`node_modules`. Inspect the delivered bundle for additional copies.
 
 **Dependency pre-bundling moved the wasm reference (Vite).** `threePlugin()` already
 excludes `3cpp` from `optimizeDeps`. If you still see this, check `optimizeDeps.exclude`

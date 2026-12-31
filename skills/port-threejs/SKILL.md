@@ -31,10 +31,9 @@ Keep the application’s scene code where compatible. Replace the upstream scene
    original `three` build and the ported 3cpp build and diff them — see
    [references/compare.md](references/compare.md) and `scripts/capture-diff.mjs`. A close
    match means the switch alone worked; a bad diff narrows down what to fix next.
-7. **Fix the known differences.** [references/fix.md](references/fix.md) lists the specific
-   patterns the checker flags as partial (reserved shader uniform names, limited
-   `onBeforeCompile` chunks, lighting or deformation differences) and what to change in the
-   project, not in 3cpp.
+7. **Check the remaining differences.** [references/fix.md](references/fix.md) covers
+   compressed models, shader hooks, lighting, deformation and texture uploads. Check
+   the rendered frame after changing each of these.
 8. **Optional: desktop build.** If the project should also run natively (Mac today), see
    the main README's desktop section; out of scope for this skill beyond noting it exists.
 9. **Remove real three.js at the end.** Once pictures match, delete the `three` dependency

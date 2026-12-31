@@ -4,5 +4,5 @@ await compareScenes("ambient-ground",{
   baked:[112,113,114,115,116,117,118,120,122,125,127,130,133,137,142,147],
   half:[181,181,182,182,183,183,184,185,185,187,187,189,190,192,194,197],
   depth,packed:depth,
-  custom:[64,115,179,255],changed:[191,153,64,255],
+  raw:[102,191,153,255],custom:[64,115,179,255],changed:[191,153,64,255],
 },{tolerance:2,print:!!process.env.PRINT_GROUND});

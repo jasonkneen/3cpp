@@ -17,6 +17,10 @@ test("classifies supported, missing and partial three.js usage", async () => {
         'import * as THREE from "three";',
         'import { OrbitControls } from "three/addons/controls/OrbitControls.js";',
         'import { FBXLoader } from "three/addons/loaders/FBXLoader.js";',
+        'import { DRACOLoader, DRACO_GLTF_CONFIG } from "three/addons/loaders/DRACOLoader.js";',
+        'import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";',
+        "new GLTFLoader().setDRACOLoader(new DRACOLoader());",
+        "new THREE.RawShaderMaterial({ uniforms: { fog: {}, lights: {}, sun: {}, direction: {} } });",
         "const mat = new THREE.ShaderMaterial({ uniforms: { tint: { value: 1 } } });",
         "mat.onBeforeCompile = () => {};",
         "const light = new THREE.AmbientLight('white', 0.4);",
@@ -28,7 +32,13 @@ test("classifies supported, missing and partial three.js usage", async () => {
     assert.ok(byKind("import").some((f) => f.spec === "three" && f.status === "supported"));
     assert.ok(byKind("import").some((f) => f.spec === "three/addons/controls/OrbitControls" && f.status === "supported"));
     assert.ok(byKind("import").some((f) => f.spec === "three/addons/loaders/FBXLoader" && f.status === "missing"));
-    assert.ok(byKind("shader-uniform").some((f) => f.status === "partial"));
+    const draco = byKind("import").filter((f) => f.spec === "three/addons/loaders/DRACOLoader");
+    assert.equal(draco.length, 2);
+    assert.ok(draco.every((f) => f.status === "supported" && f.caveat.includes("draco_decoder_gltf.wasm")));
+    const gltf = byKind("import").find((f) => f.spec === "three/examples/jsm/loaders/GLTFLoader");
+    assert.equal(gltf.status, "partial");
+    assert.match(gltf.caveat, /setDRACOLoader/);
+    assert.deepEqual(byKind("shader-uniform"), []);
     assert.ok(byKind("onBeforeCompile").some((f) => f.status === "partial"));
     // CSS named color strings are fixed now (confirmed directly: new
     // Color("white"/"red"/"cornflowerblue"/"rebeccapurple") all give correct

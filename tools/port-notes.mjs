@@ -149,7 +149,9 @@ export const knownMissingAddons = [
 // table and the checker when a project uses that name.
 export const caveats = {
   ShaderMaterial:
-    "cannot declare uniform or varying names the built-in shader block already uses (tint, sun, fog, lights); onBeforeCompile hooks are limited to a fixed set of chunks",
+    "declare user uniforms normally, including tint, sun, fog and lights. Check custom shader chunks and attributes against the rendered output",
+  DRACOLoader:
+    "supports standalone .drc meshes and point clouds and compressed glTF primitives. Serve draco_decoder_gltf.wasm from the matching 3cpp build. setDecoderPath does not replace the bundled decoder",
   EXRLoader:
     "only NO_COMPRESSION (uncompressed) EXR files decode; RLE/ZIP/ZIPS/PIZ/PXR24/B44/B44A/DWAA/DWAB throw a clear error naming the compression instead",
   InstancedMesh:
@@ -182,25 +184,32 @@ export const caveats = {
 // constants), this is this file's own hand-kept list for exported classes.
 export const partialClasses = {
   GLTFLoader:
-    "a .gltf with one external .bin and images, or buffers/images as data: URIs, both load now, as does a texture's sampler (wrapS/wrapT/filters, translated from glTF's raw GL enums); more than one buffer is still rejected. Materials read baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture and the old specular/glossiness maps, each with the right colour space. TEXCOORD_0 through 3 all load as geometry attributes (uv/uv1/uv2/uv3); a textureInfo's own texCoord and KHR_texture_transform (offset/scale/rotation, and its own texCoord override) are both set on the Texture exactly as three does, including the cache key so two slots sharing one texture index with different transforms or UV sets never share a Texture object - not yet drawn, since the fragment shader always samples uv regardless of Texture.channel or .matrix; told to shaders. All seven primitive modes load now: POINTS becomes a Points object, LINE_LOOP a LineLoop, LINE_STRIP a Line, and TRIANGLE_STRIP/TRIANGLE_FAN are converted to an ordinary triangle list the way three's own toTrianglesDrawMode does. KHR_lights_punctual loads directional/point/spot lights onto their node, matching three's colour space, range-as-distance and inner/outer cone to angle/penumbra conversion. Morph targets load into BufferGeometry.morphAttributes (always relative, as glTF's always are), node/mesh default weights into morphTargetInfluences once Mesh.updateMorphTargets() lands, and an animated weights channel splits into one .morphTargetInfluences[name-or-index] track per target, same as three. DRACOLoader ignores setDecoderPath/DRACO_GLTF_CONFIG (both exported for import compatibility) since its decoder is already bundled, not fetched from a path a real page would set. Still missing extensions: KHR_materials_clearcoat/transmission/volume/ior/sheen/specular/iridescence/anisotropy/dispersion/emissive_strength, KHR_texture_basisu, EXT_texture_avif, EXT_meshopt_compression, EXT_mesh_gpu_instancing, EXT_materials_bump. DRACOLoader still has no load()/parse() for standalone .drc files (only glTF's own KHR_draco_mesh_compression). Not checked against real three for: cameras, asset, parser getDependency(ies)/associations, userData, names, or errors on broken files",
+    "loads .gltf and .glb with one physical buffer, morph targets, UV sets 0–3, KHR_texture_transform, KHR_mesh_quantization, KHR_materials_unlit, KHR_materials_pbrSpecularGlossiness, KHR_lights_punctual and EXT_texture_webp. Use setDRACOLoader(new DRACOLoader()) for KHR_draco_mesh_compression and setMeshoptDecoder(decoder) for EXT_meshopt_compression. Multiple independent buffers and required extensions such as KHR_materials_transmission, KHR_texture_basisu, EXT_texture_avif and EXT_mesh_gpu_instancing remain unsupported",
 };
 
-// onBeforeCompileChunks: the vertex/fragment chunk names onBeforeCompile hooks
-// may rewrite. Anything else found in a hook body is "partial" at best.
+// Common anchors in the built-in material templates in src/materials.js.
 export const onBeforeCompileChunks = [
   "begin_vertex",
   "project_vertex",
   "uv_vertex",
+  "color_pars_vertex",
   "color_vertex",
-  "normal_vertex",
+  "beginnormal_vertex",
+  "worldpos_vertex",
+  "color_pars_fragment",
+  "map_fragment",
+  "color_fragment",
   "roughnessmap_fragment",
   "metalnessmap_fragment",
+  "normal_fragment_maps",
   "emissivemap_fragment",
+  "aomap_fragment",
+  "opaque_fragment",
 ];
 
-// Reserved identifiers a ShaderMaterial/RawShaderMaterial must not declare,
-// because the built-in shader block already uses them.
-export const reservedShaderNames = ["tint", "sun", "fog", "lights"];
+// Retain this public export for existing integrations. The shader adapter
+// now separates user uniforms from the engine's own fields.
+export const reservedShaderNames = [];
 
 // Behavior gaps the checker can't see from export names alone: the export
 // exists, but a specific input silently misbehaves. Each entry's `status`

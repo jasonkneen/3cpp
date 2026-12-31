@@ -7,7 +7,6 @@ import { readdir } from "node:fs/promises";
 import { dirname, join, extname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  reservedShaderNames,
   onBeforeCompileChunks,
   behaviorGaps,
   colorAcceptingConstructors,
@@ -85,7 +84,8 @@ function classifyImport(spec, table, exportName) {
   const addon = spec.match(/^three\/(?:addons|examples\/jsm)\/(.+?)(?:\.js)?$/);
   if (addon) {
     const path = addon[1];
-    if (table.addons.some((a) => a.path === path && a.status === "supported")) return { status: "supported", detail: path };
+    const entry = table.addons.find((a) => a.path === path);
+    if (entry) return { status: entry.status, detail: path, caveat: entry.caveat };
     if (table.missingAddons.some((a) => a.path === path)) return { status: "missing", detail: path };
     return { status: "unknown", detail: path };
   }
@@ -142,26 +142,12 @@ function checkFile(ts, file, table, findings) {
       const c = classifyImport(info.spec, table, node.name.text);
       findings.push({ file, line: line(node.getStart(sf)), kind: "namespace-use", spec: `${info.spec}:${node.name.text}`, ...c });
     }
-    // ShaderMaterial / RawShaderMaterial construction with a reserved name,
-    // and any color-accepting constructor given a non-hex string, whether
-    // imported by name (`new ShaderMaterial(...)`) or off a namespace import
-    // (`new THREE.ShaderMaterial(...)`).
+    // Color-accepting constructors can be named or namespace imports.
     if (ts.isNewExpression(node)) {
       let ctorName = null;
       if (ts.isIdentifier(node.expression)) ctorName = node.expression.text;
       else if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && threeNames.has(node.expression.expression.text))
         ctorName = node.expression.name.text;
-      if ((ctorName === "ShaderMaterial" || ctorName === "RawShaderMaterial") && node.arguments?.[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
-        for (const prop of node.arguments[0].properties) {
-          const name = prop.name && ts.isIdentifier(prop.name) ? prop.name.text : null;
-          if (name === "uniforms" && ts.isPropertyAssignment(prop) && ts.isObjectLiteralExpression(prop.initializer))
-            for (const u of prop.initializer.properties) {
-              const uname = u.name && ts.isIdentifier(u.name) ? u.name.text : null;
-              if (uname && reservedShaderNames.includes(uname))
-                findings.push({ file, line: line(prop.getStart(sf)), kind: "shader-uniform", status: "partial", detail: `uniform "${uname}" collides with 3cpp's built-in shader block` });
-            }
-        }
-      }
       if (ctorName && colorAcceptingConstructors.includes(ctorName))
         for (const arg of node.arguments ?? [])
           if (ts.isStringLiteral(arg) && !HEX_COLOR.test(arg.text)) colorFindings.push({ line: line(arg.getStart(sf)), value: arg.text });
@@ -174,7 +160,7 @@ function checkFile(ts, file, table, findings) {
     // onBeforeCompile hooks: supported only for a fixed set of chunks, which
     // this cannot verify statically, so it is always reported as partial.
     if (ts.isPropertyAccessExpression(node) && node.name.text === "onBeforeCompile")
-      findings.push({ file, line: line(node.getStart(sf)), kind: "onBeforeCompile", status: "partial", detail: `only rewrites these chunks: ${onBeforeCompileChunks.join(", ")}` });
+      findings.push({ file, line: line(node.getStart(sf)), kind: "onBeforeCompile", status: "partial", detail: `check patched shader chunks against the material template, including ${onBeforeCompileChunks.join(", ")}` });
     // position/scale/rotation/quaternion are native-memory vectors: spread or
     // Object.keys()/values()/entries() on one won't see x/y/z/w the way a
     // plain vector would (JSON.stringify works, via a dedicated toJSON hook).

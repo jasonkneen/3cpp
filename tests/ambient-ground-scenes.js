@@ -65,6 +65,19 @@ export async function measure(T,backend,grab) {
       uniform float ambient;
       void main(){ gl_FragColor=vec4(direction.x,sun.g+tint.b,ambient,1.); }`,
   });
+  const raw=new T.RawShaderMaterial({
+    uniforms:{fog:{value:new T.Vector3(.4,.25,.1)},lights:{value:new T.Vector2(.75,.5)},
+      sun:u.sun,tint:u.tint},
+    vertexShader:`precision highp float;
+      attribute vec3 position;
+      void main(){gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader:`precision highp float;
+      uniform vec3 fog;
+      uniform vec2 lights;
+      uniform vec3 sun;
+      uniform vec3 tint;
+      void main(){gl_FragColor=vec4(fog.x,lights.x,sun.g+tint.b,1.);}`,
+  });
   try {
     out.baked=pixels(scene,camera);
     mat.aoMapIntensity=.5;
@@ -83,9 +96,12 @@ export async function measure(T,backend,grab) {
     u.direction.value.x=.75; u.sun.value.y=.5; u.tint.value.z=.1; u.ambient.value=.25;
     r.render(screen,eye);
     out.changed=grab(r,n).slice(0,4);
+    quad.material=raw;
+    r.render(screen,eye);
+    out.raw=grab(r,n).slice(0,4);
     return out;
   } finally {
     mat.dispose(); ramp.dispose(); floor.dispose(); read.dispose(); plane.dispose();
-    custom.dispose();packed.dispose(); target.dispose();r.dispose();
+    raw.dispose();custom.dispose();packed.dispose(); target.dispose();r.dispose();
   }
 }

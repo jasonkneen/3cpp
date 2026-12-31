@@ -1,20 +1,22 @@
 # Fixing the known differences
 
-These are the specific patterns the checker reports as "partial", with what to change in
-the *project* — 3cpp itself is not something this skill edits.
+**Compressed geometry.** Pass a `DRACOLoader` to `GLTFLoader.setDRACOLoader()`
+for `KHR_draco_mesh_compression`. Use `DRACOLoader.load()` or `parse()` for a
+standalone `.drc` mesh or point cloud. Browser builds fetch the matching
+`draco_decoder_gltf.wasm` from the 3cpp build. If decoding fails, check its URL,
+HTTP status and cached version. A legacy `setDecoderPath()` call does not select
+a different decoder. Dispose of the loader when all outstanding loads finish.
 
-**`ShaderMaterial`/`RawShaderMaterial` using a reserved uniform or varying name**
-(`tint`, `sun`, `fog`, `lights`). Rename that uniform in the material and the shader
-source that references it. The checker reports the exact file and line of the colliding
-`uniforms` entry.
+**Custom shaders.** `ShaderMaterial` and `RawShaderMaterial` accept uniforms
+named `tint`, `sun`, `fog` and `lights`. Declare them normally. The shader adapter
+separates the user uniforms from internal fields.
 
-**`onBeforeCompile` hooks.** 3cpp only rewrites a fixed set of chunks: `begin_vertex`,
-`project_vertex`, `uv_vertex`, `color_vertex`, `normal_vertex`, `roughnessmap_fragment`,
-`metalnessmap_fragment`, `emissivemap_fragment`. A hook patching `shader.vertexShader`
-or `shader.fragmentShader` outside those chunk names, or depending on a `#define` 3cpp
-doesn't set, will not take effect. Move the logic into one of those chunks if possible;
-otherwise it is a genuine gap to report upstream, not something to work around in the
-project.
+**`onBeforeCompile` hooks.** The checker flags these for review because it cannot
+verify string substitutions. Confirm each anchor is present in the material's
+vertex or fragment source. For instance colors, check the `color_pars_vertex`,
+`color_vertex`, `color_pars_fragment` and `color_fragment` chunks. Set
+`instanceColor.needsUpdate` after changing colors. Compare a rendered frame
+before and after the hook.
 
 **`MeshPhongMaterial` looking slightly different.** 3cpp's Phong lighting is an
 approximation, not the exact Blinn-Phong model three.js uses. If the difference matters
@@ -27,15 +29,15 @@ seven other lights.** 3cpp supports up to eight additional point/spot/hemisphere
 on top of ambient. A scene with more active lights than that needs to reduce the count or
 bake some of them.
 
-**Morph targets silently doing nothing.** Not implemented. A character or geometry
-relying on morph-target animation will hold its base shape. There is no project-side
-fix; report it to the project owner as a known gap for this port, not as a bug to chase.
+**Morph targets.** Check the mesh's `morphTargetInfluences`, the geometry's
+`morphTargetsRelative` setting and the animation tracks. 3cpp evaluates both
+relative and absolute morph targets on the GPU.
 
-**A texture or render target coming out slightly different in color.** Check the texture
-format: 3cpp supports RGBA8 `DataTexture` and 2D-canvas-decodable browser images with
-linear/nearest filtering and clamp/repeat wrapping. An unusual format (float textures,
-compressed/KTX2, 3D textures beyond what's listed in the support table) needs converting
-to a plain RGBA8 image before it will render the same.
+**Data textures.** For animation data, preserve the original format, data type
+and filtering. Release pixels in `onUpdate` only after the upload completes.
+The renderer can reuse the resident texture while it remains alive. A new
+renderer or a restored graphics context will need the source data again.
+When replacing the pixels, set `needsUpdate` to upload them.
 
 **Anything else the checker marked "missing" or "unknown".** Those are real gaps, not
 things to patch around in the project. Report them (with the project and how many places

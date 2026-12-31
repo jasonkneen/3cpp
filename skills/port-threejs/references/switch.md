@@ -90,11 +90,11 @@ await esbuild.build({
 });
 ```
 
-esbuild has no asset pipeline for `new URL("x.wasm", import.meta.url)` the way Vite and
-webpack do — it only applies a loader to a file it actually resolves through an import,
-and nothing in 3cpp's bundle imports the wasm files; it only builds a URL to fetch them
-at runtime. So `threePlugin()` copies 3cpp's wasm siblings (and the lazily-loaded WebGPU
-engine file) next to your `outfile`/`outdir` itself, in an `onEnd` hook, every build.
+The plugin copies `draco_decoder_gltf.wasm`, `webgpu.mjs`, `webgpu.wasm` and
+`naga.wasm` beside the output file or the chunks containing the renderer, including
+nested output directories. It works with ES modules and classic scripts. For
+`write: false`, include those four files in your own output step. A `.wasm`
+loader alone cannot copy assets that the renderer fetches by URL.
 
 ## webpack
 
@@ -118,16 +118,11 @@ top-level `import` works instead. Webpack 5's asset modules already handle
 `new URL("x.wasm", import.meta.url)` without extra loader config, and 3cpp's engine
 starts synchronously (no top-level await), so no `experiments` entry is needed at all.
 
-Confirmed working under webpack 5 production builds: `WebGPURenderer`, and a non-root
-`output.publicPath`. Not confirmed: DRACOLoader - `DRACOLoader.module()` in src/draco.js
-always imports `draco3dgltf/draco_decoder_gltf_nodejs.js` for its decoder factory, even
-on the browser path, and that package's Node-targeted glue code references `__filename`
-at module scope. Webpack statically bundles it, and the bundle throws
-`__filename is not defined` as soon as the browser actually runs it - reproduced at both
-the project root and under a base path, so it isn't a base-path issue, specifically a
-webpack-bundling-this-one-import issue (Vite doesn't hit it). Don't port a project that
-loads Draco-compressed glTF models through webpack until this is fixed upstream in
-src/draco.js.
+Webpack 5.114.3 and Vite 8.4.6 production builds both loaded a 401,408-triangle
+Draco GLB under a non-root path in Chromium. WebGL2 and WebGPU rendered the same
+sampled color. Deploy all the generated assets together and set `output.publicPath`
+to match the webpack deployment. The browser uses the 3cpp decoder shipped with
+the build, including when a project calls `setDecoderPath()`.
 
 webpack 4's own config loader doesn't accept a config that resolves from a promise, and
 (tested directly) webpack-cli's own `v8-compile-cache` require shim can't load an ESM
