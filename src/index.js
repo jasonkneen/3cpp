@@ -18,7 +18,7 @@ export {
   TempNode, ConvertNode, JoinNode, SplitNode, SetNode, FlipNode, ConditionalNode, OperatorNode, MathNode,
   BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
-  RTTNode, PassNode, OutputStructNode, MRTNode,
+  RTTNode, PassNode, ToonOutlinePassNode, OutputStructNode, MRTNode,
   BumpMapNode, MaterialNode, NormalMapNode, Object3DNode, ModelNode,
   MaxMipLevelNode, SampleNode, ScreenNode, ViewportDepthNode,
   FrontFacingNode, PointUVNode, VertexColorNode, IndexNode, RangeNode, VelocityNode,

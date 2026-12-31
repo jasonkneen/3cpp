@@ -1577,6 +1577,7 @@ export class MeshPhysicalMaterial extends MeshStandardMaterial {
 export class MeshToonMaterial extends Material {
   type = "MeshToonMaterial";
   isMeshToonMaterial = true;
+  _createOutlineMaterial() { return new NodeMaterial({side:BackSide}); }
 }
 export class NodeMaterial extends withNodes(Material) {
   type = "NodeMaterial";

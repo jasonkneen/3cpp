@@ -32,3 +32,4 @@ export * from "./tsl-clipping.js";
 export { PMREMNode, pmremTexture } from "./tsl-environment.js";
 export * from "./tsl-screen.js";
 export * from "./tsl-viewport.js";
+export * from "./tsl-toon-outline.js";

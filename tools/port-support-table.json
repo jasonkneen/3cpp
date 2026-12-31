@@ -2484,6 +2484,10 @@
       "status": "supported"
     },
     {
+      "name": "ToonOutlinePassNode",
+      "status": "supported"
+    },
+    {
       "name": "TorusGeometry",
       "status": "supported"
     },
@@ -3020,6 +3024,7 @@
     "TextureSizeNode",
     "Three_TSL",
     "ToneMappingNode",
+    "ToonOutlinePassNode",
     "UniformArrayNode",
     "UniformGroupNode",
     "UniformNode",
@@ -3610,6 +3615,7 @@
     "time",
     "toneMapping",
     "toneMappingExposure",
+    "toonOutlinePass",
     "transformDirection",
     "transformNormal",
     "transformNormalByInverseViewMatrix",
