@@ -2678,6 +2678,7 @@ export class PassNode extends Node {
     this.mrt = null;
     this.nodes = new Map();
     this.previousNodes = new Map();
+    this.history = new Set();
     const depth = options.depthBuffer === false ? null : new DepthTexture(1,1);
     this.renderTarget = passTarget(1,1,{depthTexture:depth,...options});
     this.renderTarget.texture.name = "output";
@@ -2741,6 +2742,7 @@ export class PassNode extends Node {
   getPreviousTexture(name = "output") {
     this.getTexture(name);
     this.previousTarget ??= this.renderTarget.clone();
+    this.history.add(name);
     return name === "depth" ? this.previousTarget.depthTexture :
       this.previousTarget.textures.find(t => t.name === name);
   }
@@ -2748,6 +2750,32 @@ export class PassNode extends Node {
     if (!this.previousNodes.has(name))
       this.previousNodes.set(name,passTexture(this,this.getPreviousTexture(name)));
     return this.previousNodes.get(name);
+  }
+  toggleTexture(name="output") {
+    if (!this.history.has(name)) return;
+    const target=this.renderTarget,previous=this.previousTarget;
+    const current=this.getTexture(name),old=this.getPreviousTexture(name);
+    const index=name==="depth" ? 8 : target.textures.indexOf(current);
+    if (index===8) {
+      target.depthTexture=old;
+      previous.depthTexture=current;
+    } else {
+      target.textures[index]=old;
+      previous.textures[index]=current;
+      if (index===0) {
+        target.texture=old;
+        previous.texture=current;
+      }
+    }
+    old.renderTarget=target;
+    current.renderTarget=previous;
+    // Framebuffers are cached by their attachment combination. Unrelated
+    // outputs and the public render target keep their identity across frames.
+    target._historyMask=(target._historyMask ?? 0) ^ (1<<index);
+    previous._historyMask=target._historyMask;
+    const node=this.nodes.get(name),last=this.previousNodes.get(name);
+    if (node) node.value=old;
+    if (last) last.value=current;
   }
   getViewZNode(name = "depth") {
     const fn = this.camera.isOrthographicCamera ? orthographicDepthToViewZ : perspectiveDepthToViewZ;
@@ -2760,11 +2788,7 @@ export class PassNode extends Node {
   updateBefore({renderer}) {
     const {x,y} = renderer.getDrawingBufferSize();
     this.setSize(x,y);
-    if (this.previousTarget) {
-      [this.previousTarget,this.renderTarget] = [this.renderTarget,this.previousTarget];
-      for (const [k,n] of this.nodes) n.value = this.getTexture(k);
-      for (const [k,n] of this.previousNodes) n.value = this.getPreviousTexture(k);
-    }
+    for (const name of this.history) this.toggleTexture(name);
     renderer._renderNodePass(this);
   }
   dispose() {

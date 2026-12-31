@@ -667,7 +667,7 @@ export function makeRenderer(connect) {
     getMRT() { return this._mrt ?? null; }
     _renderNodePass(pass) { drawNodePass(this, pass); }
     initRenderTarget(target) {
-      if (this.targets.has(target)) return;
+      if (this.targets.get(target)?.mask===(target._historyMask ?? 0)) return;
       const previous = this.target, face = this.cubeFace, level = this.mipmapLevel;
       this.setRenderTarget(target);
       this.setRenderTarget(previous, face, level);
@@ -692,8 +692,7 @@ export function makeRenderer(connect) {
     // post-processing chain) that moves between a render target's roles as
     // a draw destination and a texture to sample, outside a Material.
     targetIds(t) {
-      if (!this.targets.has(t)) this._makeTarget(t, !!t?.isWebGLCubeRenderTarget);
-      const { frame, color } = this.targets.get(t);
+      const { frame, color } = this._targetData(t,!!t?.isWebGLCubeRenderTarget);
       return { frame, texture: color };
     }
     setRenderTarget(t, face = 0, level = 0) {
@@ -706,8 +705,7 @@ export function makeRenderer(connect) {
         throw RangeError("Invalid cube face");
       if ((t?.isRenderTarget3D || t?.isWebGLArrayRenderTarget) && (!Number.isInteger(face) || face < 0 || face >= (t.isRenderTarget3D ? Math.max(1,t.depth >> level) : t.depth)))
         throw RangeError("Invalid render target slice");
-      if (t && !this.targets.has(t)) this._makeTarget(t, cube);
-      const data = t && this.targets.get(t);
+      const data = t && this._targetData(t,cube);
       if (level && !data.levels[level]) {
         // Cache a framebuffer per size. A shared base depth texture cannot
         // be attached at a different resolution, so this level owns depth.
@@ -727,8 +725,16 @@ export function makeRenderer(connect) {
       backend.bindTarget?.(data ? data.levels[level] : 0, this.cubeFace);
       this._applyViewport();
     }
+    _targetData(t,cube) {
+      const active=this.targets.get(t),mask=t._historyMask ?? 0;
+      if (active?.mask===mask) return active;
+      const variant=active?.variants.get(mask);
+      if (!variant) return this._makeTarget(t,cube,active);
+      this.targets.set(t,variant);
+      return variant;
+    }
     // Gives a target its textures and joins them.
-    _makeTarget(t, cube) {
+    _makeTarget(t,cube,active) {
       const { backend } = this,
         { width: w, height: h, texture, depthTexture: dt } = t;
       const packed =
@@ -749,14 +755,18 @@ export function makeRenderer(connect) {
       )
         throw Error("Expected RGBA target with optional depth renderbuffer");
       const frame = this.serial++, levels = [frame];
-      const free = () => {
-        if (this.target === t) this.setRenderTarget(null);
-        for (const tex of t.textures) this.resources.get(tex)?.free();
-        if (dt) this.resources.get(dt)?.free();
-        for (const id of levels) if (id) backend.dropTarget?.(id);
-        t.removeEventListener("dispose", free);
+      const variants=active?.variants ?? new Map();
+      const attachments=active?.attachments ?? new Set();
+      const free=active?.free ?? (()=>{
+        if (this.target===t) this.setRenderTarget(null);
+        for (const config of variants.values())
+          for (const id of config.levels) if (id) backend.dropTarget?.(id);
+        for (const tex of attachments) this.resources.get(tex)?.free();
+        t.removeEventListener("dispose",free);
         this.targets.delete(t);
-      };
+      });
+      for (const tex of t.textures) attachments.add(tex);
+      if (dt) attachments.add(dt);
       const attach = (texture, format) =>
         this._resource(texture, "target", texture.version, (id) =>
           backend.attachment(id, w, h, format, texture, cube),
@@ -783,13 +793,18 @@ export function makeRenderer(connect) {
           );
         }
         backend.makeTarget?.(frame, color, depth, t, extra);
-        this.targets.set(t, { free, color, extra, depth, frame, levels });
+        const mask=t._historyMask ?? 0;
+        const data={free,color,extra,depth,frame,levels,variants,attachments,mask};
+        variants.set(mask,data);
+        this.targets.set(t,data);
+        if (!active) t.addEventListener("dispose",free);
+        return data;
       } catch (e) {
+        backend.dropTarget?.(frame);
         free();
         this.setRenderTarget(this.target, this.cubeFace, this.mipmapLevel);
         throw e;
       }
-      t.addEventListener("dispose", free);
     }
     getContext() {
       return this.backend.getContext ? this.backend.getContext() : this.domElement.getContext("webgl2");
