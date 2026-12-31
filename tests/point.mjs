@@ -7,6 +7,14 @@ await compareScenes("point",{
   shiftTL:green,shiftTR:green,shiftBL:green,shiftBR:green,
   maskTL:black,maskTR:white,maskBL:black,maskBR:white,
 },{print,tolerance:1});
+for (const measure of ["nodePoints","indexedPoints"]) {
+  const id=measure==="nodePoints" ? 0 : 128;
+  await compareScenes("point",{
+    node:[32],smaller:[16],uvTL:[68,187,id],uvTR:[195,187,id],uvBL:[68,60,id],uvBR:[195,60,id],
+  },{print,measure,reference:false,tolerance:1});
+}
 await compareScenes("point",{
-  node:[32],smaller:[16],uvTL:[68,187,0],uvTR:[195,187,0],uvBL:[68,60,0],uvBR:[195,60,0],
-},{print,measure:"nodePoints",reference:false,tolerance:1});
+  bothBL:[64,0,0],bothBR:[191,255,0],bothTL:[64,0,255],bothTR:[191,255,255],
+  rightBL:black,rightBR:[191,255,0],rightTL:black,rightTR:[191,255,255],
+  updateBL:black,updateBR:[128,255,0],updateTL:black,updateTR:[128,255,255],
+},{print,measure:"streams",reference:false,tolerance:1});

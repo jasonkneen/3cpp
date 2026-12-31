@@ -3,7 +3,7 @@
 // them. The canvas can only be drawn top row first; see gpuFrame.
 #include <emscripten.h>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
-#include "vulkan.hpp"
+#include "point-input.hpp"
 #include "backend.hpp"
 #include "passes.hpp"
 #include <array>
@@ -14,6 +14,7 @@
 constexpr unsigned backdropUnit = 12;
 struct Mesh {
   wgpu::Buffer vertices, indices;
+  std::unordered_map<unsigned, wgpu::BindGroup> points;
   unsigned count = 0;
   // Whether the indices only count up from nothing.
   bool plain = false;
@@ -66,6 +67,8 @@ struct Input {
 };
 struct Program {
   wgpu::ShaderModule vertex, fragment;
+  bool indexedPoints = false;
+  wgpu::BindGroupLayout pointLayout;
   Interface shape;
   std::vector<unsigned> units;
   std::vector<Source> sources;
@@ -330,7 +333,8 @@ static Chunk &room(size_t bytes) {
   auto &made = c.chunks.emplace_back();
   made.bytes.resize(std::max(size, bytes));
   made.data = buffer(nullptr, made.bytes.size(),
-                     wgpu::BufferUsage::Uniform | wgpu::BufferUsage::Vertex);
+                     wgpu::BufferUsage::Uniform | wgpu::BufferUsage::Vertex |
+                     wgpu::BufferUsage::Storage);
   return made;
 }
 static unsigned place(Chunk &chunk, const void *data, size_t size) {
@@ -736,7 +740,13 @@ API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
   std::vector<std::string> varyings;
   if (fs.find("gl_PointCoord") != std::string::npos)
     varyings.push_back("gl_PointCoord");
-  p.vertex = stage(toVulkan(vs, true, p.shape, varyings), true);
+  p.indexedPoints = vs.find("#define CPP3_INDEXED_POINTS") != std::string::npos;
+  if (p.indexedPoints) {
+    auto input = rename(vs, "gl_VertexID", "int(cpp3PointId)");
+    input = rename(input, "gl_InstanceID", "int(cpp3CopyId)");
+    p.vertex = stage(pointInputs(toVulkan(input, true, p.shape, varyings)), true);
+  } else
+    p.vertex = stage(toVulkan(vs, true, p.shape, varyings), true);
   p.fragment = stage(toVulkan(fs, false, p.shape, varyings), false);
   // The last unit given for a name is the one that counts.
   for (const auto &s : p.shape.samplers) {
@@ -767,8 +777,11 @@ API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
   auto &m = current->meshes[id];
   drop(m.vertices);
   drop(m.indices);
-  m.vertices = buffer(v, nv * sizeof(Vertex), wgpu::BufferUsage::Vertex);
-  m.indices = buffer(ix, ni * sizeof(unsigned), wgpu::BufferUsage::Index);
+  m.points.clear();
+  m.vertices = buffer(v, nv * sizeof(Vertex),
+                      wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage);
+  m.indices = buffer(ix, ni * sizeof(unsigned),
+                     wgpu::BufferUsage::Index | wgpu::BufferUsage::Storage);
   m.count = ni;
   m.plain = true;
   for (unsigned i = 0; i < ni && m.plain; ++i)
@@ -1071,7 +1084,9 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
                    const float *data, unsigned count, unsigned divisor) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
-  auto &e = current->meshes.at(id).extra[slot];
+  auto &mesh = current->meshes.at(id);
+  mesh.points.clear();
+  auto &e = mesh.extra[slot];
   if (!e.storageStride)
     drop(e.data);
   e = {};
@@ -1089,7 +1104,7 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
     count *= divisor;
   }
   e = {buffer(data, size_t(width) * count * sizeof(float),
-              wgpu::BufferUsage::Vertex),
+              wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage),
        width, count, divisor > 0};
   return true;
 }
@@ -1195,8 +1210,21 @@ static unsigned layoutFor(Program &p, const std::string &kinds) {
   g.entries = entries.data();
   Layout made{kinds, current->device.CreateBindGroupLayout(&g)};
   wgpu::PipelineLayoutDescriptor w;
-  w.bindGroupLayoutCount = 1;
-  w.bindGroupLayouts = &made.group;
+  if (p.indexedPoints && !p.pointLayout) {
+    std::vector<wgpu::BindGroupLayoutEntry> inputs(2 + p.inputs.size());
+    for (size_t i = 0; i < inputs.size(); ++i) {
+      auto &entry = inputs[i];
+      entry.binding = i < 2 ? i : p.inputs[i - 2].at - 2;
+      entry.visibility = wgpu::ShaderStage::Vertex;
+      entry.buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
+    }
+    g.entryCount = inputs.size();
+    g.entries = inputs.data();
+    p.pointLayout = current->device.CreateBindGroupLayout(&g);
+  }
+  const wgpu::BindGroupLayout groups[] = {made.group, p.pointLayout};
+  w.bindGroupLayoutCount = p.indexedPoints ? 2 : 1;
+  w.bindGroupLayouts = groups;
   made.whole = current->device.CreatePipelineLayout(&w);
   p.layouts.push_back(std::move(made));
   return p.layouts.size() - 1;
@@ -1249,21 +1277,23 @@ static wgpu::RenderPipeline pipeline(Program &p, const Mesh &mesh,
     a.offset = offset;
     return a;
   };
-  auto &own = add(sizeof(Vertex), false);
-  for (unsigned at = 0; at < 4; ++at)
-    own.push_back(entry(at, at == 3 ? 2 : 3, 12 * at));
-  for (const auto &in : p.inputs) {
-    if (in.matrix) {
-      auto &list = add(64, true);
-      for (unsigned i = 0; i < 4; ++i)
-        list.push_back(entry(in.at + i, 4, 16 * i));
-    } else if (batch && in.at >= 11)
-      add(batch->colors ? 12 : 0, true).push_back(entry(in.at, 3, 0));
-    else {
-      const auto &e = mesh.extra[in.at - 4];
-      add(e.data ? (e.storageStride ? e.storageStride : e.width) * 4 : 0,
-          !e.data || e.copies)
-          .push_back(entry(in.at, e.data ? e.width : 4, 0));
+  if (!p.indexedPoints) {
+    auto &own = add(sizeof(Vertex), false);
+    for (unsigned at = 0; at < 4; ++at)
+      own.push_back(entry(at, at == 3 ? 2 : 3, 12 * at));
+    for (const auto &in : p.inputs) {
+      if (in.matrix) {
+        auto &list = add(64, true);
+        for (unsigned i = 0; i < 4; ++i)
+          list.push_back(entry(in.at + i, 4, 16 * i));
+      } else if (batch && in.at >= 11)
+        add(batch->colors ? 12 : 0, true).push_back(entry(in.at, 3, 0));
+      else {
+        const auto &e = mesh.extra[in.at - 4];
+        add(e.data ? (e.storageStride ? e.storageStride : e.width) * 4 : 0,
+            !e.data || e.copies)
+            .push_back(entry(in.at, e.data ? e.width : 4, 0));
+      }
     }
   }
   for (size_t i = 0; i < buffers.size(); ++i) {
@@ -1346,14 +1376,16 @@ API void draw(Call *call) {
   if (found == c.meshes.end() || call->mode > Strip || !call->size ||
       !validRange(call->first, call->size, found->second.count))
     return;
-  const auto &m = found->second;
+  auto &m = found->second;
   auto &p = c.programs.at(call->program);
   const Batch *batch = call->batch ? &c.batches.at(call->batch) : nullptr;
   if (batch && batch->count < call->copies)
     return;
   // WebGPU's points are one pixel across, so each is drawn as a square: a copy
-  // of four corners. Points picked out by index stay as they are.
+  // of four corners. Simple streams advance once per square. Indexed and
+  // instanced points fetch the right element from each stream in the shader.
   bool squares = call->mode == Points && m.plain && !batch && call->copies == 1;
+  bool cachePoints = true;
   // One draw that reads past the end of its copies would lose the whole frame.
   for (const auto &in : p.inputs)
     if (!(batch && in.at >= 11)) {
@@ -1361,11 +1393,29 @@ API void draw(Call *call) {
       if (in.matrix || (e.data && e.copies && e.count < call->copies))
         return;
       squares &= !e.copies && (!e.data || e.count >= call->first + call->size);
+      if (!e.data) cachePoints = false;
     }
   if (!open() || !aim(false))
     return;
   const auto &at = placed(frameAt(call->depth), call->item);
   fill(call->draw, at);
+  if (p.indexedPoints) {
+    if (batch || call->mode != Points || call->copies > UINT32_MAX / call->size) {
+      fail("Invalid indexed point draw");
+      return;
+    }
+    squares = true;
+    auto *extra = call->draw.extra;
+    for (const auto &in : p.inputs) {
+      const auto &e = m.extra[in.at - 4];
+      const float stride = e.storageStride ? e.storageStride : e.width;
+      extra[16 + in.at - 4] = e.copies ? -stride : stride;
+    }
+    extra[28] = call->first & 65535u;
+    extra[29] = call->first >> 16;
+    extra[30] = call->size & 65535u;
+    extra[31] = call->size >> 16;
+  }
   // Drawing bottom row first turns every triangle the other way round.
   const bool flip = (at.mirrored != 0) ^ (batch && batch->mirrored) ^
                     (c.target != 0);
@@ -1431,6 +1481,27 @@ API void draw(Call *call) {
   } else
     c.pass.SetBindGroup(0, bound, 2, offsets);
 
+  if (p.indexedPoints) {
+    auto &streams = m.points[call->program];
+    if (!cachePoints || !streams) {
+      std::vector<wgpu::BindGroupEntry> entries{
+          bind(0, m.indices, m.indices.GetSize()),
+          bind(1, m.vertices, m.vertices.GetSize())};
+      for (const auto &in : p.inputs) {
+        const auto slot = in.at - 4;
+        const auto &e = m.extra[slot];
+        if (e.data)
+          entries.push_back(bind(slot + 2, e.data, e.data.GetSize()));
+        else
+          entries.push_back(bind(slot + 2, chunk.data, 16,
+                                 place(chunk, c.constants[slot].data(), 16)));
+      }
+      streams = group(p.pointLayout, entries);
+    }
+    c.pass.SetBindGroup(1, streams);
+    c.pass.Draw(4, call->size * call->copies);
+    return;
+  }
   if (c.vertices != m.vertices.Get()) {
     c.pass.SetVertexBuffer(0, m.vertices);
     c.vertices = m.vertices.Get();

@@ -1001,6 +1001,9 @@ export function materialPrograms(backend) {
     const pointUV=material.isPointsMaterial && !object?.geometry?.attributes.uv &&
       !!(material.map || material.alphaMap);
     if (pointUV) lobes.push("POINT_UV");
+    const indexedPoints = backend.isWebGPUBackend && object?.isPoints &&
+      (object.geometry.index || object.geometry.isInstancedBufferGeometry);
+    if (indexedPoints) lobes.push("INDEXED_POINTS");
     const cascades = renderer._cascades?.count ?? 0;
     const target = renderer.getRenderTarget();
     const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;
@@ -1269,6 +1272,7 @@ void main(){`,
           );
       }
       if (clip) ({vs,fs} = clipShader(vs,fs,clip,material.alphaToCoverage));
+      if (indexedPoints) vs = vs.replace("#version 300 es", "#version 300 es\n#define CPP3_INDEXED_POINTS");
       const key = vs + "\n" + fs;
       let id = variants.get(key);
       if (id === undefined) {

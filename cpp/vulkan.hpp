@@ -511,7 +511,7 @@ static std::string toVulkan(std::string text, bool vertex, const Interface &all,
   // Squares take a copy for each point, and count their corners as vertices.
   text = rename(text, "gl_VertexID",
                 "(gpuFrame.z>0.?gl_InstanceIndex:gl_VertexIndex)");
-  text = rename(text, "gl_InstanceID", "gl_InstanceIndex");
+  text = rename(text, "gl_InstanceID", "(gpuFrame.z>0.?0:gl_InstanceIndex)");
   text = rename(text, "gl_PointSize", "glPointSize");
   if (vertex)
     text.insert(text.find('\n') + 1, "float glPointSize=1.;\n");

@@ -64,6 +64,8 @@ function connect(canvas, opts) {
         ].filter((f) => adapter.features.has(f)),
         requiredLimits: {
           maxVertexBuffers: adapter.limits.maxVertexBuffers,
+          maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage,
+          maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
           maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
           maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage,
         },

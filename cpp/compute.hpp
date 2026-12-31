@@ -14,7 +14,10 @@ API bool storageStream(unsigned id, unsigned slot, unsigned storage,
   if (slot >= 12 || width < 1 || width > 4 || !c.meshes.count(id) ||
       !c.storage.count(storage))
     return false;
-  auto &e = c.meshes.at(id).extra[slot];
+  auto &mesh = c.meshes.at(id);
+  auto &e = mesh.extra[slot];
+  if (e.data.Get() != c.storage.at(storage).Get())
+    mesh.points.clear();
   if (!e.storageStride)
     drop(e.data);
   // std430 arrays align vec3 elements as if they were vec4.
