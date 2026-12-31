@@ -66,3 +66,14 @@ await compareScenes("node-material",{
   original:[255,0,0,0,255,0],live:[0,0,255,0,255,0],replaced:[255,255,0,255,0,255],
   identity:[1,1,1,1,1,1,1],
 },{reference:"WebGPURenderer",print:!!process.env.PRINT_MATERIAL,tolerance:0});
+
+const dash=[1,1,0,0,1,1,0,0,1,1,0,0,1,1,0,0];
+const inverse=dash.map(v=>1-v);
+await compareScenes("node-material",{
+  anchored:[32,26,55,37,288],rotated:[26,8,37,31,288],scaled:[20,20,43,31,288],
+  offset:[14,20,37,31,288],near:[26,29,37,34,72],
+  fixed:[20,26,43,37,288],far:[20,26,43,37,288],classic:[20,26,43,37,288],
+  dash,inverse,dense:[0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1],
+  short:[1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],defaults:inverse,
+  half:[255,255,255,255,127,127],solid:[255,255,255,255,0,0],open:[255,255,255,255,255,255],
+},{measure:"variants",reference:"WebGPURenderer",tolerance:1,print:!!process.env.PRINT_MATERIAL});

@@ -73,7 +73,8 @@ function record(o, i, culled) {
     records[at + 18] = center.z;
     records[at + 19] = radius;
   } else records[at + 19] = -1;
-  if (o.isSprite) {
+  // Built-in sprite materials project their quad in the vertex shader.
+  if (o.isSprite && !o.material?.isSpriteMaterial) {
     records[at + 20] = 1;
     records[at + 21] = o.material.rotation;
     records[at + 22] = o.center.x;
@@ -1658,6 +1659,13 @@ export function makeRenderer(connect) {
             d[96] = m.scale;
             d[97] = m.dashSize;
             d[98] = m.gapSize;
+            d[108] = m.dashOffset ?? 0;
+          }
+          if (m.isSpriteMaterial) {
+            d[108] = m.rotation;
+            d[109] = o.center?.x ?? .5;
+            d[110] = o.center?.y ?? .5;
+            d[111] = +m.sizeAttenuation;
           }
           d[63] = +m.vertexColors + (this._linear() ? 2 : 0);
           d[72] = m.alphaTest;

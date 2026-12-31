@@ -397,6 +397,23 @@ const projection = `
  gl_PointSize=options.w;
  vec4 mvPosition=mv;`;
 
+// Keep the real model matrix for TSL position, rotation and scale inputs.
+// The aligned quad is offset in view space, regardless of parent rotation.
+function spriteProjection({positionNode,rotationNode,scaleNode}={}) {
+  return `
+ vec4 mv=modelView*vec4(${positionNode ?? "vec3(0.)"},1.);
+ vec2 spriteScale=vec2(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz));
+ ${scaleNode ? "spriteScale*="+scaleNode+";" : ""}
+ if(extra[3].w==0.&&!isOrthographic) spriteScale*=-mv.z;
+ vec2 aligned=(position.xy+vec2(.5)-extra[3].yz)*spriteScale;
+ float turn=${rotationNode ?? "extra[3].x"};
+ float ca=cos(turn),sa=sin(turn);
+ mv.xy+=mat2(ca,sa,-sa,ca)*aligned;
+ gl_Position=projection*mv;
+ gl_PointSize=1.;
+ vec4 mvPosition=mv;`;
+}
+
 export const drawFloats = 256;
 // How a program receives the copies of an InstancedMesh. Plain meshes have
 // none. Otherwise the draw block holds one copy, or attributes hold them all.
@@ -578,7 +595,7 @@ layout(std140) uniform Draw {
       sampler +
       body
         .replace("#include <uv_vertex>", "vec2 vMapUv=uv;")
-        .replace("#include <project_vertex>", projection)
+        .replace("#include <project_vertex>", shader.project ?? projection)
         .replace("#include <worldpos_vertex>", "vec4 worldPosition=modelMatrix*vec4(transformed,1.);")
         .replace(
           /#include <(common|opaque_fragment|uv_vertex|begin_vertex|color_fragment|roughnessmap_fragment|metalnessmap_fragment|normal_fragment_maps|emissivemap_fragment)>/g,
@@ -789,6 +806,9 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode"))
       outputs[key] = { node: material[key], type };
+  if (material.isLineDashedMaterial)
+    for (const key of ["offsetNode","dashSizeNode","gapSizeNode"])
+      if (material[key]!=null) outputs[key]={node:material[key],type:"float"};
   const textures = [], link = { material,renderer,instanced,object };
   const frag = compileNodes(outputs, false, textures, link);
   const last = {};
@@ -814,6 +834,12 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   const vertexOutputs = {};
   for (const [key,type] of [["positionNode","vec3"],["vertexNode","vec4"],["sizeNode","float"]])
     if (material[key] != null) vertexOutputs[key] = { node:material[key],type };
+  if (material.isSpriteMaterial) {
+    if (material.rotationNode!=null) vertexOutputs.rotationNode={node:material.rotationNode,type:"float"};
+    if (material.scaleNode!=null) vertexOutputs.scaleNode={node:material.scaleNode,type:"vec2"};
+  }
+  if (material.isLineDashedMaterial && material.dashScaleNode!=null)
+    vertexOutputs.dashScaleNode={node:material.dashScaleNode,type:"float"};
   for (const [v, name] of link.varyings)
     if (v.node) vertexOutputs[name] = { node:v.node, type:v.nodeType };
   const vert = compileNodes(vertexOutputs, true, textures, link);
@@ -833,6 +859,13 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   for (const [key, target] of Object.entries(nodeTargets))
     if (r[key]) assign += `${target}=${r[key]};\n`;
   const varyings = [];
+  if (material.isSpriteMaterial) shader.project=spriteProjection(vert.results);
+  if (material.isLineDashedMaterial) {
+    varyings.push(["float","nodeLineDistance","uv.x*("+(vert.results.dashScaleNode ?? "extra[0].x")+")"]);
+    const dash=r.dashSizeNode ?? "extra[0].y",gap=r.gapSizeNode ?? "extra[0].z";
+    const offset=r.offsetNode ?? "extra[3].x";
+    assign+="if(mod(nodeLineDistance+("+offset+"),("+dash+")+("+gap+"))>"+dash+")discard;\n";
+  }
   for (const [name, expr] of [
     ["nodePositionLocal", "transformed"],
     ["nodePositionWorld", "(modelMatrix*vec4(transformed,1.)).xyz"],
@@ -911,7 +944,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
         "#include <begin_vertex>",
         "#include <begin_vertex>\n" +
           vert.body +
-          (vert.results.positionNode
+          (vert.results.positionNode && !material.isSpriteMaterial
             ? "\ntransformed=" + vert.results.positionNode + ";"
             : ""),
       )
@@ -1062,7 +1095,8 @@ export function materialPrograms(backend) {
           "if(extra[0].w>0.&&!isOrthographic) gl_PointSize*=extra[0].w/max(1.e-6,-mvPosition.z);\n"+
           "#include <worldpos_vertex>");
       }
-      if (material.isLineDashedMaterial)
+      if (material.isSpriteMaterial) shader.project=spriteProjection();
+      if (material.isLineDashedMaterial && !material.isNodeMaterial && !mrt)
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <color_fragment>",
           "if(mod(baseUV.x*extra[0].x,extra[0].y+extra[0].z)>extra[0].y)discard;",

@@ -1036,6 +1036,10 @@
       "status": "supported"
     },
     {
+      "name": "LineDashedNodeMaterial",
+      "status": "supported"
+    },
+    {
       "name": "LineLoop",
       "status": "supported"
     },
@@ -2087,6 +2091,10 @@
       "status": "supported"
     },
     {
+      "name": "ShadowNodeMaterial",
+      "status": "supported"
+    },
+    {
       "name": "Shape",
       "status": "supported"
     },
@@ -2161,6 +2169,10 @@
     },
     {
       "name": "SpriteMaterial",
+      "status": "supported"
+    },
+    {
+      "name": "SpriteNodeMaterial",
       "status": "supported"
     },
     {

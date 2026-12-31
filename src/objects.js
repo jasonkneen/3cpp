@@ -4,6 +4,7 @@
 // through their prototype chain (LineBasicMaterial/MeshBasicMaterial), so
 // defaults.js never needs to import from this file - no import cycle.
 import "./defaults.js";
+import { withNodes } from "./node-mixin.js";
 import {
   Object3D,
   Group,
@@ -41,6 +42,26 @@ export class SpriteMaterial extends MeshBasicMaterial {
   isSpriteMaterial = true;
   constructor(opts = {}) {
     super({ transparent: true, rotation: 0, sizeAttenuation: true, ...opts });
+  }
+}
+export class LineDashedNodeMaterial extends withNodes(LineDashedMaterial) {
+  type = "LineDashedNodeMaterial";
+  isLineDashedNodeMaterial = true;
+  constructor(opts) {
+    super({lights:false,dashOffset:0,offsetNode:null,dashScaleNode:null,
+      dashSizeNode:null,gapSizeNode:null,...opts});
+  }
+}
+export class SpriteNodeMaterial extends withNodes(SpriteMaterial) {
+  type = "SpriteNodeMaterial";
+  isSpriteNodeMaterial = true;
+  constructor(opts) {
+    super({lights:false,rotationNode:null,scaleNode:null,...opts});
+  }
+  get sizeAttenuation() { return this._useSizeAttenuation ?? true; }
+  set sizeAttenuation(value) {
+    if (value!==this.sizeAttenuation) this.needsUpdate=true;
+    this._useSizeAttenuation=value;
   }
 }
 export class Sprite extends Mesh {
