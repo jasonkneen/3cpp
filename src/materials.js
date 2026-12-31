@@ -15,7 +15,7 @@ import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
-import { morphVertex } from "./morph.js";
+import { morphVertex, vertexColors } from "./morph.js";
 import { previousVertex } from "./previous-pose.js";
 import { Vector4 } from "./spatial.js";
 import {
@@ -872,12 +872,13 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
   const vert = compileNodes(vertexOutputs, true, textures, link);
   const r = frag.results;
   let assign = "";
+  const alpha=shader.vertexAlpha ? "vertexAlpha*" : "";
   if (r.colorNode)
-    assign += `diffuseColor=${r.colorNode}*vec4(vertexTint*materialColor.rgb,${r.opacityNode ? "1." : "materialColor.a"});\n`;
+    assign += `diffuseColor=${r.colorNode}*vec4(vertexTint*materialColor.rgb,${alpha}${r.opacityNode ? "1." : "materialColor.a"});\n`;
   if (r.opacityNode)
     assign += r.colorNode || material._castNode
       ? `diffuseColor.a*=${r.opacityNode};\n`
-      : `diffuseColor.a=texture(baseMap,baseUV).a*${r.opacityNode};\n`;
+      : `diffuseColor.a=${alpha}texture(baseMap,baseUV).a*${r.opacityNode};\n`;
   if (r.shadowAlphaNode) assign+="diffuseColor.a*="+r.shadowAlphaNode+".a;\n";
   if (r.alphaTestNode)
     assign += `if(diffuseColor.a<=${r.alphaTestNode})discard;\n`;
@@ -1069,6 +1070,13 @@ export function materialPrograms(backend) {
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
     );
+    const tint=material.vertexColors && !material.isShaderMaterial;
+    const rgbaAttribute=tint && object?.geometry?.attributes.color?.itemSize===4;
+    const tintTargets=tint && morph?.atlas && object.geometry.morphAttributes.color?.length ?
+      object.geometry.morphAttributes.color : null;
+    const vertexAlpha=rgbaAttribute || (material.isNodeMaterial && tintTargets?.[0].itemSize===4);
+    if (rgbaAttribute) lobes.push("RGBA");
+    if (tintTargets) lobes.push("MORPH_COLOR");
     const pointUV=material.isPointsMaterial && !object?.geometry?.attributes.uv &&
       !!(material.map || material.alphaMap);
     if (pointUV) lobes.push("POINT_UV");
@@ -1120,7 +1128,7 @@ export function materialPrograms(backend) {
       const shader = {
         useFog, toneMapping, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass ? {...material.uniforms} : material.uniforms ?? {},
-        vertexColors: material.vertexColors,
+        vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
           ? { USE_COLOR: 1, ...material.defines } : material.defines,
         vertexShader:
@@ -1199,6 +1207,7 @@ export function materialPrograms(backend) {
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
       if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object);
+      if (tint) vertexColors(shader,material,tintTargets);
       if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of
       // hooks insert locals by matching the entire main declaration.
@@ -1266,7 +1275,7 @@ export function materialPrograms(backend) {
         made = sources(shader, OneCopy);
       }
       let { vs, fs, attributes } = made;
-      if (morph) vs = morphVertex(vs, morph, attributes);
+      if (morph) vs = morphVertex(vs, morph, attributes, shader.morphRGBA);
       if (material.isShadowMaterial) {
         // The receiver contributes opacity only where a shadow map occludes
         // the light. Keep the common fog, opacity and output transforms.

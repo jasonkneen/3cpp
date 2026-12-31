@@ -29,12 +29,8 @@ function atlasFor(g) {
   for (const [slot, { attr }] of records.entries()) {
     if (attr.count !== count || attr.itemSize < 3)
       throw RangeError("Inconsistent morph target vertex count or dimensions");
-    const xyz = values(attr, 3, Float32Array);
-    for (let i=0, j=4*width*rows*slot; i<xyz.length; i+=3,j+=4) {
-      data[j] = xyz[i];
-      data[j+1] = xyz[i+1];
-      data[j+2] = xyz[i+2];
-    }
+    const pixels=values(attr,4,Float32Array,count,[0,0,0,records[slot].field==="color" ? 1 : 0]);
+    data.set(pixels,4*width*rows*slot);
   }
   const texture = new DataTexture(data, width, rows * records.length, RGBAFormat, FloatType);
   texture.needsUpdate = true;
@@ -43,7 +39,7 @@ function atlasFor(g) {
     atlases.delete(g);
     g.removeEventListener("dispose", dispose);
   }
-  const layout = records.map(r => fields[r.field] + r.index).join("_");
+  const layout = records.map(r => fields[r.field] + r.index + "x" + r.attr.itemSize).join("_");
   const packed = { count, records, texture, rows, layout, dispose };
   g.addEventListener("dispose", dispose);
   atlases.set(g, packed);
@@ -87,13 +83,41 @@ export function morphInputs(o, updated) {
   return { atlas, weights, relative, uniforms, key, skeleton };
 }
 
-export function morphVertex(source, { atlas, weights, relative, skeleton }, attributes) {
+// Promote the color stream only for RGBA inputs. Keep vertexColor() raw
+// and pass the morphed result independently to the material.
+export function vertexColors(shader,material,targets) {
+  if (!targets && !shader.vertexAlpha) return;
+  const useAlpha=shader.vertexAlpha;
+  const hasAlpha=shader.rgbaAttribute;
+  let input=hasAlpha ? "color" : "vec4(tint,1.)";
+  if (hasAlpha && !/attribute\s+vec4\s+color\s*;/.test(shader.vertexShader))
+    shader.vertexShader="attribute vec4 color;\n"+shader.vertexShader;
+  if (targets) {
+    shader.morphRGBA=targets[0].itemSize===4 || (!material.isNodeMaterial && hasAlpha);
+    input="cpp3MorphColor("+input+")";
+  }
+  shader.vertexShader=shader.vertexShader.replace("vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));",
+    "vec4 meshTint="+input+";vertexTint=meshTint.rgb;"+(useAlpha ? "vertexAlpha=meshTint.a;" : ""));
+  if (useAlpha) {
+    const alpha="varying float vertexAlpha;\n";
+    shader.vertexShader=alpha+shader.vertexShader;
+    shader.fragmentShader=alpha+shader.fragmentShader.replace("vec4(vertexTint,1.)","vec4(vertexTint,vertexAlpha)");
+  }
+}
+
+export function morphVertex(source, { atlas, weights, relative, skeleton }, attributes, rgba) {
   let defs = "", start = "";
   if (atlas) {
     defs = "uniform highp sampler2D morphAtlas;\nuniform int morphRows;\n";
     if (weights) defs += "uniform highp sampler2D morphWeights;\nuniform int morphInstance;\n";
     start = "int morphWidth=textureSize(morphAtlas,0).x;\n" +
       "ivec2 morphUV=ivec2(gl_VertexID%morphWidth,gl_VertexID/morphWidth);\n";
+  }
+  const colored=source.includes("cpp3MorphColor(");
+  if (colored) {
+    defs+="vec4 morphSum;\nfloat morphBase;\nvec4 cpp3MorphColor(vec4 c){return "+
+      (rgba ? "c*morphBase+morphSum" : "vec4(c.rgb*morphBase+morphSum.rgb,c.a)")+";}\n";
+    start+="morphSum=vec4(0.);morphBase=1.;\n";
   }
   const inputs = new Set(), indices = new Set();
   function writable(name) {
@@ -107,14 +131,21 @@ export function morphVertex(source, { atlas, weights, relative, skeleton }, attr
   }
   atlas?.records.forEach(({field,index},slot) => {
     const name = field === "color" && source.includes("in vec3 color;") ? "color" : fields[field];
-    const base = writable(name), weight = "morphWeight" + index;
+    const weight = "morphWeight" + index;
     if (!indices.has(index)) {
       indices.add(index);
       if (weights) start += "float " + weight + "=texelFetch(morphWeights,ivec2(" + (index+1) +
         ",gl_InstanceID+morphInstance),0).r;\n";
       else defs += "uniform float " + weight + ";\n";
     }
-    start += name + "+=(texelFetch(morphAtlas,morphUV+ivec2(0," + slot + "*morphRows),0).xyz" +
+    const sample="texelFetch(morphAtlas,morphUV+ivec2(0," + slot + "*morphRows),0)";
+    if (field==="color" && colored) {
+      if (!relative) start+="morphBase-="+weight+";\n";
+      start+="morphSum+="+sample+"*"+weight+";\n";
+      return;
+    }
+    const base = writable(name);
+    start += name + "+=("+sample+".xyz" +
       (relative ? "" : "-" + base) + ")*" + weight + ";\n";
   });
   if (skeleton) {

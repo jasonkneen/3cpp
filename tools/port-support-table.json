@@ -3192,6 +3192,7 @@
     "modelViewProjection",
     "modelWorldMatrix",
     "modelWorldMatrixInverse",
+    "morphColor",
     "mrt",
     "mul",
     "mx_aastep",
