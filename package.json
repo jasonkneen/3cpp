@@ -61,7 +61,7 @@
     "build:treegen": "bash tools/treegen.sh",
     "test:treegen": "node tests/treegen.mjs",
     "build:port": "node tools/port-addons.mjs && node tools/port-webpack4.mjs && node tools/port-libs.mjs && node tools/port-support-table.mjs && node tools/port-licenses.mjs",
-    "test:port": "node --test tests/port-support-table.mjs tests/port-native.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-turbopack.mjs tests/port-apply.mjs tests/port-libs.mjs"
+    "test:port": "node --test tests/port-support-table.mjs tests/port-native.mjs tests/port-check.mjs tests/port-pack.mjs tests/port-webpack.mjs tests/port-turbopack.mjs tests/port-apply.mjs tests/port-libs.mjs tests/port-draco.mjs"
   },
   "dependencies": {
     "gl-matrix": "^3.4.4",

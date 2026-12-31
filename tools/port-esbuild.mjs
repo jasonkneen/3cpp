@@ -10,8 +10,8 @@
 //   import { threePlugin } from "3cpp/tools/port-esbuild.mjs";
 //   await esbuild.build({ plugins: [threePlugin()], ... });
 import { createRequire } from "node:module";
-import { copyFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { knownMissingAddons } from "./port-notes.mjs";
 
 const require = createRequire(import.meta.url);
@@ -49,6 +49,24 @@ export function threePlugin() {
   return {
     name: "3cpp-three",
     setup(build) {
+      const options=build.initialOptions;
+      const root=options.absWorkingDir ?? process.cwd();
+      const engine=require.resolve("3cpp");
+      // Classic scripts cannot use import.meta. Capture their script URL at
+      // evaluation time, before an async loader runs and currentScript is
+      // cleared. Restrict the substitution to 3cpp's own generated module.
+      if (options.format!=="esm" && !options.define?.["import.meta.url"]) {
+        build.onLoad({filter:/[/\\]3cpp\.js$/},args=>{
+          if (args.path!==engine) return;
+          const base="const cpp3ScriptURL=typeof document==='undefined' ? globalThis.location?.href : "+
+            "document.currentScript?.src || document.baseURI;\n";
+          return {loader:"js",resolveDir:dirname(engine),
+            contents:base+readFileSync(engine,"utf8").replaceAll("import.meta.url","cpp3ScriptURL")};
+        });
+      }
+      // Output chunks can be nested below outdir, or split away from the
+      // entry point. Ask esbuild which ones actually include the renderer.
+      if (options.outdir) options.metafile=true;
       // Every "three", "three/webgpu", "three/tsl", "three/addons/*" and
       // "three/examples/jsm/*" specifier, from the project or a dependency,
       // is rerouted here. Anything matching "three" that this can't map is a
@@ -65,11 +83,17 @@ export function threePlugin() {
           ],
         };
       });
-      build.onEnd(() => {
-        const outDir = build.initialOptions.outdir ?? (build.initialOptions.outfile ? dirname(build.initialOptions.outfile) : null);
-        if (!outDir) return; // write-to-stdout builds have nowhere to put a sidecar file
-        const distDir = dirname(require.resolve("3cpp"));
-        for (const name of SIDECARS) copyFileSync(join(distDir, name), join(outDir, name));
+      build.onEnd(result=>{
+        if (result.errors.length || options.write===false) return;
+        const dirs=new Set();
+        if (options.outfile) dirs.add(dirname(resolve(root,options.outfile)));
+        else if (options.outdir) {
+          for (const [file,output] of Object.entries(result.metafile.outputs))
+            if (Object.keys(output.inputs).some(input=>resolve(root,input)===engine))
+              dirs.add(dirname(resolve(root,file)));
+        }
+        for (const dir of dirs)
+          for (const name of SIDECARS) copyFileSync(join(dirname(engine),name),join(dir,name));
       });
     },
   };
