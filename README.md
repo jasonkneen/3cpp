@@ -18,6 +18,8 @@ On an Apple M3 Max, the December 28, 2026 benchmark build recorded lower median 
 
 Lower is better. Glasshouse took 2.4% longer on WebGL. These historical results apply to the measured build and machine. See [all 30 tests, individual batches and methodology](benchmarks/).
 
+[Shared vertex upload test](benchmarks/attribute-streams.md) measures two shaders using the same attributes at different locations. Run `npm run bench:attributes` after a build. The test checks WebGL2, WebGPU and the native renderer.
+
 ## Architecture
 
 | Platform | Scene code | Graphics |
@@ -51,6 +53,8 @@ npm run build
 npm start
 ```
 
+When updating an existing installation, rebuild the engine and copy the matching browser bundle and WASM files together. A stale `draco_decoder_gltf.wasm` or `webgpu.wasm` can break a newer `3cpp.js`. The standard build also generates the loader addons under `dist/addons`.
+
 Open [the demos](http://127.0.0.1:5830/). Their source is in [examples/demos](examples/demos), listed in [examples/demos.mjs](examples/demos.mjs). To add one, write `examples/demos/<name>.js`, add its entry, run `node tests/demos.mjs --thumbnails` after a build to draw its picture, then build again.
 
 In a second terminal run `npm run desktop` for the Metal window, which shows the parity scene. Press Escape to close it. The first launch after a shader changes waits for macOS to compile it, which can take several seconds; later launches use the system's cache.
@@ -67,6 +71,11 @@ Run `npm test` after a build, with Google Chrome installed. Each file starts its
 | `backends` | Shadows, skinning, instancing, blending, environment light, glass and post-processing on WebGL, WebGPU and Metal, against pixels worked out by hand |
 | `instancing` | Copies in an `InstancedMesh` match separate meshes pixel for pixel, and each engine draws them in one call |
 | `gltf` | Interleaved, skinned, animated and Draco files, and rejection of broken ones |
+| `draco`, `draco-web` | Standalone meshes, point clouds, typed attributes, compressed GLB views, worker limits and rendered colors |
+| `resident`, `crowd-color` | GPU animation textures after releasing CPU pixels, clone updates and animated instance tint |
+| `attribute-streams` | Shader slot changes, dirty updates, interleaved streams, shared geometry and disposal |
+| `mip`, `sky-capture` | Active mip level, filtered sky captures and restoration of the previous cube face and mip |
+| `ambient-ground`, `ambient-pass` | Tilted surfaces, packed depth, baked AO, SSAO, SAO and compositing |
 | `controls` | OrbitControls with real mouse input |
 | `framebuffer`, `pbr` | Render targets, passes, probes, antialiasing and texture maps on WebGL, WebGPU and Metal |
 | `static-glb`, `math` | Static models, vector maths |
@@ -94,7 +103,10 @@ Run `npm run build -- ./path/to/scene.js` with a trusted entry file using bare i
 - NodeLoader, NodeMaterialLoader and NodeObjectLoader restore typed shader expressions, shared uniforms and texture samplers. Scenes can also use registered node and material classes. JavaScript callbacks need custom serialization. The r187 loader used in the reverse comparison needs a test-only UUID setter.
 - The Mac app shows one canvas and has no page around it: no HTML elements, 2D canvas or WebGL context. Scenes get the mouse, keyboard, window size, timers, `fetch` and picture loading.
 - `WebGPURenderer` draws the same scenes, render targets, cube cameras and effects through WebGPU. Await `init()` before the first render: it downloads the [WebGPU engine](src/webgpu.js), which other pages never load. Read targets back with `readRenderTargetPixelsAsync`.
-- A ShaderMaterial cannot declare names the engine's own shader block uses, such as `tint`, `sun`, `fog` or `lights`.
+- ShaderMaterial accepts custom uniforms such as `tint`, `sun` and `direction`. The GLSL adapter separates them from engine fields. Color and depth-packing chunks are available to custom shaders.
+- `GLTFLoader` accepts `setDRACOLoader(new DRACOLoader())`. The browser fetches the bundled Draco WASM on demand and decodes primitives on up to four workers by default. Use `setWorkerLimit(n)` to limit concurrency and `dispose()` after loading. Pages that block workers use the same decoder locally. Native builds link it directly.
+- DataTexture pixels may be released in `onUpdate`. Keep the GPU texture alive and retain an asset source for a new renderer or context loss. Compatible clones can reuse an existing GPU copy. Set `needsUpdate` when supplying new pixels.
+- `SSAOPass` and `SAOPass` reconstruct view positions from depth, then filter the result against depth and normals. Their sampling patterns can differ from those of other renderers.
 - WebXR sessions, some shader nodes, material features and addons remain incomplete. See the [support table](skills/port-threejs/references/support-table.md) for known gaps.
 
 To compare exported names, scalar constants and prototype methods with a reference build on disk, run `node tools/parity-report.mjs /path/to/three/build --json`. The reference stays outside the engine. Run `node tests/renderer-parity.mjs` for pixel checks and `node tests/compute.mjs` for storage, dispatch and GPU-to-draw checks.

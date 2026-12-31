@@ -24,49 +24,72 @@ function pair(T, g) {
 
 // Both draws share the same vertex streams, assigned opposite locations.
 // Oversized attributes isolate upload work from raster and triangle cost.
-export function benchmark(T) {
-  const r=new T.WebGLRenderer({preserveDrawingBuffer:true});
+export async function benchmark(T,backend="WebGLRenderer",grab) {
+  const native=backend==="native";
+  const r=new T[native ? "WebGLRenderer" : backend]({preserveDrawingBuffer:true});
+  await r.init?.();
   r.setSize(16,16);
-  const gl=r.getContext(), g=new T.PlaneGeometry(1,2);
+  const gl=!native && backend==="WebGLRenderer" ? r.getContext() : null;
+  const queue=backend==="WebGPURenderer" ? r.backend.device.queue : null;
+  const g=new T.PlaneGeometry(1,2);
   const n=1187500;
   const a=new T.BufferAttribute(new Float32Array(n*4).fill(1),4);
   const b=new T.BufferAttribute(new Float32Array(n*4),4);
   g.setAttribute("firstColor",a);
   g.setAttribute("secondColor",b);
   const {scene,camera}=pair(T,g);
-  const send=gl.bufferData, write=gl.bufferSubData;
+  const send=gl?.bufferData, write=gl?.bufferSubData, submit=queue?.writeBuffer;
   let bytes=0;
   function track(target,src,offset=0,count) {
     if (target!==gl.ARRAY_BUFFER) return;
     const size=typeof src==="number" ? src : count ? count*src.BYTES_PER_ELEMENT : src.byteLength-offset*src.BYTES_PER_ELEMENT;
     if (size===n*16) bytes+=size;
   }
-  gl.bufferData=function(target,src,usage,offset,count) {
+  if (gl) gl.bufferData=function(target,src,usage,offset,count) {
     track(target,src,offset,count);
     return send.apply(this,arguments);
   };
-  gl.bufferSubData=function(target,at,src,offset,count) {
+  if (gl) gl.bufferSubData=function(target,at,src,offset,count) {
     track(target,src,offset,count);
     return write.apply(this,arguments);
   };
+  if (queue) queue.writeBuffer=function(target,offset,src,from=0,size) {
+    // WebGPU's offset/count are in elements for typed arrays, bytes for
+    // ArrayBuffers. Only the two large vertex streams have this size.
+    const unit=src.BYTES_PER_ELEMENT ?? 1;
+    const length=size==null ? src.byteLength-from*unit : size*unit;
+    if (length===n*16) bytes+=length;
+    return submit.apply(this,arguments);
+  };
   const pixel=new Uint8Array(4);
-  const draw=()=>{
+  const draw=async()=>{
     bytes=0;
+    const last=r.backend?.attributeStats?.bytes;
     const start=performance.now();
     r.render(scene,camera);
-    gl.readPixels(4,8,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-    return {ms:performance.now()-start,bytes};
+    if (gl) gl.readPixels(4,8,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    else {
+      if (queue) await queue.onSubmittedWorkDone();
+      pixel.set(grab(r,16).slice(4*(8*16+4),4*(8*16+5)));
+    }
+    const ms=performance.now()-start;
+    if (native) bytes=r.backend.attributeStats.bytes-last;
+    return {ms,bytes};
   };
   try {
-    const first=draw();
-    draw();
-    const frames=Array.from({length:12},draw);
+    const first=await draw();
+    await draw();
+    const frames=[];
+    for (let i=0;i<12;i++) frames.push(await draw());
     a.needsUpdate=true;
-    const edit=draw(), clean=draw();
-    return {first,frames,edit,clean,pixel:Array.from(pixel),error:gl.getError()};
+    const edit=await draw(), clean=await draw();
+    return {first,frames,edit,clean,pixel:Array.from(pixel),error:gl?.getError() ?? 0};
   } finally {
-    gl.bufferData=send;
-    gl.bufferSubData=write;
+    if (gl) {
+      gl.bufferData=send;
+      gl.bufferSubData=write;
+    }
+    if (queue) queue.writeBuffer=submit;
     g.dispose();
     for (const mesh of scene.children) mesh.material.dispose();
     r.dispose();
