@@ -181,7 +181,9 @@ export class BackendTextures extends BackendBuffers {
   _dataImage(t,options,blank) {
     // createTexture may be called before updateTexture for an already
     // uploaded clone. A blank allocation would hide its resident copy.
-    if (this.renderer._residentTexture(t, options.image ?? t.image)) return;
+    const source=options.image ?? t.image;
+    if (this.renderer._residentTexture(t,source)) return;
+    if (blank && source?.data?.length && this.renderer._shareTexture(t,source,"data")) return;
     const extent=dimensions(t,options);
     const image=blank ? {...extent,data:null} : options.image ?? t.image;
     const upload=Object.create(t,{image:{value:image},mipmaps:{value:blank ? [] : t.mipmaps}});

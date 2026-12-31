@@ -143,11 +143,17 @@ function planes(g, wire, loop) {
   ];
 }
 // Cloned textures share a Source, but sampling state can be different.
-// Only reuse a released source across compatible views on this renderer.
+// Only share GPU storage between compatible views on this renderer.
 function textureView(t) {
   return [t.format,t.type,t.internalFormat,t.colorSpace,t.wrapS,t.wrapT,t.wrapR,
     t.minFilter,t.magFilter,t.anisotropy,t.flipY,t.generateMipmaps,t.premultiplyAlpha,
-    !!t.isDataArrayTexture,!!t.isData3DTexture].join("/");
+    !!t.isDataTexture,!!t.isDataArrayTexture,!!t.isData3DTexture,t.mipmaps?.length].join("/");
+}
+
+function matchesTextureSize(item,image) {
+  return !image || ((!image.width || image.width===item.width) &&
+    (!image.height || image.height===item.height) &&
+    (!image.depth || image.depth===item.depth));
 }
 
 function pixels(t) {
@@ -464,31 +470,40 @@ export function makeRenderer(connect) {
         this.backend.cubeMipmaps(to);
       this.inspector.copyTextureToTexture(src,dst);
     }
+    // Join compatible views as soon as they are used, even when the pixels
+    // are still available. A later onUpdate can drop them during a single
+    // upload, leaving any independently allocated copies permanently stale.
+    _shareTexture(t, image, key) {
+      const resident = this._residentSources.get(t.source);
+      if (!resident?.size || image!==t.image || t.mipmaps?.length) return;
+      const view = textureView(t);
+      for (const item of resident) {
+        if ((key && key!==item.key) || item.view!==view) continue;
+        if (!matchesTextureSize(item,image)) continue;
+        const slots = this._resourceEntry(t).slots;
+        const previous = slots.get(item.key);
+        if (previous) {
+          if (!previous.placeholder) return;
+          this.backend.release(previous.id,true);
+          Object.assign(this.properties.get(t), {
+            __webglTexture:this.backend.textureHandle?.(item.id),__version:t.version,
+          });
+        }
+        item.users.add(t);
+        slots.set(item.key,item);
+        this.backend._recordTexture?.(t,item.id,{
+          width:item.width,height:item.height,depth:item.depth,
+        });
+        return item;
+      }
+    }
     _residentTexture(t, image = t.image) {
-      // onUpdate can free or transfer the pixels immediately after upload.
       // A source version bump (including Texture.clone) is not pixel data.
       if (image?.data?.length || !t.source) return;
-      const resident = this._residentSources.get(t.source);
-      if (!resident) return;
       const slots = this.resources.get(t)?.slots;
-      let item = slots?.get("data") ?? slots?.get("map");
-      if (item && !resident.has(item)) return;
-      if (!item) {
-        const view = textureView(t);
-        for (const candidate of resident)
-          if (candidate.view === view) { item = candidate; break; }
-      }
-      if (!item || (image && ((image.width && image.width !== item.width) ||
-          (image.height && image.height !== item.height) ||
-          (image.depth && image.depth !== item.depth)))) return;
-      if (!slots?.has(item.key)) {
-        item.users.add(t);
-        this._resourceEntry(t).slots.set(item.key, item);
-        this.backend._recordTexture?.(t, item.id, {
-          width:item.width, height:item.height, depth:item.depth,
-        });
-      }
-      return item.id;
+      const item = slots?.get("data") ?? slots?.get("map");
+      if (!item || item.placeholder) return this._shareTexture(t,image,item?.key)?.id;
+      if (item.source===t.source && matchesTextureSize(item,image)) return item.id;
     }
     _map(t,copying=false) {
       const capture = this.resources.get(t)?.slots.get("capture");
@@ -1010,14 +1025,16 @@ export function makeRenderer(connect) {
     _resource(obj, key, version, upload, image, force=false) {
       const entry = this._resourceEntry(obj);
       let item = entry.slots.get(key);
+      if ((!item || item.placeholder) && (key==="data" || key==="map") && version!==-1)
+        item = this._shareTexture(obj,image ?? obj.image,key) ?? item;
       if (!item || force || version !== item.version || (item.source && item.source!==obj.source)) {
         const data=(key==="data" || key==="map") && version!==-1 && obj.source;
         if (data) image ??= obj.image;
-        const pixels=data && image?.data?.length;
+        const pixels=data && image===obj.image && image?.data?.length;
         const shared=item?.users?.size>1;
         // An update to the shared Source replaces its pixels for every
         // compatible clone. A view-specific upload or a new Source detaches.
-        const replace=shared && pixels && image===obj.image &&
+        const replace=shared && pixels &&
           item.source===obj.source && item.view===textureView(obj);
         const reuse=item && (!shared || replace);
         const id=reuse ? item.id : this.serial++;
@@ -1031,6 +1048,7 @@ export function makeRenderer(connect) {
             if (!item.users.size) item.resident.delete(item);
           }
           item = { id, version, count };
+          if (key==="data" && !image?.data) item.placeholder = true;
           if (pixels) {
             let resident = this._residentSources.get(obj.source);
             if (!resident) this._residentSources.set(obj.source, resident = new Set());

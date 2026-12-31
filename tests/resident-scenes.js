@@ -89,6 +89,54 @@ export async function measure(T, backend, grab) {
     third.dispose();
     shared.dispose();
     out.shares=[uploads-start,r.info.memory.textures-before];
+
+    // Both views were visible before the CPU copy was released. A new
+    // pose uploaded through one view must remain visible through the other.
+    const source=new T.DataTexture(new Float32Array([1,0,0,1]),1,1,T.RGBAFormat,T.FloatType);
+    source.needsUpdate=true;
+    const other=source.clone();
+    const earlier=uploads;
+    out.retainedFirst=sample(source);
+    r.backend.createTexture?.(other);
+    out.retainedClone=sample(other);
+    other.image.data=new Float32Array([0,0,1,1]);
+    other.onUpdate=release;
+    other.needsUpdate=true;
+    out.latePose=sample(other);
+    out.lateOriginal=sample(source);
+    other.dispose();
+    out.lateSurvivor=sample(source);
+    source.dispose();
+    out.lateUploads=[uploads-earlier,r.info.memory.textures-before];
+
+    // A loader can allocate both handles before its bytes arrive. Once one
+    // upload succeeds, a blank handle must not hide the resident pixels.
+    const empty=new T.DataTexture(null,1,1,T.RGBAFormat,T.FloatType);
+    const pending=empty.clone();
+    r.initTexture(empty);
+    r.initTexture(pending);
+    const allocated=uploads;
+    pending.image.data=new Float32Array([1,0,0,1]);
+    pending.needsUpdate=true;
+    pending.onUpdate=t=>{t.image.data=new Float32Array(0);};
+    out.arrived=sample(pending);
+    out.fromBlank=sample(empty);
+    pending.dispose();
+    out.fromBlankSurvivor=sample(empty);
+    empty.dispose();
+    out.preallocated=[uploads-allocated,r.info.memory.textures-before];
+
+    // Sharing a Source cannot conflate distinct sampler states.
+    const clamped=new T.DataTexture(new Uint8Array([255,0,0,255]),1,1);
+    const repeated=clamped.clone();
+    repeated.wrapS=T.RepeatWrapping;
+    const views=uploads;
+    out.clamped=sample(clamped);
+    out.repeated=sample(repeated);
+    repeated.dispose();
+    clamped.dispose();
+    out.views=[uploads-views,r.info.memory.textures-before];
+
   } finally {
     r.backend.dataTexture=send;
     tex.dispose(); clone?.dispose(); material.dispose(); g.dispose(); r.dispose();
