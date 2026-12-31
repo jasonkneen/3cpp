@@ -847,7 +847,9 @@ export function addMethodChaining(name, method) {
   if (typeof method !== "function") throw TypeError("Expected a node factory for " + name);
   if (!(name in Node.prototype))
     Node.prototype[name] = function (...args) {
-      return this.isStackNode ? this.addToStack(method(...args)) : method(this,...args);
+      // Fn calls retain the captured statements and their return expression.
+      // Only a statement stack consumes method arguments without a receiver.
+      return this.isStackNode && !this.outputNode ? this.addToStack(method(...args)) : method(this,...args);
     };
   if (!(name+"Assign" in Node.prototype))
     Node.prototype[name+"Assign"] = function (...args) { return this.assign(method(this,...args)); };

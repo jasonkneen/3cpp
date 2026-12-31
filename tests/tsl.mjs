@@ -103,6 +103,18 @@ local.mulAssign(.5);
 stack.outputNode = local;
 S.setCurrentStack(null);
 assert.equal(stack.nodes.length,2);
+const tinted=S.Fn(()=>{
+  const value=S.vec3(.8,.4,.2).toVar();
+  value.addAssign(.1);
+  return value;
+})();
+const dimmed=tinted.mul(.5).add(.1);
+assert.equal(tinted.nodes.length,2);
+assert.equal(dimmed.nodeType,"vec3");
+assert.match(S.compileNodes({x:{node:dimmed}}).body,/node_local_\w+\*vec3\(0.5\)/);
+const statements=S.stack();
+assert.equal(statements.mul(S.float(.5),.2),statements);
+assert.equal(statements.nodes.length,1);
 assert.match(S.compileNodes({x:{node:stack}}).body,/\*=/);
 assert.throws(()=>S.Fn(()=>{throw Error("test");})(),/test/);
 assert.equal(S.getCurrentStack(),null);
