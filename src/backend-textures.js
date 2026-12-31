@@ -179,6 +179,7 @@ export class BackendTextures extends BackendBuffers {
     this._dataImage(t,options,true);
   }
   _dataImage(t,options,blank) {
+    if (!blank && this.renderer._residentTexture(t, options.image ?? t.image)) return;
     const extent=dimensions(t,options);
     const image=blank ? {...extent,data:null} : options.image ?? t.image;
     const upload=Object.create(t,{image:{value:image},mipmaps:{value:blank ? [] : t.mipmaps}});
@@ -191,7 +192,7 @@ export class BackendTextures extends BackendBuffers {
     const slot=this.renderer.resources.get(t)?.slots.get("data");
     if (slot) slot.version=-1;
     const {id}=this.renderer._resource(t,"data",blank ? -1 : version,(id,old)=>
-      this.dataTexture(id,upload,old?.count,t.colorSpace===SRGBColorSpace));
+      this.dataTexture(id,upload,old?.count,t.colorSpace===SRGBColorSpace), image);
     if (blank || image!==t.image) this._recordTexture(t,id,extent);
   }
   updateTexture(t,options={}) {

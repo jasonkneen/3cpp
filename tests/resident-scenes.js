@@ -1,0 +1,70 @@
+// A vertex animation texture often gives up its CPU copy in onUpdate.
+export async function measure(T, backend, grab) {
+  const r = new T[backend]({preserveDrawingBuffer:true});
+  await r.init?.();
+  r.setSize(16,16);
+  const scene = new T.Scene(), camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  camera.position.z = 3;
+  const tex = new T.DataTexture(new Float32Array([1,0,0,1]),1,1,T.RGBAFormat,T.FloatType);
+  tex.needsUpdate = true;
+  const data = {value:tex};
+  const material = new T.ShaderMaterial({
+    uniforms:{vat:data},
+    vertexShader:`uniform sampler2D vat;
+      varying vec4 vTint;
+      void main() {
+        vTint = texelFetch(vat,ivec2(0),0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader:"varying vec4 vTint; void main(){ gl_FragColor = vTint; }",
+  });
+  const g = new T.PlaneGeometry(2,2);
+  scene.add(new T.Mesh(g,material));
+  const sample = t => {
+    data.value = t;
+    r.render(scene,camera);
+    return grab(r,16).slice(544,548);
+  };
+  let uploads=0, updates=0;
+  const send = r.backend.dataTexture;
+  r.backend.dataTexture = function(...args) { uploads++; return send.apply(this,args); };
+  const before = r.info.memory.textures;
+  const out = {};
+  let clone;
+  try {
+    tex.onUpdate = t => { updates++; t.image.data = new Float32Array(0); };
+    r.initTexture(tex);
+    out.initial = sample(tex);
+    tex.needsUpdate = true;
+    r.initTexture(tex);
+    out.empty = sample(tex);
+    tex.image.data = null;
+    tex.needsUpdate = true;
+    r.backend.updateTexture?.(tex);
+    out.nullData = sample(tex);
+    clone = tex.clone();
+    out.clone = sample(clone);
+    tex.image = null;
+    tex.needsUpdate = true;
+    out.noImage = sample(tex);
+    tex.dispose();
+    out.afterDispose = sample(clone);
+    out.resident = [uploads,updates];
+    clone.image = {width:1,height:1,data:new Float32Array([0,1,0,1])};
+    clone.needsUpdate = true;
+    clone.onUpdate = t => { updates++; t.image.data = null; };
+    out.replaced = sample(clone);
+    clone.dispose();
+    out.released = [uploads,updates,r.info.memory.textures-before];
+    const blank = new T.DataTexture(null,1,1,T.RGBAFormat,T.FloatType);
+    r.initTexture(blank);
+    blank.image.data = new Float32Array([0,0,1,1]);
+    blank.needsUpdate = true;
+    out.blank = sample(blank);
+    blank.dispose();
+  } finally {
+    r.backend.dataTexture=send;
+    tex.dispose(); clone?.dispose(); material.dispose(); g.dispose(); r.dispose();
+  }
+  return out;
+}

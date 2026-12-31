@@ -142,6 +142,14 @@ function planes(g, wire, loop) {
     !!wire, !!loop, null, null, null, 0,
   ];
 }
+// Cloned textures share a Source, but sampling state can be different.
+// Only reuse a released source across compatible views on this renderer.
+function textureView(t) {
+  return [t.format,t.type,t.internalFormat,t.colorSpace,t.wrapS,t.wrapT,t.wrapR,
+    t.minFilter,t.magFilter,t.anisotropy,t.flipY,t.generateMipmaps,t.premultiplyAlpha,
+    !!t.isDataArrayTexture,!!t.isData3DTexture].join("/");
+}
+
 function pixels(t) {
   const { width: w, height: h, data } = t.image;
   if (
@@ -261,6 +269,7 @@ export function makeRenderer(connect) {
       this.alpha = !!opts.alpha;
       this._clearAlpha = opts.alpha ? 0 : 1;
       this.resources = new Map();
+      this._residentSources = new WeakMap();
       this.attributes = new WeakMap();
       this.serial = 1;
       this.state = {
@@ -455,6 +464,32 @@ export function makeRenderer(connect) {
         this.backend.cubeMipmaps(to);
       this.inspector.copyTextureToTexture(src,dst);
     }
+    _residentTexture(t, image = t.image) {
+      // onUpdate can free or transfer the pixels immediately after upload.
+      // A source version bump (including Texture.clone) is not pixel data.
+      if (image?.data?.length || !t.source) return;
+      const resident = this._residentSources.get(t.source);
+      if (!resident) return;
+      const slots = this.resources.get(t)?.slots;
+      let item = slots?.get("data") ?? slots?.get("map");
+      if (item && !resident.has(item)) return;
+      if (!item) {
+        const view = textureView(t);
+        for (const candidate of resident)
+          if (candidate.view === view) { item = candidate; break; }
+      }
+      if (!item || (image && ((image.width && image.width !== item.width) ||
+          (image.height && image.height !== item.height) ||
+          (image.depth && image.depth !== item.depth)))) return;
+      if (!slots?.has(item.key)) {
+        item.refs++;
+        this._resourceEntry(t).slots.set(item.key, item);
+        this.backend._recordTexture?.(t, item.id, {
+          width:item.width, height:item.height, depth:item.depth,
+        });
+      }
+      return item.id;
+    }
     _map(t,copying=false) {
       const capture = this.resources.get(t)?.slots.get("capture");
       if (capture) return capture.id;
@@ -490,6 +525,11 @@ export function makeRenderer(connect) {
           t.type===HalfFloatType ? "rgba16float" : t.type===FloatType ? "rgba32float" : "rgba8unorm";
         return this._resource(t,"capture",t.version,id =>
           this.backend.attachment(id,t.image.width,t.image.height,format,t,false)).id;
+      }
+      if (t && !t.image?.data?.length && (!t.image || t.isDataTexture || t.isData3DTexture ||
+          t.isDataArrayTexture || "data" in Object(t.image))) {
+        const id = this._residentTexture(t);
+        if (id) return id;
       }
       if (this.backend.imageTexture && (t?.isHTMLTexture || t?.isCanvasTexture || t?.isVideoTexture ||
           (t?.image?.localName === "img" && !t.mipmaps?.length))) {
@@ -941,15 +981,20 @@ export function makeRenderer(connect) {
       this.backend.dispose();
       this.disposed = true;
     }
-    _resource(obj, key, version, upload) {
+    _resourceEntry(obj) {
       let entry = this.resources.get(obj);
       if (!entry) {
         const counter = obj.isTexture ? "textures" : "geometries";
         this.info.memory[counter]++;
         const slots = new Map();
         const free = () => {
-          for (const item of slots.values())
+          for (const item of slots.values()) {
+            if (item.resident) {
+              if (--item.refs) continue;
+              item.resident.delete(item);
+            }
             this.backend.release(item.id, !!obj.isTexture);
+          }
           this.info.memory[counter]--;
           obj.removeEventListener("dispose", free);
           this.resources.delete(obj);
@@ -959,10 +1004,29 @@ export function makeRenderer(connect) {
         this.resources.set(obj, entry);
         obj.addEventListener("dispose", free);
       }
+      return entry;
+    }
+    _resource(obj, key, version, upload, image) {
+      const entry = this._resourceEntry(obj);
       let item = entry.slots.get(key);
       if (!item || version !== item.version) {
-        const id = item?.id ?? this.serial++;
-        item = { id, version, count: upload(id, item) };
+        // An edit to a shared view may change its format or sampling state.
+        // Detach it without invalidating other views still using the old data.
+        const shared = item?.refs > 1;
+        const id = item && !shared ? item.id : this.serial++;
+        const count = upload(id, shared ? undefined : item);
+        if (item?.resident && !--item.refs) item.resident.delete(item);
+        item = { id, version, count };
+        if ((key === "data" || key === "map") && version !== -1 && obj.source) {
+          image ??= obj.image;
+          if (image?.data?.length) {
+            let resident = this._residentSources.get(obj.source);
+            if (!resident) this._residentSources.set(obj.source, resident = new Set());
+            Object.assign(item, {resident, key, refs:1, view:textureView(obj),
+              width:image.width, height:image.height, depth:image.depth ?? 1});
+            resident.add(item);
+          }
+        }
         entry.slots.set(key, item);
         if (obj.isTexture && key!=="capture" && version!==-1) this.backend._recordTexture?.(obj,id);
         if (obj.isTexture && key!=="target" && version!==-1) obj.onUpdate?.(obj);
