@@ -3,7 +3,7 @@ import { UVMapping } from "./render-target.js";
 import {ObjectSpaceNormalMap} from "./constants.js";
 import {
   Node, TempNode, uniform, nodeObject, materialReference, texture, bumpMap, float, vec2, vec3,
-  normalView, modelNormalMatrix, TBNViewMatrix, mix, diffuseColor, metalness,
+  normalView, transformNormalToView, TBNViewMatrix, mix, diffuseColor, metalness,
   roughness, positionViewDirection, cameraWorldMatrix, transformDirection, refract,
 } from "./tsl-core.js";
 
@@ -16,8 +16,8 @@ export class NormalMapNode extends TempNode {
   setup() {
     let local = this.node.xyz.mul(2).sub(1);
     if (this.scaleNode) local = vec3(local.xy.mul(this.scaleNode),local.z);
-    const basis = this.normalMapType===ObjectSpaceNormalMap ? modelNormalMatrix : TBNViewMatrix;
-    return basis.mul(local).normalize();
+    return this.normalMapType===ObjectSpaceNormalMap ?
+      transformNormalToView(local) : TBNViewMatrix.mul(local).normalize();
   }
 }
 export const normalMap = (...args)=>new NormalMapNode(...args);

@@ -87,3 +87,61 @@ export async function measure(T,backend,grab) {
   for (const resource of [geometry,red,green,blue,cube,r]) resource.dispose();
   return result;
 }
+
+// The half-unit offset disappears if either translation is rounded to float
+// before cancellation. Pin clip coordinates so the test measures matrix
+// values even when the imprecise transform would move the plane away.
+export async function precision(T,backend,grab) {
+  const r=new T[backend]({antialias:false,preserveDrawingBuffer:true});
+  await r.init?.();
+  r.setSize(16,16);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const S=T.TSL, result={}, scene=new T.Scene();
+  const view=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  const geometry=new T.PlaneGeometry(2,2), mat=new T.MeshBasicNodeMaterial();
+  const plane=new T.Mesh(geometry,mat);
+  plane.frustumCulled=false;
+  view.position.set(2**26,0,2);
+  plane.position.set(2**26+.5,0,0);
+  scene.add(plane);
+  mat.vertexNode=S.vec4(S.positionGeometry.xy,.5,1);
+  const channel=m=>m.mul(S.vec4(0,0,0,1)).x;
+  mat.fragmentNode=S.vec4(channel(S.modelViewMatrix),channel(S.highpModelViewMatrix),
+    channel(S.mediumpModelViewMatrix),1);
+  const draw=name=>{
+    r.render(scene,view);
+    result[name]=grab(r,16).slice(4*120,4*120+3);
+  };
+  const state=()=>[+r.highPrecision,+(r.contextNode.value.modelViewMatrix===S.highpModelViewMatrix),
+    +(r.contextNode.value.modelNormalViewMatrix===S.highpModelNormalViewMatrix)];
+  const toggle=value=>{
+    const version=r.contextNode.version;
+    r.highPrecision=value;
+    // r187 sets the two fields but leaves already-compiled materials cached.
+    if (version===r.contextNode.version) {
+      r.contextNode.needsUpdate=true;
+      mat.needsUpdate=true;
+    }
+  };
+  result.before=state();
+  draw("initial");
+  toggle(true);
+  result.enabled=state();
+  draw("precise");
+  toggle(false);
+  result.disabled=state();
+  draw("restored");
+  r.contextNode.value.modelViewMatrix=S.mat4(1);
+  r.highPrecision=false;
+  result.unrelated=[+!!r.contextNode.value.modelViewMatrix,+r.highPrecision];
+  r.highPrecision=true;
+  view.rotation.z=Math.PI/2;
+  plane.scale.set(2,1,1);
+  const n=S.vec3(1,0,0);
+  mat.fragmentNode=S.vec4(S.modelNormalMatrix.mul(n).x,
+    S.highpModelNormalViewMatrix.mul(n).y.negate(),S.transformNormalToView(n).y.negate(),1);
+  mat.needsUpdate=true;
+  draw("normal");
+  mat.dispose(); geometry.dispose(); r.dispose();
+  return result;
+}

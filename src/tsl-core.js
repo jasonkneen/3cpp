@@ -872,7 +872,10 @@ export function negateOnBackSide(value) {
 }
 export const directionToFaceDirection = negateOnBackSide;
 export const transformNormalToView = (value) =>
-  direction(value, (v) => "normalize(mat3(normalMatrix)*" + v + ")");
+  direction(value, (v,s) => {
+    const basis=s.context?.modelNormalViewMatrix;
+    return "normalize("+(basis ? s.build(basis) : "mat3(normalMatrix)")+"*"+v+")";
+  });
 export function transformDirection(first, second) {
   const a = nodeObject(first), b = nodeObject(second);
   const [m, d] = a.nodeType.startsWith("mat") ? [a,b] : [b,a];
@@ -1945,10 +1948,16 @@ export const positionGeometry = input("vec3","positionGeometry","nodePositionGeo
 export const normalGeometry = input("vec3","normalGeometry","nodeNormalGeometry","cpp3GeometryNormal");
 export const normalWorldGeometry = new Node("vec3", [normalViewGeometry], s =>
   "normalize(transpose(mat3(viewMatrix))*" + s.build(normalViewGeometry) + ")");
-export const modelViewMatrix = matrix(4, () => "modelViewMatrix");
-export const highpModelViewMatrix = modelViewMatrix;
-export const modelNormalMatrix = matrix(3, () => "normalMatrix");
-export const highpModelNormalViewMatrix = modelNormalMatrix;
+// scene.hpp multiplies the matrices and takes the inverse transpose in
+// double precision before packing the draw. TSL can request either those
+// results or the shader product of the individual single-precision inputs.
+export const highpModelViewMatrix = matrix(4, () => "modelViewMatrix");
+export const highpModelNormalViewMatrix = matrix(3, () => "normalMatrix");
+export const modelViewMatrix = matrix(4, s => {
+  const override=s.context?.modelViewMatrix;
+  return override && override!==modelViewMatrix ? s.build(override) : "(viewMatrix*modelMatrix)";
+});
+export const modelNormalMatrix = matrix(3, () => "(transpose(mat3(viewMatrix))*mat3(normalMatrix))");
 // TSL exposes the WebGPU projection on all backends. The shared draw
 // block stores -w..w, including on Metal, until the final native stage.
 const gpuClip = "mat4(1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,.5,0.,0.,0.,.5,1.)";

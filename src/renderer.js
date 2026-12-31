@@ -2,6 +2,7 @@ import { StandardDrawingPipeline, standardDrawing, projectList } from "./drawing
 import { StandardNodeLibrary } from "./node-library.js";
 import { Lighting } from "./tsl-light-graph.js";
 import { context } from "./tsl-flow.js";
+import { highpModelViewMatrix, highpModelNormalViewMatrix } from "./tsl-core.js";
 import { InspectorBase } from "./tsl-inspect.js";
 import { NodeFrame } from "./node-frame.js";
 import { engine, indices, values } from "./engine.js";
@@ -2007,6 +2008,23 @@ export const webgpu = (Base) =>
       this._outputBufferType=opts.outputBufferType ?? HalfFloatType;
       this.info.compute={calls:0};
       Object.assign(this.info.memory,{readbackBuffers:0,readbackBuffersSize:0});
+    }
+    get highPrecision() {
+      const c=this.contextNode.value;
+      return c.modelViewMatrix===highpModelViewMatrix &&
+        c.modelNormalViewMatrix===highpModelNormalViewMatrix;
+    }
+    set highPrecision(value) {
+      if ((value===true)===this.highPrecision) return;
+      const c=this.contextNode.value;
+      if (value===true) {
+        c.modelViewMatrix=highpModelViewMatrix;
+        c.modelNormalViewMatrix=highpModelNormalViewMatrix;
+      } else {
+        delete c.modelViewMatrix;
+        delete c.modelNormalViewMatrix;
+      }
+      this.contextNode.needsUpdate=true;
     }
     async _initBackend() {
       try {
