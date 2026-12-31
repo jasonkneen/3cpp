@@ -1575,8 +1575,8 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   while (glGetError() != GL_NO_ERROR)
     ;
   const GLuint many = resolve();
-  glReadPixels(x, y, w, h, GL_RGBA, kind ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
-               out);
+  glReadPixels(x, y, w, h, GL_RGBA, kind == 2 ? GL_FLOAT :
+               kind == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, out);
   if (many)
     glBindFramebuffer(GL_FRAMEBUFFER, many);
   return glGetError() == GL_NO_ERROR;

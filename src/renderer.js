@@ -841,7 +841,8 @@ export function makeRenderer(connect) {
             {width:t.width,height:t.height,depthBuffer:false,stencilBuffer:false,samples:0},[],level);
           backend.bindTarget(temporary,face);
         }
-        return backend.read(x,topDown ? height-y-h : y,w,h,t.textures[index].type===HalfFloatType);
+        const type=t.textures[index].type;
+        return backend.read(x,topDown ? height-y-h : y,w,h,type===FloatType ? 2 : +(type===HalfFloatType));
       } finally {
         if (temporary) backend.dropTarget(temporary);
         this.setRenderTarget(target,cubeFace,mipmapLevel);

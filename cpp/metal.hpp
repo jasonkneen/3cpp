@@ -1466,16 +1466,8 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
   to.mips = true;
   return true;
 }
-// Reads back part of whatever is being drawn to, bottom row first.
-API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
-  static constexpr MTLPixelFormat formats[] = {MTLPixelFormatRGBA8Unorm,
-                                               MTLPixelFormatRGBA16Float};
-  const auto from = surface().color;
-  if (!from || kind > 1 || from.pixelFormat != formats[kind] || x < 0 ||
-      y < 0 || w < 1 || h < 1 || x + w > int(from.width) ||
-      y + h > int(from.height))
-    return false;
-  const size_t row = size_t(w) * (kind ? 8 : 4);
+static void readRegion(id<MTLTexture> from, int x, int y, int w, int h,
+                       unsigned face, size_t row, void *out) {
   id<MTLBuffer> to = [gpu newBufferWithLength:row * h
                                       options:MTLResourceStorageModeShared];
   need(to, "Metal is out of memory");
@@ -1483,10 +1475,10 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   auto blit = [working() blitCommandEncoder];
   [blit copyFromTexture:from
                    sourceSlice:(from.textureType == MTLTextureTypeCube || from.textureType == MTLTextureType2DArray)
-                                   ? current->face
+                                   ? face
                                    : 0
                    sourceLevel:0
-                  sourceOrigin:MTLOriginMake(x, y, from.textureType == MTLTextureType3D ? current->face : 0)
+                  sourceOrigin:MTLOriginMake(x, y, from.textureType == MTLTextureType3D ? face : 0)
                     sourceSize:MTLSizeMake(w, h, 1)
                       toBuffer:to
              destinationOffset:0
@@ -1495,6 +1487,34 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   [blit endEncoding];
   submit(true);
   std::memcpy(out, to.contents, row * h);
+}
+API bool readTexture(unsigned key, int x, int y, int w, int h, unsigned face,
+                     unsigned channels, unsigned kind, void *out) {
+  const auto it = current->textures.find(key);
+  if (it == current->textures.end() || kind > 2 ||
+      (channels != 1 && channels != 2 && channels != 4)) return false;
+  const auto from = it->second.data;
+  if (!from || (from.pixelFormat != dataFormat(channels,kind) &&
+      !(kind == 0 && channels == 4 && from.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB)) ||
+      x < 0 || y < 0 || w < 1 || h < 1 || x + w > int(from.width) || y + h > int(from.height))
+    return false;
+  const auto layers = from.textureType == MTLTextureTypeCube ? 6 : std::max(from.depth,from.arrayLength);
+  if (face >= layers) return false;
+  readRegion(from,x,y,w,h,face,size_t(w) * (channels << kind),out);
+  return true;
+}
+// Reads back part of whatever is being drawn to, bottom row first.
+API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
+  static constexpr MTLPixelFormat formats[] = {MTLPixelFormatRGBA8Unorm,
+                                               MTLPixelFormatRGBA16Float,
+                                               MTLPixelFormatRGBA32Float};
+  const auto from = surface().color;
+  if (!from || kind > 2 || from.pixelFormat != formats[kind] || x < 0 ||
+      y < 0 || w < 1 || h < 1 || x + w > int(from.width) ||
+      y + h > int(from.height))
+    return false;
+  const size_t row = size_t(w) * (4u << kind);
+  readRegion(from,x,y,w,h,current->face,row,out);
   // A canvas made without alpha is opaque, whatever was drawn.
   if (!current->target && !current->alpha)
     for (size_t i = 3; i < row * h; i += 4)

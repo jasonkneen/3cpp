@@ -184,6 +184,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
   return {
     ...scene,
     textureHandle: wasm.GL && handle,
+    gpuTextureHandle: device && (id=>wasm.WebGPU.getJsObject(wasm._textureName(id))),
     programHandle: wasm.GL && ((id) => wasm.GL.programs[wasm._programName(id)]),
     maxTextureSize: wasm.GL ? undefined : 16384,
     maxAnisotropy: wasm.GL ? undefined : 16,
@@ -881,10 +882,10 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       );
     },
     // Rows come bottom first, as WebGL gives them.
-    read(x, y, w, h, half) {
+    read(x, y, w, h, kind=0) {
       use();
-      const out = new (half ? Uint16Array : Uint8Array)(w * h * 4);
-      if (!run("readPixels", [x, y, w, h, +!!half, out], 1))
+      const out = new (kind===2 ? Float32Array : kind ? Uint16Array : Uint8Array)(w * h * 4);
+      if (!run("readPixels", [x, y, w, h, kind, out], 1))
         throw Error("Cannot read those pixels");
       return out;
     },

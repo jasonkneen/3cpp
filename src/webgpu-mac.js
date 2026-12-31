@@ -16,6 +16,14 @@ export function connectGPU(canvas, opts) {
   let closed=false;
   return Object.assign(backend,computeBackend(null,native,backend.activate),{
     isMetalBackend:true,
+    readTexture(id,x,y,w,h,face,channels,kind) {
+      backend.activate();
+      const Type=[Uint8Array,Uint16Array,Float32Array][kind];
+      const data=new Type(w*h*channels);
+      if (!native.run("readTexture",[id,x,y,w,h,face,channels,kind,data],1))
+        throw RangeError("Cannot read this texture region");
+      return data;
+    },
     startTimestamp(kind,index) { backend.activate(); native.wasm._startTimestamp(kind,index); },
     stopTimestamp(kind) { backend.activate(); native.wasm._stopTimestamp(kind); },
     async readTimestamps(kind,count) {

@@ -1180,6 +1180,12 @@ API void dataTextureLevel(unsigned id, int level, int w, int h, int d,
   submit();
   fillLevel(t, level, w, h, layers, data, (channels == 3 ? 4 : channels) << kind);
 }
+// Borrow the underlying object for a direct backend binding. The engine
+// keeps ownership of the reference until the texture is replaced or freed.
+API WGPUTexture textureName(unsigned id) {
+  const auto it = current->textures.find(id);
+  return it == current->textures.end() ? nullptr : it->second.data.Get();
+}
 API void adoptTexture(unsigned id, WGPUTexture foreign, unsigned how) {
   auto &t = current->textures[id];
   const auto texture = wgpu::Texture::Acquire(foreign);
@@ -2143,14 +2149,15 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
 API bool readPixels(int x, int y, int w, int h, unsigned kind, int ticket) {
   auto &c = *current;
   static constexpr wgpu::TextureFormat formats[] = {
-      wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureFormat::RGBA16Float};
-  if (!c.target || kind > 1)
+      wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureFormat::RGBA16Float,
+      wgpu::TextureFormat::RGBA32Float};
+  if (!c.target || kind > 2)
     return false;
   const auto from = c.targets.at(c.target).color;
   if (from.GetFormat() != formats[kind] || x < 0 || y < 0 || w < 1 || h < 1 ||
       x + w > c.targets.at(c.target).width || y + h > c.targets.at(c.target).height)
     return false;
-  const size_t row = size_t(w) * (kind ? 8 : 4), stride = (row + 255) / 256 * 256;
+  const size_t row = size_t(w) * (4u << kind), stride = (row + 255) / 256 * 256;
   wgpu::BufferDescriptor d;
   d.size = stride * h;
   d.usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst;
