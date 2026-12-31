@@ -13,6 +13,7 @@ export {
   BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
   RTTNode, PassNode, OutputStructNode, MRTNode,
+  AtomicFunctionNode, BarrierNode, WorkgroupInfoNode,
   ComputeNode, ComputeBuiltinNode, StorageBufferNode, StorageArrayElementNode,
   StorageTextureNode, StorageTexture3DNode,
   Node, NodeBuilder, ArrayElementNode, AssignNode, AttributeNode, BufferAttributeNode,

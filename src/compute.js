@@ -78,6 +78,58 @@ class ComputeBuilder extends NodeBuilder {
       "buffer Data" + slot + " { " + type + " " + name + "[]; };");
     return name;
   }
+  workgroupArray(node) {
+    if (this.slots.has(node)) return this.slots.get(node);
+    const name = this.unique("shared");
+    this.layout.push("shared " + node.bufferType + " " + name + "[" + node.bufferCount + "];");
+    this.slots.set(node, name);
+    return name;
+  }
+  assign(target, name, op, expr) {
+    let root = target;
+    while (root.isSplitNode || root.isArrayElementNode) root = root.node;
+    if (root.isStorageBufferNode && root.access === "readOnly")
+      throw Error("Cannot write to read-only storage");
+    const guard = root.isStorageBufferNode ? "if(CPP3_ACTIVE) " : "";
+    if (root.isWorkgroupInfoNode)
+      expr = "CPP3_ACTIVE ? (" + expr + ") : " + target.nodeType + "(0)";
+    this.lines.push(guard + name + op + expr + ";");
+  }
+  atomic(op, name, index, type, value) {
+    let call;
+    const store = op === "Store";
+    if (this.webgpu) {
+      // The GLSL reader does not parse atomic intrinsics. The translation
+      // pass replaces these typed helpers with native WGSL operations.
+      const fn = "cpp3atomic_" + op.toLowerCase() + "_" + name;
+      const body = store ? name + "[i]=v;" : "return " + name + "[i];";
+      this.functions.add({code:(store ? "void" : type) + " " + fn +
+        "(uint i," + type + " v){" + body + "}"});
+      call = fn + "(uint(" + index + ")," + value + ")";
+    } else {
+      if (op === "Sub") value = type + "(0) - " + value;
+      if (op === "Load" || op === "Sub") op = "Add";
+      const fn = store ? "atomicExchange" : "atomic" + op;
+      call = fn + "(" + name + "[uint(" + index + ")]," + value + ")";
+    }
+    // Materialize each return value once, even if the graph uses it twice.
+    const id = store ? "" : this.unique("atomic");
+    if (id) this.lines.push(type + " " + id + "=" + type + "(0);");
+    this.lines.push("if(CPP3_ACTIVE) " + (id ? id + "=" : "") + call + ";");
+    return id;
+  }
+  barrier(scope) {
+    this.hasBarrier = true;
+    if (this.webgpu) {
+      const fn = "cpp3barrier_" + scope;
+      this.functions.add({code:"void " + fn + "(){}"});
+      this.lines.push(fn + "();");
+    } else {
+      if (scope === "storage") this.lines.push("memoryBarrierBuffer();");
+      if (scope === "texture") this.lines.push("memoryBarrierImage();");
+      this.lines.push("barrier();");
+    }
+  }
   storageImage(node) {
     const t = node.value;
     if (this.slots.has(t)) return this.slots.get(t);
@@ -102,8 +154,9 @@ class ComputeBuilder extends NodeBuilder {
     }
   }
 }
-export function compileCompute(kernel) {
+export function compileCompute(kernel, webgpu = false) {
   const s = new ComputeBuilder();
+  s.webgpu = webgpu;
   s.build(kernel.computeNode);
   s.sampledTextures();
   const uniforms = parameters(s.parameters);
@@ -115,7 +168,10 @@ export function compileCompute(kernel) {
     "void main() {",
     "uint nodeIndex = gl_GlobalInvocationID.x + " + x + "u * gl_NumWorkGroups.x *",
     " (gl_GlobalInvocationID.y + " + y + "u * gl_NumWorkGroups.y * gl_GlobalInvocationID.z);",
-    "if (nodeIndex >= run.x) return;",
+    // Every lane must reach synchronization points, including padded lanes.
+    // Guard their side effects instead of exiting a partial group early.
+    s.hasBarrier ? "#define CPP3_ACTIVE (nodeIndex < run.x)" :
+      "#define CPP3_ACTIVE true\nif (nodeIndex >= run.x) return;",
     ...s.lines, "}",
   ].join("\n");
   return { source, uniforms, resources:s.resources };

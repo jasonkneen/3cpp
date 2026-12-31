@@ -1,5 +1,6 @@
 //! Translates the GLSL 3cpp writes for WebGL into WGSL for WebGPU.
 //! The host passes UTF-8 through linear memory; no JavaScript glue is needed.
+mod compute;
 use naga::{back::wgsl, front::glsl, valid, ShaderStage};
 
 static mut OUTPUT: Vec<u8> = Vec::new();
@@ -24,9 +25,12 @@ fn run(source: &str, stage: u32) -> Result<String, String> {
         2 => ShaderStage::Compute,
         _ => return Err(format!("Unknown shader stage {stage}")),
     };
-    let module = glsl::Frontend::default()
+    let mut module = glsl::Frontend::default()
         .parse(&glsl::Options::from(stage), source)
         .map_err(|e| e.emit_to_string(source))?;
+    if stage == ShaderStage::Compute {
+        compute::lower(&mut module)?;
+    }
     let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
         .validate(&module)
         .map_err(|e| e.emit_to_string(source))?;

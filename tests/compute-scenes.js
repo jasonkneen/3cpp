@@ -55,6 +55,45 @@ export async function measure(T, backend, grab) {
   result.functions = Array.from(new Float32Array(await r.getArrayBufferAsync(values.value)));
   values.value.dispose();
   nativeFunctions.dispose();
+  // Two groups, the second padded. Inactive lanes still reach the
+  // barriers, contribute zero in shared memory and never write externally.
+  const lane = S.invocationLocalIndex, group = S.workgroupId.x;
+  const scratch = S.workgroupArray("uint",8), sum = S.workgroupArray("uint",1).toAtomic();
+  const swaps = S.attributeArray(16,"uint"), totals = S.attributeArray(3,"uint").toAtomic();
+  const swap = S.Fn(() => {
+    scratch.element(lane).assign(i.add(S.uint(1)));
+    S.If(lane.equal(S.uint(0)),()=>{ S.atomicStore(sum.element(0),0); });
+    S.workgroupBarrier();
+    S.atomicAdd(sum.element(0),scratch.element(lane));
+    S.atomicAdd(totals.element(2),1);
+    swaps.element(i).assign(scratch.element(S.uint(7).sub(lane)));
+    S.workgroupBarrier();
+    S.If(lane.equal(S.uint(0)),()=>{
+      S.atomicStore(totals.element(group),S.atomicLoad(sum.element(0)));
+    });
+    S.storageBarrier();
+  })().compute(13,[8]);
+  r.compute(swap);
+  result.swaps = Array.from(new Uint32Array(await r.getArrayBufferAsync(swaps.value)));
+  result.totals = Array.from(new Uint32Array(await r.getArrayBufferAsync(totals.value)));
+  const signed = S.attributeArray(1,"int").toAtomic(), old = S.attributeArray(9,"int");
+  const modify = S.Fn(() => {
+    const p = signed.element(0);
+    S.atomicStore(p,7);
+    const original = S.atomicSub(p,12);
+    old.element(0).assign(original);
+    old.element(1).assign(original);
+    old.element(2).assign(S.atomicMin(p,-8));
+    old.element(3).assign(S.atomicMax(p,17));
+    old.element(4).assign(S.atomicOr(p,8));
+    old.element(5).assign(S.atomicAnd(p,15));
+    old.element(6).assign(S.atomicXor(p,3));
+    old.element(7).assign(S.atomicAdd(p,42));
+    old.element(8).assign(S.atomicLoad(p));
+  })().compute(1);
+  r.compute(modify);
+  result.atomics = Array.from(new Int32Array(await r.getArrayBufferAsync(old.value)));
+  for (const v of [modify,swap,old.value,signed.value,totals.value,swaps.value]) v.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);
@@ -95,6 +134,7 @@ export async function measure(T, backend, grab) {
   const store = S.Fn(() => {
     const x = S.float(S.globalId.x);
     S.textureStore(dst,S.globalId.xy,S.vec4(S.float(1).sub(x),x,0,1));
+    S.textureBarrier();
   })().compute([2,2],[1,1]);
   r.compute(store);
   const panel = new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicNodeMaterial());

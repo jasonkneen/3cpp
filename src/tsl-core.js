@@ -1255,7 +1255,9 @@ export class AssignNode extends Node {
     if (target.readOnly) throw Error("Cannot assign to a shader constant");
     super(target.nodeType, [target, value], s => {
       const name = s.build(target);
-      s.lines.push(name + op + cast(s.build(value), value.nodeType, target.nodeType) + ";");
+      const expr = cast(s.build(value), value.nodeType, target.nodeType);
+      if (s.compute) s.assign(target, name, op, expr);
+      else s.lines.push(name + op + expr + ";");
       return name;
     }, true);
     this.targetNode = target;
@@ -1461,6 +1463,7 @@ export class StorageBufferNode extends InputNode {
     this.bufferType = t;
     this.bufferCount = count || value.count;
     this.isBufferNode = this.isStorageBufferNode = true;
+    this.isPBO = this.isAtomic = false;
     this.access = "readWrite";
     this.emit = s => {
       if (!s.compute) throw Error("Use .toAttribute() for a storage stream in a draw");
@@ -1468,6 +1471,11 @@ export class StorageBufferNode extends InputNode {
     };
   }
   element(index) { return new StorageArrayElementNode(this, nodeObject(index,"uint")); }
+  getInputType() { return this.value.isIndirectStorageBufferAttribute ? "indirectStorageBuffer" : "storageBuffer"; }
+  setPBO(value) { this.isPBO = value; return this; }
+  getPBO() { return this.isPBO; }
+  setAtomic(value) { this.isAtomic = value; return this; }
+  toAtomic() { return this.setAtomic(true); }
   setAccess(access) { this.access = access; return this; }
   toReadOnly() { return this.setAccess("readOnly"); }
   toAttribute() {
@@ -1480,7 +1488,7 @@ export class StorageArrayElementNode extends ArrayElementNode {
     this.deps = [];
     this.isStorageArrayElementNode = true;
     this.emit = s => {
-      if (s.compute) return s.build(node) + "[uint(" + s.build(index) + ")]";
+      if (s.compute) return s.build(node) + "[CPP3_ACTIVE ? uint(" + s.build(index) + ") : 0u]";
       if (index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex))
         return s.build(node.toAttribute());
       throw Error("This storage index requires a compute shader");
@@ -1512,7 +1520,7 @@ export class StorageTextureNode extends TextureNode {
         const name = s.storageImage(this);
         const at = this.uvNode, v = this.storeNode;
         const dim = texture.isStorage3DTexture || texture.isArrayTexture ? "ivec3" : "ivec2";
-        s.lines.push("imageStore(" + name + "," + cast(s.build(at),at.nodeType,dim) +
+        s.lines.push("if(CPP3_ACTIVE) imageStore(" + name + "," + cast(s.build(at),at.nodeType,dim) +
           "," + cast(s.build(v),v.nodeType,"vec4") + ");");
         return "";
       };

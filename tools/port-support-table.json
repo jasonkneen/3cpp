@@ -95,6 +95,10 @@
       "status": "supported"
     },
     {
+      "name": "AtomicFunctionNode",
+      "status": "supported"
+    },
+    {
       "name": "AttachedBindMode",
       "status": "supported"
     },
@@ -128,6 +132,10 @@
     },
     {
       "name": "BackSide",
+      "status": "supported"
+    },
+    {
+      "name": "BarrierNode",
       "status": "supported"
     },
     {
@@ -2383,6 +2391,10 @@
       "status": "supported"
     },
     {
+      "name": "WorkgroupInfoNode",
+      "status": "supported"
+    },
+    {
       "name": "WorldUVGenerator",
       "status": "supported"
     },
@@ -2513,7 +2525,9 @@
   "tsl": [
     "ArrayElementNode",
     "AssignNode",
+    "AtomicFunctionNode",
     "AttributeNode",
+    "BarrierNode",
     "BitcastNode",
     "BitcountNode",
     "BlendMode",
@@ -2597,6 +2611,7 @@
     "Var",
     "VarNode",
     "VaryingNode",
+    "WorkgroupInfoNode",
     "abs",
     "acesFilmicToneMapping",
     "acos",
@@ -2615,6 +2630,16 @@
     "atan",
     "atan2",
     "atanh",
+    "atomicAdd",
+    "atomicAnd",
+    "atomicFunc",
+    "atomicLoad",
+    "atomicMax",
+    "atomicMin",
+    "atomicOr",
+    "atomicStore",
+    "atomicSub",
+    "atomicXor",
     "attribute",
     "attributeArray",
     "batchIndirectIndex",
@@ -2884,6 +2909,7 @@
     "step",
     "stepElement",
     "storage",
+    "storageBarrier",
     "storageElement",
     "storageTexture",
     "storageTexture3D",
@@ -2894,6 +2920,7 @@
     "tanh",
     "texture",
     "texture3D",
+    "textureBarrier",
     "textureLoad",
     "textureSize",
     "textureStore",
@@ -2950,6 +2977,8 @@
     "vogelDiskSample",
     "wgsl",
     "wgslFn",
+    "workgroupArray",
+    "workgroupBarrier",
     "workgroupId",
     "workingLuminanceCoefficients",
     "workingToColorSpace",
