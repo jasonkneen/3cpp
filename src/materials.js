@@ -877,6 +877,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   // materials keep folding this into modelView in the standard draw path.
   const localInstances=shader.localInstances=!!object?.isInstancedMesh && !!material.isNodeMaterial && !material.isSpriteMaterial;
   const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
+  if (shader.inspect) { shader.link=link;link.nodes=new Set(); }
   const frag = compileNodes(outputs, false, textures, link, material);
   const last = {};
   const selective=shader.graphLighting=!!selection;
@@ -1140,7 +1141,7 @@ float localShadowed(int s,float kind,vec3 delta,vec3 N){
 }
 `;
 
-export function materialPrograms(backend) {
+export function materialPrograms(backend, inspect=false) {
   const caches = [new WeakMap(), new WeakMap(), new WeakMap()],
     variants = new Map();
   // Specialize only for attributes the graph actually queries. A material
@@ -1241,8 +1242,8 @@ export function materialPrograms(backend) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        useFog, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
-        uniforms: depthPass ? {...material.uniforms} : material.uniforms ?? {},
+        inspect, useFog, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
+        uniforms: depthPass || inspect ? {...material.uniforms} : material.uniforms ?? {},
         vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
           ? { USE_COLOR: 1, ...material.defines } : material.defines,
@@ -1485,6 +1486,7 @@ void main(){`,
       if (clip) ({vs,fs} = clipShader(vs,fs,clip,material.alphaToCoverage,shader.clipProgram));
       if (shader.subgroups) fs = fs.replace("#version 300 es", "#version 300 es\n"+subgroupExtensions);
       if (indexedPoints) vs = vs.replace("#version 300 es", "#version 300 es\n#define CPP3_INDEXED_POINTS");
+      if (inspect) return {vs,fs,shader,attributes};
       const key = vs + "\n" + fs;
       let id = variants.get(key);
       if (id === undefined) {

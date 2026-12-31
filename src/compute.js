@@ -185,5 +185,5 @@ export function compileCompute(kernel, webgpu = false, subgroupsAvailable = true
       "#define CPP3_ACTIVE true\nif (nodeIndex >= run.x) return;",
     ...s.lines, "}",
   ].join("\n");
-  return { source, uniforms, resources:s.resources, updates:[...s.updateNodes] };
+  return { source, uniforms, resources:s.resources, parameters:s.parameters, updates:[...s.updateNodes] };
 }

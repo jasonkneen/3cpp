@@ -1,3 +1,4 @@
+import { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 import { makeRenderer, webgpu } from "./renderer.js";
 import { connect } from "./webgl.js";
 import { connectGPU, nativeGPU } from "#webgpu";
@@ -74,6 +75,10 @@ export class Backend {
   }
   has(key) { return this.data.has(key); }
   delete(key) { this.data.delete(key); }
+  createNodeBuilder(object,renderer=this.renderer) {
+    const Builder=this.isWebGPUBackend ? WGSLNodeBuilder : GLSLNodeBuilder;
+    return new Builder(object,renderer);
+  }
   getBufferAttribute(attr) { return attr.isInterleavedBufferAttribute ? attr.data : attr; }
   getDrawingBufferSize() { return this.renderer.getDrawingBufferSize(); }
   getClearColor() {

@@ -840,17 +840,20 @@ API void lights(const float *data, unsigned bytes) {
   c.lit = std::move(all);
   c.queue.WriteBuffer(c.lights, 0, c.lit.data(), c.lit.size());
 }
-static wgpu::ShaderModule stage(const std::string &source, bool vertex) {
+static std::string stageText(const std::string &source, bool vertex) {
   char *wgsl = toWGSL(source.data(), source.size(), vertex);
-  const auto made = module(readTables(wgsl).c_str());
+  auto text = readTables(wgsl);
   std::free(wgsl);
-  return made;
+  return text;
 }
-API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
-  Program p;
-  const auto units = findUnits(vertex, fragment);
-  p.samplers = units.own;
-  const auto vs = withFrame(vertex), fs = withFrame(fragment);
+static wgpu::ShaderModule stage(const std::string &source, bool vertex) {
+  return module(stageText(source, vertex).c_str());
+}
+// The public shader builder uses exactly the same interface, point expansion,
+// varying locations and translation as the render pipeline. It creates no
+// GPU modules and consumes no program IDs.
+static std::pair<std::string, std::string>
+programText(Program &p, const std::string &vs, const std::string &fs) {
   const auto wrong = findInterface(vs, fs, p.shape);
   if (!wrong.empty())
     fail(wrong.c_str());
@@ -858,13 +861,33 @@ API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
   if (fs.find("gl_PointCoord") != std::string::npos)
     varyings.push_back("gl_PointCoord");
   p.indexedPoints = vs.find("#define CPP3_INDEXED_POINTS") != std::string::npos;
+  auto input = vs;
   if (p.indexedPoints) {
-    auto input = rename(vs, "gl_VertexID", "int(cpp3PointId)");
+    input = rename(input, "gl_VertexID", "int(cpp3PointId)");
     input = rename(input, "gl_InstanceID", "int(cpp3CopyId)");
-    p.vertex = stage(pointInputs(toVulkan(input, true, p.shape, varyings)), true);
-  } else
-    p.vertex = stage(toVulkan(vs, true, p.shape, varyings), true);
-  p.fragment = stage(toVulkan(fs, false, p.shape, varyings), false);
+  }
+  auto vertex = toVulkan(std::move(input), true, p.shape, varyings);
+  if (p.indexedPoints)
+    vertex = pointInputs(std::move(vertex));
+  return {stageText(vertex, true),
+          stageText(toVulkan(fs, false, p.shape, varyings), false)};
+}
+EM_JS(void, reportShaders, (const char *vs, const char *fs), {
+  Module.shaderTexts = [UTF8ToString(vs), UTF8ToString(fs)];
+})
+API void buildWGSL(const char *vertex, const char *fragment) {
+  Program p;
+  const auto text = programText(p, withFrame(vertex), withFrame(fragment));
+  reportShaders(text.first.c_str(), text.second.c_str());
+}
+API int compileProgram(unsigned key, const char *vertex, const char *fragment) {
+  Program p;
+  const auto units = findUnits(vertex, fragment);
+  p.samplers = units.own;
+  const auto vs = withFrame(vertex), fs = withFrame(fragment);
+  const auto text = programText(p, vs, fs);
+  p.vertex = module(text.first.c_str());
+  p.fragment = module(text.second.c_str());
   // The last unit given for a name is the one that counts.
   for (const auto &s : p.shape.samplers) {
     unsigned unit = 0;

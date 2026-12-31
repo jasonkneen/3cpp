@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { compare } from "../tools/parity-report.mjs";
+import { compareScenes } from "./gpu-reference.mjs";
+import * as T from "../dist/3cpp.js";
+
+function surface(T,gl) {
+  const r=new T.WebGPURenderer({canvas:{width:16,height:16,style:{}},forceWebGL:gl});
+  const mesh=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicNodeMaterial());
+  const b=r.backend.createNodeBuilder(mesh,r);
+  const result={};
+  for (const name of ["float","int","uint","bool","color","mat2","mat3","mat4","vec2","vec3","vec4",
+    "ivec2","uvec3","bvec4","texture","storageTexture","cubeTexture","property","void"]) {
+    result[name]=[b.getType(name),b.getVectorType(name),b.getTypeLength(name),b.getElementType(name) ?? null,
+      b.getComponentType(name) ?? null,b.isInteger(name),b.isScalar(name),b.isVector(name),b.isMatrix(name),b.isReference(name)];
+  }
+  for (const Type of [Float32Array,Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array]) {
+    const a=new T.BufferAttribute(new Type(9),3);
+    result[Type.name]=[b.getTypeFromArray(a.array),b.getTypeFromAttribute(a)];
+    a.normalized=true;
+    result[Type.name].push(b.getTypeFromAttribute(a));
+  }
+  result.declarations=[b.generateVarStatement("vec3","test",4),b.generateConstStatement("float","value"),
+    b.generateConst("vec3",new T.Vector3(1,2,3)),b.generateConst("float",-2.5),b.generateConst("uint",3),
+    b.getTernary("valid","x","y"),b.getBitcastMethod("uvec3","vec3"),b.getBitcastMethod("float","int"),
+    b.getFloatPackingMethod("float16"),b.getFloatUnpackingMethod("snorm","2x16")];
+  result.flags=[b.isOpaque(),b.isFlatShading(),b.isFlipY(),b.getOutputStructName(),b.getMethod("dFdx")];
+  b.setShaderStage("fragment");
+  result.fragment=[b.getFrontFacing(),b.getFragCoord(),b.getFragDepth()];
+  b.setShaderStage("vertex");
+  result.vertex=[b.getVertexIndex(),b.getInstanceIndex(),b.getClipDistance()];
+  return result;
+}
+const gl=surface(T,true),gpu=surface(T,false);
+assert.equal(gl.vec3[0],"vec3");
+assert.equal(gpu.vec3[0],"vec3<f32>");
+assert.deepEqual(gl.flags.slice(0,3),[true,false,true]);
+assert.deepEqual(gpu.flags.slice(0,3),[true,false,false]);
+if (process.env.THREE_BUILD) {
+  const G=await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.webgpu.js")));
+  const report=compare(G,T);
+  assert.deepEqual(report.missing,[]);
+  assert.deepEqual(report.types,{});
+  assert.deepEqual(report.values,{});
+  assert.deepEqual(gl,surface(G,true));
+  assert.deepEqual(gpu,surface(G,false));
+  console.log(report.matches+" WebGPU exports and both builders' type, declaration and builtin checks matched.");
+}
+const shaders={};
+for (const prefix of ["glsl","wgsl"]) {
+  shaders[prefix+"Builder"]=[1,1,1,1,1,1,1,1,1,1,1,1,1,0,0];
+  shaders[prefix+"Initial"]=[64,128,191,255];
+  shaders[prefix+"Source"]=[1,1,1,1];
+  shaders[prefix+"Live"]=[255,0,0,255];
+  shaders[prefix+"New"]=[0,255,0,255];
+  shaders[prefix+"Rebuild"]=[1,1,1];
+}
+await compareScenes("builder",shaders,{webgpuOnly:true,reference:false,tolerance:0});
+await compareScenes("builder",{
+  source:[1,1,1,0,0],compiled:[1,1,0,-7,-7,-7,-7],executed:[1,1,2,3,4,5],
+},{compute:true,reference:false,measure:"kernels",tolerance:0});

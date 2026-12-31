@@ -331,6 +331,27 @@ export function makeRenderer(connect) {
       pipeline.renderer=this;
       this._drawingPipeline=pipeline;
     }
+    // Use the draw path's material conversion and specialization without
+    // installing a program, allocating GPU buffers or changing the next draw.
+    _nodeProgram({object,material,scene,camera,clippingContext:clip}) {
+      const m=this.library._forDraw(material);
+      const frame=this.nodeFrame;
+      const saved={object:frame.object,material:frame.material,scene:frame.scene,camera:frame.camera};
+      Object.assign(frame,{object,material:m,scene,camera});
+      if (scene) this.lighting.beginRender(scene);
+      try {
+        if (!clip && camera) {
+          const context=clippingContext(this,camera,false,renderProjection(camera));
+          context.register(object);
+          clip=context.planes(object,m);
+        }
+        return materialPrograms(this.backend,true)(m,this,new Float32Array(drawFloats),
+          this._copies(object,this.backend.copies),morphInputs(object),scene?.fog,clip,object);
+      } finally {
+        if (scene) this.lighting.finishRender(scene);
+        Object.assign(frame,saved);
+      }
+    }
     compile(scene, camera) {
       if (!camera?.isCamera) throw TypeError("Expected a camera");
       this._radiance = this._lighting(scene);
@@ -2021,6 +2042,11 @@ export const webgpu = (Base) =>
         finally { inspector.finishCompute(uid); }
       }
       finally { this._leaveFrame(previous); }
+    }
+    async compileComputeAsync(nodes) {
+      await this.init();
+      if (!this.backend.compileCompute) throw Error("Compute requires WebGPU or Metal");
+      this.backend.compileCompute(this,nodes);
     }
     async computeAsync(nodes, size) {
       await this.init();

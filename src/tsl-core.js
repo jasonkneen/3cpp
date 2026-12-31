@@ -3,7 +3,8 @@
 // to GLSL ES 3.00 statements inside the shared fragment template.
 import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
-import { NodeCache } from "./node-frame.js";
+import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
+import { BuilderTypes } from "./builder-types.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
@@ -1332,8 +1333,20 @@ vec3 nodePerturbNormal(vec3 surfaceNormal,vec2 dHdxy){
 }`,
 };
 
-export class NodeBuilder {
+export class NodeBuilder extends BuilderTypes {
   constructor(vertex = false, textures = [], link = {}) {
+    super();
+    // Public builders take (object, renderer, parser). The internal stage
+    // compiler shares a link record and texture list across both shaders.
+    if (typeof vertex!=="boolean") {
+      const object=vertex, renderer=textures;
+      this.parser=link;
+      this.compute=object?.isComputeNode ? object : null;
+      link={object,renderer,material:object?.material ?? null};
+      textures=[];
+      vertex=false;
+      this._stage=null;
+    }
     this.vertex = vertex;
     this.lines = [];
     this.names = new Map();
@@ -1357,7 +1370,63 @@ export class NodeBuilder {
       link.material?.contextNode?.getFlowContextData?.());
     this.count = 0;
   }
-  get shaderStage() { return this.compute ? "compute" : this.vertex ? "vertex" : "fragment"; }
+  get shaderStage() { return this._stage!==undefined ? this._stage : this.compute ? "compute" : this.vertex ? "vertex" : "fragment"; }
+  set shaderStage(value) { this.setShaderStage(value); }
+  setShaderStage(value) { this._stage=value;this.vertex=value==="vertex"; }
+  getShaderStage() { return this.shaderStage; }
+  setBuildStage(value) { this.buildStage=value; }
+  getBuildStage() { return this.buildStage ?? null; }
+  setContext(value) { this.context=value; }
+  getContext() { return this.context; }
+  addContext(value) {
+    const previous=this.context;
+    this.context=mergeContext(previous,value);
+    return previous;
+  }
+  getSharedContext() {
+    const shared={...this.context};
+    for (const key of ["material","getUV","getOutput","getTextureLevel","getAO","getGI","getShadow","nodeLoop","nodeBlock"])
+      delete shared[key];
+    return shared;
+  }
+  format(value,from,to) {
+    if (this.isReference(to) || this.isReference(from)) return value;
+    const text=cast(value,this.getVectorType(from),this.getVectorType(to));
+    return this.webgpu && text!==value ? text.replace(/^([biu]?vec[234]|mat[234]|float|int|uint)\(/,
+      (_,type)=>this.getType(type)+"(") : text;
+  }
+  getHash() { return this.vertexShader+this.fragmentShader+this.computeShader; }
+  getAttribute(name,type=null) {
+    const attrs=this._inputAttrs ??= new Map();
+    if (!attrs.has(name)) {
+      const attr=this.getGeometryAttribute(name);
+      attrs.set(name,new NodeAttribute(name,type ?? (attr ? this.getTypeFromAttribute(attr) : null)));
+    }
+    return attrs.get(name);
+  }
+  getAttributesArray() { return Array.from(this._inputAttrs?.values() ?? []); }
+  getUniformFromNode(node,type,stage=this.shaderStage,name=null) {
+    const data=this.getDataFromNode(node,stage);
+    return data.uniform ??= new NodeUniform(name ?? this.parameter(node),type,node);
+  }
+  getNodeUniform(uniform,type=uniform.type) {
+    const width=this.getTypeLength(type),matrix=this.isMatrix(type);
+    if (width===0) throw TypeError("Unknown uniform type "+type);
+    const kind=type==="color" ? "Color" : matrix ? "Matrix"+type.at(-1) : width===1 ? "Number" : "Vector"+width;
+    const itemSize=width===9 ? 12 : width;
+    const boundary=matrix ? (width===4 ? 8 : itemSize*4) : width===3 ? 16 : width*4;
+    return {name:uniform.name,nodeUniform:uniform,value:uniform.value,boundary,itemSize,offset:0,index:0,
+      ["is"+kind+"Uniform"]:true,getValue:()=>uniform.value,getType:()=>uniform.type};
+  }
+  getVaryingFromNode(node,name=null,type=node.getNodeType(this),interpolation=null,sampling=null) {
+    return this.getDataFromNode(node,"any").varying ??= new NodeVarying(name ?? this.varying(node),type,interpolation,sampling);
+  }
+  getVarFromNode(node,name=null,type=node.getNodeType(this),stage=this.shaderStage,readOnly=false,local=false,key="variable") {
+    return this.getDataFromNode(node,stage)[key] ??= new NodeVar(name ?? this.unique("var"),type,readOnly,null,local);
+  }
+  getCodeFromNode(node,type,stage=this.shaderStage) {
+    return this.getDataFromNode(node,stage).code ??= new NodeCode(this.unique("code"),type);
+  }
   needsPreviousData() { return !!this.link.previous || !!this.renderer?.getMRT?.()?.has("velocity"); }
   getVertexIndex() { return "uint(gl_VertexID)"; }
   getInstanceIndex() { return this.compute ? "nodeIndex" : "(uint(gl_InstanceID)+uint(extra[2].x))"; }
@@ -1407,6 +1476,7 @@ export class NodeBuilder {
   }
   get renderer() { return this.link.renderer; }
   get material() { return this.link.material; }
+  set material(value) { this.link.material=value; }
   get object() { return this.link.object; }
   get geometry() { return this.object?.geometry; }
   getGeometryAttribute(name) {
@@ -1533,6 +1603,7 @@ export function compileNodes(outputs, vertex = false, textures = [], link = {}, 
     const value = nodeObject(node);
     results[key] = value.build(stage,type);
   }
+  if (link.nodes) for (const node of stage.names.keys()) link.nodes.add(node);
   return {
     results,
     body: stage.lines.join("\n"),

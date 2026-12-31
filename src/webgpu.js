@@ -16,11 +16,10 @@ async function load() {
       fetch(new URL("naga.wasm", import.meta.url)),
     ).then(({ instance }) => instance.exports),
   ]);
-  wasm.translate = (source, length, stage) => {
+  wasm.shaderText = (bytes, stage) => {
+    const length=bytes.byteLength;
     const from = naga.reserve(length);
-    new Uint8Array(naga.memory.buffer, from, length).set(
-      wasm.HEAPU8.subarray(source, source + length),
-    );
+    new Uint8Array(naga.memory.buffer, from, length).set(bytes);
     const ok = naga.translate(from, length, stage);
     naga.release(from, length);
     const text = new TextDecoder().decode(
@@ -28,10 +27,11 @@ async function load() {
     );
     if (!ok) throw Error("3cpp shader translation failed\n" + text);
     // GLSL allows derivatives inside branches; WGSL only warns once told to.
-    return wasm.stringToNewUTF8(
-      "diagnostic(off,derivative_uniformity);\n" + text,
-    );
+    return "diagnostic(off,derivative_uniformity);\n" + text;
   };
+  wasm.translate = (source,length,stage) => wasm.stringToNewUTF8(
+    wasm.shaderText(wasm.HEAPU8.subarray(source,source+length),stage),
+  );
   wasm.haveRead = (ticket, pixels, size) => {
     reads.get(ticket)(wasm.HEAPU8.slice(pixels, pixels + size));
     reads.delete(ticket);
@@ -101,6 +101,18 @@ export async function connectGPU(canvas,opts) {
   );
   Object.assign(backend, engineCalls, computeBackend(device, engine, activate), {
     activate,
+    programWGSL(vertex,fragment) {
+      const vs=wasm.stringToNewUTF8(vertex),fs=wasm.stringToNewUTF8(fragment);
+      try {
+        wasm._buildWGSL(vs,fs);
+        return wasm.shaderTexts;
+      } finally {
+        wasm.shaderTexts=null;
+        wasm._free(vs);
+        wasm._free(fs);
+      }
+    },
+    computeWGSL(source) { return wasm.shaderText(new TextEncoder().encode(source),2); },
     beginBundle(group,part) {
       activate();
       wasm._beginBundle(group.id,part,group.version);

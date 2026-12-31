@@ -122,6 +122,12 @@ export function computeBackend(device, engine, activate) {
       if (!wasm._storageImage(id, width, height, depth ?? 0, storageFormat(texture), sampling(texture)))
         throw RangeError("Invalid storage texture dimensions");
     },
+    compileCompute(renderer,list) {
+      for (const node of Array.isArray(list) ? list : [list]) {
+        if (!node?.isComputeNode) throw TypeError("Expected a ComputeNode");
+        pipeline(node,renderer);
+      }
+    },
     compute(renderer, list, size) {
       for (const node of Array.isArray(list) ? list : [list]) {
         if (!node?.isComputeNode) throw TypeError("Expected a ComputeNode");
