@@ -1,4 +1,16 @@
+import { Matrix3, Matrix4 } from "./math.js";
+import {
+  CubeRefractionMapping, EquirectangularReflectionMapping, EquirectangularRefractionMapping,
+  AddOperation, MixOperation,
+} from "./constants.js";
 import { ObjectSpaceNormalMap, RGFormat, RG11_EAC_Format, RED_GREEN_RGTC2_Format } from "./constants.js";
+
+export function classicEnvironment(m) {
+  if (!m.envMap || !(m.isMeshBasicMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) return;
+  if (m.envMap.isCubeTexture) return "CLASSIC_CUBE";
+  if (m.envMap.mapping===EquirectangularReflectionMapping || m.envMap.mapping===EquirectangularRefractionMapping)
+    return "CLASSIC_EQ";
+}
 
 // Share the UV transform and sample across channels of packed textures.
 // Samplers are assigned by the same program reflection as node and hook
@@ -78,6 +90,37 @@ export function mappedFragment(shader, m, lobes) {
   if (m.alphaMap && !m.opacityNode)
     shading += "diffuseColor.a*=texel" + register("alphaMap") + (m.isNodeMaterial ? ".r;\n" : ".g;\n");
   if (m.isMeshPhongMaterial && m.specularMap) shading += "sStrength=texel" + register("specularMap") + ".r;\n";
+  if (lobes.includes("CLASSIC_CUBE") || lobes.includes("CLASSIC_EQ")) {
+    const cube=lobes.includes("CLASSIC_CUBE");
+    const inverse=new Matrix4(),rotation=new Matrix3();
+    uniform("reflectionMap",cube ? "highp samplerCube" : "highp sampler2D",()=>m.envMap);
+    uniform("reflectionRotation","mat3",()=>
+      rotation.setFromMatrix4(inverse.makeRotationFromEuler(m.envMapRotation).transpose()));
+    const controls=new Float32Array(4);
+    uniform("reflectionControl","vec4",()=>{
+      const map=m.envMap;
+      const refract=map.mapping===CubeRefractionMapping || map.mapping===EquirectangularRefractionMapping;
+      controls[0]=m.reflectivity;
+      controls[1]=refract ? m.refractionRatio : -1;
+      controls[2]=m.combine;
+      controls[3]=cube && !map.isRenderTargetTexture ? -1 : 1;
+      return controls;
+    });
+    const strength=m.specularMap ? "texel"+register("specularMap")+".r*" : "";
+    const at=cube ? "worldRay" :
+      "vec2(atan(worldRay.z,worldRay.x)/6.28318530718,asin(clamp(worldRay.y,-1.,1.))/PI)+.5";
+    source=source.replace("vec3 outgoingLight=rgb;",`vec3 outgoingLight=rgb;
+    {
+      vec3 eyeRay=isOrthographic?vec3(0.,0.,-1.):normalize(-vViewPosition);
+      vec3 ray=reflectionControl.y<0.?reflect(eyeRay,normal):refract(eyeRay,normal,reflectionControl.y);
+      vec3 worldRay=reflectionRotation*transpose(mat3(viewMatrix))*ray;
+      worldRay.x*=reflectionControl.w;
+      vec3 envColor=texture(reflectionMap,${at}).rgb;
+      float amount=${strength}reflectionControl.x;
+      if(reflectionControl.z==${AddOperation}.) outgoingLight+=envColor*amount;
+      else outgoingLight=mix(outgoingLight,reflectionControl.z==${MixOperation}.?envColor:outgoingLight*envColor,amount);
+    }`);
+  }
   if (m.lightMap) {
     const baked = "texel" + register("lightMap") + ".rgb*(bakedScale/PI)";
     uniform("bakedScale","float",()=>m.lightMapIntensity ?? 1);

@@ -1575,8 +1575,7 @@ export function makeRenderer(connect) {
           );
           const t =
             m.uniforms?.tDiffuse?.value ??
-            m.map ??
-            (m.envMap?.mapping === 303 ? m.envMap : null);
+            m.map ?? null;
           const texture = this._map(t);
           const range = o._batchRange ?? group;
           const start = Math.max(0, g.drawRange.start, range?.start ?? 0);
@@ -1661,8 +1660,8 @@ export function makeRenderer(connect) {
           // (the same one scene-wide lighting uses - see _envLighting),
           // not a separate cube path, so it gets its own cache entry and
           // intensity rather than reusing this._radiance's.
-          const lit = m.envMap ? this._envLighting(m.envMap) : this._radiance;
-          if (lit && m.isMeshStandardMaterial)
+          const lit = m.isMeshStandardMaterial && (m.envMap ? this._envLighting(m.envMap) : this._radiance);
+          if (lit)
             backend.radiance(program, this._map(lit.texture), [
               lit.info[0],
               lit.info[1],

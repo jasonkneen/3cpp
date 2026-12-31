@@ -11,8 +11,7 @@
     },
     {
       "name": "AddOperation",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "AdditiveAnimationBlendMode",
@@ -406,13 +405,11 @@
     },
     {
       "name": "CubeReflectionMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CubeRefractionMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "CubeRenderTarget",
@@ -627,8 +624,7 @@
     },
     {
       "name": "EquirectangularRefractionMapping",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "Euler",
@@ -1300,8 +1296,7 @@
     },
     {
       "name": "MixOperation",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "ModelNode",
@@ -1313,8 +1308,7 @@
     },
     {
       "name": "MultiplyOperation",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "NearestFilter",

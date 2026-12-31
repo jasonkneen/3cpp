@@ -13,7 +13,7 @@ import { radiancePars } from "./environment.js";
 import { compileNodes } from "./tsl.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
-import { mappedFragment, vertexMaps } from "./material-maps.js";
+import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
 import { morphVertex, vertexColors } from "./morph.js";
 import { previousVertex } from "./previous-pose.js";
@@ -634,6 +634,8 @@ function features(m) {
     .filter(on)
     .map((key) => key.toUpperCase());
   if (m.isMeshPhongMaterial) list.push("PHONG");
+  const environment=classicEnvironment(m);
+  if (environment) list.push(environment);
   if (m.thicknessColorNode) list.push("SSS");
   const tint = m.specularColor;
   if (
