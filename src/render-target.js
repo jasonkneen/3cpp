@@ -9,7 +9,11 @@ import { DepthFormat, DepthStencilFormat, UnsignedIntType } from "./constants.js
 
 export const RGBAFormat = 1023,
   UnsignedByteType = 1009,
+  NearestFilter = 1003,
+  NearestMipmapNearestFilter = 1004,
+  NearestMipmapLinearFilter = 1005,
   LinearFilter = 1006,
+  LinearMipmapNearestFilter = 1007,
   LinearMipmapLinearFilter = 1008,
   UVMapping = 300,
   ClampToEdgeWrapping = 1001;
@@ -237,8 +241,8 @@ export class CubeTexture extends Texture {
 // Backing storage is allocated when the renderer first copies into it.
 export class FramebufferTexture extends Texture {
   isFramebufferTexture = true;
-  magFilter = 1003;
-  minFilter = 1003;
+  magFilter = NearestFilter;
+  minFilter = NearestFilter;
   generateMipmaps = false;
   constructor(width, height) {
     super({ width, height });
@@ -249,7 +253,7 @@ export class FramebufferTexture extends Texture {
 export class DepthTexture extends Texture {
   isDepthTexture = true;
   constructor(width, height, type = UnsignedIntType, mapping, wrapS, wrapT,
-              magFilter = 1003, minFilter = 1003, anisotropy, format = DepthFormat, depth = 1) {
+              magFilter = NearestFilter, minFilter = NearestFilter, anisotropy, format = DepthFormat, depth = 1) {
     if (format !== DepthFormat && format !== DepthStencilFormat)
       throw new TypeError("DepthTexture requires DepthFormat or DepthStencilFormat");
     super({ width, height, depth }, mapping, wrapS, wrapT, magFilter, minFilter,

@@ -1,6 +1,7 @@
 import { SIZE, scalarType, vectorType } from "./tsl-types.js";
 import { NodeUtils } from "./tsl-utils.js";
 import { NormalBlending } from "./constants.js";
+import { TextureBuilder } from "./tsl-sampling.js";
 
 const buffers=new Map([
   [Float32Array,"float"],[Uint8Array,"uint"],[Uint16Array,"uint"],[Uint32Array,"uint"],
@@ -11,7 +12,7 @@ const references=new Set(["void","property","sampler","samplerComparison","depth
 
 // Keep node types in the portable TSL spelling up to the final language
 // conversion. Attribute normalization changes the shader's component type.
-export class BuilderTypes {
+export class BuilderTypes extends TextureBuilder {
   isFlatShading() { return !!this.material?.flatShading || !this.geometry?.hasAttribute("normal"); }
   isOpaque() {
     const m=this.material;

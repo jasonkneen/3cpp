@@ -9,7 +9,7 @@ import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js"
 import { BlendMode, Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
-import { textureExpression } from "./tsl-sampling.js";
+import { flipped, textureExpression } from "./tsl-sampling.js";
 import { WebGLRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
 import { DynamicDrawUsage, HalfFloatType, MaterialBlending, NoBlending, StaticDrawUsage } from "./constants.js";
 import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
@@ -1293,9 +1293,7 @@ export class TextureNode extends UniformNode {
       let coord = contextual ? contextual(this,s) ?? this.uvNode : this.uvNode;
       if (this.updateMatrix && this.sampler) coord = this.getTransformedUV(coord);
       if (s.context.shiftUV) coord = s.context.shiftUV(coord);
-      const result = textureExpression(s,this,coord);
-      return this.value.isDepthTexture && !this.gatherNode && !this.compareNode ?
-        "("+result+").r" : result;
+      return textureExpression(s,this,coord);
     },false);
     if (value?.isDepthTexture) this.nodeType = "float";
     this.defaultUV = coordinate == null;
@@ -1312,6 +1310,36 @@ export class TextureNode extends UniformNode {
   set value(value) {
     if (this.referenceNode) this.referenceNode.value=value;
     else this._value=value;
+  }
+  setupUV(builder,coord) {
+    const base=this.getBase(), t=base.value;
+    if (t.isCubeTexture) {
+      const mirror=builder.webgpu || (!base.renderedCube && !t.isRenderTargetTexture && !t.isDepthTexture);
+      return mirror ? vec3(coord.x.negate(),coord.yz) : coord;
+    }
+    if (!builder.isFlipY() || !flipped(t)) return coord;
+    if (this.sampler) return vec2(coord.x,float(1).sub(coord.y));
+    const height=int(textureSize(this,this.levelNode ?? 0).y);
+    return ivec2(int(coord.x),height.sub(int(coord.y)).sub(int(1)));
+  }
+  generateUV(builder,coord) {
+    const three=this.samplerType==="sampler3D" || this.samplerType==="samplerCube";
+    return coord.build(builder,(this.sampler ? "" : "i")+(three ? "vec3" : "vec2"));
+  }
+  generateOffset(builder,offset) {
+    return offset.build(builder,this.samplerType==="sampler3D" ? "ivec3" : "ivec2");
+  }
+  generateSnippet(b,name,uv,level,bias,layer,ref,grad,channel,offset,flip) {
+    const t=this.value;
+    if (bias!=null) return b.generateTextureBias(t,name,uv,bias,layer,offset);
+    if (grad) return b.generateTextureGrad(t,name,uv,grad,layer,offset);
+    if (channel!=null) return ref!=null ?
+      b.generateTextureGatherCompare(t,name,uv,ref,layer,offset,flip) :
+      b.generateTextureGather(t,name,uv,channel,layer,offset,flip);
+    if (ref!=null) return b.generateTextureCompare(t,name,uv,ref,layer,offset);
+    if (!this.sampler) return b.generateTextureLoad(t,name,uv,level,layer,offset);
+    if (level!=null) return b.generateTextureLevel(t,name,uv,level,layer,offset);
+    return b.generateTexture(t,name,uv,layer,offset);
   }
   getBase() { return this.referenceNode?.getBase() ?? this; }
   getUniformHash(builder) {
@@ -1434,8 +1462,8 @@ export class TextureSizeNode extends Node {
   constructor(value, level = 0) {
     const t = textureResource(value), mip = nodeObject(level,"int");
     const type = t.samplerType === "sampler3D" || t.samplerType === "sampler2DArray" ? "uvec3" : "uvec2";
-    super(type, [mip], s => type + "(textureSize(" + s.sampler(t.referenceNode || t) +
-      ",int(" + s.build(mip) + ")))");
+    super(type, [mip], s => type+"("+s.generateTextureSize(t.value,s.sampler(t.getBase()),
+      "int("+s.build(mip)+")")+")");
     this.textureNode = t;
     this.isTextureSizeNode = true;
   }
@@ -2560,9 +2588,15 @@ export class StorageTextureNode extends TextureNode {
     const sampled=this.emit;
     this.emit=s=>{
       if (this.storeNode) return this.generateStore(s);
-      const expr=s.compute ? "imageLoad("+s.storageImage(this,false)+","+this._location(s)+")" : sampled(s);
+      const expr=s.compute ? this.generateSnippet(s,s.storageImage(this,false),this._location(s),
+        null,null,null,null,null,null) : sampled(s);
       return cast(expr,"vec4",this.nodeType);
     };
+  }
+  generateSnippet(builder,name,uv,level,bias,layer,ref,grad,offset) {
+    // When used as an ordinary material texture it has a sampled binding.
+    if (!builder.compute && builder.textureSource===this.getBase()) return super.generateSnippet(...arguments);
+    return builder.generateStorageTextureLoad(this.value,name,uv,level,layer,offset);
   }
   getInputType() { return "storageTexture"; }
   setAccess(value) {
@@ -2598,7 +2632,7 @@ export class StorageTextureNode extends TextureNode {
     if (!s.compute) throw Error("textureStore needs a compute shader");
     if (!this.storeNode) throw TypeError("Missing storage texture value");
     const name=s.storageImage(this,true),at=this._location(s),value=this.storeNode.build(s,"vec4");
-    s.lines.push("if(CPP3_ACTIVE) imageStore("+name+","+at+","+value+");");
+    s.lines.push("if(CPP3_ACTIVE) "+s.generateTextureStore(this.value,name,at,null,value)+";");
     return "";
   }
 }

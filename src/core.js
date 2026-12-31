@@ -1,8 +1,9 @@
-import { Texture } from "./render-target.js";
+import { Texture, NearestFilter } from "./render-target.js";
 import { withNodes } from "./node-mixin.js";
 import { serializeMaterial, serializeObject } from "./serialize.js";
 export { Texture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
-  LinearMipmapLinearFilter, UVMapping, ClampToEdgeWrapping } from "./render-target.js";
+  LinearMipmapLinearFilter, LinearMipmapNearestFilter, NearestFilter, NearestMipmapNearestFilter,
+  NearestMipmapLinearFilter, UVMapping, ClampToEdgeWrapping } from "./render-target.js";
 import { Box3, Sphere, Layers, Vector4, baseRaycast, meshRaycast } from "./spatial.js";
 import { mat4 } from "gl-matrix";
 import {
@@ -1944,11 +1945,7 @@ export class Fog {
   }
 }
 export const REVISION = "3cpp-0.1",
-  MirroredRepeatWrapping = 1002,
-  NearestFilter = 1003,
-  NearestMipmapNearestFilter = 1004,
-  NearestMipmapLinearFilter = 1005,
-  LinearMipmapNearestFilter = 1007;
+  MirroredRepeatWrapping = 1002;
 export class ExternalTexture extends Texture {
   isExternalTexture = true;
   constructor(handle) {
