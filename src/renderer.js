@@ -1496,7 +1496,12 @@ export function makeRenderer(connect) {
               : o.isLine
                 ? 3
                 : 0;
-          const flags = rasterFlags(m,mask);
+          // A single unculled draw blends in index order. Draw back faces
+          // first for transparent double-sided surfaces, without mutating
+          // the material or invoking scene and node callbacks twice.
+          const both = mode === 0 && m.transparent && m.side === DoubleSide && !m.forceSinglePass;
+          const flags = rasterFlags(m,mask,both ? 0 : m.side);
+          const rear = both ? rasterFlags(m,mask,BackSide) : 0;
           d[51] = m.opacity;
           (m.emissive ?? new Color(0))
             .clone()
@@ -1639,24 +1644,26 @@ export function makeRenderer(connect) {
               tint.multiply(instanceTint);
             }
             tint.toArray(d, 48);
-            backend.draw(
-              program,
-              mesh.id,
-              texture,
-              d,
-              flags,
-              mode,
-              first,
-              size,
-              copies,
-              batched ? batch.id : 0,
-              level,
-              apart ? -1 : item,
-              m,
-              mask,
-            );
-            stats.calls++;
-            if (mode === 0) stats.triangles += (size / 3) * copies;
+            for (let pass = both ? 1 : 0; pass >= 0; --pass) {
+              backend.draw(
+                program,
+                mesh.id,
+                texture,
+                d,
+                pass ? rear : flags,
+                mode,
+                first,
+                size,
+                copies,
+                batched ? batch.id : 0,
+                level,
+                apart ? -1 : item,
+                m,
+                mask,
+              );
+              stats.calls++;
+              if (mode === 0) stats.triangles += (size / 3) * copies;
+            }
           }
           backend.drawn?.();
           if (nodeUpdates?.length) this.nodeFrame.after(nodeUpdates);

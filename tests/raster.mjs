@@ -14,3 +14,11 @@ const expected = {
   colorA:[89,115,96], colorB:[166,108,115], alpha:[89,108,134], clear:[77,153,230],
 };
 await compareScenes("raster",expected,{print:process.env.PRINT_RASTER_PIXELS});
+const faces={double:[128,0,64],mirror:[128,0,64],single:[64,0,128],
+  back:[0,0,128],front:[128,0,0],fog:[0,128,0],clear:[128,0,0]};
+for (const key of Object.keys(faces))
+  faces[key+"Passes"]=[["double","mirror"].includes(key) ? 2 : 1,1,1,
+    ["double","mirror","single"].includes(key) ? 2 : key==="back" ? 1 : 0];
+await compareScenes("raster",faces,{measure:"sides",print:!!process.env.PRINT_RASTER_PIXELS,tolerance:1});
+await compareScenes("raster",{disabled:[0,255,0],none:[255,0,0],full:[0,255,0]},
+  {measure:"coverage",print:!!process.env.PRINT_RASTER_PIXELS,tolerance:0});

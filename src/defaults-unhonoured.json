@@ -1,8 +1,5 @@
 [
-  "Material.fog",
   "Material.reflectivity",
   "Material.linewidth",
-  "Material.precision",
-  "Material.alphaToCoverage",
-  "Material.forceSinglePass"
+  "Material.precision"
 ]

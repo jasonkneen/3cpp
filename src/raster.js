@@ -7,11 +7,11 @@ import {
   ZeroFactor, MinEquation, MaxEquation,
 } from "./constants.js";
 
-export function rasterFlags(m, mask = 0) {
+export function rasterFlags(m, mask = 0, side = m.side) {
   const mode = m.blending ?? NormalBlending;
   const enabled = mode !== NoBlending && (mode !== NormalBlending || m.transparent);
   return (enabled ? 1 : 0) | (!m.depthTest ? 2 : 0) | (!m.depthWrite ? 4 : 0) |
-    (m.side === BackSide ? 8 : 0) | (m.side === DoubleSide ? 16 : 0) |
+    (side === BackSide ? 8 : 0) | (side === DoubleSide ? 16 : 0) |
     (m.colorWrite === false ? 128 : 0) | (m.alphaToCoverage ? 256 : 0) |
     (m.polygonOffset ? 512 : 0) | (((m.depthFunc ?? LessEqualDepth) & 7) << 10) |
     (m.stencilWrite || mask ? 8192 : 0) | (mask === 3 ? 128 | 4 : 0);
