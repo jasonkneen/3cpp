@@ -33,6 +33,8 @@ const expected = {
   eonSmooth:[63,127,173], eonAlbedo:[61,126,176], dfg:[212,2,65], environmentBRDF:[15,47,89],
   attenuation:[168,41,0], pointDirection:[179,36,179], pointColor:[29,58,80],
   roughnessFloor:[11,0,138], harmonics:[41,52,44],
+  ltcUV:[138,68,0],ltcPanel:[119,119,119],ltcSkew:[80,80,80],
+  ltcClipped:[92,92,92],ltcVolume:[119,119,119],ltcBack:[0,0,0],
 };
 const server = serve(), failures = [];
 await once(server,"listening");

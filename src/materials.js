@@ -1,4 +1,5 @@
 import coverage from "./shaders/coverage.glsl";
+import solidAngle from "./shaders/solid-angle.glsl";
 import panelLight from "./shaders/area-light.glsl";
 import probeLight from "./shaders/probe-light.glsl";
 import toneFunctions from "./shaders/tonemapping.glsl";
@@ -1118,7 +1119,7 @@ export function materialPrograms(backend) {
       if (!material.isShaderMaterial && renderer._lightFeatures) {
         const area = renderer._lightFeatures & 1, probe = renderer._lightFeatures & 2;
         shader.fragmentShader = shader.fragmentShader
-          .replace("void main(){", (area ? panelLight : "") + "\n" + (probe ? probeLight : "") + "\nvoid main(){")
+          .replace("void main(){", (area ? solidAngle + "\n" + panelLight : "") + "\n" + (probe ? probeLight : "") + "\nvoid main(){")
           .replace("/*extended_lights*/",
             (area ? "if(source.w==4.){shadePanel(source.xyz+vViewPosition,power.xyz,axis.xyz,params.xyz);continue;}\n" : "") +
             (probe ? "if(source.w==5.){indirect+=probeLight(k,transpose(mat3(viewMatrix))*normal);i+=2;continue;}" : ""));

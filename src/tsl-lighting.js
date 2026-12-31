@@ -1,9 +1,10 @@
 import {
   normalView, normalViewGeometry, positionViewDirection,
-  float, vec3, mix, diffuseColor, metalness,
+  float, vec2, vec3, mat3, mix, diffuseColor, metalness,
 } from "./tsl-core.js";
 import {alphaT, anisotropyT, anisotropyB, iridescence, sheen, sheenRoughness} from "./tsl-material.js";
 import {glsl,glslFn} from "./tsl-functions.js";
+import solidAngle from "./shaders/solid-angle.glsl";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 
@@ -107,3 +108,27 @@ export function EnvironmentBRDF({roughness,dotNV,specularColor,specularF90}) {
   const weights = DFGLUT({roughness,dotNV});
   return weights.x.mul(specularColor).add(weights.y.mul(specularF90));
 }
+
+// The LTC lookup table has 64 samples per axis. Sample at texel centres.
+export function LTC_Uv({N,V,roughness}) {
+  return vec2(roughness,vec3(N).dot(V).clamp().oneMinus().sqrt()).mul(63/64).add(.5/64);
+}
+const integratePanel=glslFn(`vec3 cpp3Panel(vec3 N,vec3 V,vec3 P,mat3 inverseLobe,
+  vec3 a,vec3 b,vec3 c,vec3 d,bool volume) {
+  if(dot(cross(b-a,d-a),P-a)<0.)return vec3(0.);
+  mat3 transform=mat3(1.);
+  if(!volume){
+    vec3 axis=V-N*dot(N,V);
+    if(dot(axis,axis)<1.e-10)
+      axis=cross(N,abs(N.x)<.9 ? vec3(1.,0.,0.) : vec3(0.,1.,0.));
+    axis=normalize(axis);
+    transform=inverseLobe*transpose(mat3(axis,cross(axis,N),N));
+  }
+  vec3 sum=panelIntegral(normalize(transform*(a-P)),normalize(transform*(b-P)),
+    normalize(transform*(c-P)),normalize(transform*(d-P)));
+  return vec3(panelFactor(sum,volume ? abs(sum.z) : sum.z));
+}`,[glsl(solidAngle)]);
+export const LTC_Evaluate=({N,V,P,mInv,p0,p1,p2,p3})=>
+  integratePanel(N,V,P,mInv,p0,p1,p2,p3,false);
+export const LTC_Evaluate_Volume=({P,p0,p1,p2,p3})=>
+  integratePanel(vec3(0),vec3(0),P,mat3(),p0,p1,p2,p3,true);

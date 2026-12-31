@@ -28,4 +28,13 @@ export function lighting(S,check) {
   check("roughnessFloor",vec3(S.getRoughness({roughness:float(0)}),S.getGeometryRoughness(),S.getRoughness({roughness})));
   const coefficients = S.buffer(new Float32Array(Array.from({length:36},(_,i)=>.025+.012*(i%6))),"vec4",9);
   check("harmonics",S.getShIrradianceAt(lightDirection,coefficients).xyz);
+  const panel={N:normalView,V:viewDirection,P:vec3(.2,.1,0),mInv:S.mat3(),
+    p0:vec3(-1,-.75,1),p1:vec3(-1,.75,1),p2:vec3(1,.75,1),p3:vec3(1,-.75,1)};
+  check("ltcUV",vec3(S.LTC_Uv({...panel,roughness}),0));
+  check("ltcPanel",S.LTC_Evaluate(panel));
+  const skew=S.mat3(.6,.1,.05,0,.8,0,.1,.2,1);
+  check("ltcSkew",S.LTC_Evaluate({...panel,mInv:skew}));
+  check("ltcClipped",S.LTC_Evaluate({...panel,N:lightDirection}));
+  check("ltcVolume",S.LTC_Evaluate_Volume(panel));
+  check("ltcBack",S.LTC_Evaluate_Volume({...panel,P:vec3(0,0,2)}));
 }
