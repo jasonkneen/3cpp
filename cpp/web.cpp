@@ -1077,7 +1077,7 @@ API bool attribute(unsigned id, unsigned slot, unsigned width,
 }
 // The associated storage attribute owns this buffer. Do not put it in
 // Mesh::extra, which is deleted when the geometry is disposed.
-API bool glStorageStream(unsigned id, unsigned slot, GLuint buffer,
+API bool bindFeedbackStream(unsigned id, unsigned slot, GLuint buffer,
                          unsigned width, unsigned divisor) {
   if (!buffer || slot >= 12 || width < 1 || width > 4 ||
       !current->meshes.count(id)) return false;

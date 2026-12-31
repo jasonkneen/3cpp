@@ -873,7 +873,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           throw Error("Storage vertex streams require a floating-point attribute");
         if (data.version!==version) this.updateAttribute(a);
         if (list[slot]?.storage!==data.bufferGPU) {
-          if (!borrow(data.bufferGPU,name=>wasm._glStorageStream(mesh,slot,name,a.itemSize,
+          if (!borrow(data.bufferGPU,name=>wasm._bindFeedbackStream(mesh,slot,name,a.itemSize,
             instanced ? a.meshPerAttribute ?? 1 : 0))) throw Error("Invalid feedback stream");
           list[slot]={storage:data.bufferGPU};
           extras.set(mesh,list);
