@@ -159,14 +159,14 @@ export async function connectGPU(canvas,opts) {
       engineCalls.dispose();
     },
     maxTextureSize: device.limits.maxTextureDimension2D,
-    // Rows come bottom first. Kinds are RGBA8, RGBA16F and RGBA32F.
+    // Rows come bottom first. Kinds are RGBA8, RGBA16F, RGBA32F and R8.
     read(x, y, width, height, kind=0) {
       activate();
       const ticket = reads.size ? Math.max(...reads.keys()) + 1 : 1;
       return new Promise((resolve, reject) => {
         reads.set(ticket, (bytes) =>
           bytes.length
-            ? resolve(kind===2 ? new Float32Array(bytes.buffer) : kind ? new Uint16Array(bytes.buffer) : bytes)
+            ? resolve(kind===2 ? new Float32Array(bytes.buffer) : kind===1 ? new Uint16Array(bytes.buffer) : bytes)
             : reject(Error("The GPU was lost while reading pixels")),
         );
         if (!wasm._readPixels(x, y, width, height, kind, ticket)) {

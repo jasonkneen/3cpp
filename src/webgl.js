@@ -37,6 +37,7 @@ const formats = [
   "depth32float",
   "rgba32float",
   "depth24plus-stencil8",
+  "r8unorm",
 ];
 const KEEP = 0xffffffff,
   NOTHING = 0xfffffffe;
@@ -918,7 +919,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     // Rows come bottom first, as WebGL gives them.
     read(x, y, w, h, kind=0) {
       use();
-      const out = new (kind===2 ? Float32Array : kind ? Uint16Array : Uint8Array)(w * h * 4);
+      // Kinds are RGBA8, RGBA16F, RGBA32F and R8.
+      const out = new (kind===2 ? Float32Array : kind===1 ? Uint16Array : Uint8Array)(w * h * (kind===3 ? 1 : 4));
       if (!run("readPixels", [x, y, w, h, kind, out], 1))
         throw Error("Cannot read those pixels");
       return out;

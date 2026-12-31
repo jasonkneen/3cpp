@@ -33,6 +33,7 @@ import {
   DepthFormat,
   RGBFormat,
   UnsignedInt101111Type,
+  RedFormat,
 } from "./constants.js";
 import {
   AllCopies,
@@ -831,10 +832,11 @@ export function makeRenderer(connect) {
               : dt.format !== DepthFormat || t.stencilBuffer ||
                 ![UnsignedIntType, FloatType].includes(dt.type)))) ||
         (!packed &&
-          t.textures.some(tex => tex.format !== RGBAFormat ||
+          t.textures.some(tex => tex.format === RedFormat ? tex.type !== UnsignedByteType :
+            tex.format !== RGBAFormat ||
             ![UnsignedByteType, HalfFloatType, FloatType].includes(tex.type)))
       )
-        throw Error("Expected RGBA target with optional depth renderbuffer");
+        throw Error("Expected RGBA or 8-bit red target with optional depth renderbuffer");
       const frame = this.serial++, levels = [frame];
       const variants=active?.variants ?? new Map();
       const attachments=active?.attachments ?? new Set();
@@ -857,6 +859,7 @@ export function makeRenderer(connect) {
           tex,
           packed
             ? "rg11b10ufloat"
+            : tex.format === RedFormat ? "r8unorm"
             : tex.type === FloatType ? "rgba32float"
             : tex.type === HalfFloatType
               ? "rgba16float"
@@ -914,8 +917,9 @@ export function makeRenderer(connect) {
             {width:t.width,height:t.height,depthBuffer:false,stencilBuffer:false,samples:0},[],level);
           backend.bindTarget(temporary,face);
         }
-        const type=t.textures[index].type;
-        return backend.read(x,topDown ? height-y-h : y,w,h,type===FloatType ? 2 : +(type===HalfFloatType));
+        const {type,format}=t.textures[index];
+        return backend.read(x,topDown ? height-y-h : y,w,h,
+          format===RedFormat ? 3 : type===FloatType ? 2 : +(type===HalfFloatType));
       } finally {
         if (temporary) backend.dropTarget(temporary);
         this.setRenderTarget(target,cubeFace,mipmapLevel);

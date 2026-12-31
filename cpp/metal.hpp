@@ -742,7 +742,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
       MTLPixelFormatRGBA8Unorm, MTLPixelFormatRGBA16Float,
       MTLPixelFormatRG11B10Float, MTLPixelFormatDepth32Float,
       MTLPixelFormatDepth32Float, MTLPixelFormatRGBA32Float,
-      MTLPixelFormatDepth32Float_Stencil8};
+      MTLPixelFormatDepth32Float_Stencil8, MTLPixelFormatR8Unorm};
   const bool levels = format != 3 && format != 4 && format != 6 &&
                       (how & (Mips | GenerateMips));
   const auto made = image(formats[format], w, h, cube || levels,
@@ -1521,13 +1521,14 @@ API bool readTexture(unsigned key, int x, int y, int w, int h, unsigned face,
 API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   static constexpr MTLPixelFormat formats[] = {MTLPixelFormatRGBA8Unorm,
                                                MTLPixelFormatRGBA16Float,
-                                               MTLPixelFormatRGBA32Float};
+                                               MTLPixelFormatRGBA32Float,
+                                               MTLPixelFormatR8Unorm};
   const auto from = surface().color;
-  if (!from || kind > 2 || from.pixelFormat != formats[kind] || x < 0 ||
+  if (!from || kind > 3 || from.pixelFormat != formats[kind] || x < 0 ||
       y < 0 || w < 1 || h < 1 || x + w > int(from.width) ||
       y + h > int(from.height))
     return false;
-  const size_t row = size_t(w) * (4u << kind);
+  const size_t row = size_t(w) * (kind == 3 ? 1 : 4u << kind);
   readRegion(from,x,y,w,h,current->face,row,out);
   // A canvas made without alpha is opaque, whatever was drawn.
   if (!current->target && !current->alpha)

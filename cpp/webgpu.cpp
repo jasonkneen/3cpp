@@ -1208,7 +1208,7 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
   static constexpr F formats[] = {F::RGBA8Unorm, F::RGBA16Float,
                                   F::RG11B10Ufloat, F::Depth24Plus,
                                   F::Depth32Float, F::RGBA32Float,
-                                  F::Depth24PlusStencil8};
+                                  F::Depth24PlusStencil8, F::R8Unorm};
   const bool levels = !isDepth(formats[format]) && (how & (Mips | GenerateMips));
   const auto made = image(formats[format], w, h,
                           readable | drawable | copyable,
@@ -2176,14 +2176,14 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, int ticket) {
   auto &c = *current;
   static constexpr wgpu::TextureFormat formats[] = {
       wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureFormat::RGBA16Float,
-      wgpu::TextureFormat::RGBA32Float};
-  if (!c.target || kind > 2)
+      wgpu::TextureFormat::RGBA32Float, wgpu::TextureFormat::R8Unorm};
+  if (!c.target || kind > 3)
     return false;
   const auto from = c.targets.at(c.target).color;
   if (from.GetFormat() != formats[kind] || x < 0 || y < 0 || w < 1 || h < 1 ||
       x + w > c.targets.at(c.target).width || y + h > c.targets.at(c.target).height)
     return false;
-  const size_t row = size_t(w) * (4u << kind), stride = (row + 255) / 256 * 256;
+  const size_t row = size_t(w) * (kind == 3 ? 1 : 4u << kind), stride = (row + 255) / 256 * 256;
   wgpu::BufferDescriptor d;
   d.size = stride * h;
   d.usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst;

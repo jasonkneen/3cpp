@@ -763,10 +763,11 @@ API bool attachment(unsigned id, int w, int h, unsigned format, bool cube,
                  {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT},
                  {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT},
                  {GL_RGBA32F, GL_RGBA, GL_FLOAT},
-                 {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8}};
+                 {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8},
+                 {GL_R8, GL_RED, GL_UNSIGNED_BYTE}};
   const auto &f = formats[format];
   const bool depth = f.format == GL_DEPTH_COMPONENT || f.format == GL_DEPTH_STENCIL;
-  if (format && !depth &&
+  if (format && f.stored != GL_R8 && !depth &&
       !emscripten_webgl_enable_extension(current->ctx,
                                          "EXT_color_buffer_float"))
     return false;
@@ -797,7 +798,8 @@ static void addLevels(unsigned id) {
                       t.stored == GL_RGBA16F ? GL_HALF_FLOAT :
                       t.stored == GL_R11F_G11F_B10F ? GL_UNSIGNED_INT_10F_11F_11F_REV :
                       GL_UNSIGNED_BYTE;
-  const GLenum format = t.stored == GL_R11F_G11F_B10F ? GL_RGB : GL_RGBA;
+  const GLenum format = t.stored == GL_R11F_G11F_B10F ? GL_RGB :
+                        t.stored == GL_R8 ? GL_RED : GL_RGBA;
   int w = t.width, h = t.height, d = t.layers;
   for (int level = 1; w > 1 || h > 1 || (t.target == GL_TEXTURE_3D && d > 1); ++level) {
     w = std::max(1,w/2);
@@ -1503,7 +1505,8 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
   auto &to = textureAt(id, GL_TEXTURE_2D);
   if (to.stored != stored || to.width != width || to.height != height) {
     const unsigned format = packed ? 6 : depth ? (stored == GL_DEPTH_COMPONENT32F ? 4 : 3) :
-      stored == GL_RGBA32F ? 5 : stored == GL_R11F_G11F_B10F ? 2 : stored == GL_RGBA16F ? 1 : 0;
+      stored == GL_RGBA32F ? 5 : stored == GL_R11F_G11F_B10F ? 2 : stored == GL_RGBA16F ? 1 :
+      stored == GL_R8 ? 7 : 0;
     if (!attachment(id, width, height, format, false, how, 0)) return false;
     to.width = width;
     to.height = height;
@@ -1642,8 +1645,13 @@ API bool readPixels(int x, int y, int w, int h, unsigned kind, void *out) {
   while (glGetError() != GL_NO_ERROR)
     ;
   const GLuint many = resolve();
+  // Every context reads bytes as RGBA. Red alone is the driver's choice.
+  std::vector<unsigned char> wide(kind == 3 ? size_t(w) * h * 4 : 0);
   glReadPixels(x, y, w, h, GL_RGBA, kind == 2 ? GL_FLOAT :
-               kind == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, out);
+               kind == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
+               kind == 3 ? wide.data() : out);
+  for (size_t i = 0; i < wide.size(); i += 4)
+    static_cast<unsigned char *>(out)[i / 4] = wide[i];
   if (many)
     glBindFramebuffer(GL_FRAMEBUFFER, many);
   return glGetError() == GL_NO_ERROR;
