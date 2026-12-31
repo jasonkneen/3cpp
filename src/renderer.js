@@ -47,14 +47,22 @@ import { Scene } from "./core.js";
 import { BufferAttribute } from "./geometry.js";
 import { XRManager } from "./xr.js";
 
+// What casts shadows in a view of the scene. All of the view's shadow maps
+// read one list, until a callback runs that may have changed the scene.
 function shadowScene(scene,camera,variance) {
+  let list=null;
   return {
     shadowView:camera,
     traverseVisible(fn) {
-      scene.traverseVisible(object => {
-        if (object.isClippingGroup || (object.isMesh && (object.castShadow || variance && object.receiveShadow))) fn(object);
-      });
+      if (!list) {
+        list=[];
+        scene.traverseVisible(object => {
+          if (object.isClippingGroup || (object.isMesh && (object.castShadow || variance && object.receiveShadow))) list.push(object);
+        });
+      }
+      list.forEach(fn);
     },
+    changed() { list=null; },
   };
 }
 
@@ -1074,7 +1082,10 @@ export function makeRenderer(connect) {
     // Shadow maps always begin at the far plane, independent of user
     // clear values on the surrounding main pass.
     _clearShadow() { this.backend.clear(true,true,this,true,1,0); }
-    _cascadeDepth(scene, group, camera) {
+    _shadowScene(scene,camera) {
+      return shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap);
+    }
+    _cascadeDepth(scene, group, camera, casters) {
       const { lights, shadowMapSize, cascades } = group;
       const cols = Math.ceil(Math.sqrt(cascades)), rows = Math.ceil(cascades / cols);
       const max = this.backend.maxTextureSize ??
@@ -1102,7 +1113,7 @@ export function makeRenderer(connect) {
           atlas.scissor.copy(atlas.viewport);
           this._applyViewport();
           light.shadow.map = atlas;
-          this._sunDepth(scene, light, camera, true);
+          this._sunDepth(scene, light, camera, true, light.shadow, casters);
         });
       } finally {
         this.autoClear = auto;
@@ -1151,7 +1162,7 @@ export function makeRenderer(connect) {
       depth.clippingPlanes = material.clippingPlanes;
       return depth;
     }
-    _sunDepth(scene, light, camera, tile = false, shadow = light.shadow) {
+    _sunDepth(scene, light, camera, tile = false, shadow = light.shadow, casters = this._shadowScene(scene,camera)) {
       (this.nodeFrame.shadowDepths ??= new Set()).add(shadow);
       if (
         !tile && shadow.map &&
@@ -1174,7 +1185,7 @@ export function makeRenderer(connect) {
           this.setRenderTarget(shadow.map);
           this._clearShadow();
         }
-        this.render(shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap),eye);
+        this.render(casters,eye);
         shadow._depthVersion=(shadow._depthVersion ?? 0)+1;
         shadow.needsUpdate = false;
       } finally {
@@ -1183,21 +1194,14 @@ export function makeRenderer(connect) {
     }
     // Renders every shadowed point and spot light into one depth atlas. A
     // point light takes six tiles, three across and two down.
-    _localDepth(scene, camera, explicit=null) {
+    _localDepth(scene, camera, explicit=null, lights=null, proxy=this._shadowScene(scene,camera)) {
       // An explicit TSL light outside the scene uses its own image. Never
       // clear the scene atlas while evaluating nested pass dependencies.
       const owner=explicit ?? this;
       const casters = [];
       if (explicit) casters.push(explicit.light);
-      else scene.traverseVisible((o) => {
-        if (
-          o.castShadow &&
-          (o.isPointLight || o.isSpotLight) &&
-          camera.layers.test(o.layers) &&
-          casters.length < 8
-        )
-          casters.push(o);
-      });
+      else for (const o of lights)
+        if ((o.isPointLight || o.isSpotLight) && casters.length < 8) casters.push(o);
       if (!casters.length) return null;
       const limit = Math.min(
         8192,
@@ -1261,7 +1265,6 @@ export function makeRenderer(connect) {
       const prev = this.target,
         face = this.cubeFace, mip = this.mipmapLevel,
         autoClear = this.autoClear;
-      const proxy = shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap);
       const whole=updates===blocks.length;
       try {
         if (updates) {
@@ -1419,26 +1422,27 @@ export function makeRenderer(connect) {
         throw Error("Unsupported background");
       let shadowGroups;
       const groupOf = light => light?.cascadeGroup ?? shadowGroups?.get(light);
-      if (this.shadowMap.enabled && this.backend.shadow)
+      // A shadow's own view holds no lights.
+      const shadowed = [], casters = this.shadowMap.enabled && !scene.shadowView && this._shadowScene(scene,camera);
+      if (casters)
         scene.traverseVisible((o) => {
-          if (
-            o.castShadow &&
-            o.isDirectionalLight &&
-            camera.layers.test(o.layers)
-          ) {
-            const node = o.shadow.shadowNode ?? o.shadowNode;
-            if (node?.isCSMShadowNode) {
-              const group = node.prepare(camera);
-              (shadowGroups ??= new Map()).set(o,group);
-              this._cascadeDepth(scene,group,camera);
-              o.shadow.needsUpdate = false;
-            } else if (!o.cascadeGroup) this._sunDepth(scene, o, camera);
-            else if (o === o.cascadeGroup.lights[0])
-              this._cascadeDepth(scene, o.cascadeGroup, camera);
-          }
+          if (o.isLight && o.castShadow && camera.layers.test(o.layers)) shadowed.push(o);
         });
-      const shadows=this.nodeFrame.localShadows=this.shadowMap.enabled && this.backend.localShadows &&
-        !scene.shadowView && !scene.overrideMaterial ? this._localDepth(scene,camera) : null;
+      if (this.backend.shadow)
+        for (const o of shadowed) {
+          if (!o.isDirectionalLight) continue;
+          const node = o.shadow.shadowNode ?? o.shadowNode;
+          if (node?.isCSMShadowNode) {
+            const group = node.prepare(camera);
+            (shadowGroups ??= new Map()).set(o,group);
+            this._cascadeDepth(scene,group,camera,casters);
+            o.shadow.needsUpdate = false;
+          } else if (!o.cascadeGroup) this._sunDepth(scene, o, camera, false, o.shadow, casters);
+          else if (o === o.cascadeGroup.lights[0])
+            this._cascadeDepth(scene, o.cascadeGroup, camera, casters);
+        }
+      const shadows=this.nodeFrame.localShadows=casters && this.backend.localShadows &&
+        !scene.overrideMaterial ? this._localDepth(scene,camera,null,shadowed,casters) : null;
       const view = camera.matrixWorldInverse, projection = renderProjection(camera);
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();
@@ -1813,7 +1817,10 @@ export function makeRenderer(connect) {
           }
           if (o[name] === Object3D.prototype[name]) return;
           const { frame } = stats;
-          if (scene.shadowView) o[name](this, o, scene.shadowView, camera, ...rest);
+          if (scene.shadowView) {
+            o[name](this, o, scene.shadowView, camera, ...rest);
+            scene.changed();
+          }
           else o[name](this, scene, camera, ...rest);
           afterHook(frame);
         };
@@ -1958,6 +1965,7 @@ export function makeRenderer(connect) {
             frame.material = m._sourceMaterial ?? m;
             frame.object = o;
             frame.before(nodeUpdates);
+            scene.changed?.();
           }
           backend.uniforms?.(program, values, camera, this, cascades?.uniforms, morph?.uniforms, clip);
           const sm =
