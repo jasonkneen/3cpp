@@ -1,6 +1,7 @@
 import { Light, Vector3, AmbientLight, DirectionalLight, PointLight, SpotLight, HemisphereLight } from "./core.js";
 import {
   AmbientLightNode, DirectionalLightNode, PointLightNode, SpotLightNode, HemisphereLightNode, LightProbeNode,
+  IESSpotLightNode, ProjectorLightNode,
 } from "./tsl-light-sources.js";
 import { SphericalHarmonics3 } from "./math-extra.js";
 
@@ -35,6 +36,31 @@ export class RectAreaLight extends Light {
   }
 }
 
+export class IESSpotLight extends SpotLight {
+  isIESSpotLight = true;
+  iesMap = null;
+  copy(source,recursive) {
+    super.copy(source,recursive);
+    this.iesMap=source.iesMap;
+    return this;
+  }
+}
+export class ProjectorLight extends SpotLight {
+  isProjectorLight = true;
+  aspect = null;
+  projectionAspect() {
+    const image=this.map?.image;
+    return this.aspect ?? (image?.width && image.height ? image.width/image.height : 1);
+  }
+  copy(source,recursive) {
+    super.copy(source,recursive);
+    this.aspect=source.aspect;
+    return this;
+  }
+}
+
+IESSpotLight.registerNode(IESSpotLightNode);
+ProjectorLight.registerNode(ProjectorLightNode);
 AmbientLight.registerNode(AmbientLightNode);
 DirectionalLight.registerNode(DirectionalLightNode);
 PointLight.registerNode(PointLightNode);

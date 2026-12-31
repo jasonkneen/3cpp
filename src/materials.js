@@ -11,6 +11,7 @@ import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
 import { Node, texture, compileNodes } from "./tsl.js";
+import { lightingSurface } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
@@ -835,14 +836,15 @@ const nodeTargets = {
   thicknessNode: "thickness",
 };
 // Lowers a material's node graph into the template at Three's anchors.
-function selectedLights(material,renderer) {
-  if (!material.isNodeMaterial || material.fragmentNode ||
+export function selectedLights(material,renderer) {
+  if (material.fragmentShader || material.fragmentNode ||
       !(material.isMeshBasicMaterial || material.isMeshLambertMaterial ||
         material.isMeshPhongMaterial || material.isMeshStandardMaterial)) return null;
   if (material.lightsNode) return material.lightsNode;
   const scene=renderer.nodeFrame.scene;
-  if (material.envNode || (material.isMeshStandardMaterial && scene?.environmentNode))
-    return renderer.lighting.getNode(scene);
+  const lights=renderer.lighting.getNode(scene);
+  if (material.envNode || (material.isMeshStandardMaterial && scene?.environmentNode) ||
+      (!material.isMeshBasicMaterial && lights.requiresNodes)) return lights;
   return null;
 }
 function applyNodes(material, shader, renderer, mrt, instanced, object, clippingContext, selection) {
@@ -863,7 +865,6 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const textures = [], link = { material:material._sourceMaterial ?? material,renderer,instanced,object,localInstances,clippingContext };
   const frag = compileNodes(outputs, false, textures, link, material);
   const last = {};
-  const surface=material.nodeMaterial ?? material;
   const selective=shader.graphLighting=!!selection;
   if (selective) {
     // Evaluate after assigning the surface inputs. Keep the result available
@@ -872,7 +873,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       const scene=renderer.nodeFrame.scene;
       s.lightsNode=selection;
       s.environmentNode=scene?.environmentNode ?? (scene?.environment && texture(scene.environment));
-      const value=s.build(surface.setupLighting(s));
+      const value=s.build(lightingSurface(material).setupLighting(s));
       s.lines.push("nodeOutput.rgb="+value+"+totalEmissiveRadiance;");
       return "";
     },true),type:"void"};
@@ -1159,7 +1160,7 @@ export function materialPrograms(backend) {
       renderer.toneMapping : 0;
     const selection=selectedLights(material,renderer);
     if (toneMapping) lobes.push("tone"+toneMapping);
-    if (material.isNodeMaterial) {
+    if (material.isNodeMaterial || selection) {
       lobes.push("output"+renderer.outputColorSpace);
       for (const context of [renderer.contextNode,material.contextNode])
         if (context) lobes.push("context"+context.id+"_"+context.version);
@@ -1275,7 +1276,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
+      if (material.isNodeMaterial || selection || material._castNode || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object, clip, selection);
       if (tint) vertexColors(shader,material,tintTargets);
       if (depthPass || displaced) vertexMaps(shader,material,depthPass);
       // Expose the upstream spelling at the hook boundary. A number of

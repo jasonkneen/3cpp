@@ -121,3 +121,15 @@ export const withNodes = (Base) =>
       return outputs;
     }
   };
+
+// Projected lights can also illuminate classic materials. Share the same
+// lighting methods without copying material values or changing the prototype
+// of the caller's object. This adapter only lives during shader compilation.
+const {setupLighting,setupLightingModel,setupEnvironment,setupLightMap,setupMaterialLightings}=
+  withNodes(class {}).prototype;
+export function lightingSurface(material) {
+  if (material.isNodeMaterial) return material.nodeMaterial ?? material;
+  return Object.assign(Object.create(material),{
+    setupLighting,setupLightingModel,setupEnvironment,setupLightMap,setupMaterialLightings,
+  });
+}

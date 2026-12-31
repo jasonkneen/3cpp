@@ -850,6 +850,14 @@
       "status": "supported"
     },
     {
+      "name": "IESSpotLight",
+      "status": "supported"
+    },
+    {
+      "name": "IESSpotLightNode",
+      "status": "supported"
+    },
+    {
       "name": "IcosahedronGeometry",
       "status": "supported"
     },
@@ -1733,6 +1741,14 @@
     },
     {
       "name": "PostProcessing",
+      "status": "supported"
+    },
+    {
+      "name": "ProjectorLight",
+      "status": "supported"
+    },
+    {
+      "name": "ProjectorLightNode",
       "status": "supported"
     },
     {

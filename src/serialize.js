@@ -44,6 +44,13 @@ export function serializeObject(o, cache) {
     fields(object,o,["intensity","distance","decay","angle","penumbra","width","height"]);
     if (o.groundColor) object.groundColor = o.groundColor.getHex();
     if (o.target) object.target = o.target.uuid;
+    if (o.isSpotLight) {
+      if (o.isProjectorLight) object.type="ProjectorLight";
+      if (o.isIESSpotLight) object.type="IESSpotLight";
+      if (o.aspect!=null) object.aspect=o.aspect;
+      for (const key of ["map","iesMap"])
+        if (o[key]?.isTexture) object[key]=resource(meta,"textures",o[key]);
+    }
     if (o.sh) object.sh = o.sh.toArray();
     if (o.shadow) {
       const s = o.shadow;

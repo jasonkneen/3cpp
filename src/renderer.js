@@ -33,7 +33,7 @@ import {
   OneCopy,
   Plain,
   drawFloats,
-  materialPrograms,
+  materialPrograms, selectedLights,
 } from "./materials.js";
 import { EnvironmentProbes } from "./environment-probes.js";
 import { radiance, radianceFromCube } from "./environment.js";
@@ -1149,7 +1149,6 @@ export function makeRenderer(connect) {
       const sky = scene.background?.isTexture ? scene.background : null;
       if (scene.background && !sky && !scene.background.isColor)
         throw Error("Unsupported background");
-      const lighting = this._lighting(scene);
       let shadowGroups;
       const groupOf = light => light?.cascadeGroup ?? shadowGroups?.get(light);
       if (this.shadowMap.enabled && this.backend.shadow)
@@ -1207,7 +1206,7 @@ export function makeRenderer(connect) {
         if (!camera.layers.test(o.layers)) return;
         if (o.isLight) {
           if (!this.lighting.enabled) return;
-          activeLights.getLights().push(o);
+          activeLights.addLight(o);
         }
         if (
           (o.isDirectionalLight || o.isPointLight || o.isSpotLight) &&
@@ -1400,6 +1399,10 @@ export function makeRenderer(connect) {
           item: found.length,
         });
       // Copied, because instances borrow the space these came from.
+      // Node-based IBL performs its own cubemap filtering. Avoid also
+      // constructing the classic radiance atlas when no draw consumes it.
+      const lighting=scene.environment && ordered.some(({m})=>
+        m.isMeshStandardMaterial && !m.envMap && !selectedLights(m,this)) ? this._lighting(scene) : null;
       const lights = d.slice(128, 128 + 16 * d[79]);
       this.backend.lights(lights);
       ambient.toArray(d, 56);
@@ -1430,7 +1433,7 @@ export function makeRenderer(connect) {
       let nested = false, pipelineCallbacks;
       try {
         for (const {o,m,clip} of ordered) {
-          if (!m.isNodeMaterial) continue;
+          if (!m.isNodeMaterial && !selectedLights(m,this)) continue;
           const {nodePasses,pipelineEvents} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip,o);
           if (pipelineEvents && o._renderPipeline) {
             pipelineCallbacks = pipelineEvents;

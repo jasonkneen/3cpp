@@ -1331,6 +1331,7 @@ export class LightShadow {
     } else light.target.getWorldPosition(target);
     if (light.isSpotLight) {
       camera.fov = 360/Math.PI*light.angle*(this.focus ?? 1);
+      if (light.isProjectorLight) this.aspect=light.projectionAspect();
       camera.aspect = this.mapSize.x/this.mapSize.y*(this.aspect ?? 1);
     }
     if (light.isPointLight || light.isSpotLight) camera.far = light.distance || camera.far;
@@ -2041,6 +2042,7 @@ export class PointLight extends Light {
 export class SpotLight extends PointLight {
   type = "SpotLight";
   isSpotLight = true;
+  map = null;
   isPointLight = false;
   shadow = Object.assign(localShadow(50),{isSpotLightShadow:true,focus:1,aspect:1});
   target = new Object3D();
@@ -2058,8 +2060,8 @@ export class SpotLight extends PointLight {
   }
   copy(source, recursive) {
     super.copy(source, recursive);
-    const { angle, penumbra } = source;
-    return Object.assign(this, { angle, penumbra });
+    const { angle, penumbra, map, colorNode } = source;
+    return Object.assign(this, { angle, penumbra, map, colorNode });
   }
   get power() {
     return this.intensity * Math.PI;

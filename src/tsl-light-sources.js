@@ -1,10 +1,10 @@
 import { Color, Vector3 } from "./math.js";
 import {
   Node, uniform, uniformArray, normalWorld, positionView, renderGroup, mix,
-  smoothstep,
+  smoothstep, vec2, vec4, positionWorld, texture, remap,
 } from "./tsl-core.js";
 import { directPointLight, getShIrradianceAt } from "./tsl-lighting.js";
-import { lightPosition, lightViewPosition, lightTargetDirection } from "./tsl-objects.js";
+import { lightPosition, lightViewPosition, lightTargetDirection, lightProjectionUV, lightShadowMatrix } from "./tsl-objects.js";
 
 export class LightingNode extends Node {
   static get type() { return "LightingNode"; }
@@ -139,6 +139,8 @@ export class SpotLightNode extends PointLightNode {
   static get type() { return "SpotLightNode"; }
   constructor(light=null) {
     super(light);
+    // A spot's colorNode is a projection function, separate from the tint.
+    this.colorNode=parameter(this.color);
     this.coneCosNode=parameter(0);
     this.penumbraCosNode=parameter(0);
   }
@@ -151,9 +153,63 @@ export class SpotLightNode extends PointLightNode {
   getSpotAttenuation(builder,cosine) {
     return smoothstep(this.coneCosNode,this.penumbraCosNode.max(this.coneCosNode.add(1e-7)),cosine);
   }
+  getLightCoord(builder) {
+    const data=builder.getDataFromNode(this);
+    return data.projectionUV ??= lightProjectionUV(this.light,builder.context.positionWorld);
+  }
   setupDirect(builder) {
-    const {lightDirection,lightColor}=super.setupDirect(builder);
-    const angle=lightDirection.dot(lightTargetDirection(this.light));
-    return {lightDirection,lightColor:lightColor.mul(this.getSpotAttenuation(builder,angle))};
+    const data=super.setupDirect(builder);
+    const angle=data.lightDirection.dot(lightTargetDirection(this.light));
+    let color=data.lightColor.mul(this.getSpotAttenuation(builder,angle));
+    const {light}=this;
+    if (light.colorNode || light.map) {
+      const uv=this.getLightCoord(builder);
+      const projected=light.colorNode ? light.colorNode(uv) : texture(light.map,uv.xy);
+      const inside=uv.mul(2).sub(1).abs().lessThan(1).all();
+      color=inside.select(color.mul(projected.rgb),color);
+    }
+    return {lightDirection:data.lightDirection,lightColor:color};
+  }
+}
+
+export class IESSpotLightNode extends SpotLightNode {
+  static get type() { return "IESSpotLightNode"; }
+  constructor(light=null) {
+    super(light);
+    this._iesTextureNode=null;
+  }
+  getSpotAttenuation(builder,cosine) {
+    const map=this.light.iesMap;
+    if (!map?.isTexture) return super.getSpotAttenuation(builder,cosine);
+    const profile=this._iesTextureNode=texture(map);
+    const offset=this.getLightCoord(builder).xy.sub(.5);
+    // Profiles include both angular endpoints. Address texel centers at
+    // the poles and shift the periodic azimuth by half a row.
+    const halfTexel=vec2(.5).div(vec2(profile.size()));
+    const azimuth=remap(offset.y.atan(offset.x),-Math.PI,Math.PI).add(halfTexel.y);
+    const tilt=remap(cosine.clamp(-1,1).acos(),0,Math.PI,halfTexel.x,halfTexel.x.oneMinus());
+    return profile.sample(vec2(tilt,azimuth)).level(0).r;
+  }
+  update(frame) {
+    super.update(frame);
+    if (this._iesTextureNode && this.light.iesMap)
+      this._iesTextureNode.value=this.light.iesMap;
+  }
+}
+
+export class ProjectorLightNode extends SpotLightNode {
+  static get type() { return "ProjectorLightNode"; }
+  update(frame) {
+    super.update(frame);
+    this.penumbraCosNode.value=Math.min(this.penumbraCosNode.value,.99999);
+    this.light.shadow.aspect=this.light.projectionAspect();
+  }
+  getSpotAttenuation(builder) {
+    const p=lightShadowMatrix(this.light).mul(vec4(builder.context.positionWorld ?? positionWorld,1));
+    // Negative signed distance inside the rectangular beam is the nearest
+    // edge. Everything beyond that edge contributes zero after clamping.
+    const d=p.xy.div(p.w).sub(.5).abs();
+    const edge=d.x.max(d.y).mul(2).oneMinus();
+    return p.w.greaterThan(0).select(edge.div(this.penumbraCosNode.acos()).clamp(),0);
   }
 }

@@ -81,6 +81,7 @@ export class PhongLightingModel extends BasicLightingModel {
   }
 }
 
+const projected=light=>light.isProjectorLight || (light.isSpotLight && (light.iesMap || light.map || light.colorNode));
 const wrappers=new WeakMap();
 export class LightsNode extends Node {
   static get type() { return "LightsNode"; }
@@ -96,11 +97,19 @@ export class LightsNode extends Node {
   get hasLights() { return this._lights.length>0; }
   getLights() { return this._lights; }
   getBuiltinLights() { return this._lights; }
-  setLights(lights) { this._lights=lights; return this; }
+  setLights(lights) {
+    this._lights=lights;
+    this.requiresNodes=lights.some(projected);
+    return this;
+  }
+  addLight(light) {
+    this._lights.push(light);
+    if (projected(light)) this.requiresNodes=true;
+  }
   customCacheKey() {
     const keys=[];
     for (const light of this.getBuiltinLights())
-      keys.push(light.id,light.version ?? 0,+!!light.castShadow,light.map?.id ?? -1,light.colorNode?.id ?? -1);
+      keys.push(light.id,light.version ?? 0,+!!light.castShadow,light.map?.id ?? -1,light.iesMap?.id ?? -1,light.colorNode?.id ?? -1);
     return hashArray(keys);
   }
   getHash(builder) {

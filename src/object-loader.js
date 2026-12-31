@@ -9,7 +9,7 @@ import { AnimationClip } from "./animation.js";
 import { Sprite, BatchedMesh } from "./objects.js";
 import { readBatch } from "./batch-document.js";
 import { Bone, Skeleton, SkinnedMesh } from "./skeleton.js";
-import { LightProbe, RectAreaLight } from "./lights.js";
+import { LightProbe, RectAreaLight, IESSpotLight, ProjectorLight } from "./lights.js";
 
 const arrays = { Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
   Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array };
@@ -264,7 +264,15 @@ export class ObjectLoader extends Loader {
       case "RectAreaLight": o = new RectAreaLight(d.color,d.intensity,d.width,d.height); break;
       case "AmbientLight": case "DirectionalLight": o = new T[d.type](d.color,d.intensity); break;
       case "PointLight": o = new T.PointLight(d.color,d.intensity,d.distance,d.decay); break;
-      case "SpotLight": o = new T.SpotLight(d.color,d.intensity,d.distance,d.angle,d.penumbra,d.decay); break;
+      case "IESSpotLight":
+      case "ProjectorLight":
+      case "SpotLight": {
+        const Lamp=d.type==="SpotLight" ? T.SpotLight : d.type==="IESSpotLight" ? IESSpotLight : ProjectorLight;
+        o = new Lamp(d.color,d.intensity,d.distance,d.angle,d.penumbra,d.decay);
+        if (d.aspect!=null) o.aspect=d.aspect;
+        for (const key of ["map","iesMap"]) if (d[key]) o[key]=textures[d[key]];
+        break;
+      }
       case "HemisphereLight": o = new T.HemisphereLight(d.color,d.groundColor,d.intensity); break;
       default: o = new T.Object3D();
     }
