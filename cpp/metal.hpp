@@ -392,6 +392,12 @@ vertex Corner corner(uint i [[vertex_id]]){
   float2 p=float2(i==1?3.:-1.,i==2?3.:-1.);
   return {float4(p,1.,1.),p*.5+.5};
 }
+fragment float4 flipCopy(Corner in [[stage_in]],texture2d<float,access::read> t [[texture(0)]],constant int4 &r [[buffer(0)]]){
+  return t.read(uint2(r.xy+int2(in.at.xy)*int2(1,-1)),r.w);
+}
+fragment float4 flipVolume(Corner in [[stage_in]],texture3d<float,access::read> t [[texture(0)]],constant int4 &r [[buffer(0)]]){
+  return t.read(uint3(uint2(r.xy+int2(in.at.xy)*int2(1,-1)),r.z),r.w);
+}
 fragment float depthCopy(Corner in [[stage_in]],depth2d<float,access::read> t [[texture(0)]],constant int4 &r [[buffer(0)]]){
   return t.read(uint2(r.xy+int2(in.at.xy)*r.zw));
 }
@@ -589,8 +595,9 @@ API void texture(unsigned id, int w, int h, const void *data, bool srgb,
   const auto made = image(srgb ? MTLPixelFormatRGBA8Unorm_sRGB
                                : MTLPixelFormatRGBA8Unorm,
                           w, h, true);
-  fillLevel(made, 0, w, h, 1, data, 4);
-  if (made.mipmapLevelCount > 1)
+  if (data) fillLevel(made, 0, w, h, 1, data, 4);
+  else blank(made);
+  if (data && made.mipmapLevelCount > 1)
     [uploading() generateMipmapsForTexture:made];
   current->textures[id] = {made, how, true};
 }
@@ -645,13 +652,14 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
   if (!mips)
     how &= ~(MipNearest | MipLinear);
   std::vector<char> padded;
-  if (channels == 3)
+  if (data && channels == 3)
     data = pad(data, size_t(w) * h * layers, kind, padded);
   const auto made = image(dataFormat(channels, kind), w, h, mips,
                           (how & ArrayLayers) ? MTLTextureType2DArray :
                           d ? MTLTextureType3D : MTLTextureType2D, layers);
-  fillLevel(made, 0, w, h, layers, data, (channels == 3 ? 4 : channels) * width);
-  if (how & GenerateMips)
+  if (data) fillLevel(made, 0, w, h, layers, data, (channels == 3 ? 4 : channels) * width);
+  else blank(made);
+  if (data && (how & GenerateMips))
     [uploading() generateMipmapsForTexture:made];
   current->textures[id] = {made, how, mips};
 }
@@ -1143,6 +1151,64 @@ API void draw(Call *call) {
                 instanceCount:call->copies];
 }
 API void finish() {}
+API bool copyImage(unsigned src, unsigned dst, const TextureCopy *box) {
+  auto &c = *current;
+  const auto &b = *box;
+  if (!c.textures.count(src) || !c.textures.count(dst)) return false;
+  endPass();
+  if (b.srcTarget && b.srcLevel) addLevels(src);
+  if (b.dstTarget && b.dstLevel) addLevels(dst);
+  const auto a = c.textures.at(src).data, d = c.textures.at(dst).data;
+  if (a.pixelFormat!=d.pixelFormat || a.sampleCount!=1 || d.sampleCount!=1 ||
+      (a==d && b.srcLevel==b.dstLevel) ||
+      b.srcLevel>=a.mipmapLevelCount || b.dstLevel>=d.mipmapLevelCount) return false;
+  const bool volume = a.textureType==MTLTextureType3D, solid = d.textureType==MTLTextureType3D;
+  if (!b.flip) {
+    const auto blit = [working() blitCommandEncoder];
+    const unsigned count = volume && solid ? b.layers : 1;
+    for (unsigned i=0;i<b.layers;i+=count)
+      [blit copyFromTexture:a sourceSlice:(volume ? 0 : b.z+i) sourceLevel:b.srcLevel
+               sourceOrigin:MTLOriginMake(b.x,b.y,volume ? b.z+i : 0)
+                 sourceSize:MTLSizeMake(b.width,b.height,count)
+                  toTexture:d destinationSlice:(solid ? 0 : b.r+i) destinationLevel:b.dstLevel
+          destinationOrigin:MTLOriginMake(b.u,b.v,solid ? b.r+i : 0)];
+    [blit endEncoding];
+  } else {
+    if (isDepth(a)) return false;
+    static std::map<unsigned,id<MTLRenderPipelineState>> flips;
+    auto &state = flips[2*unsigned(d.pixelFormat)+volume];
+    if (!state) {
+      auto pipeline = [MTLRenderPipelineDescriptor new];
+      pipeline.vertexFunction = filler(@"corner");
+      pipeline.fragmentFunction = filler(volume ? @"flipVolume" : @"flipCopy");
+      pipeline.colorAttachments[0].pixelFormat = d.pixelFormat;
+      state = build(pipeline);
+    }
+    const bool layered = a.textureType==MTLTextureTypeCube || a.textureType==MTLTextureType2DArray;
+    for (unsigned i=0;i<b.layers;++i) {
+      const auto view = layered ? [a newTextureViewWithPixelFormat:a.pixelFormat
+          textureType:MTLTextureType2D levels:NSMakeRange(b.srcLevel,1) slices:NSMakeRange(b.z+i,1)] : a;
+      const int offset[] = {int(b.x)-int(b.u),int(b.y+b.height+b.v-1),int(b.z+i),layered ? 0 : int(b.srcLevel)};
+      auto desc = [MTLRenderPassDescriptor renderPassDescriptor];
+      auto output = desc.colorAttachments[0];
+      output.texture = d;
+      output.level = b.dstLevel;
+      if (solid) output.depthPlane = b.r+i;
+      else output.slice = b.r+i;
+      output.loadAction = MTLLoadActionLoad;
+      output.storeAction = MTLStoreActionStore;
+      auto draws = [working() renderCommandEncoderWithDescriptor:desc];
+      [draws setRenderPipelineState:state];
+      [draws setScissorRect:MTLScissorRect{b.u,b.v,b.width,b.height}];
+      [draws setFragmentBytes:offset length:sizeof(offset) atIndex:0];
+      [draws setFragmentTexture:view atIndex:0];
+      [draws drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+      [draws endEncoding];
+    }
+  }
+  submit();
+  return true;
+}
 API bool copyFramebuffer(unsigned dest, int x, int y, int w, int h, int width,
                          int height, unsigned how, bool depth, int offsetY) {
   auto &c = *current;

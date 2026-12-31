@@ -614,7 +614,7 @@ static void write(unsigned id, unsigned level, unsigned slice, unsigned w, unsig
 
 API void texture(unsigned id, int w, int h, const void *bytes, bool srgb,
                  unsigned how) {
-  textureAt(id, GL_TEXTURE_2D);
+  textureAt(id, GL_TEXTURE_2D).how = how;
   glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
                GL_RGBA, GL_UNSIGNED_BYTE, bytes);
   glGenerateMipmap(GL_TEXTURE_2D);
@@ -654,7 +654,7 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
   dataFormats(channels, kind, f, type, s);
   const GLenum target = (how & ArrayLayers) ? GL_TEXTURE_2D_ARRAY
                          : d ? GL_TEXTURE_3D : GL_TEXTURE_2D;
-  textureAt(id, target);
+  textureAt(id, target).how = how;
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   if (d)
     glTexImage3D(target, 0, s, w, h, d, 0, f, type, bytes);
@@ -788,7 +788,7 @@ API void cubeFace(unsigned id, int face, int size, unsigned channels, unsigned k
   GLenum f, type, stored;
   dataFormats(channels,kind,f,type,stored);
   if (srgb) stored = channels==3 ? GL_SRGB8 : GL_SRGB8_ALPHA8;
-  textureAt(id,GL_TEXTURE_CUBE_MAP);
+  textureAt(id,GL_TEXTURE_CUBE_MAP).how = how;
   glPixelStorei(GL_UNPACK_ALIGNMENT,1);
   glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,0,stored,size,size,0,f,type,data);
   glPixelStorei(GL_UNPACK_ALIGNMENT,4);
@@ -1244,6 +1244,55 @@ API void finish() {
   useUnit(0);
 }
 
+// Blit between selected subresources without changing the caller's draw
+// buffers, read buffer, scissor, viewport or current render target.
+API bool copyImage(unsigned src, unsigned dst, const TextureCopy *box) {
+  auto &c = *current;
+  const auto &b = *box;
+  if (!c.textures.count(src) || !c.textures.count(dst)) return false;
+  const auto &a = c.textures.at(src), &d = c.textures.at(dst);
+  if (a.name == d.name && b.srcLevel == b.dstLevel) return false;
+  if (b.srcTarget && b.srcLevel) addLevels(src);
+  if (b.dstTarget && b.dstLevel) addLevels(dst);
+  const auto many = resolve();
+  const auto target = c.targets.find(c.target);
+  const auto restore = many ? many : target == c.targets.end() ? 0 : target->second.frame;
+  const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+  if (scissor) glDisable(GL_SCISSOR_TEST);
+  const GLenum point = b.depth == 2 ? GL_DEPTH_STENCIL_ATTACHMENT :
+                       b.depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+  const GLenum color = b.depth ? GL_NONE : GL_COLOR_ATTACHMENT0;
+  const GLbitfield mask = b.depth ? GL_DEPTH_BUFFER_BIT |
+      (b.depth == 2 ? GL_STENCIL_BUFFER_BIT : 0) : GL_COLOR_BUFFER_BIT;
+  GLuint frames[2];
+  glGenFramebuffers(2,frames);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER,frames[0]);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,frames[1]);
+  glReadBuffer(color);
+  glDrawBuffers(1,&color);
+  auto attach = [&](GLenum frame,const Texture &t,unsigned level,unsigned layer) {
+    if (t.target == GL_TEXTURE_3D || t.target == GL_TEXTURE_2D_ARRAY)
+      glFramebufferTextureLayer(frame,point,t.name,level,layer);
+    else glFramebufferTexture2D(frame,point,t.target == GL_TEXTURE_CUBE_MAP ?
+        GL_TEXTURE_CUBE_MAP_POSITIVE_X+layer : GL_TEXTURE_2D,t.name,level);
+    return glCheckFramebufferStatus(frame) == GL_FRAMEBUFFER_COMPLETE;
+  };
+  bool ok = true;
+  for (unsigned i=0;i<b.layers;++i) {
+    if (!attach(GL_READ_FRAMEBUFFER,a,b.srcLevel,b.z+i) ||
+        !attach(GL_DRAW_FRAMEBUFFER,d,b.dstLevel,b.r+i)) {
+      ok = false;
+      break;
+    }
+    glBlitFramebuffer(b.x,b.y,b.x+b.width,b.y+b.height,
+                      b.u,b.v+(b.flip ? b.height : 0),b.u+b.width,b.v+(b.flip ? 0 : b.height),
+                      mask,GL_NEAREST);
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER,restore);
+  glDeleteFramebuffers(2,frames);
+  if (scissor) glEnable(GL_SCISSOR_TEST);
+  return ok;
+}
 API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
                          int height, unsigned how, bool depth, int offsetY) {
   auto &c = *current;

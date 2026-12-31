@@ -6,6 +6,7 @@ import { InspectorBase } from "./tsl-inspect.js";
 import { NodeFrame } from "./node-frame.js";
 import { engine, indices, values } from "./engine.js";
 import { clippingContext } from "./clipping.js";
+import { textureCopy } from "./texture-copy.js";
 import { rasterFlags } from "./raster.js";
 import { writeLight } from "./lights.js";
 import { backgroundMesh, drawNodePass } from "./render-pipeline.js";
@@ -432,7 +433,18 @@ export function makeRenderer(connect) {
       this.backend.copyFramebuffer(id,x,row,w,h,texture,this.isRenderer ? height-h : 0);
       this.inspector.copyFramebufferToTexture(texture);
     }
-    _map(t) {
+    copyTextureToTexture(src,dst,box=null,position=null,srcLevel=0,dstLevel=0) {
+      const region=textureCopy(src,dst,box,position,srcLevel,dstLevel,this.isRenderer);
+      const from=this._map(src,true), to=this._map(dst,true);
+      if (!from || !to) throw Error("Texture copy requires initialized images");
+      if (from===to && srcLevel===dstLevel)
+        throw Error("Cannot copy within the same texture level");
+      this.backend.copyImage(from,to,region);
+      if (!dstLevel && dst.generateMipmaps && dst.mipmapsAutoUpdate && !dst.mipmaps?.length)
+        this.backend.cubeMipmaps(to);
+      this.inspector.copyTextureToTexture(src,dst);
+    }
+    _map(t,copying=false) {
       const capture = this.resources.get(t)?.slots.get("capture");
       if (capture) return capture.id;
       if (t?.isStorageTexture) {
@@ -446,7 +458,7 @@ export function makeRenderer(connect) {
         const owner = t.renderTarget;
         const attachment = owner?.textures.find(tex => tex.source === t.source) ??
           (owner?.depthTexture?.source === t.source ? owner.depthTexture : t);
-        if (this.target?.textures.includes(attachment) || this.target?.depthTexture === attachment)
+        if (!copying && (this.target?.textures.includes(attachment) || this.target?.depthTexture === attachment))
           throw Error("Cannot sample current render target");
         // History buffers are often bound on frame zero before their first
         // render. Allocate them without leaving the caller's framebuffer.
@@ -455,6 +467,14 @@ export function makeRenderer(connect) {
         if (!slot) throw Error("Render target has not been initialized (" +
           (t.name || t.id) + ", " + t.image?.width + "x" + t.image?.height + ")");
         return slot.id;
+      }
+      if (t?.isFramebufferTexture || t?.isDepthTexture) {
+        const format = t.isDepthTexture ?
+          t.format===DepthStencilFormat ? "depth24plus-stencil8" :
+          t.type===FloatType ? "depth32float" : "depth24plus" :
+          t.type===HalfFloatType ? "rgba16float" : t.type===FloatType ? "rgba32float" : "rgba8unorm";
+        return this._resource(t,"capture",t.version,id =>
+          this.backend.attachment(id,t.image.width,t.image.height,format,t,false)).id;
       }
       if (this.backend.imageTexture && (t?.isHTMLTexture || t?.isCanvasTexture || t?.isVideoTexture ||
           (t?.image?.localName === "img" && !t.mipmaps?.length))) {
@@ -493,7 +513,7 @@ export function makeRenderer(connect) {
       }
       if (
         this.backend.dataTexture &&
-        t?.image?.data &&
+        t?.image && (t.image.data || t.isDataTexture || t.isData3DTexture || t.isDataArrayTexture) &&
         (t.isDataTexture || t.isData3DTexture || t.isDataArrayTexture ||
           t.image.data.BYTES_PER_ELEMENT !== 1 ||
           t.image.data.length !== 4 * t.image.width * t.image.height ||

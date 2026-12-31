@@ -3,6 +3,7 @@
 import { textureRegions } from "./texture-regions.js";
 import { writeRaster } from "./raster.js";
 import { submitBlocks } from "./compressed.js";
+import { FloatType, HalfFloatType, RedFormat, RGFormat, RGBFormat } from "./constants.js";
 import { open } from "#engine";
 import {
   MirroredRepeatWrapping,
@@ -321,6 +322,11 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       data.set(shadow._clipMatrix.clone().multiply(world).elements, 4);
       wasm._setSun(pass.put(data), texture);
     },
+    copyImage(src,dst,region) {
+      use();
+      if (!wasm._copyImage(src,dst,pass.put(region)))
+        throw Error("Texture copy requires compatible GPU images and mip levels");
+    },
     copyFramebuffer(id,x,y,w,h,t,offsetY) {
       use();
       const how = sampling(t) | (t.generateMipmaps ? GenerateMips : 0);
@@ -468,7 +474,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           item?.dispose();
           const U = GPUTextureUsage;
           const gpu = device.createTexture({format,size:[width,height],mipLevelCount:levels,
-            usage:U.COPY_DST|U.TEXTURE_BINDING|U.RENDER_ATTACHMENT});
+            usage:U.COPY_SRC|U.COPY_DST|U.TEXTURE_BINDING|U.RENDER_ATTACHMENT});
           images.set(i,item = {key,gpu,dispose:()=>gpu.destroy()});
         }
         device.queue.copyExternalImageToTexture({source:image,flipY:!!t.flipY},
@@ -520,10 +526,11 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
     dataTexture(i, t, previous, srgb) {
       const { data, width: w, height: h, depth: d = 1 } = t.image;
       const layers = t.isData3DTexture || t.isDataArrayTexture ? d : 0;
-      const channels = data.length / (w * h * d);
+      const channels = data ? data.length / (w * h * d) :
+        t.format===RedFormat ? 1 : t.format===RGFormat ? 2 : t.format===RGBFormat ? 3 : 4;
       if (![1, 2, 3, 4].includes(channels))
         throw Error("Unsupported channel count " + channels);
-      const kind =
+      const kind = !data ? (t.type===HalfFloatType ? 1 : t.type===FloatType ? 2 : 0) :
         data instanceof Uint16Array ? 1 : data instanceof Float32Array ? 2 : 0;
       // An author-filtered environment or LUT keeps its own levels, the same
       // way texture() preserves a cutout mask's mips below: upload each one
@@ -557,8 +564,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       // Unlike the RGBA8 path (pixels() in renderer.js), uploading here skips
       // the canvas, so nothing else has honoured flipY yet - an HDR loader's
       // row-major decode (RGBELoader, EXRLoader, UltraHDRLoader) relies on it.
-      const src = flip ? flipRows(data, w, h, channels) : data;
-      const p = copy(src);
+      const src = data && flip ? flipRows(data, w, h, channels) : data;
+      const p = src ? copy(src) : 0;
       if (encoded) wasm._texture(i,w,h,p,true,how);
       else wasm._dataTexture(
         i,

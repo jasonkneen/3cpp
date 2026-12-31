@@ -117,7 +117,7 @@ struct Context : CanvasSurface {
   std::unordered_map<unsigned, Texture> textures;
   std::unordered_map<unsigned, Offscreen> targets;
   std::unordered_map<unsigned, wgpu::Sampler> samplers;
-  std::map<unsigned, wgpu::RenderPipeline> shrinkers, probes;
+  std::map<unsigned, wgpu::RenderPipeline> shrinkers, probes, flips;
   wgpu::RenderPipeline captures[3];
   std::map<std::vector<unsigned>, wgpu::RenderPipeline> wipers;
   Eye eye{};
@@ -196,6 +196,7 @@ static wgpu::Texture image(wgpu::TextureFormat format, int w, int h,
   d.mipLevelCount = s.mips
       ? 1 + int(std::log2(std::max({w,h,s.solid ? s.layers : 1}))) : 1;
   d.usage = usage;
+  if (s.samples == 1) d.usage |= wgpu::TextureUsage::CopySrc | wgpu::TextureUsage::CopyDst;
   if (s.other != wgpu::TextureFormat::Undefined) {
     d.viewFormats = &s.other;
     d.viewFormatCount = 1;
@@ -1031,7 +1032,7 @@ API void texture(unsigned id, int w, int h, const void *data, bool srgb,
                            : wgpu::TextureFormat::RGBA8Unorm;
   const auto made =
       image(format, w, h, readable | writable | drawable, {.mips = true});
-  fillLevel(made, 0, w, h, 1, data, 4);
+  if (data) fillLevel(made, 0, w, h, 1, data, 4);
   shrink(made, format);
   keepTexture(current->textures[id], made, how, true);
 }
@@ -1089,15 +1090,13 @@ API void dataTexture(unsigned id, int w, int h, int d, unsigned channels,
     how &= ~(MipNearest | MipLinear);
   const auto format = dataFormat(channels, kind);
   std::vector<char> four;
-  if (channels == 3)
+  if (data && channels == 3)
     data = pad(data, size_t(w) * h * layers, kind, four);
   const auto made = image(format, w, h,
-                          readable | writable |
-                              (how & GenerateMips ? drawable
-                                                  : wgpu::TextureUsage::None),
+                          readable | writable | drawable,
                           {.layers = layers, .solid = d > 0 && !(how & ArrayLayers), .mips = mips});
-  fillLevel(made, 0, w, h, layers, data,
-            (channels == 3 ? 4 : channels) << kind);
+  if (data) fillLevel(made, 0, w, h, layers, data,
+                      (channels == 3 ? 4 : channels) << kind);
   if (how & GenerateMips)
     shrink(made, format);
   keepTexture(current->textures[id], made, how, mips);
@@ -1738,6 +1737,67 @@ API void draw(Call *call) {
 }
 // The canvas has to be drawn before the browser takes it to show.
 API void finish() { submit(); }
+API bool copyImage(unsigned src, unsigned dst, const TextureCopy *box) {
+  auto &c = *current;
+  const auto &b = *box;
+  if (!c.textures.count(src) || !c.textures.count(dst)) return false;
+  endPass();
+  if (b.srcTarget && b.srcLevel) addLevels(src);
+  if (b.dstTarget && b.dstLevel) addLevels(dst);
+  const auto a = c.textures.at(src).data, d = c.textures.at(dst).data;
+  if (a.GetFormat()!=d.GetFormat() || a.GetSampleCount()!=1 || d.GetSampleCount()!=1 ||
+      (a.Get()==d.Get() && b.srcLevel==b.dstLevel) ||
+      b.srcLevel>=a.GetMipLevelCount() || b.dstLevel>=d.GetMipLevelCount() ||
+      !(a.GetUsage() & copyable) || !(d.GetUsage() & writable)) return false;
+  if (b.depth && (a.GetWidth()!=b.width || a.GetHeight()!=b.height ||
+                  d.GetWidth()!=b.width || d.GetHeight()!=b.height)) return false;
+  if (!b.flip) {
+    wgpu::TexelCopyTextureInfo from, to;
+    from.texture = a;
+    from.mipLevel = b.srcLevel;
+    from.origin = {b.x,b.y,b.z};
+    to.texture = d;
+    to.mipLevel = b.dstLevel;
+    to.origin = {b.u,b.v,b.r};
+    const wgpu::Extent3D size{b.width,b.height,b.layers};
+    recording().CopyTextureToTexture(&from,&to,&size);
+  } else {
+    // Convert top-down/bottom-up in a single draw per slice, keeping the
+    // remainder of the destination and all unrelated mip levels intact.
+    if (!(d.GetUsage() & drawable) || isDepth(a.GetFormat())) return false;
+    const bool volume = a.GetDimension()==wgpu::TextureDimension::e3D;
+    const bool solid = d.GetDimension()==wgpu::TextureDimension::e3D;
+    auto &pipeline = c.flips[2*unsigned(d.GetFormat())+volume];
+    if (!pipeline) {
+      const std::string source = std::string(R"(
+@vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
+  return vec4f(f32(i32(i&1u)*4-1),f32(i32(i>>1u)*4-1),0.,1.);}
+@group(0) @binding(0) var t:)") + (volume ? "texture_3d" : "texture_2d") + R"(<f32>;
+@group(0) @binding(1) var<uniform> offset:vec4i;
+@fragment fn f(@builtin(position) p:vec4f)->@location(0) vec4f{
+  let xy = offset.xy+vec2i(p.xy)*vec2i(1,-1);
+  return textureLoad(t,)" + (volume ? "vec3i(xy,offset.z)" : "xy") + ",0);}";
+      const auto shader = module(source.c_str());
+      pipeline = cover(shader,shader,d.GetFormat());
+    }
+    for (unsigned i=0;i<b.layers;++i) {
+      const int offset[] = {int(b.x)-int(b.u),int(b.y+b.height+b.v-1),int(b.z+i),0};
+      auto &chunk = room(512);
+      const auto at = place(chunk,offset,sizeof(offset));
+      auto pass = beginPass(viewOf(d,b.dstLevel,solid ? 0 : b.r+i),
+                            wgpu::LoadOp::Load,solid ? int(b.r+i) : -1);
+      pass.SetPipeline(pipeline);
+      pass.SetBindGroup(0,group(pipeline.GetBindGroupLayout(0),
+        {bind(0,viewOf(a,b.srcLevel,volume ? 0 : b.z+i)),bind(1,chunk.data,16,at)}));
+      pass.SetScissorRect(b.u,b.v,b.width,b.height);
+      pass.Draw(3);
+      pass.End();
+    }
+  }
+  // A later queue.writeTexture must not overtake this command.
+  submit();
+  return true;
+}
 API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
                          int height, unsigned how, bool depth, int offsetY) {
   auto &c = *current;

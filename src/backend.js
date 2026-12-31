@@ -99,6 +99,7 @@ export class Backend {
   updateScissor() { this.renderer._applyViewport(); }
   setScissorTest(value) { this.renderer.setScissorTest(value); }
   destroyCanvasTarget(target) { this.removeCanvas?.(target.domElement);this.delete(target); }
+  copyTextureToTexture(...args) { return this.renderer.copyTextureToTexture(...args); }
   copyFramebufferToTexture(...args) { return this.renderer.copyFramebufferToTexture(...args); }
   generateMipmaps(texture) {
     if (!texture.renderTarget) throw Error("Only render targets support explicit mipmap generation");

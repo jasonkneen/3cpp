@@ -36,7 +36,7 @@ API bool storageImage(unsigned id, unsigned w, unsigned h, unsigned depth,
   kind.solid = depth != 0 && !(how & ArrayLayers);
   kind.layers = depth ? depth : 1;
   const auto data = image(formats[format], w, h,
-                          readable | copyable | writable |
+                          readable | copyable | writable | drawable |
                               wgpu::TextureUsage::StorageBinding,
                           kind);
   keepTexture(current->textures[id], data, how, false);
