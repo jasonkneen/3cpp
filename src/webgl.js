@@ -411,14 +411,14 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       wasm._area(pass.put(Int32Array.from(box)), scissor, minDepth, maxDepth);
     },
-    clear(color, depth, renderer, stencil) {
+    clear(color, depth, renderer, stencil, depthValue=renderer.getClearDepth(), stencilValue=renderer.getClearStencil()) {
       use();
       wasm._clearFrame(
         color,
         depth,
         stencil,
         ...renderer._clearValue(renderer._clearColor, renderer.getClearAlpha()).toArray(),
-        renderer.getClearAlpha(),
+        renderer.getClearAlpha(),depthValue,stencilValue,
       );
       wasm._finish();
     },
@@ -426,7 +426,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       wasm._reset();
     },
-    begin(w, h, r, g, b, a, renderer, mask) {
+    begin(w, h, r, g, b, a, renderer, mask, shadow) {
       use();
       clearPass();
       clearCall();
@@ -440,6 +440,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
           g,
           b,
           a,
+          shadow ? 1 : renderer.getClearDepth(),
+          shadow ? 0 : renderer.getClearStencil(),
         );
     },
     upload(i, v, ix) {

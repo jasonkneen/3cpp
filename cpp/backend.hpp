@@ -51,7 +51,7 @@ API void bindTarget(unsigned id, unsigned face);
 // The viewport, then the scissor box: x, y, width and height of each.
 API void area(const int *box, bool scissor, float minDepth = 0, float maxDepth = 1);
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
-                    float b, float a);
+                    float b, float a, float depthValue = 1, unsigned stencilValue = 0);
 API void setEye(const Eye *eye);
 API void setSun(const Sun *sun, unsigned texture);
 API void setLocal(const Local *local, unsigned texture);

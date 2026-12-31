@@ -15,6 +15,8 @@ function saveRendererState(renderer,state={}) {
   state.mrt=renderer.getMRT();
   state.clearColor=renderer.getClearColor(state.clearColor ?? new Color());
   state.clearAlpha=renderer.getClearAlpha();
+  state.clearDepth=renderer.getClearDepth();
+  state.clearStencil=renderer.getClearStencil();
   state.scissorTest=renderer.getScissorTest();
   return state;
 }
@@ -23,6 +25,8 @@ function resetRendererState(renderer,state) {
   renderer.setMRT(null);
   renderer.setRenderObjectFunction(null);
   renderer.setClearColor(0,1);
+  renderer.setClearDepth(1);
+  renderer.setClearStencil(0);
   for (const key of fields.slice(3)) renderer[key]=true;
   return saved;
 }
@@ -33,6 +37,8 @@ function restoreRendererState(renderer,state) {
   if (renderer.getPixelRatio()!==state.pixelRatio) renderer.setPixelRatio(state.pixelRatio);
   renderer.setMRT(state.mrt);
   renderer.setClearColor(state.clearColor,state.clearAlpha);
+  renderer.setClearDepth(state.clearDepth);
+  renderer.setClearStencil(state.clearStencil);
   renderer.setScissorTest(state.scissorTest);
 }
 function saveSceneState(scene,state={}) {

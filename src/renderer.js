@@ -250,6 +250,8 @@ export function makeRenderer(connect) {
         memory: { geometries: 0, textures: 0 },
       };
       this._clearColor = new Color(0);
+      this._clearDepth = 1;
+      this._clearStencil = 0;
       this.alpha = !!opts.alpha;
       this._clearAlpha = opts.alpha ? 0 : 1;
       this.resources = new Map();
@@ -823,6 +825,10 @@ export function makeRenderer(connect) {
     setClearAlpha(a) {
       this._clearAlpha = a;
     }
+    getClearDepth() { return this._clearDepth; }
+    setClearDepth(value) { this._clearDepth = Math.min(1,Math.max(0,value)); }
+    getClearStencil() { return this._clearStencil; }
+    setClearStencil(value) { this._clearStencil = value & 255; }
     setOpaqueSort(fn) { this._opaqueSort = fn; }
     setTransparentSort(fn) { this._transparentSort = fn; }
     setRenderObjectFunction(fn) { this._renderObjectFunction = fn ?? null; }
@@ -907,6 +913,9 @@ export function makeRenderer(connect) {
       if (!o.isInstancedMesh) return Plain;
       return batch ? AllCopies : OneCopy;
     }
+    // Shadow maps always begin at the far plane, independent of user
+    // clear values on the surrounding main pass.
+    _clearShadow() { this.backend.clear(true,true,this,true,1,0); }
     _cascadeDepth(scene, group, camera) {
       const { lights, shadowMapSize, cascades } = group;
       const cols = Math.ceil(Math.sqrt(cascades)), rows = Math.ceil(cascades / cols);
@@ -926,7 +935,7 @@ export function makeRenderer(connect) {
         atlas.scissorTest = false;
         atlas.viewport.set(0, 0, w, h);
         this.setRenderTarget(atlas);
-        this.clear();
+        this._clearShadow();
         this.autoClear = false;
         atlas.scissorTest = true;
         lights.forEach((light, i) => {
@@ -1005,7 +1014,7 @@ export function makeRenderer(connect) {
       try {
         if (!tile) {
           this.setRenderTarget(shadow.map);
-          this.clear();
+          this._clearShadow();
         }
         this.render(shadowScene(scene,camera,this.shadowMap.type===VSMShadowMap),eye);
         shadow._depthVersion=(shadow._depthVersion ?? 0)+1;
@@ -1101,7 +1110,7 @@ export function makeRenderer(connect) {
           atlas.scissorTest = false;
           atlas.viewport.set(0, 0, width, height);
           this.setRenderTarget(atlas);
-          if (whole) this.clear();
+          if (whole) this._clearShadow();
           this.autoClear = false;
           atlas.scissorTest = true;
         }
@@ -1128,7 +1137,7 @@ export function makeRenderer(connect) {
             );
             atlas.scissor.copy(atlas.viewport);
             this._applyViewport();
-            if (!whole) this.clear();
+            if (!whole) this._clearShadow();
             this.render(proxy, eye);
           }
           if (update) {
@@ -1601,6 +1610,7 @@ export function makeRenderer(connect) {
         alpha,
         this,
         mask,
+        !!scene.shadowView,
       );
       depth++;
       try {

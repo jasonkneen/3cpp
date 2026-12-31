@@ -133,6 +133,8 @@ struct Context : CanvasSurface {
   // A clear waits here for the pass that it starts.
   bool clearColor = false, clearDepth = false, clearStencil = false;
   float clearTo[4]{};
+  float clearDepthValue = 1;
+  unsigned clearStencilValue = 0;
   // What has been recorded and not yet sent.
   wgpu::CommandEncoder commands;
   wgpu::RenderPassEncoder pass;
@@ -555,11 +557,11 @@ static bool open() {
   wgpu::RenderPassDepthStencilAttachment depth;
   if (to.depth) {
     depth.view = viewOf(to.depth);
-    depth.depthClearValue = 1;
+    depth.depthClearValue = c.clearDepthValue;
     depth.depthLoadOp = c.clearDepth ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
     depth.depthStoreOp = wgpu::StoreOp::Store;
     if (hasStencil(to.depth.GetFormat())) {
-      depth.stencilClearValue = 0;
+      depth.stencilClearValue = c.clearStencilValue;
       depth.stencilLoadOp = c.clearStencil ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
       depth.stencilStoreOp = wgpu::StoreOp::Store;
     }
@@ -582,7 +584,7 @@ static void size(int &w, int &h) {
   }
 }
 // Sets where in the target drawing lands. Returns false if that is nowhere.
-static bool aim(bool whole) {
+static bool aim(bool whole, float clearDepth = 1) {
   auto &c = *current;
   if (c.aimed && !whole)
     return c.visible;
@@ -604,7 +606,7 @@ static bool aim(bool whole) {
   const auto row = [&](int y, int rows) { return c.target ? y : h - y - rows; };
   c.pass.SetScissorRect(x0, row(y0, y1 - y0), x1 - x0, y1 - y0);
   if (whole)
-    c.pass.SetViewport(0, 0, w, h, 0, 1);
+    c.pass.SetViewport(0, 0, w, h, 0, clearDepth);
   else
     c.pass.SetViewport(v[0], row(v[1], v[3]), v[2], v[3], c.minDepth, c.maxDepth);
   return true;
@@ -762,14 +764,20 @@ static void shrink(const wgpu::Texture &t, wgpu::TextureFormat format) {
     }
 }
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
-                    float a) {
+                    float a, float depthValue, unsigned stencilValue) {
   auto &c = *current;
   finishBundle();
   if (!c.scissor) {
     if (c.pass)
       endPass();
-    c.clearDepth |= depth;
-    c.clearStencil |= stencil;
+    if (depth) {
+      c.clearDepth = true;
+      c.clearDepthValue = depthValue;
+    }
+    if (stencil) {
+      c.clearStencil = true;
+      c.clearStencilValue = stencilValue;
+    }
     if (color) {
       c.clearColor = true;
       const float to[] = {r, g, b, a};
@@ -781,7 +789,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
   const auto to = surface();
   depth &= to.depth != nullptr;
   stencil = stencil && to.depth && hasStencil(to.depth.GetFormat());
-  if ((!color && !depth && !stencil) || !open() || !aim(true))
+  if ((!color && !depth && !stencil) || !open() || !aim(true, depthValue))
     return;
   const unsigned samples = samplesNow();
   auto &made = c.wipers[{unsigned(to.color.GetFormat()),
@@ -809,7 +817,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
       d.depthCompare = wgpu::CompareFunction::Always;
       if (stencil) {
         d.stencilFront.compare = wgpu::CompareFunction::Always;
-        d.stencilFront.passOp = wgpu::StencilOperation::Zero;
+        d.stencilFront.passOp = wgpu::StencilOperation::Replace;
         d.stencilBack = d.stencilFront;
         d.stencilWriteMask = 0xff;
       }
@@ -824,6 +832,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
   auto &chunk = room(512);
   const auto at = place(chunk, value, 16);
   c.pass.SetPipeline(made);
+  if (stencil) c.pass.SetStencilReference(stencilValue);
   c.pipeline = nullptr;
   c.pass.SetBindGroup(0, group(made.GetBindGroupLayout(0),
                                {bind(0, chunk.data, 16, at)}));

@@ -943,19 +943,20 @@ API void area(const int *box, bool scissor, float minDepth, float maxDepth) {
     glDisable(GL_SCISSOR_TEST);
 }
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g,
-                    float b, float a) {
+                    float b, float a, float depthValue, unsigned stencilValue) {
   glClearColor(r, g, b, a);
   if (color && (current->state & NoColor)) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     current->state = keep;
   }
   if (depth) {
+    glClearDepthf(depthValue);
     glDepthMask(GL_TRUE);
     current->state = keep;
   }
   if (stencil) {
     glStencilMask(0xff);
-    glClearStencil(0);
+    glClearStencil(stencilValue);
     current->state = keep;
   }
   glClear((color ? GL_COLOR_BUFFER_BIT : 0) |

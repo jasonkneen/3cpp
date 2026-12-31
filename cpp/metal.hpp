@@ -251,6 +251,8 @@ static unsigned samplesNow() {
 struct Clear {
   bool color, depth, stencil;
   float value[4];
+  float depthValue;
+  unsigned stencilValue;
 };
 // Starts drawing to the current target, unless that has been done.
 static void open(const Clear *clear = nullptr) {
@@ -292,14 +294,14 @@ static void open(const Clear *clear = nullptr) {
     d.depthAttachment.loadAction =
         clear && clear->depth ? MTLLoadActionClear : MTLLoadActionLoad;
     d.depthAttachment.storeAction = MTLStoreActionStore;
-    d.depthAttachment.clearDepth = 1;
+    d.depthAttachment.clearDepth = clear ? clear->depthValue : 1;
   }
   if (hasStencil(to.depth)) {
     d.stencilAttachment.texture = to.depth;
     d.stencilAttachment.loadAction =
         clear && clear->stencil ? MTLLoadActionClear : MTLLoadActionLoad;
     d.stencilAttachment.storeAction = MTLStoreActionStore;
-    d.stencilAttachment.clearStencil = 0;
+    d.stencilAttachment.clearStencil = clear ? clear->stencilValue : 0;
   }
   pass = [working() renderCommandEncoderWithDescriptor:d];
   need(pass, "Metal could not start a pass");
@@ -307,7 +309,7 @@ static void open(const Clear *clear = nullptr) {
     c.drawn = true;
 }
 // Sets where in the target drawing lands. Returns false if that is nowhere.
-static bool aim(bool whole) {
+static bool aim(bool whole, float clearDepth = 1) {
   const auto &c = *current;
   const auto to = surface().color;
   const int w = to.width, h = to.height, *v = c.viewport;
@@ -323,7 +325,7 @@ static bool aim(bool whole) {
     return false;
   [pass setScissorRect:box];
   if (whole)
-    [pass setViewport:{0, 0, double(w), double(h), 0, 1}];
+    [pass setViewport:{0, 0, double(w), double(h), 0, clearDepth}];
   else
     [pass setViewport:{double(v[0]), double(v[1]), double(v[2]), double(v[3]),
                        c.minDepth, c.maxDepth}];
@@ -406,10 +408,11 @@ fragment float4 shown(Corner in [[stage_in]],texture2d<float> t [[texture(0)]],c
   return [made newFunctionWithName:name];
 }
 API void clearFrame(bool color, bool depth, bool stencil, float r, float g, float b,
-                    float a) {
+                    float a, float depthValue, unsigned stencilValue) {
   auto &c = *current;
   const auto to = surface();
-  const Clear clear{color, depth && to.depth, stencil && hasStencil(to.depth), {r, g, b, a}};
+  const Clear clear{color, depth && to.depth, stencil && hasStencil(to.depth),
+                    {r, g, b, a}, depthValue, stencilValue};
   if (!clear.color && !clear.depth && !clear.stencil)
     return;
   if (!c.scissor) {
@@ -419,7 +422,7 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
   }
   // Only the scissor box is cleared, so that has to be drawn.
   open();
-  if (!aim(true))
+  if (!aim(true, depthValue))
     return;
   const unsigned samples = samplesNow();
   static std::map<std::array<unsigned, 4>, id<MTLRenderPipelineState>> made;
@@ -440,13 +443,13 @@ API void clearFrame(bool color, bool depth, bool stencil, float r, float g, floa
     state = build(d);
   }
   Raster wipe{};
-  wipe.stencil = 7u | (1u << 9); // Always, Zero on pass
+  wipe.stencil = 7u | (2u << 9); // Always, Replace on pass
   wipe.masks = 0xffff;
   unsigned flags = (clear.depth ? 1u << 10 : NoDepth | NoWrite) |
                    (clear.stencil ? StencilTest : 0);
   [pass setRenderPipelineState:state];
   [pass setDepthStencilState:depthState(flags, wipe)];
-  [pass setStencilReferenceValue:0];
+  [pass setStencilReferenceValue:stencilValue];
   [pass setDepthBias:0 slopeScale:0 clamp:0];
   [pass setCullMode:MTLCullModeNone];
   [pass setFragmentBytes:clear.value length:16 atIndex:0];
