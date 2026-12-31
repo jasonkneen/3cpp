@@ -11,8 +11,8 @@ import { toneName } from "./tone-functions.js";
 import dfg from "./shaders/dfg.glsl";
 import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
-import { Node, vec4, texture, compileNodes, toneMappingExposure } from "./tsl.js";
-import { lightingSurface } from "./node-mixin.js";
+import { Node, vec4, texture, compileNodes, toneMappingExposure, output as surfaceOutput } from "./tsl.js";
+import { lightingSurface, overridesHook } from "./node-mixin.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
@@ -406,6 +406,11 @@ void main(){
 const defaultFog = `
  if(options.z>0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
  else if(options.y>fog.w)gl_FragColor.rgb=mix(gl_FragColor.rgb,fog.rgb,smoothstep(fog.w,options.y,vViewPosition.z));`;
+// Render the same distance fog inside a node output graph so a subclass
+// can use the result of super.setupFog() in another operation.
+const distanceFog=new Node("vec4",[],()=>`vec4(mix(nodeOutput.rgb,fog.rgb,
+  options.z>0. ? 1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z) :
+  options.y>fog.w ? smoothstep(fog.w,options.y,vViewPosition.z) : 0.),nodeOutput.a)`);
 const projection = `
  vec4 mv=modelView*vec4(transformed,1.);
  gl_Position=projection*mv;
@@ -892,17 +897,38 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     },true),type:"void"};
     shader.fragmentShader=shader.fragmentShader.replace("if(direction.w>.5){","if(false){");
   }
+  const customOutput=!material.fragmentNode && (material.outputNode ||
+    material.contextNode?.getFlowContextData?.().getOutput || renderer.contextNode?.getFlowContextData?.().getOutput);
+  if ((shader.outputHooks || customOutput) && !struct) {
+    last.surfaceOutput={node:new Node("void",[],s=>{
+      const methods=material.nodeMaterial ?? material;
+      s.fogNode=shader.fogNode ?? (shader.useFog ? distanceFog : null);
+      function assignResult(build) {
+        const stack=s.addStack();
+        try { stack.outputNode=vec4(build()); }
+        finally { s.removeStack(); }
+        s.lines.push("nodeOutput="+s.isolated({},stack)+";");
+      }
+      if (shader.outputHooks) assignResult(()=>methods.setupOutput(s,surfaceOutput));
+      if (customOutput) {
+        // output refers to the post-fog surface within the custom graph.
+        // Material and context overrides feed later MRT, tone and direct passes.
+        const value=material.outputNode ?? surfaceOutput;
+        assignResult(()=>s.context.getOutput ? s.context.getOutput(value,s) : value);
+      }
+      return "";
+    },true),type:"void"};
+  }
   if (shader.direct) {
     // Material output becomes the input of the pipeline graph. Isolate the
     // second evaluation so cached expressions cannot read pre-effect output.
     const pipeline=shader.direct;
     last.direct={node:new Node("void",[],s=>{
-      if (material.outputNode) s.lines.push("nodeOutput="+s.build(vec4(material.outputNode))+";");
       const value=s.isolated({renderPipeline:pipeline},vec4(pipeline.outputNode));
       s.lines.push("nodeOutput="+value+";");
       return "";
     },true),type:"void"};
-  } else if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
+  }
   const declarations = [], writes = [];
   if (mrt || struct) {
     const attachments = renderer.getRenderTarget()?.textures ?? [null];
@@ -922,8 +948,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   }
   if (shader.customTone) {
     const rgb=new Node("vec3",[],()=>"nodeOutput.rgb",true);
-    const color=last.outputNode?.node.rgb ?? rgb;
-    last.tone={node:shader.customTone(color,toneMappingExposure),type:"vec3"};
+    last.tone={node:shader.customTone(rgb,toneMappingExposure),type:"vec3"};
   }
   const final = compileNodes(last, false, textures, link);
   const vertexOutputs = {};
@@ -1035,9 +1060,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   if (material.outputColorTransform === false || shader.direct?.outputColorTransform===false)
     shader.fragmentShader = shader.fragmentShader.replace("sun.w>=2.?rgb:toSRGB(rgb)","rgb");
   let output = r.fragmentNode ? "outgoingLight="+r.fragmentNode+".rgb;diffuseColor.a="+r.fragmentNode+".a;" : "";
-  if (last.lighting || last.direct || final.results.outputNode || final.results.tone || writes.length) {
+  if (last.lighting || last.surfaceOutput || last.direct || final.results.tone || writes.length) {
     output += "{vec4 nodeOutput=vec4(outgoingLight,diffuseColor.a);\n" + final.body + "\n";
-    if (final.results.outputNode) output += "nodeOutput=" + final.results.outputNode + ";";
     for (const [key,i] of writes)
       output += (i ? key : "nodeOutput") + "=" + final.results[key] + ";";
     if (final.results.tone) output += "nodeOutput.rgb="+final.results.tone+";";
@@ -1191,6 +1215,11 @@ export function materialPrograms(backend, inspect=false) {
     const attachmentNames = mrt || material.mrtNode || material.fragmentNode?.isOutputStructNode
       ? target?.textures.map(t => t.name).join("\0") : "";
     const useFog = !!fog && material.fog !== false;
+    const fogNode=material.isNodeMaterial && material.fog && renderer.nodeFrame.scene?.fogNode || null;
+    const outputHooks=!!(material.isNodeMaterial && !material.fragmentNode?.isOutputStructNode &&
+      (fogNode || material.premultipliedAlpha || overridesHook(material,"setupOutput") ||
+        overridesHook(material,"setupPremultipliedAlpha") || overridesHook(material,"setupFog")));
+    if (fogNode) lobes.push("fogNode"+fogNode.id+"_"+fogNode.version);
     const direct=!material.fragmentShader && renderer._activeDirect();
     if (direct) lobes.push("direct"+direct._version+"_"+direct.outputNode.version);
     const toneMapping = material.toneMapped !== false && material.outputColorTransform !== false &&
@@ -1238,7 +1267,7 @@ export function materialPrograms(backend, inspect=false) {
       entry.lobes !== lobes.join()
     ) {
       const shader = {
-        inspect, useFog, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
+        inspect, useFog, fogNode, outputHooks, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass || inspect ? {...material.uniforms} : material.uniforms ?? {},
         vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
         defines: material.vertexColors
@@ -1313,7 +1342,7 @@ export function materialPrograms(backend, inspect=false) {
         shader.fragmentShader=shader.fragmentShader.replace("diffuseColor.a<options.x",
           material.alphaTestNode ? "false" : "(options.x>0. && diffuseColor.a<=options.x)");
       if (!material.fragmentShader && (material.premultipliedAlpha || material.dithering)) {
-        const suffix = (material.premultipliedAlpha ? "resultColor.rgb*=resultColor.a;" : "") +
+        const suffix = (material.premultipliedAlpha && !outputHooks ? "resultColor.rgb*=resultColor.a;" : "") +
           (material.dithering ? "float noiseDither=fract(dot(gl_FragCoord.xy,vec2(.754877666,.569840296)));" +
             "resultColor.rgb+=vec3(1.,-1.,1.)*(noiseDither-.5)/255.;" : "");
         shader.fragmentShader = shader.fragmentShader.replace(/\}\s*$/,suffix+"\n}");
@@ -1346,7 +1375,7 @@ export function materialPrograms(backend, inspect=false) {
       );
       shader.fragmentShader = shader.fragmentShader
         .replaceAll("#include <fog_pars_fragment>", useFog ? ShaderChunk.fog_pars_fragment ?? "" : "")
-        .replaceAll("#include <fog_fragment>", !useFog ? "" :
+        .replaceAll("#include <fog_fragment>", !useFog || outputHooks ? "" :
           (ShaderChunk.fog_fragment ?? defaultFog)
             .replace(/gl_FragColor\.rgb/g, material.isShaderMaterial ? "gl_FragColor.rgb" : "rgb"));
       shader.vertexShader = shader.vertexShader

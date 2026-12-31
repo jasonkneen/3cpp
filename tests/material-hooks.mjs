@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import * as T from "../dist/3cpp.js";
+import {compareScenes} from "./gpu-reference.mjs";
+
+class Source {
+  value=new T.Vector3(.1,.2,.3);
+  opacity=.25;
+  get factor() { return this.value.x; }
+}
+class Target extends T.NodeMaterial {}
+const material=new Target(),source=new Source();
+material.setDefaultValues(source);
+assert.equal(material.opacity,1);
+assert.notEqual(material.value,source.value);
+assert.equal(material.factor,.1);
+assert.equal(new T.NodeMaterial().factor,undefined);
+const print=!!process.env.PRINT_MATERIAL_HOOKS;
+await compareScenes("material-hooks",{
+  basic:[102,102,26,255],output:[26,102,102,255],context:[13,51,51,255],
+  fragment:[26,102,102,255],premul:[51,26,102,255],
+  override:[26,51,102,255],distance:[77,26,51,255],scene:[19,70,77,255],bypass:[51,102,204,255],
+},{reference:"WebGPURenderer",print,tolerance:1});

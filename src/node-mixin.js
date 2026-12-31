@@ -1,5 +1,6 @@
 import { BasicEnvironmentNode, EnvironmentNode } from "./tsl-light-environment.js";
-import { materialReference } from "./tsl-core.js";
+import { materialReference, output, vec4 } from "./tsl-core.js";
+import { premultiplyAlpha } from "./tsl-color.js";
 import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, ShadowMaskModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
@@ -50,14 +51,44 @@ const nodeSlots = [
   "iridescenceIORNode",
   "iridescenceThicknessNode",
 ];
+const baseHooks=Symbol("base node material hooks");
+export function overridesHook(material,name) {
+  const source=material.nodeMaterial ?? material;
+  return typeof source[name]==="function" && source[name]!==source[baseHooks]?.[name];
+}
 export const withNodes = (Base) =>
-  class extends Base {
+  class Nodes extends Base {
+    get [baseHooks]() { return Nodes.prototype; }
     isNodeMaterial = true;
     constructor(opts) {
       super(opts);
       this.lights ??= this.type==="MeshBasicMaterial" || !!(this.isMeshPhongMaterial ||
         this.isMeshLambertMaterial || this.isMeshStandardMaterial || this.isMeshToonMaterial || this.isShadowMaterial);
       for (const key of nodeSlots) this[key] ??= null;
+    }
+    setDefaultValues(source) {
+      for (const key in source) {
+        if (this[key]!==undefined) continue;
+        const value=source[key];
+        this[key]=value?.clone ? value.clone() : value;
+      }
+      // Inherit material accessors such as physical attenuation or layers
+      // without overwriting an override on the node material subclass.
+      const proto=Object.getPrototypeOf(this);
+      for (const [key,descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(source)))) {
+        if (descriptor.get && !(key in proto)) Object.defineProperty(proto,key,descriptor);
+      }
+    }
+    setupFog(builder,color) {
+      if (!builder.fogNode) return color;
+      if (color!==output) output.assign(color);
+      return vec4(builder.fogNode);
+    }
+    setupPremultipliedAlpha(builder,color) { return premultiplyAlpha(color); }
+    setupOutput(builder,color) {
+      if (this.fog) color=this.setupFog(builder,color);
+      if (this.premultipliedAlpha) color=this.setupPremultipliedAlpha(builder,color);
+      return color;
     }
     setupLightingModel() {
       if (this.isShadowMaterial) return new ShadowMaskModel();
