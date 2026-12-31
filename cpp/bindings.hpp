@@ -36,6 +36,7 @@
 // SHARED_BINDINGS and the web build does not define them.
 #define NATIVE_BINDINGS(BIND) \
   BIND(dracoAttribute) BIND(dracoClose) BIND(dracoFaceCount)                  \
+  BIND(dracoAttributeSize) BIND(dracoNamedAttribute) BIND(dracoReadAttribute) \
   BIND(dracoIndices) BIND(dracoOpen)
 // The same, for the functions of namespace cpp3::passes (built-in
 // post-processing: EffectComposer's own chain runs through these instead of

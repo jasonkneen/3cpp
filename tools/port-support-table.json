@@ -523,6 +523,10 @@
       "status": "supported"
     },
     {
+      "name": "DRACO_GLTF_CONFIG",
+      "status": "supported"
+    },
+    {
       "name": "Data3DTexture",
       "status": "supported"
     },
@@ -3938,7 +3942,10 @@
     {
       "path": "loaders/DRACOLoader",
       "status": "supported",
-      "exportName": "DRACOLoader"
+      "exportName": [
+        "DRACOLoader",
+        "DRACO_GLTF_CONFIG"
+      ]
     },
     {
       "path": "loaders/HDRLoader",

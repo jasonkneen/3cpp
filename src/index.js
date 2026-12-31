@@ -69,7 +69,7 @@ export { FirstPersonControls } from "./first-person-controls.js";
 export { PointerLockControls } from "./pointer-lock-controls.js";
 export { DragControls } from "./drag-controls.js";
 export { GLTFLoader } from "./gltf.js";
-export { DRACOLoader } from "./draco.js";
+export { DRACOLoader, DRACO_GLTF_CONFIG } from "./draco.js";
 export * from "./textures.js";
 export * from "./compressed.js";
 export { WebXRController } from "./xr.js";

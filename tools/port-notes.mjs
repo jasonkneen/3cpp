@@ -39,7 +39,7 @@ export const addonMap = {
   "loaders/DDSLoader": "DDSLoader",
   "loaders/KTXLoader": "KTXLoader",
   "loaders/GLTFLoader": "GLTFLoader",
-  "loaders/DRACOLoader": "DRACOLoader",
+  "loaders/DRACOLoader": ["DRACOLoader","DRACO_GLTF_CONFIG"],
   "loaders/HDRLoader": "HDRLoader",
   "loaders/RGBELoader": "RGBELoader",
   "loaders/EXRLoader": "EXRLoader",

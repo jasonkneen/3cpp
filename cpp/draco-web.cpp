@@ -14,6 +14,15 @@ uint32_t dracoFaceCount() { return cpp3::draco::dracoFaceCount(); }
 int dracoAttribute(uint32_t uniqueId, uint32_t size, float *out) {
   return cpp3::draco::dracoAttribute(uniqueId, size, out);
 }
+int dracoNamedAttribute(int type) {
+  return cpp3::draco::dracoNamedAttribute(type);
+}
+int dracoAttributeSize(uint32_t id) {
+  return cpp3::draco::dracoAttributeSize(id);
+}
+int dracoReadAttribute(uint32_t id, uint32_t size, uint32_t type, void *out) {
+  return cpp3::draco::dracoReadAttribute(id, size, type, out);
+}
 int dracoIndices(uint32_t *out) { return cpp3::draco::dracoIndices(out); }
 void dracoClose() { cpp3::draco::dracoClose(); }
 }
