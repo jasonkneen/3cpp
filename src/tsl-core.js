@@ -3,7 +3,7 @@
 // to GLSL ES 3.00 statements inside the shared fragment template.
 import { NodeCache } from "./node-frame.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
-import { Color, MathUtils } from "./math.js";
+import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { textureExpression } from "./tsl-sampling.js";
 import { WebGLRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
@@ -809,8 +809,85 @@ export function transformDirection(first, second) {
 Node.prototype.transformDirection = function(other) { return transformDirection(this,other); };
 function matrix(size,emit) { return new Node("mat"+size,[],emit,true); }
 export const cameraViewMatrix = matrix(4, () => "viewMatrix");
-export const modelWorldMatrix = matrix(4, () => "modelMatrix");
-export const modelWorldMatrixInverse = matrix(4, () => "inverse(modelMatrix)");
+const modelExpressions = {
+  worldMatrix:"modelMatrix",
+  position:"modelMatrix[3].xyz",
+  viewPosition:"modelViewMatrix[3].xyz",
+  scale:"vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz))",
+  direction:"normalize(modelMatrix[2].xyz)",
+};
+const objectType = scope => scope === "worldMatrix" ? "mat4" : scope === "radius" ? "float" : "vec3";
+export class Object3DNode extends Node {
+  static WORLD_MATRIX = "worldMatrix";
+  static POSITION = "position";
+  static VIEW_POSITION = "viewPosition";
+  static SCALE = "scale";
+  static DIRECTION = "direction";
+  static RADIUS = "radius";
+  constructor(scope,object3d=null) {
+    super(objectType(scope),[],s=>this.generate(s),true);
+    this.object3d = object3d;
+    this.scope = scope;
+    this.updateType = "object";
+    this.uniformNode = uniform(null,this.nodeType);
+  }
+  generate(builder) { return builder.build(this.uniformNode); }
+  update(frame) {
+    const object = this.object3d ?? frame.object;
+    const world = object.matrixWorld;
+    const u = this.uniformNode;
+    if (this.scope === "worldMatrix") u.value = world;
+    else if (this.scope === "radius") {
+      const geometry = frame.object?.geometry ?? object.geometry;
+      if (geometry && !geometry.boundingSphere) geometry.computeBoundingSphere();
+      u.value = (geometry?.boundingSphere?.radius ?? 0)*world.getMaxScaleOnAxis();
+    } else {
+      const vector = u.value ??= new Vector3();
+      if (this.scope === "direction") object.getWorldDirection(vector);
+      else if (this.scope === "scale") vector.setFromMatrixScale(world);
+      else {
+        vector.setFromMatrixPosition(world);
+        if (this.scope === "viewPosition") vector.applyMatrix4(frame.camera.matrixWorldInverse);
+      }
+    }
+  }
+  serialize(data) { data.scope = this.scope; }
+  deserialize(data) {
+    this.scope = data.scope;
+    this.uniformNode.nodeType = this.nodeType = objectType(this.scope);
+  }
+}
+export class ModelNode extends Object3DNode {
+  // Built-in draw matrices already include the current hardware instance.
+  // Use those directly instead of a CPU update for each object or copy.
+  generate(builder) {
+    if (!builder.compute && Object.hasOwn(modelExpressions,this.scope)) {
+      builder.updateNodes.delete(this);
+      const expression = modelExpressions[this.scope];
+      if (builder.vertex || !builder.link.instanced) return expression;
+      // Matrix attributes exist only in the vertex stage. Pass the derived
+      // vector, or individual columns for a complete world transform.
+      const fields = builder.link.modelFields ??= new Map();
+      const field = (type,expr)=>{
+        if (!fields.has(expr)) fields.set(expr,varying(new Node(type,[],()=>expr,true)));
+        return builder.build(fields.get(expr));
+      };
+      if (this.nodeType==="mat4")
+        return "mat4("+[0,1,2,3].map(i=>field("vec4",expression+"["+i+"]")).join(",")+")";
+      return field(this.nodeType,expression);
+    }
+    return super.generate(builder);
+  }
+  update(frame) { this.object3d = frame.object; super.update(frame); }
+}
+export const objectWorldMatrix = object => new Object3DNode("worldMatrix",object);
+export const objectPosition = object => new Object3DNode("position",object);
+export const objectViewPosition = object => new Object3DNode("viewPosition",object);
+export const objectScale = object => new Object3DNode("scale",object);
+export const objectDirection = object => new Object3DNode("direction",object);
+export const objectRadius = object => new Object3DNode("radius",object);
+export const modelWorldMatrix = new ModelNode("worldMatrix");
+export const modelWorldMatrixInverse = matrix(4, s => "inverse("+s.build(modelWorldMatrix)+")");
 // Tangent frame from screen-space derivatives of the first UV set, as Three
 // builds it for geometry without a tangent attribute.
 const frame = (s) => {
@@ -1581,14 +1658,19 @@ export const modelViewMatrix = matrix(4, () => "modelViewMatrix");
 export const highpModelViewMatrix = modelViewMatrix;
 export const modelNormalMatrix = matrix(3, () => "normalMatrix");
 export const highpModelNormalViewMatrix = modelNormalMatrix;
-export const cameraProjectionMatrix = matrix(4, () => "projectionMatrix");
-export const cameraProjectionMatrixInverse = matrix(4, () => "inverse(projectionMatrix)");
+// TSL exposes the WebGPU projection on all backends. The shared draw
+// block stores -w..w, including on Metal, until the final native stage.
+const gpuClip = "mat4(1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,.5,0.,0.,0.,.5,1.)";
+export const cameraProjectionMatrix = matrix(4, () => "("+gpuClip+"*projectionMatrix)");
+export const cameraProjectionMatrixInverse = matrix(4, s => "inverse("+s.build(cameraProjectionMatrix)+")");
 export const cameraWorldMatrix = matrix(4, () => "inverse(viewMatrix)");
 export const cameraNear = uniform(0).onRenderUpdate(({camera}) => camera.near);
 export const cameraFar = uniform(0).onRenderUpdate(({camera}) => camera.far);
-export const modelPosition = new Node("vec3", [], () => "modelMatrix[3].xyz", true);
-export const modelViewPosition = new Node("vec3", [], () => "modelViewMatrix[3].xyz", true);
-export const modelScale = new Node("vec3", [], () => "vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz))");
+export const modelPosition = new ModelNode("position");
+export const modelViewPosition = new ModelNode("viewPosition");
+export const modelScale = new ModelNode("scale");
+export const modelDirection = new ModelNode("direction");
+export const modelRadius = new ModelNode("radius");
 export const frontFacing = input("bool", "frontFacing", "gl_FrontFacing", "true");
 export const faceDirection = input("float","faceDirection","faceDirection","1.");
 export const vertexColor = (index = 0) => index ? attribute("color"+index,"vec4") :

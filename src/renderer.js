@@ -939,9 +939,9 @@ export function makeRenderer(connect) {
       if (reset) this.info.reset();
       this.info.autoReset = false;
       try {
-        for (const eye of camera.cameras) {
+        for (const [index,eye] of camera.cameras.entries()) {
           const viewport = eye.viewport?.toArray().map(Math.floor);
-          this._eye = {target:this.target, viewport};
+          this._eye = {target:this.target, viewport, index, camera:eye};
           this.info.render.frame = start;
           this.render(scene,eye);
         }

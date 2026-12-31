@@ -778,13 +778,13 @@ const nodeTargets = {
   thicknessNode: "thickness",
 };
 // Lowers a material's node graph into the template at Three's anchors.
-function applyNodes(material, shader, renderer, mrt) {
+function applyNodes(material, shader, renderer, mrt, instanced) {
   const outputs = {};
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode"))
       outputs[key] = { node: material[key], type };
-  const textures = [], link = { material,renderer };
+  const textures = [], link = { material,renderer,instanced };
   const frag = compileNodes(outputs, false, textures, link);
   const last = {};
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
@@ -905,7 +905,7 @@ function applyNodes(material, shader, renderer, mrt) {
       .replace(
         "#include <project_vertex>",
         "#include <project_vertex>\n" +
-          (vert.results.vertexNode ? "gl_Position="+vert.results.vertexNode+";" : "") +
+          (vert.results.vertexNode ? "gl_Position="+vert.results.vertexNode+";gl_Position.z=2.*gl_Position.z-gl_Position.w;" : "") +
           (vert.results.sizeNode ? "gl_PointSize="+vert.results.sizeNode+";" : "") +
           varyings.filter(v => v[2]).map(([, name, expr]) => name + "=" + expr + ";").join(""),
       );
@@ -1086,7 +1086,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt);
+      if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies);
       // Expose the upstream spelling at the hook boundary. A number of
       // hooks insert locals by matching the entire main declaration.
       if (!material.isShaderMaterial) {
