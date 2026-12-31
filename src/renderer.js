@@ -785,16 +785,9 @@ export function makeRenderer(connect) {
       )
         return;
       const { x: w, y: h } = shadow.mapSize;
-      const eye = shadow.camera;
-      eye.position.copy(light.getWorldPosition(new Vector3()));
-      eye.lookAt(light.target.getWorldPosition(new Vector3()));
+      const eye = shadow.getCamera();
       eye.layers.mask = camera.layers.mask;
-      eye.updateProjectionMatrix();
-      eye.updateWorldMatrix(false, false);
-      shadow.matrix.multiplyMatrices(
-        eye.projectionMatrix,
-        eye.matrixWorldInverse,
-      );
+      shadow.updateMatrices(light);
       const prev = this.target,
         face = this.cubeFace;
       shadow.map ??= new WebGLRenderTarget(w, h, {
@@ -875,15 +868,6 @@ export function makeRenderer(connect) {
         face = this.cubeFace,
         autoClear = this.autoClear;
       const proxy = shadowScene(scene,camera);
-      const forward = [
-        [1, 0, 0],
-        [-1, 0, 0],
-        [0, 1, 0],
-        [0, -1, 0],
-        [0, 0, 1],
-        [0, 0, -1],
-      ];
-      const origin = new Vector3();
       try {
         atlas.scissorTest = false;
         atlas.viewport.set(0, 0, width, height);
@@ -894,28 +878,11 @@ export function makeRenderer(connect) {
         blocks.forEach(({ light, size, x, y }, slot) => {
           const shadow = light.shadow,
             eye = shadow.camera;
-          origin.setFromMatrixPosition(light.matrixWorld);
-          eye.position.copy(origin);
-          eye.far = light.distance || eye.far;
           eye.layers.mask = camera.layers.mask;
-          if (light.isSpotLight) eye.fov = (360 / Math.PI) * light.angle;
-          eye.updateProjectionMatrix();
           const faces = light.isPointLight ? 6 : 1;
           proxy.pointShadow = light.isPointLight;
           for (let i = 0; i < faces; i++) {
-            if (light.isPointLight) {
-              eye.up.set(
-                0,
-                i === 2 || i === 3 ? 0 : 1,
-                i === 2 || i === 3 ? 1 : 0,
-              );
-              eye.lookAt(
-                origin.x + forward[i][0],
-                origin.y + forward[i][1],
-                origin.z + forward[i][2],
-              );
-            } else eye.lookAt(light.target.getWorldPosition(new Vector3()));
-            eye.updateWorldMatrix(false, false);
+            shadow.updateMatrices(light,i);
             if (light.isPointLight)
               (state.axes.set(eye.matrixWorld.elements.slice(0, 3), i * 9),
                 state.axes.set(eye.matrixWorld.elements.slice(4, 7), i * 9 + 3),
@@ -933,10 +900,7 @@ export function makeRenderer(connect) {
             this._applyViewport();
             this.render(proxy, eye);
           }
-          shadow.matrix.multiplyMatrices(
-            eye.projectionMatrix,
-            eye.matrixWorldInverse,
-          );
+          shadow.needsUpdate = false;
           state.slots.set(light, slot);
           state.tile.set(
             [x / width, y / height, size / width, size / height],
@@ -951,7 +915,7 @@ export function makeRenderer(connect) {
             slot * 4,
           );
           state.matrix.set(
-            shadow.matrix.clone().multiply(camera.matrixWorld).elements,
+            shadow._clipMatrix.clone().multiply(camera.matrixWorld).elements,
             slot * 16,
           );
         });

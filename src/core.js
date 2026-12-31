@@ -8,6 +8,7 @@ import {
   Vector2,
   Vector3,
   Color,
+  Frustum,
   Matrix4,
   Matrix3,
   Quaternion,
@@ -1286,39 +1287,86 @@ export class OrthographicCamera extends Camera {
     this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
 }
-// What a light's shadow is drawn with. The renderer fills in map and matrix.
+// Shadow consumers see normalized texture coordinates. The shared raster
+// shaders require a separate -w..w clip matrix until perspective division.
+const pointFaces = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 export class LightShadow {
   map = null;
+  mapPass = null;
+  mapType = 1009;
   matrix = new Matrix4();
-  mapSize = new Vector2(512, 512);
+  _clipMatrix = new Matrix4();
+  _frustum = new Frustum();
+  _frameExtents = new Vector2(1,1);
+  _viewports = [new Vector4(0,0,1,1)];
+  mapSize = new Vector2(512,512);
   intensity = 1;
   bias = 0;
+  biasNode = null;
   normalBias = 0;
   radius = 1;
+  blurSamples = 8;
   autoUpdate = true;
   needsUpdate = false;
   constructor(camera) {
     this.camera = camera;
   }
-  copy(source) {
-    const { intensity, bias, normalBias, radius, autoUpdate, needsUpdate } =
-      source;
-    this.camera = source.camera.clone();
-    this.mapSize.copy(source.mapSize);
-    return Object.assign(this, {
-      intensity,
-      bias,
-      normalBias,
-      radius,
-      autoUpdate,
-      needsUpdate,
-    });
+  getCamera() { return this.camera; }
+  getFrameExtents() { return this._frameExtents; }
+  getViewportCount() { return this._viewports.length; }
+  getViewport(index) { return this._viewports[index]; }
+  getFrustum() { return this._frustum; }
+  updateMatrices(light,face=0) {
+    const camera = this.camera;
+    const position = light.getWorldPosition(camera.position);
+    const target = new Vector3();
+    if (light.isPointLight) {
+      const dir = pointFaces[face];
+      if (!dir) throw RangeError("Invalid point shadow face");
+      const vertical = face===2 || face===3;
+      camera.up.set(0,vertical ? 0 : 1,vertical ? 1 : 0);
+      target.fromArray(dir).add(position);
+    } else light.target.getWorldPosition(target);
+    if (light.isSpotLight) {
+      camera.fov = 360/Math.PI*light.angle*(this.focus ?? 1);
+      camera.aspect = this.mapSize.x/this.mapSize.y*(this.aspect ?? 1);
+    }
+    if (light.isPointLight || light.isSpotLight) camera.far = light.distance || camera.far;
+    camera.updateProjectionMatrix?.();
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    const clip = this._clipMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth);
+    const zeroToOne = camera.coordinateSystem===2001 || camera.reversedDepth;
+    this.matrix.set(.5,0,0,.5, 0,.5,0,.5, 0,0,zeroToOne?1:.5,zeroToOne?0:.5, 0,0,0,1).multiply(clip);
+    if (zeroToOne) {
+      const m = clip.elements, sign = camera.reversedDepth ? -1 : 1;
+      for (let i=0; i<16; i+=4) m[i+2] = sign*(2*m[i+2]-m[i+3]);
+    }
   }
-  clone() {
-    return new this.constructor().copy(this);
+  copy(source) {
+    this.camera = source.camera?.clone();
+    this.mapSize.copy(source.mapSize);
+    for (const key of ["intensity","bias","biasNode","normalBias","radius","blurSamples","mapType",
+      "autoUpdate","needsUpdate","focus","aspect","isDirectionalLightShadow","isSpotLightShadow",
+      "isPointLightShadow"])
+      if (key in source) this[key] = source[key];
+    return this;
+  }
+  clone() { return new this.constructor().copy(this); }
+  toJSON() {
+    const c = this.camera, camera = c.toJSON().object;
+    delete camera.matrix;
+    for (const key of ["name","castShadow","receiveShadow","visible","frustumCulled","renderOrder","static","matrixAutoUpdate"])
+      camera[key] = c[key];
+    const data = {mapSize:this.mapSize.toArray(),camera};
+    for (const key of ["intensity","bias","normalBias","radius","blurSamples","mapType","focus","aspect"])
+      if (key in this) data[key] = this[key];
+    return data;
   }
   dispose() {
     this.map?.dispose();
+    this.mapPass?.dispose();
   }
 }
 export class Light extends Object3D {
@@ -1350,7 +1398,8 @@ export class AmbientLight extends Light {
 export class DirectionalLight extends Light {
   type = "DirectionalLight";
   isDirectionalLight = true;
-  shadow = new LightShadow(new OrthographicCamera(-5, 5, 5, -5, 0.5, 500));
+  shadow = Object.assign(new LightShadow(new OrthographicCamera(-5,5,5,-5,.5,500)),
+    {isDirectionalLightShadow:true});
   target = new Object3D();
   constructor(...args) {
     super(...args);
@@ -1986,7 +2035,7 @@ const localShadow = (fov) =>
 export class PointLight extends Light {
   type = "PointLight";
   isPointLight = true;
-  shadow = localShadow(90);
+  shadow = Object.assign(localShadow(90),{isPointLightShadow:true});
   constructor(color, intensity = 1, distance = 0, decay = 2) {
     super(color, intensity);
     Object.assign(this, { distance, decay });
@@ -2008,7 +2057,7 @@ export class SpotLight extends PointLight {
   type = "SpotLight";
   isSpotLight = true;
   isPointLight = false;
-  shadow = localShadow(50);
+  shadow = Object.assign(localShadow(50),{isSpotLightShadow:true,focus:1,aspect:1});
   target = new Object3D();
   constructor(
     color,

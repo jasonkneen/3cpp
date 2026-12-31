@@ -56,6 +56,48 @@ function exercise(T) {
           ...c.projectionMatrixInverse.elements,...f.planes.flatMap(p=>[...p.normal.toArray(),p.constant])];
       }
   assert.throws(()=>new T.Matrix4().makePerspective(-1,1,1,-1,.1,10,999));
+  for (const Light of [T.DirectionalLight,T.SpotLight,T.PointLight]) {
+    const l = new Light(0x123456,2), s = l.shadow;
+    if (!l.isDirectionalLight) {
+      result[l.type+"power"] = [l.power];
+      l.power = Math.PI*8;
+      result[l.type+"power"].push(l.intensity);
+      l.distance = 40;
+    }
+    l.position.set(3,4,5);
+    l.updateMatrixWorld(true);
+    if (l.target) {
+      l.target.position.set(-1,1,0);
+      l.target.updateMatrixWorld(true);
+    }
+    if (l.isSpotLight) { s.focus=.8; s.aspect=1.3; }
+    s.mapSize.set(512,256);
+    s.bias=-.001;
+    s.normalBias=.005;
+    s.blurSamples=12;
+    s.mapType=T.HalfFloatType;
+    const frustum = s.getFrustum();
+    assert.equal(s.getCamera(),s.camera);
+    assert.deepEqual(s.getFrameExtents().toArray(),[1,1]);
+    assert.deepEqual(s.getViewport(0).toArray(),[0,0,1,1]);
+    assert.equal(s.getViewportCount(),1);
+    if (!l.isPointLight) for (const cs of [2000,2001]) {
+      s.camera.coordinateSystem=cs;
+      s.camera.updateProjectionMatrix();
+      s.updateMatrices(l);
+      assert.equal(s.getFrustum(),frustum);
+      assert.equal(frustum.containsPoint(l.target.position),true);
+      result[l.type+cs]=[...s.matrix.elements,
+        ...frustum.planes.flatMap(p=>[...p.normal.toArray(),p.constant])];
+    }
+    const document = s.toJSON();
+    delete document.camera.uuid;
+    result[l.type] = document;
+    const clone = l.clone();
+    assert.notEqual(clone.shadow.camera,s.camera);
+    assert.equal(clone.shadow.mapType,s.mapType);
+    assert.equal(clone.shadow.focus,s.focus);
+  }
   const cube = new T.CubeCamera(.1,20,new T.WebGLCubeRenderTarget(16));
   for (const cs of [2000,2001]) {
     cube.coordinateSystem = cs;
@@ -109,6 +151,11 @@ function exercise(T) {
 const actual = exercise(A);
 if (process.env.THREE_BUILD) {
   const T = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.module.js")));
+  const inventory = compare(T,A);
+  assert.deepEqual(inventory.missing,[]);
+  assert.deepEqual(inventory.missingMethods,{});
+  assert.deepEqual(inventory.types,{});
+  assert.deepEqual(inventory.values,{});
   const expected = exercise(T);
   const rounded = o=>JSON.parse(JSON.stringify(o,(_,x)=>typeof x==="number"? +x.toFixed(6):x));
   for (const [k,v] of Object.entries(expected)) assert.deepEqual(rounded(actual[k]),rounded(v),k);

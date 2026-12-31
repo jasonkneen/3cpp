@@ -313,7 +313,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         shadow.normalBias ?? 0,
         shadow.radius ?? 1,
       ]);
-      data.set(shadow.matrix.clone().multiply(world).elements, 4);
+      data.set(shadow._clipMatrix.clone().multiply(world).elements, 4);
       wasm._setSun(pass.put(data), texture);
     },
     backdrop(renderer) {

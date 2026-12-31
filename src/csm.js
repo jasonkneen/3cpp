@@ -145,7 +145,7 @@ export class CSM {
     const uniforms = {};
     this.lights.forEach(({ shadow }, i) => {
       const { start, end } = this.frustums[i];
-      uniforms["cascadeMatrix" + i] = { value: shadow.matrix.clone().multiply(camera.matrixWorld) };
+      uniforms["cascadeMatrix" + i] = { value: shadow._clipMatrix.clone().multiply(camera.matrixWorld) };
       uniforms["cascadeRange" + i] = { value: [
         end, this.fade ? .08 * (end - start) : 0, shadow.bias, shadow.normalBias,
       ] };

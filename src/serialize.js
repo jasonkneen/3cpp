@@ -47,8 +47,8 @@ export function serializeObject(o, cache) {
     if (o.sh) object.sh = o.sh.toArray();
     if (o.shadow) {
       const s = o.shadow;
-      object.shadow = {mapSize:s.mapSize.toArray(),camera:s.camera.toJSON(meta).object};
-      fields(object.shadow,s,["intensity","bias","normalBias","radius","blurSamples","autoUpdate"]);
+      object.shadow = s.toJSON();
+      if (!s.autoUpdate) object.shadow.autoUpdate = false;
     }
   }
   if (o.isCamera) fields(object,o,["fov","zoom","near","far","focus","aspect","view",

@@ -7,7 +7,5 @@
   "Material.precision",
   "Material.alphaToCoverage",
   "Material.forceSinglePass",
-  "PointsMaterial.sizeAttenuation",
-  "PointLight.power",
-  "SpotLight.power"
+  "PointsMaterial.sizeAttenuation"
 ]

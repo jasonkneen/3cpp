@@ -288,7 +288,7 @@ export class ObjectLoader extends Loader {
     }
     if (o.isLight && d.target) o.target = d.target;
     if (o.shadow && d.shadow) {
-      assignFields(o.shadow,d.shadow,["bias","normalBias","radius","intensity","blurSamples","autoUpdate"]);
+      assignFields(o.shadow,d.shadow,["bias","normalBias","radius","intensity","blurSamples","autoUpdate","focus","aspect","mapType"]);
       if (d.shadow.mapSize) o.shadow.mapSize.fromArray(d.shadow.mapSize);
       if (d.shadow.camera) o.shadow.camera = child(d.shadow.camera);
     }
