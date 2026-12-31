@@ -105,8 +105,12 @@ export function vertexColors(shader,material,targets) {
   }
 }
 
-export function morphVertex(source, { atlas, weights, relative, skeleton }, attributes, rgba) {
+// Hooked shaders keep the attributes as they are and deform transformed and
+// objectNormal at Three's places instead, marked for this by the materials.
+export function morphVertex(source, { atlas, weights, relative, skeleton }, attributes, rgba, hooked = false) {
   let defs = "", start = "";
+  const moved = {position:"",normal:""}, sums = {position:"1.",normal:"1."};
+  const local = {position:"transformed",normal:"objectNormal"};
   if (atlas) {
     defs = "uniform highp sampler2D morphAtlas;\nuniform int morphRows;\n";
     if (weights) defs += "uniform highp sampler2D morphWeights;\nuniform int morphInstance;\n";
@@ -153,6 +157,11 @@ export function morphVertex(source, { atlas, weights, relative, skeleton }, attr
       return;
     }
     if (field==="color" && !source.includes("in vec3 color;")) return;
+    if (hooked && field!=="color") {
+      if (!relative) sums[field]+="-"+weight;
+      moved[field]+=local[field]+"+="+sample+".xyz*"+weight+";\n";
+      return;
+    }
     const base = writable(name);
     if (repeat[field] && !relative) start+=repeat[field]+"Base-="+weight+";\n";
     start += name + "+=("+sample+".xyz" +
@@ -162,9 +171,13 @@ export function morphVertex(source, { atlas, weights, relative, skeleton }, attr
   // A second application reuses the atlas reads and the same bone pose.
   for (const [field,prefix] of Object.entries(repeat))
     start+="vec3 "+prefix+"Delta="+field+"-base_"+field+"*"+prefix+"Base;\n";
+  if (hooked) for (const field of ["position","normal"]) if (moved[field])
+    source=source.replace("/*morph_"+field+"*/",local[field]+"*=("+sums[field]+")"+";\n"+moved[field]);
   if (skeleton) {
-    writable("position");
-    writable("normal");
+    if (!hooked) {
+      writable("position");
+      writable("normal");
+    }
     for (const name of ["skinIndex", "skinWeight"]) {
       if (attributes.some(a => a.name === name)) continue;
       if (attributes.length === 12) throw RangeError("No free vertex attributes for skinning");
@@ -187,9 +200,11 @@ mat4 bonePose(float index){
  bonePose(skinIndex.z)*skinWeight.z+
  bonePose(skinIndex.w)*skinWeight.w;
  mat4 skinTransform=skinInverse*blendSkin*skinBind;
- position=(skinTransform*vec4(position,1.)).xyz;
- normal=mat3(skinTransform)*normal;
 `;
+    if (hooked) source=source
+      .replace("/*skin_normal*/","objectNormal=mat3(skinTransform)*objectNormal;")
+      .replace("/*skin_position*/","transformed=(skinTransform*vec4(transformed,1.)).xyz;");
+    else start += "position=(skinTransform*vec4(position,1.)).xyz;\nnormal=mat3(skinTransform)*normal;\n";
   }
   // Velocity uses the bind-space input before this frame's morph and skin.
   if (inputs.has("position")) source=source.replace(/vec3 nodePreviousLocal=[^;]+;/,line=>

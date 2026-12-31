@@ -1,4 +1,5 @@
 import { Matrix3, Matrix4 } from "./math.js";
+import { ShaderChunk } from "./core.js";
 import {
   CubeRefractionMapping, EquirectangularReflectionMapping, EquirectangularRefractionMapping,
   AddOperation, MixOperation,
@@ -93,8 +94,6 @@ export function mappedFragment(shader, m, lobes) {
     // The shared template already renames the base map.
     if (key!=="map") header += "#define "+key+" "+samplers[i]+"\n#define v"+name+"Uv coord"+i+"\n";
   }
-  if (m.flatShading)
-    shading += "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
   if (m.isSpecularGlossiness && m.specularGlossinessMap) {
     const i = register("specularGlossinessMap");
     shading += `specularFactor*=texel${i}.rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel${i}.a;\n`;
@@ -168,7 +167,7 @@ export function mappedFragment(shader, m, lobes) {
     multiply("clearcoatRoughnessMap","clearcoatRoughness","g");
     if (m.clearcoatNormalMap) {
       uniform("coatScale","vec2",()=>m.clearcoatNormalScale ?? [1,1]);
-      source = source.replace("sCoatN=geometryNormal;", "sCoatN=geometryNormal;\n" +
+      source = source.replace("sCoatN=nonPerturbedNormal;", "sCoatN=nonPerturbedNormal;\n" +
         perturb("sCoatN",register("clearcoatNormalMap"),"coatScale",false));
     }
   }
@@ -194,10 +193,13 @@ export function mappedFragment(shader, m, lobes) {
   if (m.normalMap) {
     const n = register("normalMap");
     const rg = [RGFormat,RG11_EAC_Format,RED_GREEN_RGTC2_Format].includes(m.normalMap.format);
-    if (replaced?.has("normalMap")) {
+    if (replaced?.has("normalMap") ||
+        (shader.hookedFragment && m.normalMapType !== ObjectSpaceNormalMap && /\btbn\b/.test(source))) {
       header += "#define normalScale mapStrength.xy\n" + (rg ? "#define USE_PACKED_NORMALMAP\n" : "");
-      shading += `mat3 tbn=mat3(vec3(0.),vec3(0.),normal);
-        ${frame("normal",n,"tbn[0]=tangent*basisScale;tbn[1]=bitangent*basisScale;")}`;
+      source = source.replace("/*surface_frame*/", `mat3 tbn=mat3(vec3(0.),vec3(0.),normal);
+        ${frame("normal",n,"tbn[0]=tangent*basisScale;tbn[1]=bitangent*basisScale;")}`);
+      // A hook edits the frame but leaves the map to the engine.
+      if (!replaced?.has("normalMap")) shading += ShaderChunk.normal_fragment_maps;
     } else if (m.normalMapType === ObjectSpaceNormalMap)
       shading += `normal=normalize(normalMatrix*(texel${n}.xyz*2.-1.))*faceDirection;\n`;
     else shading += perturb("normal",n,"mapStrength.xy",rg);
@@ -291,6 +293,8 @@ export function vertexMaps(shader,m,depth) {
     }
     shader.fragmentShader=fragment+shader.fragmentShader.replace("/*depth_alpha*/",alpha);
   }
+  // Graphs read the displaced position. Hooks see it after skinning.
+  const anchor=(m._sourceMaterial ?? m).isNodeMaterial ? "begin_vertex" : "displacementmap_vertex";
   if (start) shader.vertexShader=declarations+shader.vertexShader.replace(
-    "#include <begin_vertex>","#include <begin_vertex>\n"+start);
+    "#include <"+anchor+">","#include <"+anchor+">\n"+start);
 }

@@ -12,6 +12,6 @@ void shadePanel(vec3 center,vec3 power,vec3 u,vec3 v) {
   // a large emitter still visible when its center lies below the horizon.
   vec3 L=integral/max(size,1.e-6);
   float nl=dot(sN,L);
-  if(nl<=.001)lightDiffuse+=sAlbedo*power*form;
+  if(nl<=.001)reflectedLight.directDiffuse+=sAlbedo*power*form;
   else shade(L,power*(form/nl));
 }

@@ -458,7 +458,56 @@ void main() {
 }
 `,
   shadowmap_vertex: "shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias",
-  lights_fragment_begin: "",
+  // The sun with its shadow, then every other light the draw sends. Built-in
+  // materials include this text as it stands, so edits here reach them all.
+  lights_fragment_begin: `
+vec3 geometryPosition = - vViewPosition;
+vec3 geometryNormal = normal;
+vec3 geometryViewDir = V;
+vec3 geometryClearcoatNormal = vec3( 0.0 );
+#ifdef USE_CLEARCOAT
+  geometryClearcoatNormal = sCoatN;
+#endif
+IncidentLight directLight;
+DirectionalLight directionalLight = directionalLights[ 0 ];
+getDirectionalLightInfo( directionalLight, directLight );
+float sunLight = 1.0;
+/*sun_shadow*/
+directLight.color *= sunLight;
+RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+for ( int i = 0; i < int( coating.w ); i ++ ) {
+  int k = i * 4;
+  vec4 source = lights[ k ], power = lights[ k + 1 ], axis = lights[ k + 2 ], params = lights[ k + 3 ];
+  /*extended_lights*/
+  if ( source.w == 0.0 ) {
+    indirect += mix( axis.xyz, power.xyz, 0.5 + 0.5 * dot( normal, source.xyz ) );
+    continue;
+  }
+  vec3 delta = source.xyz + vViewPosition;
+  float dist = length( delta ), atten = 1.0;
+  if ( source.w == 3.0 ) {
+    directionalLight = DirectionalLight( source.xyz, power.rgb * PI );
+    getDirectionalLightInfo( directionalLight, directLight );
+  } else {
+    directLight.direction = delta / max( dist, 0.00001 );
+    directLight.color = power.rgb * PI;
+    atten = 1.0 / max( pow( dist, params.y ), 0.01 );
+    if ( power.w > 0.0 ) atten *= pow( max( 0.0, 1.0 - pow( dist / power.w, 4.0 ) ), 2.0 );
+    if ( source.w == 2.0 ) atten *= smoothstep( axis.w, params.x, dot( directLight.direction, axis.xyz ) );
+  }
+  /*light_shadow*/
+  directLight.color *= atten;
+  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+}
+#if defined( RE_IndirectDiffuse )
+  vec3 iblIrradiance = vec3( 0.0 );
+  vec3 irradiance = indirect * PI;
+#endif
+#if defined( RE_IndirectSpecular )
+  vec3 radiance = vec3( 0.0 );
+  vec3 clearcoatRadiance = vec3( 0.0 );
+#endif
+`,
   // The engine samples these maps itself, unless a hook replaces the include
   // with an edited copy. It then defines the names below for that copy.
   map_fragment: `

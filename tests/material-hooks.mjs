@@ -84,3 +84,12 @@ await compareScenes("material-hooks",{
 await compareScenes("material-hooks",{
   basic:[128,0,128,255],standard:[128,0,128,255],
 },{measure:"hookDefines",print,tolerance:1});
+await compareScenes("material-hooks",{
+  cut:[0,0,0,255],dither:[31,17,51,255],opaque:[36,74,48,255],tilted:[77,46,30,255],steady:[79,50,37,255],
+  steadyFlat:[79,50,37,255],sunOnly:[35,27,26,255],ambientOnly:[104,52,37,255],gathered:[106,71,55,255],
+  gatheredLambert:[67,38,18,255],coat:[81,52,36,255],reflected:[101,104,110,255],
+},{measure:"fragmentAnchors",print,tolerance:2});
+await compareScenes("material-hooks",{
+  bind:[80,80,127],began:[80,80,127],skinned:[239,80,127],normal:[127,127,223],weights:[255,64,64],rigid:[127,127,127],
+  morphBegan:[175,80,127],morphed:[255,80,127],moved:[6,0,13,7],movedDepth:[6,0,13,7],
+},{measure:"vertexAnchors",print,tolerance:1});

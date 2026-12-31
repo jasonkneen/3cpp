@@ -943,7 +943,7 @@ export const normalLocal = input(
 export const normalView = input(
   "vec3",
   "normalView",
-  s=>s.context.normalBuild ? "geometryNormal" : "normal",
+  s=>s.context.normalBuild ? "nonPerturbedNormal" : "normal",
   "normalize(normalMatrix*normal)",
 );
 export const normalWorld = input(
@@ -2593,7 +2593,7 @@ const viewBitangent=varying(normalView.cross(viewTangent).mul(tangentGeometry.w)
 const derivativeFrame=new Node("mat3",[],s=>{
   if (s.vertex) throw Error("UV derivatives require a fragment shader");
   s.functions.add("frame");
-  return "nodeTangentFrame(geometryNormal,baseUV)";
+  return "nodeTangentFrame(nonPerturbedNormal,baseUV)";
 });
 export const tangentViewFrame=derivativeFrame.element(0);
 export const bitangentViewFrame=derivativeFrame.element(1);

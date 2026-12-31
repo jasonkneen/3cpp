@@ -745,3 +745,125 @@ export async function hookDefines(T,backend,grab) {
   }
   return end();
 }
+
+// The places Three's lit materials offer after the surface colour is known.
+export async function fragmentAnchors(T,backend,grab) {
+  const {scene,render,end}=await start(T,backend);
+  const sun=new T.DirectionalLight(0xffeedd,2);
+  sun.position.set(.6,.4,1);
+  const lamp=new T.PointLight(0x88aaff,3);
+  lamp.position.set(-.5,.5,1);
+  scene.add(sun,lamp,new T.AmbientLight(0x99aacc,1));
+  function draw(name,Type,edits,settings) {
+    const m=new Type({color:0xaa8866,...settings});
+    m.onBeforeCompile=shader=>{
+      for (const [chunk,text] of edits)
+        shader.fragmentShader=shader.fragmentShader.replace("#include <"+chunk+">",()=>text);
+    };
+    m.customProgramCacheKey=()=>name;
+    render(name,m,grab);
+  }
+  const after=(chunk,text)=>[chunk,"#include <"+chunk+">\n"+text], before=(chunk,text)=>[chunk,text+"\n#include <"+chunk+">"];
+  const Standard=T.MeshStandardMaterial,Lambert=T.MeshLambertMaterial;
+  draw("cut",T.MeshBasicMaterial,[after("clipping_planes_fragment","if(gl_FragCoord.x>4.)discard;")]);
+  draw("dither",T.MeshBasicMaterial,[after("dithering_fragment","gl_FragColor=vec4(gl_FragColor.gbr*.5,1.);")]);
+  draw("opaque",Standard,[after("opaque_fragment","gl_FragColor.rgb=gl_FragColor.brg;")]);
+  draw("tilted",Standard,[after("normal_fragment_begin","normal=normalize(normal+vec3(.7,0.,0.));nonPerturbedNormal=normal;")]);
+  const steady="float faceDirection=1.;\nvec3 normal=vec3(0.,.6,.8);\nvec3 nonPerturbedNormal=normal;";
+  draw("steady",Lambert,[["normal_fragment_begin",steady]]);
+  draw("steadyFlat",Lambert,[["normal_fragment_begin",steady]],{flatShading:true});
+  // Edits of the chunk's own text, such as a baked shadow on the sun alone.
+  const chunk=T.ShaderChunk.lights_fragment_begin
+    .replace(/(getDirectionalLightInfo\(\s*directionalLight\s*,\s*directLight\s*\)\s*;)/g,"$1\n  directLight.color *= .25;")
+    .replace(/(getDirectionalLightInfo\(\s*directionalLights\[0\]\s*,\s*directLight\s*\)\s*;)/g,"$1\n  directLight.color *= .25;");
+  draw("sunOnly",Standard,[["lights_fragment_begin",chunk]]);
+  draw("ambientOnly",Lambert,[after("lights_fragment_begin","irradiance=irradiance.brg*2.;")]);
+  const gathered=`reflectedLight.directDiffuse*=.5;reflectedLight.directSpecular*=2.;
+#if defined( RE_IndirectDiffuse )
+  irradiance=irradiance*.5+vec3(.9,.3,0.);iblIrradiance+=vec3(0.,.4,.1);
+#endif
+#if defined( RE_IndirectSpecular )
+  radiance+=vec3(.2,.4,.8);
+#endif`;
+  draw("gathered",Standard,[before("lights_fragment_end",gathered)],{roughness:.6,metalness:.5});
+  draw("gatheredLambert",Lambert,[before("lights_fragment_end",gathered)]);
+  draw("coat",T.MeshPhysicalMaterial,[before("lights_fragment_end",
+    "clearcoatSpecularDirect*=.25;clearcoatRadiance+=vec3(.9,.6,0.);")],{clearcoat:1,clearcoatRoughness:.4});
+  draw("reflected",Standard,[after("normal_fragment_maps","normal=normalize(normal+vec3(0.,.7,0.));"),
+    after("aomap_fragment",`reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse.gbr+vec3(.1,0.,0.);
+      reflectedLight.indirectSpecular+=vec3(0.,.1,0.);
+      totalEmissiveRadiance+=geometryNormal*.2+geometryViewDir*vec3(.0,.0,.1);`)]);
+  return end();
+}
+
+// Skinning follows begin_vertex, so hooks there see and move the bind pose.
+export async function vertexAnchors(T,backend,grab) {
+  const {scene,mesh,camera,r,result,end}=await start(T,backend);
+  scene.remove(mesh);
+  const g=new T.PlaneGeometry(1,1);
+  const index=[],weight=[];
+  for (let i=0;i<4;i++) { index.push(0,1,0,0);weight.push(.25,.75,0,0); }
+  g.setAttribute("skinIndex",new T.Uint16BufferAttribute(index,4));
+  g.setAttribute("skinWeight",new T.Float32BufferAttribute(weight,4));
+  const shifted=g.attributes.position.clone();
+  for (let i=0;i<4;i++) shifted.setX(i,shifted.getX(i)+.5);
+  function draw(name,m,hook,{skinned=true,morph=false}={}) {
+    const geometry=morph ? g.clone() : g;
+    if (morph) geometry.morphAttributes.position=[shifted];
+    m.onBeforeCompile=hook;
+    m.customProgramCacheKey=()=>name;
+    const o=skinned ? new T.SkinnedMesh(geometry,m) : new T.Mesh(geometry,m);
+    if (skinned) {
+      const bones=[new T.Bone(),new T.Bone()];
+      o.add(...bones);
+      o.bind(new T.Skeleton(bones));
+      // Both bones turn a quarter, so x becomes y and the normal tips over.
+      for (const b of bones) b.rotation.z=Math.PI/2;
+      bones[0].position.x=bones[1].position.x=.25;
+    }
+    if (morph) { o.updateMorphTargets();o.morphTargetInfluences[0]=1; }
+    scene.add(o);
+    r.render(scene,camera);
+    scene.remove(o);
+    result[name]=grab(r,16);
+  }
+  const probe=(anchor,value)=>shader=>{
+    shader.vertexShader="varying vec3 vProbe;\n"+shader.vertexShader.replace("#include <"+anchor+">","#include <"+anchor+">\nvProbe="+value+";");
+    shader.fragmentShader="varying vec3 vProbe;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>",
+      "#include <emissivemap_fragment>\ntotalEmissiveRadiance=vProbe+.5;");
+  };
+  const lit=()=>new T.MeshLambertMaterial({color:0x000000});
+  // One pixel right of the turned plane's centre tells x from y.
+  const at=(name,x,y)=>{ const p=result[name];result[name]=p.slice((y*16+x)*4,(y*16+x)*4+3); };
+  draw("bind",lit(),probe("begin_vertex","position"));
+  draw("began",lit(),probe("begin_vertex","transformed"));
+  draw("skinned",lit(),probe("skinning_vertex","transformed"));
+  draw("normal",lit(),probe("defaultnormal_vertex","transformedNormal*.25+normal*.125"));
+  draw("weights",lit(),probe("skinning_vertex",`vec3(-.5);
+#ifdef USE_SKINNING
+  vProbe=vec3(dot(skinWeight,1.-step(.5,abs(skinIndex-1.))),.0,.0)-.25;
+#endif
+`));
+  draw("rigid",lit(),probe("skinning_vertex",`vec3(0.);
+#ifdef USE_SKINNING
+  vProbe=vec3(.5);
+#endif
+`),{skinned:false});
+  draw("morphBegan",lit(),probe("begin_vertex","transformed"),{morph:true,skinned:false});
+  draw("morphed",lit(),probe("morphtarget_vertex","transformed"),{morph:true,skinned:false});
+  for (const name of ["bind","began","skinned","normal","weights","rigid"]) at(name,11,9);
+  for (const name of ["morphBegan","morphed"]) at(name,13,9);
+  // Moving the bind pose along x moves the turned mesh along y.
+  const shift=shader=>{ shader.vertexShader=shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\ntransformed.x+=.5;"); };
+  const extent=name=>{
+    const p=result[name],box=[16,16,-1,-1];
+    for (let y=0;y<16;y++) for (let x=0;x<16;x++) if (p[(y*16+x)*4]+p[(y*16+x)*4+1]+p[(y*16+x)*4+2]>8) {
+      box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],y);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],y);
+    }
+    result[name]=box;
+  };
+  draw("moved",new T.MeshBasicMaterial(),shift);
+  draw("movedDepth",new T.MeshDepthMaterial({depthPacking:T.BasicDepthPacking}),shift);
+  extent("moved");extent("movedDepth");
+  return end();
+}

@@ -97,7 +97,7 @@ const depthFragment=depthVaryings+`
 #include <clipping_planes_pars_fragment>
 void main() {
  vec4 diffuseColor=vec4(1.);
- vec3 geometryNormal=normalize(viewNormal);
+ vec3 nonPerturbedNormal=normalize(viewNormal);
  #include <clipping_planes_fragment>
  /*depth_alpha*/
  #include <map_fragment>

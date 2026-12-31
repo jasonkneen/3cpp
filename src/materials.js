@@ -31,17 +31,29 @@ layout(location=3) in vec2 uv;
 #include <fog_pars_vertex>
 #include <color_pars_vertex>
 #include <common>
+#include <batching_pars_vertex>
 void main(){
  vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
- #include <color_vertex>
- #include <beginnormal_vertex>
  #include <uv_vertex>
+ #include <color_vertex>
+ #include <batching_vertex>
+ #include <beginnormal_vertex>
+ #include <morphnormal_vertex>
+ #include <skinbase_vertex>
+ #include <skinnormal_vertex>
+ #include <defaultnormal_vertex>
+ #include <normal_vertex>
  #include <begin_vertex>
+ #include <morphtarget_vertex>
+ #include <skinning_vertex>
+ #include <displacementmap_vertex>
  #include <project_vertex>
+ #include <clipping_planes_vertex>
+ vViewPosition=-mvPosition.xyz;
  #include <worldpos_vertex>
+ #include <shadowmap_vertex>
  #include <fog_vertex>
  viewNormal=normalMatrix*objectNormal;
- vViewPosition=-mvPosition.xyz;
  baseUV=vMapUv;
 }`;
 // The one place fragments read a draw's own matrix.
@@ -83,9 +95,25 @@ float scatterDistortion,scatterAmbient,scatterAttenuation,scatterPower,scatterSc
 vec3 sPhong;
 float sShininess,sStrength;
 #endif
-vec3 lightDiffuse=vec3(0.),lightSpecular=vec3(0.);
+// Three's names for the light a surface receives and reflects. Its colours
+// leave out the reciprocal pi which the draw block and shade() include.
+struct IncidentLight {vec3 color;vec3 direction;bool visible;};
+struct DirectionalLight {vec3 direction;vec3 color;};
+struct ReflectedLight {vec3 directDiffuse;vec3 directSpecular;vec3 indirectDiffuse;vec3 indirectSpecular;};
+ReflectedLight reflectedLight=ReflectedLight(vec3(0.),vec3(0.),vec3(0.),vec3(0.));
+#ifndef RECIPROCAL_PI
+#define RECIPROCAL_PI 0.3183098861837907
+#endif
+#define RE_Direct(light,at,facing,view,coatFacing,surface,reflected) shade((light).direction,(light).color*RECIPROCAL_PI)
+#define RE_IndirectDiffuse
+void getDirectionalLightInfo(DirectionalLight source,out IncidentLight light){
+ light.color=source.color;
+ light.direction=source.direction;
+ light.visible=true;
+}
 #ifdef USE_CLEARCOAT
-vec3 sCoatN,lightCoat=vec3(0.);
+#define clearcoatSpecularDirect lightCoat
+vec3 sCoatN,lightCoat=vec3(0.),clearcoatSpecularIndirect=vec3(0.);
 float sCoatRough;
 #endif
 #ifdef USE_SHEEN
@@ -155,23 +183,23 @@ void shade(vec3 L,vec3 radiance){
  vec3 incident=L+sN*scatterDistortion;
  float transmitted=clamp(-dot(incident,sV)/max(length(incident),1.e-7),0.,1.);
  float scatter=pow(transmitted,scatterPower)*scatterScale+scatterAmbient;
- lightDiffuse+=radiance*scatterTint*(PI*scatterAttenuation*scatter);
+ reflectedLight.directDiffuse+=radiance*scatterTint*(PI*scatterAttenuation*scatter);
 #endif
  if(sMode==3.){
   float band=dot(sN,L)*.5+.5,soft=fwidth(band)*.5;
-  lightDiffuse+=radiance*sAlbedo*mix(.7,1.,smoothstep(.7-soft,.7+soft,band));
+  reflectedLight.directDiffuse+=radiance*sAlbedo*mix(.7,1.,smoothstep(.7-soft,.7+soft,band));
   return;
  }
  float nl=clamp(dot(sN,L),0.,1.);
  vec3 irradiance=nl*radiance;
  if(sMode==2.){
-  lightDiffuse+=irradiance*sAlbedo;
+  reflectedLight.directDiffuse+=irradiance*sAlbedo;
 #ifdef USE_PHONG
   vec3 halfway=normalize(L+sV);
   float cosH=clamp(dot(sN,halfway),0.,1.);
   float weight=fresnelWeight(clamp(dot(sV,halfway),0.,1.));
   float lobe=(.5*sShininess+1.)*pow(cosH,sShininess);
-  lightSpecular+=irradiance*mix(sPhong,vec3(1.),weight)*(.25*sStrength*lobe);
+  reflectedLight.directSpecular+=irradiance*mix(sPhong,vec3(1.),weight)*(.25*sStrength*lobe);
 #endif
   return;
  }
@@ -212,25 +240,24 @@ void shade(vec3 L,vec3 radiance){
 #ifdef USE_DIFFUSEROUGHNESS
  diffuseLobe=sDiffuseAmount*eonReflectance(sBase,sDiffuseRoughness,sNV,nl,dot(L,sV),false);
 #endif
- lightDiffuse+=irradiance*diffuseLobe*(1.-(sSpecular*(1.-w)+sF90*w));
- lightSpecular+=irradiance*F*visibility*distribution*sScatter;
+ reflectedLight.directDiffuse+=irradiance*diffuseLobe*(1.-(sSpecular*(1.-w)+sF90*w));
+ reflectedLight.directSpecular+=irradiance*F*visibility*distribution*sScatter;
 }
 void main(){
+ #include <clipping_planes_fragment>
  #include <logdepthbuf_fragment>
  vec4 diffuseColor=materialColor*vec4(vertexTint,1.)*texture(baseMap,baseUV);
  #include <map_fragment>
  float metalness=ambient.w;
  vec3 totalEmissiveRadiance=emission.rgb;
- float faceDirection=gl_FrontFacing?1.:-1.;
  float roughness=emission.w;
- vec3 normal=normalize(viewNormal)*faceDirection;
  float indirectAO=1.;
- vec3 geometryNormal=normal;
  float clearcoat=coating.y,clearcoatRoughness=coating.z;
  /*physical_inputs*/
  #include <color_fragment>
  #include <roughnessmap_fragment>
  #include <metalnessmap_fragment>
+ #include <normal_fragment_begin>
  /*surface_maps*/
  #include <normal_fragment_maps>
  #include <emissivemap_fragment>
@@ -246,7 +273,7 @@ void main(){
 #endif
    float nl=max(dot(normal,L),0.),nv=max(dot(normal,V),0.);
    float nh=max(dot(normal,H),0.),vh=max(dot(V,H),0.);
-   vec3 gradient=max(abs(dFdx(geometryNormal)),abs(dFdy(geometryNormal)));
+   vec3 gradient=max(abs(dFdx(nonPerturbedNormal)),abs(dFdy(nonPerturbedNormal)));
    float geo=max(gradient.x,max(gradient.y,gradient.z));
    float rough=min(1.,max(.045,roughnessFactor)+geo);
    vec3 specularColor=vec3(coating.x);
@@ -274,7 +301,7 @@ void main(){
    vec3 envNormal=normal;
 #ifdef USE_CLEARCOAT
    clearcoat=clamp(clearcoat,0.,1.);
-   sCoatN=geometryNormal;
+   sCoatN=nonPerturbedNormal;
    sCoatRough=min(1.,max(.045,clearcoatRoughness)+geo);
 #endif
 #ifdef USE_SHEEN
@@ -312,62 +339,11 @@ void main(){
    vec3 average=scatterF0+(1.-scatterF0)*.047619;
    vec3 ambientWeight=sMode>=2.?vec3(1.):1.-single-single*average*(1.-Ess)/(1.-(1.-Ess)*average);
    vec3 indirect=ambient.rgb;
-   float sunLight=1.;
-   /*sun_shadow*/
-   shade(L,sun.rgb*sunLight);
-   for(int i=0;i<int(coating.w);i++){
-     int k=i*4;
-     vec4 source=lights[k], power=lights[k+1], axis=lights[k+2], params=lights[k+3];
-     /*extended_lights*/
-     if(source.w==0.){
-       indirect+=mix(axis.xyz,power.xyz,.5+.5*dot(normal,source.xyz));
-       continue;
-     }
-     vec3 delta=source.xyz+vViewPosition;
-     float dist=length(delta);
-     vec3 l=delta/max(dist,.00001);
-     float atten=1./max(pow(dist,params.y),.01);
-     if(power.w>0.)atten*=pow(max(0.,1.-pow(dist/power.w,4.)),2.);
-     if(source.w==2.)atten*=smoothstep(axis.w,params.x,dot(l,axis.xyz));
-     if(source.w==3.){l=source.xyz;atten=1.;}
-     /*light_shadow*/
-     shade(l,power.rgb*atten);
-   }
-   vec3 spec=lightSpecular;
-   struct ReflectedLight {vec3 directDiffuse;vec3 directSpecular;vec3 indirectSpecular;vec3 indirectDiffuse;};
-   ReflectedLight reflectedLight=ReflectedLight(lightDiffuse,spec,vec3(1.),vec3(1.));
+   #include <lights_fragment_begin>
+   #include <lights_fragment_maps>
+   #include <lights_fragment_end>
    #include <aomap_fragment>
-   spec=reflectedLight.directSpecular;
-   vec3 indirectDiffuse=sAlbedo*indirect*ambientWeight*indirectAO*reflectedLight.indirectDiffuse;
-#ifdef USE_RADIANCE
-   vec3 envIrradiance,envSpecular;
-   mat3 envWorld=transpose(mat3(viewMatrix));
-   {
-    vec3 R=normalize(mix(reflect(-V,envNormal),envNormal,pow(rough,4.)));
-    vec3 radiance=radianceSample(envWorld*R,rough)*radianceInfo.w;
-    envIrradiance=radianceSample(envWorld*normal,1.)*radianceInfo.w;
-    // Single and multiple scattering, for the dielectric and the metal.
-    float Ems=1.-Ess;
-    vec3 multi=single*average/(1.-Ems*average)*Ems;
-    vec3 metalSingle=scatterMetal*dfg.x+specularF90*dfg.y;
-    vec3 metalAverage=scatterMetal+(1.-scatterMetal)*.047619;
-    vec3 metalMulti=metalSingle*metalAverage/(1.-Ems*metalAverage)*Ems;
-    envSpecular=(radiance*mix(single,metalSingle,metalnessFactor)+envIrradiance*mix(multi,metalMulti,metalnessFactor))*indirectAO*reflectedLight.indirectSpecular;
-    indirectDiffuse+=albedo*(1.-single-multi)*envIrradiance*indirectAO*reflectedLight.indirectDiffuse;
-   }
-#endif
-#ifdef USE_SHEEN
-   {
-    float cover=sheenAlbedo(normal,V,sheenRoughness);
-    indirectDiffuse*=1.-max(sheen.r,max(sheen.g,sheen.b))*cover;
-    lightSheen+=indirect*sheen*cover*indirectAO;
-#ifdef USE_RADIANCE
-    lightSheen+=envIrradiance*sheen*cover*indirectAO;
-    envSpecular*=1.-max(sheen.r,max(sheen.g,sheen.b))*cover;
-#endif
-   }
-#endif
-   vec3 diffuseLight=reflectedLight.directDiffuse+indirectDiffuse;
+   vec3 diffuseLight=reflectedLight.directDiffuse+reflectedLight.indirectDiffuse;
 #ifdef USE_TRANSMISSION
    {
     mat3 toWorld=transpose(mat3(viewMatrix));
@@ -382,21 +358,9 @@ void main(){
     diffuseLight=mix(diffuseLight,through,transmission);
    }
 #endif
-   rgb=diffuseLight+spec;
-#ifdef USE_RADIANCE
-   rgb+=envSpecular;
-#endif
-   /*environment*/
+   rgb=diffuseLight+reflectedLight.directSpecular+reflectedLight.indirectSpecular;
 #ifdef USE_CLEARCOAT
-#ifdef USE_RADIANCE
-   {
-    float coatNV=clamp(dot(sCoatN,V),0.,1.);
-    vec2 coatDfg=DFGLUT(sCoatRough,coatNV);
-    vec3 R=normalize(mix(reflect(-V,sCoatN),sCoatN,pow(sCoatRough,4.)));
-    lightCoat+=radianceSample(envWorld*R,sCoatRough)*radianceInfo.w*(.04*coatDfg.x+coatDfg.y);
-   }
-#endif
-   rgb=rgb*(1.-clearcoat*(.04+.96*fresnelWeight(clamp(dot(sCoatN,V),0.,1.))))+lightCoat*clearcoat;
+   rgb=rgb*(1.-clearcoat*(.04+.96*fresnelWeight(clamp(dot(sCoatN,V),0.,1.))))+(lightCoat+clearcoatSpecularIndirect)*clearcoat;
 #endif
 #ifdef USE_SHEEN
    rgb+=lightSheen;
@@ -408,7 +372,70 @@ void main(){
  rgb=outgoingLight;
  #include <fog_fragment>
  resultColor=vec4(sun.w>=2.?rgb:toSRGB(rgb),diffuseColor.a);
+ #include <dithering_fragment>
 }`;
+// What the anchors above stand for once hooks have seen them. The lights
+// themselves are ShaderChunk.lights_fragment_begin, which hooks may edit.
+const normalBegin = flat => `float faceDirection=gl_FrontFacing?1.:-1.;
+ vec3 normal=${flat ? "normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)))" : "normalize(viewNormal)*faceDirection"};
+ vec3 nonPerturbedNormal=normal;
+ /*surface_frame*/`;
+const environmentLight = `
+#ifdef USE_RADIANCE
+   mat3 envWorld=transpose(mat3(viewMatrix));
+   radiance+=radianceSample(envWorld*normalize(mix(reflect(-V,envNormal),envNormal,pow(rough,4.))),rough)*radianceInfo.w;
+   iblIrradiance+=radianceSample(envWorld*normal,1.)*(radianceInfo.w*PI);
+#ifdef USE_CLEARCOAT
+   clearcoatRadiance+=radianceSample(envWorld*normalize(mix(reflect(-V,sCoatN),sCoatN,pow(sCoatRough,4.))),sCoatRough)*radianceInfo.w;
+#endif
+#endif
+   /*environment*/`;
+const reflectedIndirect = `
+#ifndef RE_IndirectSpecular
+   irradiance+=iblIrradiance;
+#endif
+   indirect=irradiance*RECIPROCAL_PI;
+   vec3 indirectDiffuse=sAlbedo*indirect*ambientWeight,indirectSpecular=vec3(0.);
+#ifdef RE_IndirectSpecular
+   vec3 envIrradiance=iblIrradiance*RECIPROCAL_PI;
+   {
+    // Single and multiple scattering, for the dielectric and the metal, so a
+    // rough metal's missing energy returns to its own blurred reflection.
+    float Ems=1.-Ess;
+    vec3 multi=single*average/(1.-Ems*average)*Ems;
+    vec3 metalSingle=scatterMetal*dfg.x+specularF90*dfg.y;
+    vec3 metalAverage=scatterMetal+(1.-scatterMetal)*.047619;
+    vec3 metalMulti=metalSingle*metalAverage/(1.-Ems*metalAverage)*Ems;
+    indirectSpecular=radiance*mix(single,metalSingle,metalnessFactor)+envIrradiance*mix(multi,metalMulti,metalnessFactor);
+    indirectDiffuse+=albedo*(1.-single-multi)*envIrradiance;
+   }
+#ifdef USE_CLEARCOAT
+   {
+    vec2 coatDfg=DFGLUT(sCoatRough,clamp(dot(sCoatN,V),0.,1.));
+    clearcoatSpecularIndirect+=clearcoatRadiance*(.04*coatDfg.x+coatDfg.y);
+   }
+#endif
+#ifdef USE_SHEEN
+   {
+    float cover=sheenAlbedo(normal,V,sheenRoughness);
+    float kept=1.-max(sheen.r,max(sheen.g,sheen.b))*cover;
+    indirectDiffuse*=kept;
+    indirectSpecular*=kept;
+    lightSheen+=(indirect+envIrradiance)*sheen*cover*indirectAO;
+   }
+#endif
+#endif
+   reflectedLight.indirectDiffuse+=indirectDiffuse*indirectAO;
+   reflectedLight.indirectSpecular+=indirectSpecular*indirectAO;`;
+// Three's order puts the bind pose at begin_vertex and the skinned one after
+// skinning_vertex. Hooks may move either. The deforming code reads the marks.
+const hookedVertexAnchors = {
+  morphnormal_vertex:"/*morph_normal*/", skinnormal_vertex:"/*skin_normal*/",
+  defaultnormal_vertex:"vec3 transformedNormal=normalMatrix*objectNormal;", normal_vertex:"viewNormal=transformedNormal;",
+  morphtarget_vertex:"/*morph_position*/", skinning_vertex:"/*skin_position*/",
+};
+// A batch's matrix is already part of modelMatrix, as it is for its items.
+const plainAnchors=/#include\s*<(?:batching_(?:pars_)?vertex|(?:morphnormal|skinbase|skinnormal|defaultnormal|normal|morphtarget|skinning|displacementmap|shadowmap)_vertex|dithering_fragment)>/g;
 
 const defaultFog = `
  if(options.z>0.)gl_FragColor.rgb=mix(gl_FragColor.rgb,fog.rgb,1.-exp(-options.z*options.z*vViewPosition.z*vViewPosition.z));
@@ -502,7 +529,8 @@ layout(std140) uniform Draw {
         .replace(/\bvColor\b/g, "vertexTint")
         .replace(/\bvNormal\b/g, "viewNormal")
         .replace(/\bNUM_DIR_LIGHTS\b/g, "1")
-        .replace(/directionalLights\[0\]\.direction/g, "direction.xyz");
+        .replace(/directionalLights\[0\]\.direction/g, "direction.xyz")
+        .replace(/\bdirectionalLights\s*\[\s*0\s*\]/g, "DirectionalLight(direction.xyz,sun.rgb*PI)");
     }
     // The draw transform already folds in the instance. Shaders that apply it
     // themselves need the original object and instance separately.
@@ -623,6 +651,7 @@ layout(std140) uniform Draw {
     const prefix =
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
+      (vert && shader.skinned ? "#define USE_SKINNING\n" : "") +
       (vert && copies ? "#define cpp3InstanceTransform instanceMatrix\n" : "") +
       (vert && shader.instanceColor ? "#define USE_INSTANCING_COLOR\n#define instanceColor " +
         (all ? "copyColor" : "(extra[1].yzw)") + "\n" : "") +
@@ -875,7 +904,7 @@ const nodeTargets = {
 };
 // Places a depth hook may edit. The engine deforms vertices and tests
 // coverage elsewhere, so what remains of these stands for nothing.
-const depthAnchors=/#include\s*<(?:(?:uv|map|alphamap|alphatest|alphahash|displacementmap|morphtarget|skinning)_pars_(?:vertex|fragment)|(?:morphtarget|skinning|displacementmap)_vertex|(?:alphamap|alphatest|alphahash)_fragment)>/g;
+const depthAnchors=/#include\s*<(?:(?:uv|map|alphamap|alphatest|alphahash|displacementmap|morphtarget|skinning)_pars_(?:vertex|fragment)|(?:alphamap|alphatest|alphahash)_fragment)>/g;
 // Lowers a material's node graph into the template at Three's anchors.
 export function selectedLights(material,renderer,object) {
   if (material.isNodeMaterial && !material.fragmentNode &&
@@ -930,7 +959,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
       }
       return "";
     },true),type:"void"};
-    if (coatNormal) shader.fragmentShader=shader.fragmentShader.replace("sCoatN=geometryNormal;","sCoatN=nodeCoatNormal;");
+    if (coatNormal) shader.fragmentShader=shader.fragmentShader.replace("sCoatN=nonPerturbedNormal;","sCoatN=nodeCoatNormal;");
   }
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode") &&
@@ -1466,10 +1495,10 @@ export function materialPrograms(backend, inspect=false) {
       if (!material.isShaderMaterial && renderer._lightFeatures) {
         const area = renderer._lightFeatures & 1, probe = renderer._lightFeatures & 2;
         shader.fragmentShader = shader.fragmentShader
-          .replace("void main(){", (area ? solidAngle + "\n" + panelLight : "") + "\n" + (probe ? probeLight : "") + "\nvoid main(){")
-          .replace("/*extended_lights*/",
-            (area ? "if(source.w==4.){shadePanel(source.xyz+vViewPosition,power.xyz,axis.xyz,params.xyz);continue;}\n" : "") +
-            (probe ? "if(source.w==5.){indirect+=probeLight(k,transpose(mat3(viewMatrix))*normal);i+=2;continue;}" : ""));
+          .replace("void main(){", (area ? solidAngle + "\n" + panelLight : "") + "\n" + (probe ? probeLight : "") + "\nvoid main(){");
+        shader.extendedLights =
+          (area ? "if(source.w==4.){shadePanel(source.xyz+vViewPosition,power.xyz,axis.xyz,params.xyz);continue;}\n" : "") +
+          (probe ? "if(source.w==5.){indirect+=probeLight(k,transpose(mat3(viewMatrix))*normal);i+=2;continue;}" : "");
       }
       if (material.isMeshNormalMaterial && !material.isMeshNormalNodeMaterial)
         shader.fragmentShader = shader.fragmentShader.replace("vec3 outgoingLight=rgb;",
@@ -1503,7 +1532,7 @@ export function materialPrograms(backend, inspect=false) {
         const suffix = (material.premultipliedAlpha && !outputHooks ? "resultColor.rgb*=resultColor.a;" : "") +
           (material.dithering ? "float noiseDither=fract(dot(gl_FragCoord.xy,vec2(.754877666,.569840296)));" +
             "resultColor.rgb+=vec3(1.,-1.,1.)*(noiseDither-.5)/255.;" : "");
-        shader.fragmentShader = shader.fragmentShader.replace(/\}\s*$/,suffix+"\n}");
+        shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>",suffix+"\n#include <dithering_fragment>");
       }
       if (!material.fragmentShader && toneName[toneMapping])
         shader.fragmentShader = "#include <tonemapping_pars_fragment>\n" +
@@ -1519,12 +1548,24 @@ export function materialPrograms(backend, inspect=false) {
         shader.vertexShader = shader.vertexShader.replace("void main(){", "void main() {");
         shader.fragmentShader = shader.fragmentShader.replace("void main(){", "void main() {");
       }
-      const unhooked = {...shader.uniforms}, unhookedFragment = shader.fragmentShader;
+      const unhooked = {...shader.uniforms}, unhookedFragment = shader.fragmentShader, unhookedVertex = shader.vertexShader;
       material.onBeforeCompile(shader, renderer);
       const hooked = shader.uniforms;
       if (!inspect) shareUniforms(saved, shader, unhooked);
       if (depthPass) for (const stage of ["vertexShader","fragmentShader"])
         shader[stage]=shader[stage].replace(depthAnchors,"");
+      if (!material.isShaderMaterial || depthPass) {
+        // Graphs and untouched shaders read a position deformed beforehand.
+        const node = (material._sourceMaterial ?? material).isNodeMaterial || material._castNode;
+        shader.hookedVertex = !node && shader.vertexShader !== unhookedVertex;
+        shader.skinned = shader.hookedVertex && !!morph?.skeleton;
+        if (shader.hookedVertex) {
+          for (const [name,text] of Object.entries(hookedVertexAnchors))
+            shader.vertexShader = shader.vertexShader.replace("#include <"+name+">", text);
+          if (!depthPass) shader.vertexShader = shader.vertexShader.replace("viewNormal=normalMatrix*objectNormal;", "");
+        }
+        shader.vertexShader = shader.vertexShader.replace(plainAnchors,"");
+      }
       if (!material.isShaderMaterial) {
         shader.vertexShader = shader.vertexShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
         shader.fragmentShader = shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/, "void main(){");
@@ -1547,6 +1588,18 @@ export function materialPrograms(backend, inspect=false) {
       if (!material.isShaderMaterial) {
         shader.hookedFragment = shader.fragmentShader !== unhookedFragment;
         shader.replacedMaps = replacedMaps(unhookedFragment, shader.fragmentShader);
+        if (shader.hookedFragment && /\bgl_FragColor\b/.test(shader.fragmentShader))
+          shader.fragmentShader = shader.fragmentShader
+            .replace("#include <opaque_fragment>", "resultColor=vec4(outgoingLight,diffuseColor.a);")
+            .replace("rgb=outgoingLight;", "rgb=resultColor.rgb;diffuseColor.a=resultColor.a;")
+            .replace(/\bgl_FragColor\b/g, "resultColor");
+        shader.fragmentShader = (material.isMeshStandardMaterial ? "#define RE_IndirectSpecular\n" : "") + shader.fragmentShader
+          .replace("#include <normal_fragment_begin>", normalBegin(material.flatShading))
+          .replace("#include <lights_fragment_begin>", () => ShaderChunk.lights_fragment_begin)
+          .replace("#include <lights_fragment_maps>", environmentLight)
+          .replace("#include <lights_fragment_end>", reflectedIndirect)
+          .replace("/*extended_lights*/", shader.extendedLights ?? "")
+          .replace(plainAnchors,"");
       }
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <map_fragment>", "")
@@ -1588,7 +1641,7 @@ export function materialPrograms(backend, inspect=false) {
         made = sources(shader, OneCopy);
       }
       let { vs, fs, attributes } = made;
-      if (morph) vs = morphVertex(vs, morph, attributes, shader.morphRGBA);
+      if (morph) vs = morphVertex(vs, morph, attributes, shader.morphRGBA, shader.hookedVertex);
       vs=vs.replaceAll("cpp3GeometryPosition","position").replaceAll("cpp3GeometryNormal","normal");
       if (material.isShadowMaterial && !shader.graphLighting) {
         // The receiver contributes opacity only where a shadow map occludes
@@ -1629,7 +1682,7 @@ void main(){`,
           )
           .replace(
             "/*sun_shadow*/",
-            "sunLight=shadowVisibility(-vViewPosition,geometryNormal);",
+            "sunLight=shadowVisibility(-vViewPosition,nonPerturbedNormal);",
           );
       }
       if (backend.localShadows && fs.includes("/*light_shadow*/")) {
@@ -1637,7 +1690,7 @@ void main(){`,
           .replace("void main(){", localShadow + "void main(){")
           .replace(
             "/*light_shadow*/",
-            "if(params.z>0.&&localShadowOn>0.)atten*=localShadowed(int(params.z)-1,source.w,delta,geometryNormal);",
+            "if(params.z>0.&&localShadowOn>0.)atten*=localShadowed(int(params.z)-1,source.w,delta,nonPerturbedNormal);",
           );
       }
       if (
@@ -1657,21 +1710,8 @@ void main(){`,
             "/*environment*/",
             `if(probeParams.y>0.){
      mat3 world=transpose(mat3(probeView));
-     vec3 R=world*reflect(-V,normal);
-     vec3 reflected=textureLod(probeMap,R,rough*probeParams.x).rgb;
-     vec3 irradiance=textureLod(probeMap,world*normal,probeParams.x).rgb;
-     // Single and multiple scattering, for the dielectric and the metal -
-     // the same shape as the USE_RADIANCE path above (dfg/Ess/single/
-     // average are already in scope), so a rough metal's "missing" energy
-     // goes back into its own blurred reflection instead of into albedo,
-     // which is near zero for a metal and was quietly swallowing it.
-     float Ems=1.-Ess;
-     vec3 multi=single*average/(1.-Ems*average)*Ems;
-     vec3 metalSingle=scatterMetal*dfg.x+specularF90*dfg.y;
-     vec3 metalAverage=scatterMetal+(1.-scatterMetal)*.047619;
-     vec3 metalMulti=metalSingle*metalAverage/(1.-Ems*metalAverage)*Ems;
-     vec3 envSpec=reflected*mix(single,metalSingle,metalnessFactor)+irradiance*mix(multi,metalMulti,metalnessFactor);
-     rgb+=probeParams.y*indirectAO*(albedo*(1.-single-multi)*irradiance*reflectedLight.indirectDiffuse+envSpec*reflectedLight.indirectSpecular);
+     radiance+=probeParams.y*textureLod(probeMap,world*reflect(-V,normal),rough*probeParams.x).rgb;
+     iblIrradiance+=probeParams.y*PI*textureLod(probeMap,world*normal,probeParams.x).rgb;
    }`,
           );
       }

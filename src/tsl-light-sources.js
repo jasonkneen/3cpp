@@ -67,7 +67,7 @@ export class AnalyticLightNode extends LightingNode {
   setupShadow(builder) {
     const custom=this.light.shadow.shadowNode;
     if (custom?.isCSMShadowNode) {
-      this.colorNode=this.colorNode.mul(new Node("float",[],()=>"shadowVisibility(-vViewPosition,geometryNormal)"));
+      this.colorNode=this.colorNode.mul(new Node("float",[],()=>"shadowVisibility(-vViewPosition,nonPerturbedNormal)"));
       return;
     }
     if (!this.shadowNode || custom!==this._customShadow) {
