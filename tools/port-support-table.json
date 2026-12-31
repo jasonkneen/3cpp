@@ -87,6 +87,10 @@
       "status": "supported"
     },
     {
+      "name": "ArrayNode",
+      "status": "supported"
+    },
+    {
       "name": "ArrowHelper",
       "status": "supported"
     },
@@ -213,6 +217,10 @@
     },
     {
       "name": "BufferGeometryLoader",
+      "status": "supported"
+    },
+    {
+      "name": "BufferNode",
       "status": "supported"
     },
     {
@@ -1127,6 +1135,10 @@
     },
     {
       "name": "MaxEquation",
+      "status": "supported"
+    },
+    {
+      "name": "MemberNode",
       "status": "supported"
     },
     {
@@ -2101,6 +2113,14 @@
       "status": "supported"
     },
     {
+      "name": "StructNode",
+      "status": "supported"
+    },
+    {
+      "name": "StructTypeNode",
+      "status": "supported"
+    },
+    {
       "name": "SubtractEquation",
       "status": "supported"
     },
@@ -2524,6 +2544,7 @@
   ],
   "tsl": [
     "ArrayElementNode",
+    "ArrayNode",
     "AssignNode",
     "AtomicFunctionNode",
     "AttributeNode",
@@ -2533,6 +2554,7 @@
     "BlendMode",
     "Break",
     "BufferAttributeNode",
+    "BufferNode",
     "ChainMap",
     "CodeNode",
     "Color4",
@@ -2562,6 +2584,7 @@
     "MRTNode",
     "MaterialReferenceNode",
     "MathNode",
+    "MemberNode",
     "Node",
     "NodeAccess",
     "NodeBuilder",
@@ -2595,6 +2618,8 @@
     "StorageInstancedBufferAttribute",
     "StorageTexture3DNode",
     "StorageTextureNode",
+    "StructNode",
+    "StructTypeNode",
     "TBNViewMatrix",
     "TWO_PI",
     "TempNode",
@@ -2624,6 +2649,7 @@
     "and",
     "any",
     "append",
+    "array",
     "asin",
     "asinh",
     "assign",
@@ -2913,6 +2939,7 @@
     "storageElement",
     "storageTexture",
     "storageTexture3D",
+    "struct",
     "sub",
     "tan",
     "tangentView",

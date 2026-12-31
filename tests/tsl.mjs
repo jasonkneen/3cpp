@@ -9,6 +9,9 @@ function graph(A) {
   const a = A.float(.1), b = A.float(.9);
   function args(n) { return [n.aNode,n.bNode,n.cNode].filter(Boolean).map(x=>x.value); }
   return {
+    struct:[{a:"vec3",b:"uint"},{a:"float",b:"mat3",c:"vec2"},{a:"vec2",b:"vec2",c:"float"}]
+      .map(layout=>A.struct(layout).getLength()),
+    buffer:A.buffer(new Float32Array(4),"vec2",2).getInputType(),
     mix:args(factor.mix(a,b)), smoothstep:args(factor.smoothstep(a,b)), step:args(factor.step(a)),
     matrix:A.mat3(1,2,3,4,5,6,7,8,9).value.toArray(),
     uniform:A.uniform(A.vec3(1,2,3)).value.toArray(),
@@ -37,6 +40,15 @@ assert.equal(S.uint(3).unpack4xI8().nodeType,"ivec4");
 assert.match(S.compileNodes({x:{node:S.vec2(.5).floatBitsToUint()}}).body,/uvec2 .*floatBitsToUint/);
 assert(Math.abs(S.color(0x808080).value.r-.2158605)<.00001);
 assert(S.vec3(1,2,3).xy.isSplitNode);
+const Record = S.struct({color:"vec3",strength:"float"});
+assert.equal(Record.getLength(),4);
+assert.equal(Record().get("strength").nodeType,"float");
+assert.throws(()=>Record().get("other"),/Unknown struct member/);
+assert.throws(()=>S.array("vec3",0),RangeError);
+assert.throws(()=>S.array("float",2).toConst().element(0).assign(2),/constant/);
+assert.throws(()=>S.struct({x:"notAType"}),/Unknown shader value/);
+assert.throws(()=>S.struct({x:"float"},"struct Test{}"),/Invalid shader name/);
+assert.throws(()=>S.atomicAdd(S.attributeArray(1,"float").toAtomic().element(0),1),TypeError);
 assert(S.float(1).add(2).isOperatorNode);
 assert(S.float(.2).sin().isMathNode);
 const u = S.uniform(1);

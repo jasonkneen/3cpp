@@ -47,6 +47,18 @@ export async function measure(T,backend,grab) {
   r.toneMappingExposure = 1.5;
   check("exposure",S.toneMapping(T.ReinhardToneMapping,S.toneMappingExposure,S.vec4(hdr,1)).rgb);
   check("output",S.renderOutput(S.vec4(rgb,.9),T.ReinhardToneMapping,T.SRGBColorSpace).rgb);
+  check("localArray",S.Fn(()=>{
+    const v = S.array([S.vec3(.2,.3,.4),S.vec3(.5,.25,0)]).toVar();
+    v.element(1).addAssign(v.element(0));
+    return v.element(1);
+  })());
+  const Layer = S.struct({tint:"vec3",power:"float"},"Layer");
+  check("struct",S.Fn(()=>{
+    const l = Layer(S.vec3(.2,.4,.6),S.float(.5)).toVar();
+    return l.get("tint").mul(l.get("power"));
+  })());
+  const table = S.buffer(new Float32Array([.15,.45,.7,1,.4,.1,.55,1]),"vec4",2);
+  check("buffer",table.element(S.int(1)).rgb);
   // Compile eight independent columns together. They share a shader and
   // uniforms but have separate pixel checks, including on the reference GPU.
   const columns = 8, width = size / columns;

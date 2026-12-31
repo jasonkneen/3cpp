@@ -12,7 +12,7 @@ function parameters(nodes) {
     const integer = /^(int|ivec)/.test(t), unsigned = /^(uint|uvec|bool|bvec)/.test(t);
     const type = integer ? "ivec4" : unsigned ? "uvec4" : "vec4";
     const id = "slot" + slots;
-    const count = node.isUniformArrayNode ? node.count : 1;
+    const count = node.count ?? 1;
     const start = slots;
     slots += count * (matrix ? n : 1);
     layout.push(type + " " + id + "[" + (slots-start) + "];");
@@ -21,7 +21,7 @@ function parameters(nodes) {
       const expression = matrix ? Array.from({length:n},(_,j) => column(i*n+j)).join(",") : column(i);
       return t + "(" + expression + ")";
     }
-    const expr = node.isUniformArrayNode ? t + "[" + count + "](" +
+    const expr = node.count ? t + "[" + count + "](" +
       Array.from({length:count}, (_,i) => value(i)).join(",") + ")" : value(0);
     names.push("#define " + name + " " + expr);
     const Type = integer ? Int32Array : unsigned ? Uint32Array : Float32Array;
@@ -37,7 +37,11 @@ function parameters(nodes) {
       for (const {node, out, start, n, matrix, count} of updates) {
         node.update?.(frame);
         for (let i = 0; i < count; ++i) {
-          const v = node.isUniformArrayNode ? node.value[i] : node.value;
+          let v = node.count ? node.value[i] : node.value;
+          const width = matrix ? n*n : n;
+          if (node.count && width > 1 && typeof v === "number")
+            v = node.value.subarray ? node.value.subarray(i*width,(i+1)*width) :
+              node.value.slice(i*width,(i+1)*width);
           const offset = (start + i * (matrix ? n : 1)) * 4;
           if (n === 1) out[offset] = v;
           else {
@@ -68,9 +72,10 @@ class ComputeBuilder extends NodeBuilder {
     if (this.slots.has(a)) return this.slots.get(a);
     const slot = this.bind(node, 0), name = "elements" + slot;
     const base = a.array instanceof Uint32Array ? "u" : a.array instanceof Int32Array ? "i" : "";
-    const type = a.itemSize === 1 ? (base === "u" ? "uint" : base ? "int" : "float") :
+    const struct = node.structTypeNode;
+    const type = struct ? struct.declare(this) : a.itemSize === 1 ? (base === "u" ? "uint" : base ? "int" : "float") :
       base + "vec" + a.itemSize;
-    if (type !== node.bufferType || a.itemSize > 4)
+    if (struct ? struct.getLength() !== a.itemSize : type !== node.bufferType || a.itemSize > 4)
       throw TypeError("Expected " + node.bufferType + " storage elements, got " + type);
     this.slots.set(a, name);
     this.layout.push("layout(std430,set=0,binding=" + slot + ") " +
@@ -87,7 +92,8 @@ class ComputeBuilder extends NodeBuilder {
   }
   assign(target, name, op, expr) {
     let root = target;
-    while (root.isSplitNode || root.isArrayElementNode) root = root.node;
+    while (root.isSplitNode || root.isArrayElementNode || root.isMemberNode)
+      root = root.isMemberNode ? root.structNode : root.node;
     if (root.isStorageBufferNode && root.access === "readOnly")
       throw Error("Cannot write to read-only storage");
     const guard = root.isStorageBufferNode ? "if(CPP3_ACTIVE) " : "";
@@ -164,7 +170,7 @@ export function compileCompute(kernel, webgpu = false) {
   const source = [
     "#version 450",
     "layout(local_size_x=" + x + ",local_size_y=" + y + ",local_size_z=" + z + ") in;",
-    uniforms.source, ...s.layout, s.helpers(),
+    uniforms.source, ...s.structs.values(), ...s.layout, s.helpers(false),
     "void main() {",
     "uint nodeIndex = gl_GlobalInvocationID.x + " + x + "u * gl_NumWorkGroups.x *",
     " (gl_GlobalInvocationID.y + " + y + "u * gl_NumWorkGroups.y * gl_GlobalInvocationID.z);",

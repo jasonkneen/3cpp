@@ -16,6 +16,8 @@ const handler = {
   get(target, key, receiver) {
     if (typeof key === "symbol" || key in target)
       return Reflect.get(target, key, receiver);
+    if (target.structTypeNode && !target.count && target.structTypeNode.getMemberType(null,key) !== "void")
+      return new MemberNode(receiver,key);
     if (/^[xyzw]{1,4}$|^[rgba]{1,4}$|^[stpq]{1,4}$/.test(key))
       return receiver.swizzle(key);
     if (/^\d+$/.test(key)) return receiver.element(+key);
@@ -28,6 +30,11 @@ const handler = {
     return undefined;
   },
   set(target, key, value, receiver) {
+    if (typeof key === "string" && !(key in target) && target.structTypeNode &&
+        !target.count && target.structTypeNode.getMemberType(null,key) !== "void") {
+      new MemberNode(receiver,key).assign(value);
+      return true;
+    }
     if (typeof key === "string" && !(key in target) &&
         /^(?:[xyzw]{1,4}|[rgba]{1,4}|[stpq]{1,4})$/.test(key)) {
       receiver.swizzle(key).assign(value);
@@ -98,7 +105,7 @@ export class Node {
   generateNodeType() { return this.nodeType; }
   setName(name) { this.name = name; return this; }
   label(name) { return this.setName(name); }
-  get(key) { return this[key]; }
+  get(key) { return this.structTypeNode ? new MemberNode(this,key) : this[key]; }
   set needsUpdate(value) { if (value) ++this.version; }
   getNodeType() { return this.nodeType; }
   addEventListener(type, fn) {
@@ -652,6 +659,8 @@ export class ArrayElementNode extends Node {
     this.node = node;
     this.indexNode = index;
     this.isArrayElementNode = true;
+    this.readOnly = node.readOnly;
+    if (node.structTypeNode) this.structTypeNode = node.structTypeNode;
   }
 }
 export const element = (node, index) => nodeObject(node).element(index);
@@ -807,31 +816,38 @@ const frame = (s) => {
 };
 export const TBNViewMatrix = matrix(3, frame);
 export const tangentView = new Node("vec3", [], (s) => frame(s) + "[0]");
-// A read-only table of vectors, indexed with element().
-export function buffer(data, type = "vec4", count = data.length / SIZE[type]) {
-  const size = SIZE[type];
-  const rows = [];
-  for (let i = 0; i < count; i++)
-    rows.push(
-      type +
-        "(" +
-        Array.from(data.subarray(i * size, i * size + size), (v) =>
-          literal("float", v),
-        ).join(",") +
-        ")",
-    );
-  const table = { text: "", name: "" };
-  return {
-    isNode: true,
-    element(index) {
-      const at = nodeObject(index);
-      return new Node(type, [at], (s) => {
-        const name = s.table(table, type, rows);
-        return name + "[int(" + s.build(at) + ")]";
-      });
-    },
-  };
+export class MemberNode extends Node {
+  constructor(structNode,property) {
+    const type = structNode.structTypeNode.getMemberType(null,property);
+    if (type === "void") throw TypeError("Unknown struct member " + property);
+    super(type.glslName ?? type,[structNode],s=>s.build(structNode)+"."+property,true);
+    if (type.isStructTypeNode) this.structTypeNode = type;
+    this.structNode = structNode;
+    this.readOnly = structNode.readOnly;
+    this.property = property;
+    this.isMemberNode = true;
+  }
+  getScope() { return this.structNode.getScope(); }
+  hasMember() { return true; }
 }
+export class BufferNode extends UniformNode {
+  constructor(value,type="vec4",count=0) {
+    super(value,type.glslName ?? type);
+    this.bufferType = type;
+    this.bufferCount = count;
+    this.count = count || value.count || value.length/SIZE[type];
+    if (!Number.isSafeInteger(this.count) || this.count < 1) throw RangeError("Invalid buffer length");
+    this.isBufferNode = true;
+    this.updateRanges = [];
+    this.readOnly = true;
+    if (type.isStructTypeNode) this.structTypeNode = type;
+  }
+  getInputType() { return "buffer"; }
+  getElementType() { return this.nodeType; }
+  addUpdateRange(start,count) { this.updateRanges.push({start,count}); }
+  clearUpdateRanges() { this.updateRanges.length = 0; }
+}
+export const buffer = (...args) => new BufferNode(...args);
 export const time = input("float", "time", "nodeTime");
 export function uv(index = 0) {
   return index ? attribute("uv" + index, "vec2") : input("vec2", "uv", "baseUV", "uv");
@@ -1078,9 +1094,9 @@ export class NodeBuilder {
     this.attributes = new Map();
     // Fragment shading and the final output share one set of declarations.
     const stage = vertex ? "vertexHelpers" : "fragmentHelpers";
-    const helpers = link[stage] ??= { functions:new Set(), tables:new Map() };
+    const helpers = link[stage] ??= { functions:new Set(), structs:new Map() };
     this.functions = helpers.functions;
-    this.tables = helpers.tables;
+    this.structs = helpers.structs;
     this.textures = textures;
     this.link = link;
     this.parameters = link.parameters ??= new Map();
@@ -1102,23 +1118,15 @@ export class NodeBuilder {
       this.varyings.set(node, "nodeVarying" + this.varyings.size);
     return this.varyings.get(node);
   }
-  table(key, type, rows) {
-    if (!this.tables.has(key))
-      this.tables.set(
-        key,
-        `const ${type} nodeTable${this.tables.size}[${rows.length}]=${type}[${rows.length}](${rows.join(",")});`,
-      );
-    return "nodeTable" + [...this.tables.keys()].indexOf(key);
-  }
   sampler(value) {
     if (value.passNode) (this.link.passes ??= new Set()).add(value.passNode);
     let index = this.textures.indexOf(value);
     if (index < 0) index = this.textures.push(value) - 1;
     return "nodeTexture" + index;
   }
-  helpers() {
+  helpers(includeStructs = true) {
     const code = new Set([...this.functions].map(name => name.code ?? chunks[name]));
-    return [...code, ...this.tables.values()].join("\n") + "\n";
+    return [...(includeStructs ? this.structs.values() : []), ...code].join("\n") + "\n";
   }
   // Emits dependencies first without recursing through long hash chains.
   build(root) {
@@ -1211,12 +1219,15 @@ export class VarNode extends Node {
     const node = nodeObject(value);
     super(node.nodeType, [node], s => {
       const id = s.unique("local");
-      s.lines.push(node.nodeType + " " + id + "=" + s.build(node) + ";");
+      const dimension = node.count ? "[" + node.count + "]" : "";
+      s.lines.push(node.nodeType + " " + id + dimension + "=" + s.build(node) + ";");
       return id;
     }, true);
     this.name = name;
     this.readOnly = readOnly;
     this.isVarNode = true;
+    if (node.count) this.count = node.count;
+    if (node.structTypeNode) this.structTypeNode = node.structTypeNode;
     append(this);
   }
 }
@@ -1456,14 +1467,13 @@ function storageType(value) {
     value.array instanceof Int32Array ? "int" : "float";
   return vectorType(base, value.itemSize);
 }
-export class StorageBufferNode extends InputNode {
+export class StorageBufferNode extends BufferNode {
   constructor(value, type = null, count = 0) {
-    const t = type ?? storageType(value);
-    super(value, t);
-    this.bufferType = t;
-    this.bufferCount = count || value.count;
-    this.isBufferNode = this.isStorageBufferNode = true;
+    super(value,type ?? storageType(value),count || value.count);
+    this.readOnly = false;
+    this.isStorageBufferNode = true;
     this.isPBO = this.isAtomic = false;
+    if (this.structTypeNode) value.isStructBuffer = true;
     this.access = "readWrite";
     this.emit = s => {
       if (!s.compute) throw Error("Use .toAttribute() for a storage stream in a draw");
@@ -1498,6 +1508,7 @@ export class StorageArrayElementNode extends ArrayElementNode {
 export const storage = (...args) => new StorageBufferNode(...args);
 export const storageElement = (value, index) => value.element(index);
 function makeArray(Class, count, type) {
+  if (type.isStructTypeNode) return storage(new Class(count, type.getLength()), type);
   const width = SIZE[type];
   if (!width || width > 4 || scalarType(type) === "bool")
     throw TypeError("Unsupported storage type " + type);

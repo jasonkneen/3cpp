@@ -94,6 +94,30 @@ export async function measure(T, backend, grab) {
   r.compute(modify);
   result.atomics = Array.from(new Int32Array(await r.getArrayBufferAsync(old.value)));
   for (const v of [modify,swap,old.value,signed.value,totals.value,swaps.value]) v.dispose();
+  // A vec3 and trailing float occupy the same 16-byte slot. Read the
+  // records in another dispatch and check the original binary stride.
+  const Particle = S.struct({pos:"vec3",mass:"float",speed:"vec2",tag:"uint",life:"float"},"Particle");
+  const records = S.attributeArray(3,Particle);
+  const packedInput = S.buffer(new Float32Array([1,2,3,4,5,6]),"vec2",3);
+  const makeRecords = S.Fn(()=>{
+    const scale = S.array([S.float(3),S.float(7),S.float(11)]).toVar();
+    scale.element(2).addAssign(2);
+    const pair = packedInput.element(i);
+    const value = Particle(S.vec3(pair,1),scale.element(i),pair.mul(2),i,S.float(4));
+    records.element(i).assign(value);
+  })().compute(3);
+  const mutate = S.Fn(()=>{
+    const particle = records.element(i);
+    particle.get("pos").addAssign(S.vec3(particle.get("speed"),S.float(particle.get("tag"))));
+    particle.get("mass").mulAssign(particle.get("life"));
+  })().compute(3);
+  r.compute([makeRecords,mutate]);
+  const raw = await r.getArrayBufferAsync(records.value);
+  result.records = Array.from(new Float32Array(raw),(v,j)=> j%8 === 6 ? new Uint32Array(raw)[j] : v);
+  packedInput.value[0] = 9;
+  r.compute(makeRecords);
+  result.changedBuffer = new Float32Array(await r.getArrayBufferAsync(records.value))[0];
+  for (const v of [makeRecords,mutate,records.value]) v.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);

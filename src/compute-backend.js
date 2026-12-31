@@ -27,7 +27,7 @@ function dispatch(kernel, size, limits) {
 // BufferAttribute.array, and out of the public readback byte ranges.
 function packed(a) {
   const src = a.array;
-  if (a.itemSize !== 3) return src;
+  if (a.itemSize !== 3 || a.isStructBuffer) return src;
   const data = new src.constructor(a.count * 4);
   for (let i = 0; i < a.count; ++i)
     data.set(src.subarray(i*3,i*3+3),i*4);
@@ -141,7 +141,7 @@ export function computeBackend(device, engine, activate) {
     async getArrayBufferAsync(attribute, target = null, offset = 0, count = -1) {
       activate();
       const {id,buffer} = storage(attribute);
-      const padded = attribute.itemSize === 3;
+      const padded = attribute.itemSize === 3 && !attribute.isStructBuffer;
       const length = count === -1 ? attribute.array.byteLength - offset : count;
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
           offset < 0 || length < 0 || offset % 4 || length % 4 ||
