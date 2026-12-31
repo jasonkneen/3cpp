@@ -452,6 +452,35 @@ const float = { componentType: 5126 };
   );
 }
 
+// Counts on legacy exports can refer to the source mesh. Draco may weld
+// duplicate positions, split a seam or discard a degenerate triangle.
+{
+  const draco = new DRACOLoader();
+  const loader = new GLTFLoader().setDRACOLoader(draco);
+  const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+  for (const [points, faces, vertices, indices] of [
+    [[...triangle, 2, 1, 0], [0, 1, 2], 3, 3],
+    [triangle, [0, 1, 2, 0, 1, 1], 3, 3],
+    [[...triangle, 1, 1, 0], [0, 1, 2, 2, 3, 1], 6, 6],
+    [[...triangle, 0, 1, 0, 1, 0, 0, 1, 1, 0], [0, 1, 2, 3, 4, 5], 4, 6],
+  ]) {
+    const file = await dracoModel(points, faces, {
+      COLOR_0: {
+        data: Array(points.length / 3).fill([200, 50, 25, 255]).flat(),
+        size: 4, type: 5121, normalized: true,
+      },
+    });
+    const { scene } = await loader.parseAsync(file);
+    const { geometry, material } = scene.children[0];
+    assert.equal(geometry.attributes.position.count, vertices);
+    assert.equal(geometry.attributes.color.count, vertices);
+    assert.equal(geometry.index.count, indices);
+    assert.ok(geometry.index.array.every(i => i < vertices));
+    assert.equal(material.vertexColors, true);
+    near(geometry.attributes.color.array.slice(0, 4), [200 / 255, 50 / 255, 25 / 255, 1], "Draco color");
+  }
+}
+
 // Draco with every other attribute glTF carries through it (normals, UVs,
 // vertex colour, joints and weights), checked against draco3dgltf's own
 // decoder on the same compressed bytes -- not just "loads", but bit-exact.

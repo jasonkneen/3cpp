@@ -48,6 +48,14 @@ async function webBackend() {
   };
 }
 
+function allocate(d, bytes) {
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > 0x7fffffff)
+    throw RangeError("Invalid Draco buffer length " + bytes);
+  const ptr = d.malloc(bytes);
+  if (!ptr) throw RangeError("Out of memory decoding Draco mesh");
+  return ptr;
+}
+
 // Real projects pass this to setDecoderPath(DRACO_GLTF_CONFIG). It's a
 // placeholder here - the decoder is already bundled, so any path given is
 // ignored either way - kept only so that import doesn't fail.
@@ -64,7 +72,13 @@ export class DRACOLoader {
     // Node build of the same WebGL engine) never has it there and needs
     // the separate module fetched instead.
     if (wasm._dracoOpen) return nativeBackend();
-    return (this.pending ??= webBackend());
+    if (!this.pending) {
+      const pending = webBackend();
+      this.pending = pending;
+      // A failed request should not poison every later asset in the scene.
+      pending.catch(() => { if (this.pending === pending) this.pending = null; });
+    }
+    return this.pending;
   }
   dispose() {
     this.pending = null;
@@ -72,24 +86,30 @@ export class DRACOLoader {
   }
   async decodePrimitive(data, extension, primitive, accessors) {
     const d = await this.backend(),
-      bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-      inPtr = d.malloc(bytes.byteLength);
-    new Uint8Array(d.buffer(), inPtr, bytes.byteLength).set(bytes);
+      bytes = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data),
+      inPtr = allocate(d, bytes.byteLength);
     let count;
     try {
+      new Uint8Array(d.buffer(), inPtr, bytes.byteLength).set(bytes);
       count = d.open(inPtr, bytes.byteLength);
     } finally {
       d.free(inPtr);
     }
     if (!count) throw Error("Failed to decode Draco mesh");
     try {
-      const decoded = {};
+      // Edgebreaker can split vertices at seams, weld duplicates and
+      // remove unreferenced points or degenerate faces. Accessors describe
+      // the source in some exports. Size every decoded stream from Draco.
+      const decoded = Object.create(null);
       for (const [key, id] of Object.entries(extension.attributes)) {
         const spec = accessors[primitive.attributes[key]];
-        if (spec.count !== count) throw Error("Invalid Draco attribute " + key);
-        const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[spec.type],
-          out = new Float32Array(count * size),
-          outPtr = d.malloc(out.byteLength);
+        const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[spec?.type];
+        if (!Number.isInteger(id) || id < 0 || id > 0xffffffff || !Number.isInteger(size))
+          throw Error("Invalid Draco attribute " + key);
+        const out = new Float32Array(count * size),
+          outPtr = allocate(d, out.byteLength);
         try {
           if (!d.attribute(id, size, outPtr))
             throw Error("Invalid Draco attribute " + key);
@@ -108,13 +128,8 @@ export class DRACOLoader {
         decoded[key] = new BufferAttribute(out, size);
       }
       const indexCount = 3 * d.faceCount();
-      if (
-        primitive.indices != null &&
-        indexCount !== accessors[primitive.indices].count
-      )
-        throw Error("Invalid Draco index count");
       const index = new Uint32Array(indexCount),
-        indexPtr = d.malloc(index.byteLength);
+        indexPtr = allocate(d, index.byteLength);
       try {
         if (!d.indices(indexPtr)) throw Error("Invalid Draco mesh");
         index.set(new Uint32Array(d.buffer(), indexPtr, index.length));
