@@ -2144,6 +2144,11 @@ export const webgpu = (Base) =>
     compute(nodes, size) {
       if (!this.hasInitialized()) return this.computeAsync(nodes, size);
       if (!this.backend.compute) throw Error("Compute requires a WebGPU device");
+      const list=Array.isArray(nodes) ? nodes : [nodes];
+      if (!list.length || list.some(node=>!node?.isComputeNode))
+        throw TypeError("Expected one or more ComputeNodes");
+      if (size!=null && list.some(node=>node.count!=null || node.dispatchSize!=null))
+        throw Error("An explicit dispatch size requires computeKernel() without a fixed count");
       const previous = this._enterFrame();
       const inspector = this.inspector;
       try {

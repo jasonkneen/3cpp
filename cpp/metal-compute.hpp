@@ -127,8 +127,10 @@ struct ResourceBinding {
 };
 API bool dispatchKernel(unsigned key, const void *params, size_t bytes,
                         const ResourceBinding *resources, size_t count,
-                        unsigned x, unsigned y, unsigned z) {
+                        unsigned x, unsigned y, unsigned z, unsigned indirect) {
   auto &c = *current;
+  if (indirect && (!c.storage.count(indirect) || c.storage.at(indirect).length < 12))
+    return false;
   if (!c.kernels.count(key))
     return false;
   const auto &k = c.kernels.at(key);
@@ -172,8 +174,13 @@ API bool dispatchKernel(unsigned key, const void *params, size_t bytes,
                           atIndex:k.samplers.at(slot)];
     }
   }
-  [commands dispatchThreadgroups:MTLSizeMake(x, y, z)
-           threadsPerThreadgroup:k.group];
+  if (indirect)
+    [commands dispatchThreadgroupsWithIndirectBuffer:c.storage.at(indirect)
+                               indirectBufferOffset:0
+                              threadsPerThreadgroup:k.group];
+  else
+    [commands dispatchThreadgroups:MTLSizeMake(x, y, z)
+             threadsPerThreadgroup:k.group];
   [commands endEncoding];
   return true;
 }

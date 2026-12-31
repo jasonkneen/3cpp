@@ -11,6 +11,13 @@ function dispatch(kernel, size, limits) {
       z > limits.maxComputeWorkgroupSizeZ || threads > limits.maxComputeInvocationsPerWorkgroup)
     throw RangeError("Compute workgroup size exceeds device limits");
   let groups, count;
+  if (size?.isIndirectStorageBufferAttribute) {
+    if (!(size.array instanceof Uint32Array) || size.array.length<3)
+      throw RangeError("Indirect dispatch needs three unsigned 32-bit workgroup counts");
+    // The hardware consumes the dispatch buffer after earlier kernels
+    // finish. All launched lanes are active, as with explicit dimensions.
+    return {groups:[0,0,0],count:0xffffffff,indirect:size};
+  }
   if (typeof size === "number") {
     count = size;
     const n = Math.ceil(count / threads);
@@ -161,7 +168,7 @@ export function computeBackend(device, engine, activate) {
     compute(renderer, list, size) {
       for (const node of Array.isArray(list) ? list : [list]) {
         if (!node?.isComputeNode) throw TypeError("Expected a ComputeNode");
-        const {groups, count} = dispatch(node, size ?? node.dispatchSize ?? node.count, limits);
+        const {groups, count, indirect} = dispatch(node, size ?? node.dispatchSize ?? node.count, limits);
         if (!count) continue;
         const {id, uniforms, resources, bindings, updates} = pipeline(node, renderer);
         const frame = renderer.nodeFrame;
@@ -175,7 +182,7 @@ export function computeBackend(device, engine, activate) {
           bindings[3*i+2] = kind === 0 ? storage(node.value).id : renderer._map(node.value,kind>=3);
         }
         if (!run("dispatchKernel", [id, uniforms.bytes, uniforms.bytes.byteLength, bindings,
-          resources.length, ...groups]))
+          resources.length, ...groups, indirect ? storage(indirect).id : 0]))
           throw Error("Failed to bind WebGPU compute resources");
         for (const {kind,node} of resources) {
           if (kind===3 && node.access!=="readOnly" && node.value.generateMipmaps && node.value.mipmapsAutoUpdate)

@@ -61,7 +61,7 @@ export function storageReadbacks(device,{wasm,run},nextId,limits) {
     const groups=Math.ceil(length/512),x=Math.min(groups,limits.maxComputeWorkgroupsPerDimension);
     const range=new Uint32Array([offset/4,length/4,x*128,0]);
     const resources=new Uint32Array([1,0,source.id,2,0,scratch.id]);
-    if (!run("dispatchKernel",[kernel,range,16,resources,2,x,Math.ceil(groups/x),1]))
+    if (!run("dispatchKernel",[kernel,range,16,resources,2,x,Math.ceil(groups/x),1,0]))
       throw Error("Failed to compact storage buffer");
     return scratch;
   }

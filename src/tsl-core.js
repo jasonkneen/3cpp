@@ -2833,7 +2833,7 @@ export const computeKernel = (node, size) => new ComputeNode(node, size);
 export function compute(node, count, size) {
   const kernel = computeKernel(node, size);
   if (typeof count === "number") kernel.count = count;
-  else if (count != null) kernel.dispatchSize = dimensions(count);
+  else if (count != null) kernel.dispatchSize = count.isIndirectStorageBufferAttribute ? count : dimensions(count);
   return kernel;
 }
 

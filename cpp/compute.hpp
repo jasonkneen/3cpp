@@ -72,8 +72,10 @@ struct ResourceBinding {
 };
 API bool dispatchKernel(unsigned id, const void *params, size_t bytes,
                         const ResourceBinding *resources, size_t count,
-                        unsigned x, unsigned y, unsigned z) {
+                        unsigned x, unsigned y, unsigned z, unsigned indirect) {
   auto &c = *current;
+  if (indirect && (!c.storage.count(indirect) || c.storage.at(indirect).GetSize() < 12))
+    return false;
   if (!c.kernels.count(id))
     return false;
   auto &k = c.kernels.at(id);
@@ -126,7 +128,8 @@ API bool dispatchKernel(unsigned id, const void *params, size_t bytes,
   auto pass = recording().BeginComputePass(&descriptor);
   pass.SetPipeline(k.pipeline);
   pass.SetBindGroup(0, group(k.pipeline.GetBindGroupLayout(0), entries));
-  pass.DispatchWorkgroups(x, y, z);
+  if (indirect) pass.DispatchWorkgroupsIndirect(c.storage.at(indirect), 0);
+  else pass.DispatchWorkgroups(x, y, z);
   pass.End();
   submit();
   return true;
