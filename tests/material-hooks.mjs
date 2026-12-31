@@ -74,3 +74,7 @@ await compareScenes("material-hooks",{
 await compareScenes("material-hooks",{
   still:[0,0],mask:[128,128,128],changed:[1,0],changedMask:[64,64,64],edited:[1,0],color:[0,0,255],
 },{measure:"graphVariants",reference:false,print,tolerance:1});
+await compareScenes("material-hooks",{
+  atlas:[113,62,24,255],dropped:[128,128,128,255],mixed:[129,109,92,255],
+},{measure:"chunkHooks",print,tolerance:2});
+await compareScenes("material-hooks",{corner:[55,199,51,255],center:[135,120,0,255]},{measure:"cubeVertex",print,tolerance:2});

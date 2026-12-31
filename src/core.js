@@ -438,9 +438,55 @@ export const ShaderChunk = {
   diffuseColor = vColor * diffuseColor;
 #endif
 `,
+  // Directions, for shaders that include Three's helpers.
+  common: `
+vec3 transformDirection( in vec3 dir, in mat4 matrix ) {
+  return normalize( ( matrix * vec4( dir, 0.0 ) ).xyz );
+}
+vec3 inverseTransformDirection( in vec3 dir, in mat4 matrix ) {
+  return normalize( ( vec4( dir, 0.0 ) * matrix ).xyz );
+}
+`,
+  cube_vert: `
+varying vec3 vWorldDirection;
+#include <common>
+void main() {
+  vWorldDirection = transformDirection( position, modelMatrix );
+  #include <begin_vertex>
+  #include <project_vertex>
+  gl_Position.z = gl_Position.w;
+}
+`,
   shadowmap_vertex: "shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias",
   lights_fragment_begin: "",
+  // The engine samples these maps itself, unless a hook replaces the include
+  // with an edited copy. It then defines the names below for that copy.
+  map_fragment: `
+#ifdef USE_MAP
+  diffuseColor *= texture2D( map, vMapUv );
+#endif
+`,
+  roughnessmap_fragment: `
+float roughnessFactor = roughness;
+#ifdef USE_ROUGHNESSMAP
+  roughnessFactor *= texture2D( roughnessMap, vRoughnessMapUv ).g;
+#endif
+`,
+  normal_fragment_maps: `
+#ifdef USE_NORMALMAP_OBJECTSPACE
+  normal = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+  normal = normalize( normalMatrix * normal ) * faceDirection;
+#elif defined( USE_NORMALMAP_TANGENTSPACE )
+  vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+  #if defined( USE_PACKED_NORMALMAP )
+    mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
+  #endif
+  mapN.xy *= normalScale;
+  normal = normalize( tbn * mapN );
+#endif
+`,
   metalnessmap_fragment: `
+float metalnessFactor = metalness;
 #ifdef USE_METALNESSMAP
 metalnessFactor *= texture2D( metalnessMap, vMetalnessMapUv ).b;
 #endif

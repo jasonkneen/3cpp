@@ -610,3 +610,57 @@ export async function graphVariants(T,backend,grab) {
   target.dispose();
   return end();
 }
+
+// Hooks that edit Three's own chunk text, such as an atlas remap, replace the
+// include. The engine must then sample through that text and not once more.
+export async function chunkHooks(T,backend,grab) {
+  const {scene,render,end}=await start(T,backend);
+  const light=new T.DirectionalLight(0xffffff,2);
+  light.position.set(.6,.4,1);
+  scene.add(light);
+  const pack=(...pixels)=>{
+    const t=new T.DataTexture(new Uint8Array(pixels.flatMap(p=>[...p,255])),2,2);
+    t.needsUpdate=true;
+    return t;
+  };
+  // Only the first texel is inside the remapped quarter of each texture.
+  const map=pack([204,128,51],[255,0,255],[255,0,255],[255,0,255]);
+  const surface=pack([0,153,102],[0,255,255],[0,255,255],[0,255,255]);
+  const normal=pack([192,128,230],[0,128,128],[0,128,128],[0,128,128]);
+  const settings={map,roughnessMap:surface,metalnessMap:surface,normalMap:normal,normalScale:new T.Vector2(.8,.5)};
+  const m=new T.MeshStandardMaterial({...settings,color:0xeeddcc,roughness:.9,metalness:.7});
+  const replaced=(edit,keys)=>shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",
+      "#include <common>\nvec2 atlasUv(vec2 uv){return .25+uv*.01;}");
+    for (const [chunk,uv] of keys)
+      shader.fragmentShader=shader.fragmentShader.replace("#include <"+chunk+">",()=>edit(T.ShaderChunk[chunk],uv));
+  };
+  const keys=[["map_fragment","vMapUv"],["normal_fragment_maps","vNormalMapUv"],
+    ["roughnessmap_fragment","vRoughnessMapUv"],["metalnessmap_fragment","vMetalnessMapUv"]];
+  m.onBeforeCompile=replaced((text,uv)=>text.replaceAll(", "+uv+" )",", atlasUv("+uv+") )"),keys);
+  render("atlas",m,grab);
+  const one=new T.MeshBasicMaterial({map});
+  one.onBeforeCompile=replaced(()=>"diffuseColor.rgb*=.5;",[keys[0]]);
+  render("dropped",one,grab);
+  const mixed=new T.MeshStandardMaterial({color:0xeeddcc,roughnessMap:surface,normalMap:normal});
+  mixed.onBeforeCompile=replaced(()=>"float roughnessFactor=.4;",[keys[2]]);
+  mixed.normalMap.repeat.set(.1,.1);
+  render("mixed",mixed,grab);
+  return end();
+}
+
+export async function cubeVertex(T,backend,grab) {
+  const {mesh,scene,result,r,end}=await start(T,backend);
+  scene.remove(mesh);
+  const camera=new T.PerspectiveCamera(90,1,.1,10);
+  const m=new T.ShaderMaterial({vertexShader:T.ShaderChunk.cube_vert,side:T.BackSide,depthTest:false,
+    fragmentShader:"varying vec3 vWorldDirection;void main(){gl_FragColor=vec4(normalize(vWorldDirection)*.5+.5,1.);}"});
+  const box=new T.Mesh(new T.BoxGeometry(5,5,5),m);
+  box.rotation.y=.3;
+  scene.add(box);
+  r.render(scene,camera);
+  const pixels=grab(r,16);
+  result.corner=pixels.slice(0,4);
+  result.center=pixels.slice((8*16+8)*4,(8*16+8)*4+4);
+  return end();
+}

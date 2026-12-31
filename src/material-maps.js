@@ -12,6 +12,14 @@ export function classicEnvironment(m) {
     return "CLASSIC_EQ";
 }
 
+// Maps whose include a hook replaced. The engine leaves sampling them to it.
+const mapChunks={map:"map_fragment",roughnessMap:"roughnessmap_fragment",
+  metalnessMap:"metalnessmap_fragment",normalMap:"normal_fragment_maps"};
+export function replacedMaps(before,after) {
+  const has=(source,key)=>source.includes("#include <"+mapChunks[key]+">");
+  return new Set(Object.keys(mapChunks).filter(key=>has(before,key) && !has(after,key)));
+}
+
 // Share the UV transform and sample across channels of packed textures.
 // Samplers are assigned by the same program reflection as node and hook
 // textures, leaving room for skin, morph, environment and shadow bindings.
@@ -65,9 +73,21 @@ export function mappedFragment(shader, m, lobes) {
     sample += "vec4 texel" + i + "=texture(" + name + ",coord" + i + ");\n";
     return i;
   }
+  const replaced = shader.replacedMaps;
+  if (replaced?.has("map")) source = source.replace("*texture(baseMap,baseUV)", "");
   if (m.map) {
     register("map");
     source = source.replaceAll("texture(baseMap,baseUV)", "texel0");
+    if (replaced?.has("map")) header += "#define USE_MAP\n";
+  }
+  // A replacement may still sample the map by Three's names.
+  function own(key) {
+    if (!replaced?.has(key)) return false;
+    const i = register(key), name = key[0].toUpperCase()+key.slice(1);
+    header += "#define USE_"+(key!=="normalMap" ? key.toUpperCase() :
+      m.normalMapType===ObjectSpaceNormalMap ? "NORMALMAP_OBJECTSPACE" : "NORMALMAP_TANGENTSPACE")+"\n"+
+      "#define "+key+" "+samplers[i]+"\n#define v"+name+"Uv coord"+i+"\n";
+    return true;
   }
   if (m.flatShading)
     shading += "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
@@ -75,8 +95,8 @@ export function mappedFragment(shader, m, lobes) {
     const i = register("specularGlossinessMap");
     shading += `specularFactor*=texel${i}.rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel${i}.a;\n`;
   }
-  if (m.roughnessMap) shading += "roughnessFactor*=texel" + register("roughnessMap") + ".g;\n";
-  if (m.metalnessMap) shading += "metalnessFactor*=texel" + register("metalnessMap") + ".b;\n";
+  if (m.roughnessMap && !own("roughnessMap")) shading += "roughnessFactor*=texel" + register("roughnessMap") + ".g;\n";
+  if (m.metalnessMap && !own("metalnessMap")) shading += "metalnessFactor*=texel" + register("metalnessMap") + ".b;\n";
   if (m.aoMap || m.normalMap) {
     header += "uniform highp vec3 mapStrength;\n";
     shader.uniforms.mapStrength = {
@@ -169,12 +189,14 @@ export function mappedFragment(shader, m, lobes) {
   }
   if (m.normalMap) {
     const n = register("normalMap");
-    if (m.normalMapType === ObjectSpaceNormalMap)
+    const rg = [RGFormat,RG11_EAC_Format,RED_GREEN_RGTC2_Format].includes(m.normalMap.format);
+    if (own("normalMap")) {
+      header += "#define normalScale mapStrength.xy\n" + (rg ? "#define USE_PACKED_NORMALMAP\n" : "");
+      shading += `mat3 tbn=mat3(vec3(0.),vec3(0.),normal);
+        ${frame("normal",n,"tbn[0]=tangent*basisScale;tbn[1]=bitangent*basisScale;")}`;
+    } else if (m.normalMapType === ObjectSpaceNormalMap)
       shading += `normal=normalize(normalMatrix*(texel${n}.xyz*2.-1.))*faceDirection;\n`;
-    else {
-      const rg = [RGFormat,RG11_EAC_Format,RED_GREEN_RGTC2_Format].includes(m.normalMap.format);
-      shading += perturb("normal",n,"mapStrength.xy",rg);
-    }
+    else shading += perturb("normal",n,"mapStrength.xy",rg);
   } else if (m.bumpMap) {
     const n = register("bumpMap");
     uniform("heightScale","float",()=>m.bumpScale ?? 1);
@@ -192,12 +214,19 @@ export function mappedFragment(shader, m, lobes) {
   }
   return header + source
     .replace("vec4 diffuseColor=", sample + "vec4 diffuseColor=")
-    .replace("#include <normal_fragment_maps>", shading);
+    .replace(replaced?.has("normalMap") ? "/*surface_maps*/" : "#include <normal_fragment_maps>", shading);
 }
 
 // Derivative cotangent frame shared by the base and clearcoat surfaces.
 // Reconstruct the positive Z hemisphere for two-channel normal maps.
 function perturb(target,n,scale,rg) {
+  return frame(target,n,`
+      vec3 detail=texel${n}.xyz*2.-1.;
+      ${rg ? "detail.z=sqrt(max(0.,1.-dot(detail.xy,detail.xy)));" : ""}
+      detail.xy*=${scale}*basisScale;
+      ${target}=normalize(tangent*detail.x+bitangent*detail.y+${target}*detail.z);`);
+}
+function frame(target,n,use) {
   return `{
     vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
     vec2 stx=dFdx(coord${n}),sty=dFdy(coord${n});
@@ -205,10 +234,8 @@ function perturb(target,n,scale,rg) {
     vec3 tangent=a*stx.x+b*sty.x,bitangent=a*stx.y+b*sty.y;
     float basisLength=max(dot(tangent,tangent),dot(bitangent,bitangent));
     if(basisLength>1.e-24){
-      vec3 detail=texel${n}.xyz*2.-1.;
-      ${rg ? "detail.z=sqrt(max(0.,1.-dot(detail.xy,detail.xy)));" : ""}
-      detail.xy*=${scale}*inversesqrt(basisLength)*faceDirection;
-      ${target}=normalize(tangent*detail.x+bitangent*detail.y+${target}*detail.z);
+      float basisScale=inversesqrt(basisLength)*faceDirection;
+      ${use}
     }
   }\n`;
 }

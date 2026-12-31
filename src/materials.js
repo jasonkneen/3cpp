@@ -16,7 +16,7 @@ import { prepareSurfaceFields } from "./tsl-surface.js";
 import { lightingSurface, overridesHook } from "./node-mixin.js";
 import { shaderDefaults, shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
-import { mappedFragment, vertexMaps, classicEnvironment } from "./material-maps.js";
+import { mappedFragment, replacedMaps, vertexMaps, classicEnvironment } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
 import { morphVertex, vertexColors } from "./morph.js";
 import { previousVertex } from "./previous-pose.js";
@@ -231,6 +231,7 @@ void main(){
  #include <color_fragment>
  #include <roughnessmap_fragment>
  #include <metalnessmap_fragment>
+ /*surface_maps*/
  #include <normal_fragment_maps>
  #include <emissivemap_fragment>
  /*node_alpha*/
@@ -488,6 +489,8 @@ layout(std140) uniform Draw {
     // hook anchors available, and expand the chunks for user shaders.
     text = text.replace(/#include\s*<(color_(?:pars_)?(?:vertex|fragment))>/g,
       (_,key) => shader.custom ? ShaderChunk[key] : "");
+    if (shader.custom && !/\bvec3\s+(?:inverseT|t)ransformDirection\s*\(/.test(text))
+      text = text.replace("#include <common>", () => ShaderChunk.common);
     const io = vert ? "out" : "in";
     const varying = (type, name) => `${io} ${type} ${name};`;
     if (!shader.custom)
@@ -1506,7 +1509,7 @@ export function materialPrograms(backend, inspect=false) {
         shader.vertexShader = shader.vertexShader.replace("void main(){", "void main() {");
         shader.fragmentShader = shader.fragmentShader.replace("void main(){", "void main() {");
       }
-      const unhooked = {...shader.uniforms};
+      const unhooked = {...shader.uniforms}, unhookedFragment = shader.fragmentShader;
       material.onBeforeCompile(shader, renderer);
       const hooked = shader.uniforms;
       if (!inspect) shareUniforms(saved, shader, unhooked);
@@ -1531,6 +1534,7 @@ export function materialPrograms(backend, inspect=false) {
       shader.vertexShader = shader.vertexShader
         .replace("#include <begin_vertex>", "vec3 transformed=position;")
         .replace("#include <beginnormal_vertex>", "vec3 objectNormal=normal;");
+      if (!material.isShaderMaterial) shader.replacedMaps = replacedMaps(unhookedFragment, shader.fragmentShader);
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <map_fragment>", "")
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor=metalness;")
