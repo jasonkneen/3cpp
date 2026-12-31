@@ -33,6 +33,7 @@ import {
   drawFloats,
   materialPrograms,
 } from "./materials.js";
+import { EnvironmentProbes } from "./environment-probes.js";
 import { radiance, radianceFromCube } from "./environment.js";
 import { BufferAttribute } from "./geometry.js";
 import { XRManager } from "./xr.js";
@@ -307,6 +308,9 @@ export function makeRenderer(connect) {
         return env.isRenderTargetTexture ? null : radiance(this, env);
       if (env?.isCubeTexture) return radianceFromCube(this, env);
       return null;
+    }
+    _environmentCube(source,filter) {
+      return (this._probes ??= new EnvironmentProbes(this)).get(source,filter);
     }
     _lighting(scene) {
       return this._envLighting(scene.environment);
@@ -810,6 +814,7 @@ export function makeRenderer(connect) {
       this.setAnimationLoop(null);
       this.inspector.dispose();
       this.xr.dispose();
+      this._probes?.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
       this.backend.dispose();
@@ -1428,8 +1433,18 @@ export function makeRenderer(connect) {
             completed.set(pass,false);
             nested = true;
             depth++;
-            try { pass.updateBefore({renderer:this,scene,camera}); }
-            finally { depth--; }
+            const frame=this.nodeFrame;
+            const {object,material}=frame;
+            frame.object=o;
+            frame.material=m;
+            try {
+              if (pass.updateBeforeType==="render") frame.updateBeforeNode(pass);
+              else pass.updateBefore(frame);
+            } finally {
+              frame.object=object;
+              frame.material=material;
+              depth--;
+            }
             completed.set(pass,true);
           }
         }

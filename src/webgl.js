@@ -232,9 +232,9 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       use();
       if (!wasm._compileProbe()) throw Error("Probe shader compilation failed");
     },
-    filterProbe(src, dst, size, levels, blur=0) {
+    filterProbe(src, dst, size, levels, blur=0, flipX=false) {
       use();
-      if (!wasm._filterProbe(src, dst, size, levels, blur))
+      if (!wasm._filterProbe(src, dst, size, levels, blur, +flipX))
         throw Error("Probe filtering failed");
     },
     // cpp/environment.hpp's GPU atlas filter for an equirectangular source,

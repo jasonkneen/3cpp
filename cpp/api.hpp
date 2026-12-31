@@ -188,6 +188,8 @@ precision highp int;
 uniform highp samplerCube source;
 uniform int face;
 uniform float rough;
+uniform float sourceX;
+uniform int integral;
 in vec2 uv;
 out vec4 color;
 void main(){
@@ -196,40 +198,69 @@ void main(){
     face==2?vec3(uv.x,1.,uv.y):
     face==3?vec3(uv.x,-1.,-uv.y):
     face==4?vec3(uv.x,-uv.y,1.):vec3(-uv.x,-uv.y,-1.));
+  n.x*=sourceX;
   if(rough==0.){color=textureLod(source,n,0.);return;}
   vec3 x=normalize(cross(abs(n.z)<.999?vec3(0,0,1):vec3(1,0,0),n));
   vec3 y=cross(n,x);
   if(rough<0.){
+    // Stratify the truncated radial Gaussian and account for the area
+    // element of the sphere, including at very wide blur angles.
+    float extent=min(3.,3.14159265/-rough);
+    float mass=1.-exp(-.5*extent*extent);
     vec3 total=vec3(0.);
-    // Equal-area angular samples from the radial Gaussian CDF.
-    for(int i=0;i<64;i++){
+    float weights=0.;
+    for(int i=0;i<20;i++){
       float phase=2.39996323*float(i);
-      float angle=min(3.14159265,-rough*sqrt(-2.*log(1.-(float(i)+.5)/64.)));
+      float angle=-rough*sqrt(-2.*log(1.-mass*(float(i)+.5)/20.));
+      float w=sin(angle)/angle;
       vec3 direction=n*cos(angle)+sin(angle)*(x*cos(phase)+y*sin(phase));
-      total+=textureLod(source,direction,0.).rgb;
+      total+=textureLod(source,direction,0.).rgb*w;
+      weights+=w;
     }
-    color=vec4(total/64.,1.);
+    color=vec4(total/weights,1.);
     return;
   }
   float a=rough*rough;
   float width=float(textureSize(source,0).x);
   vec3 sum=vec3(0);
   float weight=0.;
-  // Hammersley sequence, importance sampled GGX half-vectors.
-  for(int i=0;i<128;i++){
-    int k=i;
-    float v=0.;
-    for(int j=0;j<7;j++){v+=float(k&1)/float(2<<j);k>>=1;}
-    float phi=6.28318530718*v;
-    float u=(float(i)+.5)/128.;
-    float c=sqrt((1.-u)/(1.+(a*a-1.)*u));
-    vec3 h=n*c+(x*cos(phi)+y*sin(phi))*sqrt(max(0.,1.-c*c));
-    vec3 l=reflect(-n,h);
-    float w=max(0.,dot(l,n));
-    float f=c*c*(a*a-1.)+1.;
-    float lod=.5*log2(max(1.,6.*width*width*f*f/(128.*a*a)));
-    sum+=w*textureLod(source,l,lod).rgb;
-    weight+=w;
+  if(integral!=0){
+    // In the broadest three lobes, integrate all directions at 16x16.
+    // Each texel and its antipode contribute to opposite hemispheres.
+    float mip=max(0.,log2(width/16.));
+    for(int side=0;side<3;side++)
+      for(int j=0;j<16;j++)
+        for(int i=0;i<16;i++){
+          vec2 p=(vec2(float(i),float(j))+.5)*.125-1.;
+          vec3 l=side==0 ? vec3(1.,p) : side==1 ? vec3(p.x,1.,p.y) : vec3(p,1.);
+          float area=inversesqrt(1.+dot(p,p));
+          float cosine=dot(n,l);
+          if(cosine<0.)l=-l;
+          cosine=abs(cosine)*area;
+          float denom=1.+a*a+(a*a-1.)*cosine;
+          float w=cosine*area*area*area/(denom*denom);
+          sum+=w*textureLod(source,l,mip).rgb;
+          weight+=w;
+        }
+  }else{
+    // Mirror-view GGX with a 256-point Hammersley sequence. Use a footprint
+    // in source texels for the mip choice, independent of output resolution.
+    float bias=log2(width)+.5*log2(12./(256.*a*a));
+    for(int i=0;i<256;i++){
+      float u=float(i)/256.;
+      float q=1./(1.-u+a*a*u);
+      float w=(1.-u-a*a*u)*q;
+      if(w<=0.)break;
+      int b=((i&85)<<1)|((i&170)>>1);
+      b=((b&51)<<2)|((b&204)>>2);
+      b=((b&15)<<4)|(b>>4);
+      float phi=6.28318530718*float(b)/256.;
+      float radial=2.*a*sqrt(u*(1.-u))*q;
+      vec3 l=w*n+radial*(x*cos(phi)+y*sin(phi));
+      float lod=max(0.,log2(a*a*q)+bias);
+      sum+=w*textureLod(source,l,lod).rgb;
+      weight+=w;
+    }
   }
   color=vec4(sum/weight,1.);
 })";

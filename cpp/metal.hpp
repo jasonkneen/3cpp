@@ -1244,7 +1244,7 @@ static id<MTLRenderPipelineState> probeFor(MTLPixelFormat format) {
   return probe = build(d);
 }
 API bool compileProbe() { return probeFor(MTLPixelFormatRGBA16Float) != nil; }
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur) {
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur, bool flipX) {
   auto &c = *current;
   if (src == dst || !c.textures.count(src) ||
       !c.textures.count(dst))
@@ -1266,8 +1266,9 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
       [draws setRenderPipelineState:probe];
       const struct {
         int face;
-        float rough;
-      } loose{face, probeRoughness(level,levels,blur)};
+        float rough, sourceX;
+        int integral;
+      } loose{face, probeRoughness(level,levels,blur), flipX ? -1.f : 1.f, level>levels-3};
       char block[16]{};
       std::memcpy(block, &loose, sizeof(loose));
       [draws setFragmentBytes:block length:16 atIndex:LooseData];

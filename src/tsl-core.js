@@ -1198,7 +1198,13 @@ export class Texture3DNode extends TextureNode {
 export class CubeTextureNode extends TextureNode {
   isCubeTextureNode = true;
   getInputType() { return this.value.isDepthTexture ? "cubeDepthTexture" : "cubeTexture"; }
-  getDefaultUV() { return normalWorld; }
+  getDefaultUV() {
+    const incident=positionViewDirection.negate();
+    const ray=this.value?.mapping===302 ?
+      refract(incident,normalView,materialReference("refractionRatio","float")) :
+      incident.reflect(normalView);
+    return transformDirection(cameraWorldMatrix,ray);
+  }
   setUpdateMatrix() { return this; }
 }
 function textureFor(Class,value,coord,level,bias) {

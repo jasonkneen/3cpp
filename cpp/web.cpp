@@ -1464,7 +1464,7 @@ API bool compileProbe() {
   current->programs.erase(probeKey);
   return false;
 }
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur) {
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur, bool flipX) {
   if (!compileProbe() || src == dst || !current->textures.count(src) ||
       !current->textures.count(dst))
     return false;
@@ -1476,6 +1476,8 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
   // The generic material reflector reserves unit zero for baseMap. This
   // standalone program binds its only cube explicitly on that unit.
   glUniform1i(glGetUniformLocation(p,"source"),0);
+  glUniform1f(glGetUniformLocation(p,"sourceX"),flipX ? -1.f : 1.f);
+  const auto integral=glGetUniformLocation(p,"integral");
   const auto out = current->textures.at(dst).name;
   glBindTexture(GL_TEXTURE_CUBE_MAP, out);
   glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
@@ -1498,6 +1500,7 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
   for (int level = 0; level <= levels && ok; level++) {
     glViewport(0, 0, size >> level, size >> level);
     glUniform1f(rough, probeRoughness(level,levels,blur));
+    glUniform1i(integral,level>levels-3);
     for (int f = 0; f < 6; f++) {
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                              GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, out, level);

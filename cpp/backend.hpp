@@ -63,7 +63,7 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
                          int height, unsigned how, bool depth, int offsetY);
 // The program's own values follow the Call in memory.
 API void draw(Call *call);
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur);
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur, bool flipX);
 API void finish();
 // Image-based lighting draws its own full-screen passes with these ops, so
 // it is included last, once Call/API/owned above are all in scope.

@@ -1,4 +1,5 @@
-import {Color, Matrix3, Matrix4, Vector2} from "./math.js";
+import {Color, Matrix4, Vector2} from "./math.js";
+import { UVMapping } from "./render-target.js";
 import {ObjectSpaceNormalMap} from "./constants.js";
 import {
   Node, TempNode, uniform, nodeObject, materialReference, texture, bumpMap, float, vec2, vec3,
@@ -21,19 +22,19 @@ export class NormalMapNode extends TempNode {
 }
 export const normalMap = (...args)=>new NormalMapNode(...args);
 
-const rotation = new Matrix4();
-function rotationUniform(key) {
-  const matrix = new Matrix3();
-  return uniform(matrix,"mat3").onObjectUpdate(frame=>{
-    const value = key(frame);
-    return value ? matrix.setFromMatrix4(rotation.makeRotationFromEuler(value)) : matrix.identity();
-  });
-}
-export const backgroundRotation = rotationUniform(({scene})=>scene?.backgroundRotation);
+const backgroundMatrix=new Matrix4(), environmentMatrix=new Matrix4();
+export const backgroundRotation=uniform(backgroundMatrix,"mat4").onRenderUpdate(({scene})=>{
+  const bg=scene?.background;
+  return (bg?.isTexture && bg.mapping!==UVMapping) || scene?.backgroundNode?.isNode ?
+    backgroundMatrix.makeRotationFromEuler(scene.backgroundRotation).transpose() : backgroundMatrix.identity();
+});
 export const backgroundIntensity = uniform(1).onRenderUpdate(f=>f.scene?.backgroundIntensity ?? 1);
 export const backgroundBlurriness = uniform(0).onRenderUpdate(f=>f.scene?.backgroundBlurriness ?? 0);
-export const materialEnvRotation = rotationUniform(({material,scene})=>
-  material.envMap ? material.envMapRotation : scene?.environmentRotation);
+export const materialEnvRotation=uniform(environmentMatrix,"mat4").onObjectUpdate(({material,scene})=>{
+  const sceneMap=scene?.environment || scene?.environmentNode?.isNode;
+  const rotation=sceneMap && !material.envMap ? scene.environmentRotation : material.envMapRotation;
+  return rotation ? environmentMatrix.makeRotationFromEuler(rotation).transpose() : environmentMatrix.identity();
+});
 export const materialEnvIntensity = uniform(1).onObjectUpdate(({material,scene})=>
   material.envMap ? material.envMapIntensity ?? 1 : scene?.environmentIntensity ?? 1);
 const anisotropyAxis = new Vector2();

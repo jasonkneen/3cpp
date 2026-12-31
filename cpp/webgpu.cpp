@@ -1735,7 +1735,7 @@ static wgpu::RenderPipeline probeFor(wgpu::TextureFormat format) {
 API bool compileProbe() {
   return probeFor(wgpu::TextureFormat::RGBA16Float) != nullptr;
 }
-API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur) {
+API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur, bool flipX) {
   auto &c = *current;
   if (src == dst || !c.textures.count(src) || !c.textures.count(dst))
     return false;
@@ -1749,9 +1749,10 @@ API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blu
       const struct {
         float frame[4];
         int face;
-        float rough;
+        float rough, sourceX;
+        int integral;
       } loose{{-1, float(size >> level)}, face,
-              probeRoughness(level,levels,blur)};
+              probeRoughness(level,levels,blur), flipX ? -1.f : 1.f, level>levels-3};
       auto &chunk = room(512);
       const auto at = place(chunk, &loose, sizeof(loose));
       const auto pass =

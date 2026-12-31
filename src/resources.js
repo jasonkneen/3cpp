@@ -334,7 +334,7 @@ export class PMREMGenerator {
       const from = renderer._map(source);
       const to = renderer.targetIds(dst).texture;
       if (!from) throw Error("Environment source is not ready");
-      renderer.backend.filterProbe(from,to,size,levels,blur);
+      renderer.backend.filterProbe(from,to,size,levels,blur,!source.isRenderTargetTexture);
       dst.texture.needsPMREMUpdate = true;
       ok = true;
       return dst;

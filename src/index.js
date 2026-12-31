@@ -4,6 +4,7 @@ import { connect } from "./webgl.js";
 export * from "./core.js";
 export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
+export { PMREMNode, CubeMapNode } from "./tsl-environment.js";
 export * from "./node-frame.js";
 export { MeshSSSNodeMaterial } from "./sss-material.js";
 export { NodeMaterialInstance } from "./node-material-instance.js";

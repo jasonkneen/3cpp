@@ -18,6 +18,10 @@ export function textureExpression(s,node,coord) {
   // TSL's render textures start at the top. The underlying attachments
   // are stored bottom-up for use by WebGL materials.
   const t = base.value;
+  // File cubemaps are left-handed. All 3cpp render targets, including
+  // filtered probes, already use the engine's world-space face order.
+  if (cube && !base.renderedCube && !t.isRenderTargetTexture && !t.isDepthTexture)
+    p="("+p+"*vec3(-1.,1.,1.))";
   if (!cube && !volume && (t.isRenderTargetTexture || t.isFramebufferTexture || t.isDepthTexture)) p = sampler ?
     "vec2(("+p+").x,1.0-("+p+").y)" :
     "ivec2(("+p+").x,int("+size+".y)-1-("+p+").y)";

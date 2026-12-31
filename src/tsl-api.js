@@ -22,5 +22,6 @@ export * from "./tsl-objects.js";
 export * from "./tsl-velocity.js";
 export * from "./tsl-deform.js";
 export * from "./tsl-clipping.js";
+export { PMREMNode, pmremTexture } from "./tsl-environment.js";
 export * from "./tsl-screen.js";
 export * from "./tsl-viewport.js";

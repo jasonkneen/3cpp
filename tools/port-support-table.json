@@ -401,6 +401,10 @@
       "status": "supported"
     },
     {
+      "name": "CubeMapNode",
+      "status": "supported"
+    },
+    {
       "name": "CubeReflectionMapping",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -1570,6 +1574,10 @@
     },
     {
       "name": "PMREMGenerator",
+      "status": "supported"
+    },
+    {
+      "name": "PMREMNode",
       "status": "supported"
     },
     {
@@ -2832,6 +2840,7 @@
     "PI",
     "PI2",
     "PMREMGenerator",
+    "PMREMNode",
     "PackFloatNode",
     "Packed4x8IntegerNode",
     "ParameterNode",
@@ -3317,6 +3326,7 @@
     "passTexture",
     "pcurve",
     "perspectiveDepthToViewZ",
+    "pmremTexture",
     "pointUV",
     "pointWidth",
     "positionGeometry",
