@@ -9,6 +9,7 @@ const w = [255,255,255], k = [0,0,0], r = [255,0,0], g = [0,255,0];
 const lit = [219,219,219];
 const shift = [[w,k],[k,w],[w,k],[w,k]];
 const expected = {
+  cameraDepth:{colors:[g,g],culled:2},
   multiView:{calls:2,frames:1,views:[k,r,g,k],restored:[w,w]},
   loaded:[r,g], relative:shift, absolute:shift,
   morphCopies: {result:[w,k,k,w],calls:1},

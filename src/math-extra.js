@@ -393,36 +393,6 @@ Object.assign(Matrix4.prototype, {
       0, 0, 0, 1,
     );
   },
-  makePerspective(left, right, top, bottom, near, far, coordinateSystem = 2000) {
-    const x = (2 * near) / (right - left);
-    const y = (2 * near) / (top - bottom);
-    const a = (right + left) / (right - left);
-    const b = (top + bottom) / (top - bottom);
-    let c, d;
-    if (coordinateSystem === 2000) {
-      c = -(far + near) / (far - near);
-      d = (-2 * far * near) / (far - near);
-    } else {
-      c = -far / (far - near);
-      d = (-far * near) / (far - near);
-    }
-    return this.set(x, 0, a, 0, 0, y, b, 0, 0, 0, c, d, 0, 0, -1, 0);
-  },
-  makeOrthographic(left, right, top, bottom, near, far, coordinateSystem = 2000) {
-    const x = 2 / (right - left);
-    const y = 2 / (top - bottom);
-    const a = -(right + left) / (right - left);
-    const b = -(top + bottom) / (top - bottom);
-    let c, d;
-    if (coordinateSystem === 2000) {
-      c = -2 / (far - near);
-      d = -(far + near) / (far - near);
-    } else {
-      c = -1 / (far - near);
-      d = -near / (far - near);
-    }
-    return this.set(x, 0, 0, a, 0, y, 0, b, 0, 0, c, d, 0, 0, 0, 1);
-  },
 });
 
 // --- Quaternion ---
@@ -924,6 +894,24 @@ export class Line3 {
   distanceSq() { return this.start.distanceToSquared(this.end); }
   distance() { return this.start.distanceTo(this.end); }
   at(t, target) { return this.delta(target).multiplyScalar(t).add(this.start); }
+  distanceSqToLine3(other,onThis=new Vector3(),onOther=new Vector3()) {
+    // Minimize |start + s*u - other.start - t*v| on the unit square.
+    // A constrained optimum lies on an edge or at the interior stationary point.
+    const u = this.delta(new Vector3()), v = other.delta(new Vector3());
+    const w = new Vector3().subVectors(this.start,other.start);
+    const uu=u.dot(u), uv=u.dot(v), vv=v.dot(v), uw=u.dot(w), vw=v.dot(w);
+    const clamp = x=>Math.max(0,Math.min(1,x));
+    const det = uu*vv-uv*uv;
+    let s = det>0 ? clamp((uv*vw-vv*uw)/det) : 0;
+    let t = vv>1e-16 ? (uv*s+vw)/vv : 0;
+    if (t<0 || t>1 || vv<=1e-16) {
+      t = clamp(t);
+      s = uu>1e-16 ? clamp((uv*t-uw)/uu) : 0;
+    }
+    onThis.copy(this.start).addScaledVector(u,s);
+    onOther.copy(other.start).addScaledVector(v,t);
+    return onThis.distanceToSquared(onOther);
+  }
   closestPointToPointParameter(point, clampToLine = true) {
     const startP = new Vector3().subVectors(point, this.start);
     const startEnd = new Vector3().subVectors(this.end, this.start);

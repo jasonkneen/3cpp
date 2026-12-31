@@ -27,6 +27,31 @@ export async function measure(T, backend, grab) {
     catch (e) { tests[name] = String(e.stack || e).slice(0, 450); }
     finally { r.setRenderTarget(null); }
   };
+  run("cameraDepth", () => {
+    const eye = camera.clone(), near = new T.Mesh(new T.PlaneGeometry(2,2),basic(0xff0000));
+    const inside = new T.Mesh(near.geometry,basic(0x00ff00));
+    const hidden = new T.Mesh(near.geometry,basic(0x0000ff));
+    near.position.z = 4.96;
+    hidden.position.z = 3;
+    let culled = 0;
+    hidden.intersectsFrustum = f=>{
+      if (f.containsPoint(new T.Vector3())) ++culled;
+      return false;
+    };
+    const colors = [];
+    const source = scene(inside,near,hidden);
+    for (const reverse of [false,true]) {
+      eye.coordinateSystem = T.WebGPUCoordinateSystem;
+      eye._reversedDepth = reverse;
+      eye.updateProjectionMatrix();
+      const before = eye.projectionMatrix.clone();
+      r.render(source,eye);
+      if (!eye.projectionMatrix.equals(before)) throw Error("camera matrix mutated");
+      const i = 4*(size/2)*(size+1);
+      colors.push(grab(r,size).slice(i,i+3));
+    }
+    return {colors,culled};
+  });
   run("multiView", () => {
     const left = camera.clone(), right = camera.clone();
     left.viewport = new T.Vector4(0,0,48,96);

@@ -105,6 +105,7 @@ import {
   BoxGeometry,
   Matrix4,
   Matrix3,
+  Frustum,
   Vector3,
   Vector2,
   DoubleSide,
@@ -174,6 +175,17 @@ function pixelsOf(image) {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(image, 0, 0);
   return { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };
+}
+
+// The shared draw ABI uses -w..w. Convert once per view, leaving the
+// application's camera projection and inverse in its chosen convention.
+function renderProjection(camera) {
+  if (camera.coordinateSystem !== 2001 && !camera.reversedDepth) return camera.projectionMatrix;
+  const projection = camera.projectionMatrix.clone();
+  const e = projection.elements;
+  const sign = camera.reversedDepth ? -1 : 1;
+  for (let i=0; i<16; i+=4) e[i+2] = sign*(2*e[i+2]-e[i+3]);
+  return projection;
 }
 
 export function makeRenderer(connect) {
@@ -289,7 +301,7 @@ export function makeRenderer(connect) {
       const materials = new Set(),
         batched = new Set(),
         scratch = new Float32Array(drawFloats);
-      const clipping = clippingContext(this,camera,false);
+      const clipping = clippingContext(this,camera,false,renderProjection(camera));
       scene.traverse((o) => {
         clipping.register(o);
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -1004,14 +1016,14 @@ export function makeRenderer(connect) {
       )
         this._localDepth(scene, camera);
       const shadows = this.localShadows;
-      const view = camera.matrixWorldInverse;
+      const view = camera.matrixWorldInverse, projection = renderProjection(camera);
       const stats = this.info.render;
       if (this.info.autoReset) this.info.reset();
       stats.frame++;
       // A render inside another must leave the outer one's values alone.
       const d = depth ? this.uniform.slice() : this.uniform;
       d.fill(0);
-      d.set(camera.projectionMatrix.elements);
+      d.set(projection.elements);
       const fog = scene.fog;
       if (fog?.isFogExp2) {
         fog.color.toArray(d, 68);
@@ -1026,8 +1038,8 @@ export function makeRenderer(connect) {
         found = [],
         ambient = new Color(0),
         dir = new Vector3(0, 1, 0);
-      let sun = null, lightFeatures = 0;
-      const clipping = clippingContext(this,camera,!!scene.shadowView);
+      let sun = null, lightFeatures = 0, customFrustum;
+      const clipping = clippingContext(this,camera,!!scene.shadowView,projection);
       scene.traverseVisible((o) => {
         clipping.register(o);
         if (!camera.layers.test(o.layers)) return;
@@ -1040,6 +1052,15 @@ export function makeRenderer(connect) {
         )
           throw Error("Unsupported shadow caster: " + o.constructor.name);
         if (o.isLOD && o.autoUpdate) o.update(camera);
+        // Built-in meshes stay on the native culling path. A user-defined
+        // visibility test can deliberately accept a different bounding volume.
+        const customCull = o.frustumCulled && (o.isMesh || o.isLine || o.isPoints) &&
+          o.intersectsFrustum !== Mesh.prototype.intersectsFrustum;
+        if (customCull) {
+          customFrustum ??= new Frustum().setFromProjectionMatrix(
+            new Matrix4().multiplyMatrices(projection,view));
+          if (!o.intersectsFrustum(customFrustum)) return;
+        }
         if (o.isAmbientLight)
           ambient.add(o.color.clone().multiplyScalar(o.intensity / Math.PI));
         else if (o.isDirectionalLight) {
@@ -1107,14 +1128,14 @@ export function makeRenderer(connect) {
         else if (o.isBatchedMesh) {
           if (!o.material.visible) return;
           const m = o.material.allowOverride === false ? o.material : scene.overrideMaterial ?? o.material;
-          for (const stream of o._prepare(camera,m)) {
+          for (const stream of o._prepare(camera,m,projection)) {
             record(stream,found.length,false);
             found.push(stream);
           }
         }
         else if (o.isMesh || o.isLine || o.isPoints) {
           record(o, found.length, !o.isSkinnedMesh && !o.morphTargetInfluences?.some(Boolean) &&
-            !o.morphTexture && o.frustumCulled);
+            !o.morphTexture && o.frustumCulled && !customCull);
           found.push(o);
         }
       });
@@ -1139,7 +1160,7 @@ export function makeRenderer(connect) {
         record(this.skyMesh, found.length, false);
       }
       const eye = new Float64Array(32);
-      eye.set(camera.projectionMatrix.elements);
+      eye.set(projection.elements);
       eye.set(view.elements, 16);
       const count = found.length + !!sky,
         level = depth;

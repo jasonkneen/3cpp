@@ -907,6 +907,7 @@ export class Object3D extends Events {
   }
   onBeforeRender() {}
   onAfterRender() {}
+  intersectsFrustum() { return true; }
   onBeforeShadow() {}
   onAfterShadow() {}
   // frustumCulled, up and the two derived matrices above stay plain: nothing
@@ -1102,6 +1103,9 @@ export class ClippingGroup extends Group {
 }
 export class Camera extends Object3D {
   type = "Camera";
+  coordinateSystem = 2000;
+  _reversedDepth = false;
+  get reversedDepth() { return this._reversedDepth; }
   isCamera = true;
   copy(source, recursive = true) {
     super.copy(source, recursive);
@@ -1118,6 +1122,7 @@ export class Camera extends Object3D {
       "focus",
       "filmGauge",
       "coordinateSystem",
+      "_reversedDepth",
       "left",
       "right",
       "top",
@@ -1135,7 +1140,6 @@ export class Camera extends Object3D {
 export class PerspectiveCamera extends Camera {
   type = "PerspectiveCamera";
   zoom = 1;
-  coordinateSystem = 2000;
   filmOffset = 0;
   focus = 10;
   filmGauge = 35;
@@ -1157,6 +1161,18 @@ export class PerspectiveCamera extends Camera {
   }
   getFilmHeight() {
     return this.filmGauge / Math.max(this.aspect, 1);
+  }
+  getViewBounds(distance,minimum,maximum) {
+    const corner = new Vector3();
+    for (const [sign,target] of [[-1,minimum],[1,maximum]]) {
+      corner.set(sign,sign,.5).applyMatrix4(this.projectionMatrixInverse);
+      target.set(corner.x,corner.y).multiplyScalar(-distance/corner.z);
+    }
+  }
+  getViewSize(distance,target) {
+    const minimum = new Vector2();
+    this.getViewBounds(distance,minimum,target);
+    return target.sub(minimum);
   }
   getEffectiveFOV() {
     return (
@@ -1202,14 +1218,10 @@ export class PerspectiveCamera extends Camera {
       w *= v.width / v.fullWidth;
       h *= v.height / v.fullHeight;
     }
-    mat4.frustum(
-      this.projectionMatrix.elements,
-      left,
-      left + w,
-      top - h,
-      top,
-      this.near,
-      this.far,
+    if (this.filmOffset) left += this.near*this.filmOffset/this.getFilmWidth();
+    this.projectionMatrix.makePerspective(
+      left, left+w, top, top-h, this.near, this.far,
+      this.coordinateSystem, this.reversedDepth,
     );
     this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
@@ -1267,14 +1279,9 @@ export class OrthographicCamera extends Camera {
       top -= scaleH * v.offsetY;
       bottom = top - scaleH * v.height;
     }
-    mat4.ortho(
-      this.projectionMatrix.elements,
-      left,
-      right,
-      bottom,
-      top,
-      this.near,
-      this.far,
+    this.projectionMatrix.makeOrthographic(
+      left, right, top, bottom, this.near, this.far,
+      this.coordinateSystem, this.reversedDepth,
     );
     this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
@@ -1614,9 +1621,12 @@ export class PointsNodeMaterial extends withNodes(PointsMaterial) {
   isPointsNodeMaterial = true;
 }
 class Drawable extends Object3D {
+  intersectsFrustum(frustum) { return frustum.intersectsObject(this); }
   copy(source, recursive = true) {
     super.copy(source, recursive);
     this.geometry = source.geometry;
+    this.morphTargetInfluences = source.morphTargetInfluences?.slice();
+    this.morphTargetDictionary = source.morphTargetDictionary && {...source.morphTargetDictionary};
     this.material = Array.isArray(source.material)
       ? source.material.slice()
       : source.material;
@@ -1626,27 +1636,7 @@ class Drawable extends Object3D {
     super();
     this.geometry = geometry;
     this.material = material;
-  }
-}
-export class Mesh extends Drawable {
-  type = "Mesh";
-  // Matches three.js: a geometry- or material-less Mesh is still usable
-  // (raycast, render, clone...) instead of throwing the moment something
-  // reads a property of an undefined material.
-  constructor(
-    geometry = new BufferGeometry(),
-    material = new MeshBasicMaterial(),
-  ) {
-    super(geometry, material);
     this.updateMorphTargets();
-  }
-  copy(source, recursive) {
-    super.copy(source, recursive);
-    this.morphTargetInfluences = source.morphTargetInfluences?.slice();
-    this.morphTargetDictionary = source.morphTargetDictionary && {
-      ...source.morphTargetDictionary,
-    };
-    return this;
   }
   // Fills morphTargetDictionary/morphTargetInfluences from the geometry's
   // morphAttributes, so a loader's morph tracks (named ".morphTargetInfluences[x]")
@@ -1662,6 +1652,18 @@ export class Mesh extends Drawable {
       this.morphTargetInfluences.push(0);
       this.morphTargetDictionary[attr.name || String(i)] = i;
     });
+  }
+}
+export class Mesh extends Drawable {
+  type = "Mesh";
+  // Matches three.js: a geometry- or material-less Mesh is still usable
+  // (raycast, render, clone...) instead of throwing the moment something
+  // reads a property of an undefined material.
+  constructor(
+    geometry = new BufferGeometry(),
+    material = new MeshBasicMaterial(),
+  ) {
+    super(geometry, material);
   }
   // CPU-side vertex read with the current morph (but not skin) state baked
   // in -- used for raycasting and bounding volumes, not for rendering
@@ -1886,7 +1888,10 @@ export class CanvasTexture extends Texture {
   }
 }
 export class Fog {
+  name = "";
   isFog = true;
+  clone() { return new this.constructor(this.color,this.near,this.far); }
+  toJSON() { return {type:"Fog",name:this.name,color:this.color.getHex(),near:this.near,far:this.far}; }
   constructor(color, near = 1, far = 1000) {
     this.color = new Color(color);
     this.near = near;
@@ -1911,23 +1916,54 @@ export class LOD extends Object3D {
   isLOD = true;
   levels = [];
   autoUpdate = true;
-  addLevel(object, distance = 0) {
-    this.levels.push({ object, distance: Math.abs(distance) });
-    this.levels.sort((a, b) => a.distance - b.distance);
+  _currentLevel = 0;
+  copy(source) {
+    super.copy(source,false);
+    this.clear();
+    this.levels = [];
+    for (const {object,distance,hysteresis} of source.levels)
+      this.addLevel(object.clone(),distance,hysteresis);
+    this.autoUpdate = source.autoUpdate;
+    this._currentLevel = 0;
+    return this;
+  }
+  addLevel(object, distance = 0, hysteresis = 0) {
+    this.levels.push({ object, distance:Math.abs(distance), hysteresis });
+    this.levels.sort((a,b)=>a.distance-b.distance);
     this.add(object);
     return this;
   }
+  removeLevel(distance) {
+    const i = this.levels.findIndex(level=>level.distance===distance);
+    if (i<0) return false;
+    const [level] = this.levels.splice(i,1);
+    this.remove(level.object);
+    this._currentLevel = Math.max(0,Math.min(this._currentLevel,this.levels.length-1));
+    return true;
+  }
+  getCurrentLevel() { return this._currentLevel; }
+  _level(distance) {
+    for (let i=1; i<this.levels.length; ++i) {
+      const level = this.levels[i];
+      const threshold = level.distance * (level.object.visible ? 1-level.hysteresis : 1);
+      if (distance<threshold) return i-1;
+    }
+    return this.levels.length-1;
+  }
+  getObjectForDistance(distance) {
+    return this.levels[this._level(distance)]?.object ?? null;
+  }
+  raycast(raycaster,hits) {
+    const position = new Vector3().setFromMatrixPosition(this.matrixWorld);
+    this.getObjectForDistance(raycaster.ray.origin.distanceTo(position))?.raycast(raycaster,hits);
+  }
   update(camera) {
+    if (!this.levels.length) return;
     const distance = this.getWorldPosition(new Vector3()).distanceTo(
       camera.getWorldPosition(new Vector3()),
-    );
-    let i = 0;
-    while (
-      i + 1 < this.levels.length &&
-      distance >= this.levels[i + 1].distance
-    )
-      i++;
-    this.levels.forEach(({ object }, j) => (object.visible = i === j));
+    )/(camera.zoom ?? 1);
+    this._currentLevel = this._level(distance);
+    this.levels.forEach(({object},i)=>object.visible=i===this._currentLevel);
   }
 }
 export class HemisphereLight extends Light {
@@ -1998,7 +2034,9 @@ export class SpotLight extends PointLight {
   }
 }
 export class FogExp2 {
+  name = "";
   isFogExp2 = true;
+  toJSON() { return {type:"FogExp2",name:this.name,color:this.color.getHex(),density:this.density}; }
   constructor(color, density = 0.00025) {
     this.color = new Color(color);
     this.density = density;

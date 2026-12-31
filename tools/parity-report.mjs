@@ -17,7 +17,7 @@ function methods(type) {
 }
 export function compare(reference, actual) {
   const names = Object.keys(reference).sort();
-  const missing = [], types = {}, values = {}, missingMethods = {};
+  const missing = [], types = {}, values = {}, missingMethods = {}, callableAccessors = {};
   let matches = 0;
   for (const name of names) {
     const original = reference[name], replacement = actual[name];
@@ -31,12 +31,23 @@ export function compare(reference, actual) {
       !Object.is(original, replacement)) values[name] = [original, replacement];
     else matches++;
     const want = methods(original), have = methods(replacement);
-    const absent = [...want].filter(k => !have.has(k)).sort();
+    // Matrix updates support per-instance hooks through prototype accessors.
+    // Only probe a getter when the reference actually requires a method.
+    // Keep them visible separately so the report distinguishes the two APIs.
+    const absent = [], getters = [];
+    for (const key of [...want].sort()) {
+      if (have.has(key)) continue;
+      let callable = false;
+      try { callable = typeof replacement?.prototype?.[key] === "function"; }
+      catch { /* A property that requires an instance cannot prove a method. */ }
+      (callable ? getters : absent).push(key);
+    }
+    if (getters.length) callableAccessors[name] = getters;
     if (absent.length) missingMethods[name] = absent;
   }
   return {
     total:names.length, present:names.length-missing.length, matches,
-    missing, types, values, missingMethods,
+    missing, types, values, missingMethods, callableAccessors,
   };
 }
 

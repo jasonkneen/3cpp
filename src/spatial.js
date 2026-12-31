@@ -402,6 +402,15 @@ export class Triangle {
     this.c.copy(c);
     return this;
   }
+  setFromPointsAndIndices(points,a,b,c) {
+    return this.set(points[a],points[b],points[c]);
+  }
+  setFromAttributeAndIndices(attr,a,b,c) {
+    this.a.fromBufferAttribute(attr,a);
+    this.b.fromBufferAttribute(attr,b);
+    this.c.fromBufferAttribute(attr,c);
+    return this;
+  }
   static getNormal(a, b, c, out) {
     return out.subVectors(b, a).cross(c.clone().sub(a)).normalize();
   }

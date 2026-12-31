@@ -583,6 +583,46 @@ export class Matrix3 {
   }
 }
 export class Matrix4 {
+  makePerspective(left, right, top, bottom, near, far, coordinateSystem = 2000, reversed = false) {
+    const x = (2 * near) / (right - left);
+    const y = (2 * near) / (top - bottom);
+    const a = (right + left) / (right - left);
+    const b = (top + bottom) / (top - bottom);
+    if (!reversed && coordinateSystem!==2000 && coordinateSystem!==2001)
+      throw new RangeError("Invalid projection coordinate system");
+    let c, d;
+    if (reversed) {
+      c = near/(far-near);
+      d = far*c;
+    } else if (coordinateSystem === 2000) {
+      c = -(far + near) / (far - near);
+      d = (-2 * far * near) / (far - near);
+    } else {
+      c = -far / (far - near);
+      d = (-far * near) / (far - near);
+    }
+    return this.set(x, 0, a, 0, 0, y, b, 0, 0, 0, c, d, 0, 0, -1, 0);
+  }
+  makeOrthographic(left, right, top, bottom, near, far, coordinateSystem = 2000, reversed = false) {
+    const x = 2 / (right - left);
+    const y = 2 / (top - bottom);
+    const a = -(right + left) / (right - left);
+    const b = -(top + bottom) / (top - bottom);
+    if (!reversed && coordinateSystem!==2000 && coordinateSystem!==2001)
+      throw new RangeError("Invalid projection coordinate system");
+    let c, d;
+    if (reversed) {
+      c = 1/(far-near);
+      d = far*c;
+    } else if (coordinateSystem === 2000) {
+      c = -2 / (far - near);
+      d = -(far + near) / (far - near);
+    } else {
+      c = -1 / (far - near);
+      d = -near / (far - near);
+    }
+    return this.set(x, 0, 0, a, 0, y, 0, b, 0, 0, c, d, 0, 0, 0, 1);
+  }
   equals(m) {
     return mat4.exactEquals(this.elements, m.elements);
   }
@@ -933,6 +973,12 @@ export class Color {
 }
 export class Plane {
   isPlane = true;
+  toJSON() { return {normal:this.normal.toArray(),constant:this.constant}; }
+  fromJSON(data) {
+    this.normal.fromArray(data.normal);
+    this.constant = data.constant;
+    return this;
+  }
   constructor(normal = new Vector3(1, 0, 0), constant = 0) {
     Object.assign(this, { normal, constant });
   }
@@ -962,15 +1008,23 @@ export class Frustum {
     );
     return this;
   }
-  setFromProjectionMatrix(m) {
+  setFromProjectionMatrix(m,coordinateSystem=2000,reversed=false) {
+    if (coordinateSystem!==2000 && coordinateSystem!==2001) throw new RangeError("Invalid clip coordinate system");
     const e = m.elements;
-    this.planes = [0, 1, 2].flatMap((row) =>
-      [-1, 1].map((sign) => {
-        const p = [0, 4, 8, 12].map((i) => e[i + 3] + sign * e[i + row]);
-        const length = Math.hypot(p[0], p[1], p[2]);
-        return new Plane(new Vector3(...p).divideScalar(length), p[3] / length);
-      }),
-    );
+    // Preserve references to the six public planes when the camera moves.
+    const extract = (index,row,sign,w=1) => {
+      const p = this.planes[index];
+      p.normal.set(w*e[3]+sign*e[row],w*e[7]+sign*e[row+4],w*e[11]+sign*e[row+8]);
+      const scale = 1/p.normal.length();
+      p.normal.multiplyScalar(scale);
+      p.constant = (w*e[15]+sign*e[row+12])*scale;
+    };
+    extract(0,0,-1);
+    extract(1,0,1);
+    extract(2,1,1);
+    extract(3,1,-1);
+    extract(reversed ? 5 : 4,2,-1);
+    extract(reversed ? 4 : 5,2,1,reversed || coordinateSystem===2001 ? 0 : 1);
     return this;
   }
   intersectsBox({ min, max }) {
@@ -989,7 +1043,7 @@ export class Frustum {
     return !this.planes.some((plane) => plane.distanceToPoint(p) < -r);
   }
   intersectsObject(o) {
-    const obj = o.isInstancedMesh ? o : o.geometry;
+    const obj = o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh ? o : o.geometry;
     if (!obj.boundingSphere) obj.computeBoundingSphere();
     const { center, radius } = obj.boundingSphere;
     const p = center.clone().applyMatrix4(o.matrixWorld),

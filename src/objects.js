@@ -44,6 +44,7 @@ export class SpriteMaterial extends MeshBasicMaterial {
   }
 }
 export class Sprite extends Mesh {
+  intersectsFrustum(frustum) { return frustum.intersectsSprite(this); }
   type = "Sprite";
   isSprite = true;
   center = new Vector2(0.5, 0.5);
@@ -98,11 +99,24 @@ export class SkeletonHelper extends LineSegments {
         "position",
         new Float32BufferAttribute(new Float32Array(bones.length * 6), 3),
       ),
-      new LineBasicMaterial({ color: 0x66ccff }),
+      new LineBasicMaterial({vertexColors:true,depthTest:false,depthWrite:false,
+        toneMapped:false,transparent:true}),
     );
     this.root = root;
     this.bones = bones;
+    this.isSkeletonHelper = true;
+    this.geometry.setAttribute("color",new Float32BufferAttribute(new Float32Array(bones.length*6),3));
+    this.setColors(new Color(0x0000ff),new Color(0x00ff00));
     this.frustumCulled = false;
+  }
+  setColors(child,parent) {
+    const colors = this.geometry.attributes.color;
+    for (let i=0; i<colors.count; i+=2) {
+      colors.setXYZ(i,child.r,child.g,child.b);
+      colors.setXYZ(i+1,parent.r,parent.g,parent.b);
+    }
+    colors.needsUpdate = true;
+    return this;
   }
   updateWorldMatrix(up, down, whole) {
     super.updateWorldMatrix(up, down, whole);

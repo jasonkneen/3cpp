@@ -2,7 +2,7 @@ import { Matrix4 } from "./math.js";
 
 // Collect groups during the existing scene traversal. A draw can share its
 // material with a sibling outside the group, so never store planes on it.
-export function clippingContext(renderer, camera, shadow) {
+export function clippingContext(renderer, camera, shadow, projection = camera.projectionMatrix) {
   const global = shadow ? null : renderer.clippingPlanes;
   let groups, inverse, projections, states;
   function group(object) {
@@ -38,7 +38,8 @@ export function clippingContext(renderer, camera, shadow) {
     // Transform each world-space plane once per view, using the inverse
     // transpose of projection * view. Interpolate homogeneous coordinates
     // from the final vertex shader, including deformation and instancing.
-    inverse ??= new Matrix4().multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
+    inverse ??= new Matrix4().multiplyMatrices(camera.matrixWorld,
+      projection===camera.projectionMatrix ? camera.projectionMatrixInverse : projection.clone().invert());
     projections ??= new Map();
     const value = new Float32Array(list.length*4);
     list.forEach((p,index)=>{

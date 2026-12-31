@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import * as A from "../dist/3cpp.js";
+import { compare } from "../tools/parity-report.mjs";
+
+const report = compare({P:class { call(){} number(){} fail(){} }},{P:class {
+  get call(){return ()=>1;}
+  get number(){return 1;}
+  get fail(){throw Error("requires an instance");}
+}});
+assert.deepEqual(report.callableAccessors,{P:["call"]});
+assert.deepEqual(report.missingMethods,{P:["fail","number"]});
+
+function exercise(T) {
+  const v = (...args)=>new T.Vector3(...args);
+  const result = {};
+  const camera = new T.PerspectiveCamera(72,1.5,.1,20);
+  camera.position.set(7,3,5);
+  camera.zoom = 1.3;
+  camera.filmOffset = 6;
+  camera.setViewOffset(800,500,50,20,200,380);
+  camera.updateMatrixWorld();
+  const min = new T.Vector2(), max = new T.Vector2();
+  camera.getViewBounds(10,min,max);
+  result.bounds = [...min.toArray(),...max.toArray(),...camera.getViewSize(10,new T.Vector2()).toArray()];
+  assert.ok(Math.abs(result.bounds[4]-4.47103094)<1e-7);
+  const h = new T.CameraHelper(camera);
+  h.setColors(...[0x123456,0x111111,0x00ffaa,0x883344,0xff1122].map(c=>new T.Color(c)));
+  h.updateMatrixWorld(true);
+  result.wire = [...h.geometry.attributes.position.array];
+  result.transform = [...h.matrixWorld.elements];
+  assert.equal(result.wire.length,150);
+  assert.equal(result.transform[12],7);
+  const axes = new T.AxesHelper();
+  axes.setColors(0x113344,0x667788,0);
+  const root = new T.Bone();
+  root.add(new T.Bone());
+  const skeleton = new T.SkeletonHelper(root);
+  skeleton.setColors(new T.Color(0xfe1388),new T.Color(0x881234));
+  result.colors = [h,axes,skeleton].flatMap(o=>[...o.geometry.attributes.color.array]);
+  for (const c of [camera,new T.OrthographicCamera(-2,3,5,-4,.1,20)])
+    for (const cs of [T.WebGLCoordinateSystem,T.WebGPUCoordinateSystem])
+      for (const reverse of [false,true]) {
+        c.coordinateSystem=cs;
+        c._reversedDepth=reverse;
+        c.updateProjectionMatrix();
+        const f = new T.Frustum();
+        const first = f.planes[0];
+        f.setFromProjectionMatrix(c.projectionMatrix,cs,reverse);
+        assert.equal(first,f.planes[0]);
+        const mid = v(0,0,.5).applyMatrix4(c.projectionMatrixInverse);
+        assert.equal(f.containsPoint(mid),true);
+        assert.equal(f.containsPoint(v(0,0,-21)),false);
+        result[[c.type,cs,reverse]] = [...c.projectionMatrix.elements,
+          ...c.projectionMatrixInverse.elements,...f.planes.flatMap(p=>[...p.normal.toArray(),p.constant])];
+      }
+  assert.throws(()=>new T.Matrix4().makePerspective(-1,1,1,-1,.1,10,999));
+  const lod = new T.LOD();
+  const a = new T.Object3D(), b = new T.Object3D();
+  lod.addLevel(b,-10,.2).addLevel(a);
+  result.levels = [];
+  for (const distance of [0,11,9,7,22]) {
+    camera.position.set(0,0,distance);
+    camera.zoom = distance===22 ? 3 : 1;
+    camera.updateMatrixWorld();
+    lod.update(camera);
+    result.levels.push(lod.getCurrentLevel(),a.visible,b.visible,lod.getObjectForDistance(9)===b);
+  }
+  assert.deepEqual(result.levels.filter((_,i)=>i%4===0),[0,1,1,0,0]);
+  const copy = lod.clone();
+  assert.equal(copy.removeLevel(10),true);
+  assert.equal(copy.removeLevel(10),false);
+  assert.equal(copy.children.length,1);
+  assert.equal(lod.children.length,2);
+  const g = new T.BufferGeometry();
+  const attr = new T.Float32BufferAttribute([0,0,0,1,1,1,2,4,6],3);
+  g.setAttribute("position",attr);
+  const line = new T.Line(g), points = new T.Points(g);
+  g.morphAttributes.position = [attr.clone(),attr.clone()];
+  g.morphAttributes.position[0].name="expand";
+  for (const object of [line,points]) {
+    object.updateMorphTargets();
+    assert.deepEqual(object.morphTargetDictionary,{expand:0,1:1});
+    assert.deepEqual(object.morphTargetInfluences,[0,0]);
+  }
+  const triangle = new T.Triangle().setFromAttributeAndIndices(attr,2,0,1);
+  result.triangle = [triangle,new T.Triangle().setFromPointsAndIndices(
+    [triangle.a,triangle.b,triangle.c],1,2,0)].flatMap(t=>[...t.a.toArray(),...t.b.toArray(),...t.c.toArray()]);
+  const p = new T.Plane(v(0,1,0),3);
+  assert.deepEqual(new T.Plane().fromJSON(p.toJSON()).toJSON(),p.toJSON());
+  result.lines = [];
+  for (const [a,b,c,d] of [[v(),v(2),v(1,-1),v(1,1)],[v(),v(2),v(3,1),v(6,1)],
+    [v(2),v(2),v(),v(4)],[v(1,2),v(),v(4,3,2),v(4,3,2)],[v(),v(),v(2),v(2)]]) {
+    const u = v(), w = v();
+    const sq = new T.Line3(a,b).distanceSqToLine3(new T.Line3(c,d),u,w);
+    result.lines.push(sq,...u.toArray(),...w.toArray());
+  }
+  result.fog = [new T.Fog(0x123456),new T.FogExp2(0x123456)].map(f=>f.clone().toJSON());
+  return result;
+}
+const actual = exercise(A);
+if (process.env.THREE_BUILD) {
+  const T = await import(pathToFileURL(resolve(process.env.THREE_BUILD,"three.module.js")));
+  const expected = exercise(T);
+  const rounded = o=>JSON.parse(JSON.stringify(o,(_,x)=>typeof x==="number"? +x.toFixed(6):x));
+  for (const [k,v] of Object.entries(expected)) assert.deepEqual(rounded(actual[k]),rounded(v),k);
+  console.log("Camera, LOD, helper and geometry methods match r"+T.REVISION);
+}

@@ -16,6 +16,16 @@ import { Box3 } from "./spatial.js";
 
 export class AxesHelper extends LineSegments {
   type = "AxesHelper";
+  setColors(x,y,z) {
+    const attr = this.geometry.attributes.color;
+    [x,y,z].forEach((value,i)=>{
+      const color = new Color(value);
+      color.toArray(attr.array,6*i);
+      color.toArray(attr.array,6*i+3);
+    });
+    attr.needsUpdate = true;
+    return this;
+  }
   constructor(size = 1) {
     const position = [
       0,
@@ -186,91 +196,78 @@ export class PlaneHelper extends Line {
 // target, near, far, up and cross-section, kept in sync by `update()`.
 export class CameraHelper extends LineSegments {
   constructor(camera) {
-    const pointMap = {},
-      position = [],
-      color = [];
-    const vector3 = new Vector3(),
-      geometry = new BufferGeometry(),
-      material = new LineBasicMaterial({
-        vertexColors: true,
-        toneMapped: false,
-      });
-    const addPoint = (id, hexColor) => {
-      position.push(0, 0, 0);
-      color.push(0, 0, 0);
-      const c = new Color(hexColor);
-      (pointMap[id] ??= []).push(position.length / 3 - 1, c);
+    const pointMap = {};
+    let count = 0;
+    const line = (a,b)=>{
+      (pointMap[a] ??= []).push(count++);
+      (pointMap[b] ??= []).push(count++);
     };
-    const addLine = (a, b, hexColor) => {
-      addPoint(a, hexColor);
-      addPoint(b, hexColor);
-    };
-    addLine("n1", "n2", 0xffaa00);
-    addLine("n2", "n4", 0xffaa00);
-    addLine("n4", "n3", 0xffaa00);
-    addLine("n3", "n1", 0xffaa00);
-    addLine("f1", "f2", 0xffaa00);
-    addLine("f2", "f4", 0xffaa00);
-    addLine("f4", "f3", 0xffaa00);
-    addLine("f3", "f1", 0xffaa00);
-    addLine("n1", "f1", 0xffaa00);
-    addLine("n2", "f2", 0xffaa00);
-    addLine("n3", "f3", 0xffaa00);
-    addLine("n4", "f4", 0xffaa00);
-    addLine("p", "cn", 0xff0000);
-    addLine("cn", "cf", 0xff0000);
-    addLine("p", "cn", 0x00ff00);
-    addLine("cn", "cf", 0x00ff00);
-    addLine("u1", "u2", 0x00aaff);
-    addLine("u2", "u3", 0x00aaff);
-    addLine("u3", "u1", 0x00aaff);
-    geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
-    geometry.setAttribute("color", new Float32BufferAttribute(color, 3));
-    super(geometry, material);
+    for (const face of ["n","f"])
+      for (const [a,b] of [[1,2],[2,4],[4,3],[3,1]]) line(face+a,face+b);
+    for (let i=1; i<=4; i++) line("n"+i,"f"+i);
+    for (let i=1; i<=4; i++) line("p","n"+i);
+    line("u1","u2");
+    line("u2","u3");
+    line("u3","u1");
+    line("c","t");
+    line("p","c");
+    for (const face of ["cn","cf"]) {
+      line(face+"1",face+"2");
+      line(face+"3",face+"4");
+    }
+    const geometry = new BufferGeometry();
+    for (const key of ["position","color"])
+      geometry.setAttribute(key,new Float32BufferAttribute(new Float32Array(count*3),3));
+    super(geometry,new LineBasicMaterial({vertexColors:true,toneMapped:false}));
     this.type = "CameraHelper";
     this.camera = camera;
-    this.camera.updateProjectionMatrix?.();
+    camera.updateProjectionMatrix?.();
     this.matrix = camera.matrixWorld;
     this.matrixAutoUpdate = false;
     this.pointMap = pointMap;
+    this.setColors(...[0xffaa00,0xff0000,0x00aaff,0xffffff,0x333333].map(c=>new Color(c)));
     this.update();
-    this._v = vector3;
   }
-  setColor(hexColor) {
-    const c = new Color(hexColor),
-      color = this.geometry.attributes.color;
-    for (let i = 0; i < color.count; i++) color.setXYZ(i, c.r, c.g, c.b);
-    color.needsUpdate = true;
+  setColor(value) {
+    const c = new Color(value);
+    return this.setColors(c,c,c,c,c);
+  }
+  setColors(frustum,cone,up,target,cross) {
+    const colors = this.geometry.attributes.color;
+    let i = 0;
+    for (const [end,c] of [[24,frustum],[32,cone],[38,up],[40,target],[50,cross]])
+      while (i<end) colors.setXYZ(i++,c.r,c.g,c.b);
+    colors.needsUpdate = true;
     return this;
   }
   update() {
-    const position = this.geometry.attributes.position,
-      camera = this.camera,
-      w = 1,
-      h = 1;
-    const setPoint = (id, x, y, z) => {
-      const v = this._v ?? new Vector3();
-      v.set(x, y, z).unproject(camera);
-      const points = this.pointMap[id];
-      if (points)
-        for (let i = 0; i < points.length; i += 2)
-          position.setXYZ(points[i], v.x, v.y, v.z);
+    const attr = this.geometry.attributes.position;
+    const v = new Vector3();
+    const set = (name,x,y,z)=>{
+      v.set(x,y,z);
+      if (name!=="p") v.applyMatrix4(this.camera.projectionMatrixInverse);
+      for (const i of this.pointMap[name]) attr.setXYZ(i,v.x,v.y,v.z);
     };
-    setPoint("n1", -w, -h, -1);
-    setPoint("n2", w, -h, -1);
-    setPoint("n3", -w, h, -1);
-    setPoint("n4", w, h, -1);
-    setPoint("f1", -w, -h, 1);
-    setPoint("f2", w, -h, 1);
-    setPoint("f3", -w, h, 1);
-    setPoint("f4", w, h, 1);
-    setPoint("u1", w * 0.7, h * 1.1, -1);
-    setPoint("u2", -w * 0.7, h * 1.1, -1);
-    setPoint("u3", 0, h * 2, -1);
-    setPoint("cf", 0, 0, 1);
-    setPoint("cn", 0, 0, -1);
-    setPoint("p", 0, 0, -1);
-    position.needsUpdate = true;
+    const near = this.camera.reversedDepth ? 1 : this.camera.coordinateSystem===2001 ? 0 : -1;
+    const far = this.camera.reversedDepth ? 0 : 1;
+    for (const [face,z] of [["n",near],["f",far]]) {
+      set(face+"1",-1,-1,z);
+      set(face+"2",1,-1,z);
+      set(face+"3",-1,1,z);
+      set(face+"4",1,1,z);
+      set("c"+face+"1",-1,0,z);
+      set("c"+face+"2",1,0,z);
+      set("c"+face+"3",0,-1,z);
+      set("c"+face+"4",0,1,z);
+    }
+    set("p",0,0,0);
+    set("c",0,0,near);
+    set("t",0,0,far);
+    set("u1",.7,1.1,near);
+    set("u2",-.7,1.1,near);
+    set("u3",0,2,near);
+    attr.needsUpdate = true;
+    this.geometry.boundingBox = this.geometry.boundingSphere = null;
   }
 }
 

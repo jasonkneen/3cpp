@@ -373,13 +373,13 @@ export class BatchedMesh extends Mesh {
   // Each run of compatible copies shares the packed geometry and has a
   // single hardware instance stream. Static camera/transform pairs skip
   // sorting, repacking and buffer uploads on subsequent frames.
-  _prepare(camera,material) {
+  _prepare(camera,material,projection=camera.projectionMatrix) {
     if (!this._count) return [];
     const visible = this.frustumCulled && this.perObjectFrustumCulled;
     const custom = this.sortObjects && this.customSort;
     const flags = +visible | (this.sortObjects && !custom ? 2 : 0) | (material.transparent ? 4 : 0);
     const view = this._currentView ??= new Float64Array(32);
-    view.set(camera.projectionMatrix.elements);
+    view.set(projection.elements);
     const mv = this._modelView ??= new Matrix4();
     view.set(mv.multiplyMatrices(camera.matrixWorldInverse,this.matrixWorld).elements,16);
     if (custom || this._built!==this._version || flags!==this._flags ||
