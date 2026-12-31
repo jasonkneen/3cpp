@@ -73,9 +73,10 @@ class ComputeBuilder extends NodeBuilder {
     const slot = this.bind(node, 0), name = "elements" + slot;
     const base = a.array instanceof Uint32Array ? "u" : a.array instanceof Int32Array ? "i" : "";
     const struct = node.structTypeNode;
-    const type = struct ? struct.declare(this) : a.itemSize === 1 ? (base === "u" ? "uint" : base ? "int" : "float") :
+    const matrix=!base && a.itemSize===16 && node.bufferType==="mat4";
+    const type = struct ? struct.declare(this) : matrix ? "mat4" : a.itemSize === 1 ? (base === "u" ? "uint" : base ? "int" : "float") :
       base + "vec" + a.itemSize;
-    if (struct ? struct.getLength() !== a.itemSize : type !== node.bufferType || a.itemSize > 4)
+    if (struct ? struct.getLength() !== a.itemSize : type !== node.bufferType || (a.itemSize > 4 && !matrix))
       throw TypeError("Expected " + node.bufferType + " storage elements, got " + type);
     this.slots.set(a, name);
     this.layout.push("layout(std430,set=0,binding=" + slot + ") " +

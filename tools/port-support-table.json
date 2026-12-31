@@ -2988,6 +2988,7 @@
     "compileNodes",
     "compute",
     "computeKernel",
+    "computeSkinning",
     "context",
     "convert",
     "convertColorSpace",

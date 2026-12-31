@@ -47,6 +47,8 @@ export class Skeleton {
     return this;
   }
   dispose() {
+    this._computeBones?.dispose();
+    this._computeBones=null;
     this.boneTexture?.dispose();
     this.boneTexture = this.previousBoneTexture = this.previousBoneMatrices = null;
   }

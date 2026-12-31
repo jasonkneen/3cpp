@@ -1961,7 +1961,7 @@ export const parallaxUV=(at,scale)=>nodeObject(at).sub(parallaxDirection.mul(sca
 function storageType(value) {
   const base = value.array instanceof Uint32Array ? "uint" :
     value.array instanceof Int32Array ? "int" : "float";
-  return vectorType(base, value.itemSize);
+  return base==="float" && value.itemSize===16 ? "mat4" : vectorType(base, value.itemSize);
 }
 export class StorageBufferNode extends BufferNode {
   constructor(value, type = null, count = 0) {
@@ -2006,7 +2006,7 @@ export const storageElement = (value, index) => value.element(index);
 function makeArray(Class, count, type) {
   if (type.isStructTypeNode) return storage(new Class(count, type.getLength()), type);
   const width = SIZE[type];
-  if (!width || width > 4 || scalarType(type) === "bool")
+  if (!width || (width > 4 && type!=="mat4") || scalarType(type) === "bool")
     throw TypeError("Unsupported storage type " + type);
   const Type = {float:Float32Array, int:Int32Array, uint:Uint32Array}[scalarType(type)];
   return storage(new Class(count, width, Type), type);
