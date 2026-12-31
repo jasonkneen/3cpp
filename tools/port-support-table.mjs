@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundleExports } from "./port-addons.mjs";
-import { addonMap, knownMissingAddons, vendorLibs, caveats, partialClasses } from "./port-notes.mjs";
+import { addonSource, addonMap, knownMissingAddons, vendorLibs, caveats, partialClasses } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -33,7 +33,7 @@ export function build(root) {
     const caveat = partial ?? (names.map((n) => caveats[n]).filter(Boolean).join("; ") || undefined);
     return {
       path,
-      status: !names.every((n) => core.includes(n)) ? "missing" : partial ? "partial" : "supported",
+      status: !names.every((n) => core.includes(addonSource(path,n))) ? "missing" : partial ? "partial" : "supported",
       exportName,
       caveat,
     };

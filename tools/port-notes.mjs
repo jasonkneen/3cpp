@@ -68,6 +68,26 @@ export const addonMap = {
   "environments/RoomEnvironment": "RoomEnvironment",
 };
 
+// Multiple addons can export the same name with different constructors.
+const addonAliases={
+  "lines/webgpu/Line2":{Line2:"WebGPULine2"},
+  "lines/webgpu/LineSegments2":{LineSegments2:"WebGPULineSegments2"},
+  "lines/webgpu/Wireframe":{Wireframe:"WebGPUWireframe"},
+};
+export const addonSource=(path,name)=>addonAliases[path]?.[name] ?? name;
+
+export function addonBindings(path) {
+  const exported=addonMap[path];
+  const names=Array.isArray(exported) ? exported : [exported];
+  const result=names.map(name=>{
+    const source=addonSource(path,name);
+    return source===name ? name : source+" as "+name;
+  });
+  if (defaultAddonExports[path])
+    result.push(addonSource(path,defaultAddonExports[path])+" as default");
+  return result.join(", ");
+}
+
 // Some addons also publish a default class alongside their named helpers.
 export const defaultAddonExports = {
   "csm/CSMShadowNode": "CSMShadowNode",

@@ -2767,9 +2767,21 @@
       "caveat": "exported but not yet honoured by the renderer"
     },
     {
+      "name": "WebGPULine2",
+      "status": "supported"
+    },
+    {
+      "name": "WebGPULineSegments2",
+      "status": "supported"
+    },
+    {
       "name": "WebGPURenderer",
       "status": "supported",
       "caveat": "must call await renderer.init() before the first render, which downloads a second engine file; not interchangeable with WebGLRenderer mid-session"
+    },
+    {
+      "name": "WebGPUWireframe",
+      "status": "supported"
     },
     {
       "name": "WebXRController",

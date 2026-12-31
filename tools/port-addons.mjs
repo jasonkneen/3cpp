@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addonMap, defaultAddonExports, knownMissingAddons } from "./port-notes.mjs";
+import { addonMap, addonSource, addonBindings, knownMissingAddons } from "./port-notes.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const bundlePath = join(root, "dist/3cpp.js");
@@ -47,17 +47,14 @@ export function generate(root) {
     // a value can be an array of names instead, all re-exported from one
     // shim, each checked individually so a stale name still shows up here.
     const names = Array.isArray(exportName) ? exportName : [exportName];
-    const bad = names.filter((n) => !exported.has(n));
+    const bad = names.map(n=>addonSource(addonPath,n)).filter((n) => !exported.has(n));
     if (bad.length) {
       missing.push(`${addonPath} -> ${bad.join(", ")}`);
       continue;
     }
-    const bindings = [...names];
-    if (defaultAddonExports[addonPath])
-      bindings.push(defaultAddonExports[addonPath] + " as default");
     writeShim(addonPath, [
       `// Generated from tools/port-notes.mjs. Do not edit by hand.`,
-      `export { ${bindings.join(", ")} } from "__BUNDLE__";`,
+      `export { ${addonBindings(addonPath)} } from "__BUNDLE__";`,
     ]);
   }
   for (const addonPath of knownMissingAddons) {

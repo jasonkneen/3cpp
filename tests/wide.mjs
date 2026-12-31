@@ -67,3 +67,23 @@ for (const obj of [line,new T.LineSegments2(path,material),new T.Wireframe(new T
   }
 }
 console.log("Wide line transforms, picking, shared buffers and documents passed.");
+
+for (const prefix of ["3cpp/addons/lines/", "3cpp/examples/jsm/lines/"]) {
+  for (const name of ["Line2","LineSegments2","Wireframe"]) {
+    const Classic=(await import(prefix+name+".js"))[name];
+    const GPU=(await import(prefix+"webgpu/"+name+".js"))[name];
+    assert.equal(Classic,T[name]);
+    assert.ok(new Classic().material instanceof T.LineMaterial);
+    const line=new GPU();
+    assert.ok(line.material instanceof T.Line2NodeMaterial);
+    assert.ok(line.geometry instanceof T.LineSegmentsGeometry);
+    assert.equal(line.type,name);
+    if (name==="Line2") {
+      const {LineSegments2}=await import(prefix+"webgpu/LineSegments2.js");
+      assert.ok(line instanceof LineSegments2);
+      assert.ok(line.geometry.isLineGeometry);
+    }
+    assert.equal(new GPU(path,material).material,material);
+    assert.ok(line.clone() instanceof GPU);
+  }
+}

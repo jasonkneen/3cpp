@@ -125,11 +125,13 @@ function screenDistance(camera,resolution,ray,start,end) {
   return (x-t*dx)**2+(y-t*dy)**2;
 }
 
+function randomColor() { return {color:Math.random()*0xffffff}; }
+
 export class LineSegments2 extends Mesh {
   type="LineSegments2";
   isLineSegments2=true;
   _resolution=new Vector2(1,1);
-  constructor(g=new LineSegmentsGeometry(),m=new LineMaterial()) { super(g,m); }
+  constructor(g=new LineSegmentsGeometry(),m=new LineMaterial(randomColor())) { super(g,m); }
   computeLineDistances() {
     const g=this.geometry,{instanceStart:a,instanceEnd:b}=g.attributes;
     const distances=new Float32Array(2*a.count);
@@ -171,7 +173,7 @@ export class LineSegments2 extends Mesh {
 export class Line2 extends LineSegments2 {
   type="Line2";
   isLine2=true;
-  constructor(g=new LineGeometry(),m=new LineMaterial()) { super(g,m); }
+  constructor(g=new LineGeometry(),m=new LineMaterial(randomColor())) { super(g,m); }
 }
 
 export class WireframeGeometry2 extends LineSegmentsGeometry {
@@ -182,8 +184,27 @@ export class WireframeGeometry2 extends LineSegmentsGeometry {
     if (geometry) this.fromWireframeGeometry(new WireframeGeometry(geometry));
   }
 }
-export class Wireframe extends LineSegments2 {
+export class Wireframe extends Mesh {
   type="Wireframe";
   isWireframe=true;
-  constructor(g=new WireframeGeometry2(),m=new LineMaterial()) { super(g,m); }
+  constructor(g=new LineSegmentsGeometry(),m=new LineMaterial(randomColor())) { super(g,m); }
+  computeLineDistances() { return LineSegments2.prototype.computeLineDistances.call(this); }
+  onBeforeRender(r) {
+    if (this.material.resolution) {
+      const viewport=r.getRenderTarget()?.viewport ?? r.getViewport(new Vector4());
+      this.material.resolution.set(viewport.z,viewport.w);
+    }
+  }
+}
+
+export class WebGPULineSegments2 extends LineSegments2 {
+  constructor(g=new LineSegmentsGeometry(),m=new Line2NodeMaterial(randomColor())) { super(g,m); }
+}
+export class WebGPULine2 extends WebGPULineSegments2 {
+  type="Line2";
+  isLine2=true;
+  constructor(g=new LineGeometry(),m) { super(g,m); }
+}
+export class WebGPUWireframe extends Wireframe {
+  constructor(g=new LineSegmentsGeometry(),m=new Line2NodeMaterial(randomColor())) { super(g,m); }
 }
