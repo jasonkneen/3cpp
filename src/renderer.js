@@ -1,10 +1,12 @@
 import { engine, indices, values } from "./engine.js";
+import { clippingContext } from "./clipping.js";
 import { rasterFlags } from "./raster.js";
 import { writeLight } from "./lights.js";
 import { drawNodePass } from "./render-pipeline.js";
 import { morphInputs } from "./morph.js";
 import {
   ShaderMaterial,
+  MeshDepthMaterial,
   ShaderLib,
   WebGLRenderTarget,
   DepthTexture,
@@ -32,6 +34,17 @@ import {
 import { radiance, radianceFromCube } from "./environment.js";
 import { BufferAttribute } from "./geometry.js";
 import { XRManager } from "./xr.js";
+
+function shadowScene(scene,camera) {
+  return {
+    shadowView:camera,
+    traverseVisible(fn) {
+      scene.traverseVisible(object => {
+        if (object.isClippingGroup || (object.isMesh && object.castShadow)) fn(object);
+      });
+    },
+  };
+}
 
 // Objects on their way to the engine, 24 numbers each: a world matrix, a
 // bounding sphere and how a sprite faces the camera. See Item in cpp/scene.hpp.
@@ -172,6 +185,9 @@ export function makeRenderer(connect) {
       this.outputColorSpace = SRGBColorSpace;
       this.toneMapping = NoToneMapping;
       this.toneMappingExposure = 1;
+      this.clippingPlanes = [];
+      this.localClippingEnabled = false;
+      this._shadowMaterials = new WeakMap();
       this._defaultSamples = opts.antialias ? 4 : 0;
       const properties = new WeakMap();
       this.properties = {
@@ -273,7 +289,9 @@ export function makeRenderer(connect) {
       const materials = new Set(),
         batched = new Set(),
         scratch = new Float32Array(drawFloats);
+      const clipping = clippingContext(this,camera,false);
       scene.traverse((o) => {
+        clipping.register(o);
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
           const done = o.isInstancedMesh ? batched : materials;
           if (m && !done.has(m)) {
@@ -284,6 +302,7 @@ export function makeRenderer(connect) {
               this._copies(o, this.backend.copies),
               morphInputs(o),
               scene.fog,
+              clipping.planes(o,m),
             );
             done.add(m);
           }
@@ -716,6 +735,24 @@ export function makeRenderer(connect) {
         this.setRenderTarget(prev, face);
       }
     }
+    _caster(object,material,point) {
+      const custom = point ? object.customDistanceMaterial : object.customDepthMaterial;
+      if (custom) return custom;
+      let depth = this._shadowMaterials.get(material);
+      if (!depth) {
+        depth = new MeshDepthMaterial();
+        this._shadowMaterials.set(material,depth);
+      }
+      // For single-sided geometry the far face normally casts the shadow.
+      depth.side = material.shadowSide ?? (material.side === DoubleSide ? DoubleSide :
+        material.side === BackSide ? 0 : BackSide);
+      depth.map = material.map;
+      depth.alphaTest = material.alphaTest;
+      depth.clipShadows = material.clipShadows;
+      depth.clipIntersection = material.clipIntersection;
+      depth.clippingPlanes = material.clippingPlanes;
+      return depth;
+    }
     _sunDepth(scene, light, camera, tile = false) {
       const shadow = light.shadow;
       if (
@@ -746,23 +783,7 @@ export function makeRenderer(connect) {
           this.setRenderTarget(shadow.map);
           this.clear();
         }
-        this.render(
-          {
-            // As in Three, single-sided casters write their far faces, which
-            // keeps lit surfaces clear of their own depth without a bias.
-            overrideMaterial: (this.depthBack ??= new ShaderMaterial({
-              side: BackSide,
-            })),
-            overrideDouble: (this.depthMaterial ??= new ShaderMaterial({
-              side: DoubleSide,
-            })),
-            traverseVisible: (fn) =>
-              scene.traverseVisible((o) => {
-                if (o.isMesh && o.castShadow) fn(o);
-              }),
-          },
-          eye,
-        );
+        this.render(shadowScene(scene,camera),eye);
         shadow.needsUpdate = false;
       } finally {
         if (!tile) this.setRenderTarget(prev, face);
@@ -830,20 +851,7 @@ export function makeRenderer(connect) {
       const prev = this.target,
         face = this.cubeFace,
         autoClear = this.autoClear;
-      const proxy = {
-        // As in Three, single-sided casters write their far faces, which
-        // keeps lit surfaces clear of their own depth without a bias.
-        overrideMaterial: (this.depthBack ??= new ShaderMaterial({
-          side: BackSide,
-        })),
-        overrideDouble: (this.depthMaterial ??= new ShaderMaterial({
-          side: DoubleSide,
-        })),
-        traverseVisible: (fn) =>
-          scene.traverseVisible((o) => {
-            if (o.isMesh && o.castShadow) fn(o);
-          }),
-      };
+      const proxy = shadowScene(scene,camera);
       const forward = [
         [1, 0, 0],
         [-1, 0, 0],
@@ -988,7 +996,7 @@ export function makeRenderer(connect) {
       if (
         this.shadowMap.enabled &&
         this.backend.localShadows &&
-        !scene.overrideMaterial
+        !scene.shadowView && !scene.overrideMaterial
       )
         this._localDepth(scene, camera);
       const shadows = this.localShadows;
@@ -1015,7 +1023,9 @@ export function makeRenderer(connect) {
         ambient = new Color(0),
         dir = new Vector3(0, 1, 0);
       let sun = null, lightFeatures = 0;
+      const clipping = clippingContext(this,camera,!!scene.shadowView);
       scene.traverseVisible((o) => {
+        clipping.register(o);
         if (!camera.layers.test(o.layers)) return;
         if (
           (o.isDirectionalLight || o.isPointLight || o.isSpotLight) &&
@@ -1129,12 +1139,9 @@ export function makeRenderer(connect) {
         const groups = Array.isArray(o.material) ? o.geometry.groups : [null];
         for (const group of groups) {
           const own = group ? o.material[group.materialIndex] : o.material;
-          // Only the shadow proxies supply overrideDouble. Normal scene
-          // overrides (including picking passes) must take precedence there.
-          const m = scene.overrideDouble
-            ? (scene.pointShadow ? o.customDistanceMaterial : o.customDepthMaterial) ??
-              (own?.side !== 0 ? scene.overrideDouble : scene.overrideMaterial)
-            : scene.overrideMaterial ?? own;
+          if (!own?.visible) continue;
+          const m = scene.shadowView ? this._caster(o,own,scene.pointShadow)
+            : own.allowOverride === false ? own : scene.overrideMaterial ?? own;
           if (!m?.visible) continue;
           if (m.isMeshDistanceMaterial && scene.pointShadow) {
             m.referencePosition.copy(camera.position);
@@ -1161,7 +1168,7 @@ export function makeRenderer(connect) {
           keys[at + 1] = o.renderOrder;
           keys[at + 2] = z;
           keys[at + 3] = queue.length;
-          queue.push({ o, m, group, item });
+          queue.push({ o, m, group, item, clip:clipping.planes(o,scene.shadowView ? own : m) });
         }
       });
       this.backend.sort(keys, queue.length);
@@ -1203,9 +1210,9 @@ export function makeRenderer(connect) {
       const completed = this._nodePasses ??= new Map();
       let nested = false;
       try {
-        for (const {o,m} of ordered) {
+        for (const {o,m,clip} of ordered) {
           if (!m.isNodeMaterial) continue;
-          const {nodePasses} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog);
+          const {nodePasses} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip);
           if (!nodePasses) continue;
           for (const pass of nodePasses) {
             if (completed.get(pass)) continue;
@@ -1247,12 +1254,14 @@ export function makeRenderer(connect) {
         const updatedSkeletons = new WeakSet();
         const updatedNodes = new WeakSet();
         let backdropped = false;
-        const { onBeforeRender, onAfterRender } = Object3D.prototype,
-          radiance = this._radiance;
+        const before = scene.shadowView ? "onBeforeShadow" : "onBeforeRender";
+        const after = scene.shadowView ? "onAfterShadow" : "onAfterRender";
+        const radiance = this._radiance;
         const hook = (o, name, ...rest) => {
           if (o[name] === Object3D.prototype[name]) return;
           const { frame } = stats;
-          o[name](this, scene, camera, ...rest);
+          if (scene.shadowView) o[name](this, o, scene.shadowView, camera, ...rest);
+          else o[name](this, scene, camera, ...rest);
           backend.forget?.();
           if (stats.frame === frame) return;
           this._radiance = radiance;
@@ -1260,7 +1269,7 @@ export function makeRenderer(connect) {
           this._cascades = cascades;
           backend.lights(lights);
         };
-        for (const { o, m, group, item } of ordered) {
+        for (const { o, m, group, item, clip } of ordered) {
           if (!backdropped && (m.transmission > 0 || m.transmissionNode)) {
             backend.backdrop?.(this);
             backdropped = true;
@@ -1269,18 +1278,18 @@ export function makeRenderer(connect) {
             wire = !!m.wireframe;
           // Hooks can read these, move the object, or draw something else.
           if (
-            o.onBeforeRender !== onBeforeRender ||
-            o.onAfterRender !== onAfterRender
+            o[before] !== Object3D.prototype[before] ||
+            o[after] !== Object3D.prototype[after]
           ) {
             o.modelViewMatrix.multiplyMatrices(view, o.matrixWorld);
             o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
-            hook(o, "onBeforeRender", g, m, group);
+            hook(o, before, g, m, group);
             backend.replace(level, item, o.matrixWorld.elements);
           }
           // Shadow proxies can cast through a separate depth material while
           // deliberately writing nothing to the camera's framebuffer.
           if (m.colorWrite === false && m.depthWrite === false && !m.stencilWrite) {
-            hook(o, "onAfterRender", g, m, group);
+            hook(o, after, g, m, group);
             continue;
           }
           if (!g.attributes.normal && o.isMesh && !m.isMeshBasicMaterial)
@@ -1341,7 +1350,7 @@ export function makeRenderer(connect) {
             size = Math.min(mesh.count, end * (wire ? 2 : 1)) - first;
           if (size <= 0) {
             // Visibility hooks can temporarily trim the entire draw range.
-            hook(o, "onAfterRender", g, m, group);
+            hook(o, after, g, m, group);
             continue;
           }
           const mode = o.isPoints
@@ -1382,7 +1391,7 @@ export function makeRenderer(connect) {
             units,
             values,
             together: batched,
-          } = this.program(m, this, d, this._copies(o, batch), morph, fog);
+          } = this.program(m, this, d, this._copies(o, batch), morph, fog, clip);
           // One draw covers every copy, rather than one each.
           const together = !!backend.copies && (!o.isInstancedMesh || batched);
           if (nodeUpdates?.length) {
@@ -1393,7 +1402,7 @@ export function makeRenderer(connect) {
               updatedNodes.add(node);
             }
           }
-          backend.uniforms?.(program, values, camera, this, cascades?.uniforms, morph?.uniforms);
+          backend.uniforms?.(program, values, camera, this, cascades?.uniforms, morph?.uniforms, clip);
           const sm =
             o.receiveShadow && this.shadowMap.enabled && sun?.castShadow
               ? sunShadow
@@ -1466,7 +1475,7 @@ export function makeRenderer(connect) {
               backend.morph(atlas, weights, bones);
               if (weights && apart) {
                 morph.uniforms.morphInstance.value = i;
-                backend.uniforms(program, values, camera, this, cascades?.uniforms, morph.uniforms);
+                backend.uniforms(program, values, camera, this, cascades?.uniforms, morph.uniforms, clip);
               }
             }
             if (!together)
@@ -1507,7 +1516,7 @@ export function makeRenderer(connect) {
             if (mode === 0) stats.triangles += (size / 3) * copies;
           }
           backend.drawn?.();
-          hook(o, "onAfterRender", g, m, group);
+          hook(o, after, g, m, group);
         }
       } finally {
         depth--;

@@ -907,6 +907,8 @@ export class Object3D extends Events {
   }
   onBeforeRender() {}
   onAfterRender() {}
+  onBeforeShadow() {}
+  onAfterShadow() {}
   // frustumCulled, up and the two derived matrices above stay plain: nothing
   // in world.hpp's Node backs them yet.
   frustumCulled = true;
@@ -1082,6 +1084,21 @@ export class Scene extends Object3D {
 export class Group extends Object3D {
   type = "Group";
   isGroup = true;
+}
+export class ClippingGroup extends Group {
+  isClippingGroup = true;
+  clippingPlanes = [];
+  enabled = true;
+  clipIntersection = false;
+  clipShadows = false;
+  copy(source,recursive = true) {
+    super.copy(source,recursive);
+    this.clippingPlanes = source.clippingPlanes.map(plane => plane.clone());
+    this.enabled = source.enabled;
+    this.clipIntersection = source.clipIntersection;
+    this.clipShadows = source.clipShadows;
+    return this;
+  }
 }
 export class Camera extends Object3D {
   type = "Camera";
@@ -1368,6 +1385,7 @@ export class Material extends Events {
       else if (value?.isColor || value?.isVector2 || value?.isVector3 || value?.isVector4 ||
           value?.isEuler || value?.isMatrix3 || value?.isMatrix4)
         this[key] = value.clone();
+      else if (key === "clippingPlanes" && value) this[key] = value.map(plane => plane.clone());
       else if (Array.isArray(value)) this[key] = value.slice();
       else this[key] = value;
     }

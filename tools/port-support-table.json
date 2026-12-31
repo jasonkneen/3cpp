@@ -257,6 +257,10 @@
       "status": "supported"
     },
     {
+      "name": "ClippingGroup",
+      "status": "supported"
+    },
+    {
       "name": "Clock",
       "status": "supported"
     },

@@ -10,6 +10,7 @@ import { radiancePars } from "./environment.js";
 import { compileNodes } from "./tsl.js";
 import { shaderInterface } from "./shader-interface.js";
 import { cascadeShader } from "./cascade-shader.js";
+import { clipShader } from "./clipping.js";
 import { morphVertex } from "./morph.js";
 import { Vector4 } from "./spatial.js";
 import {
@@ -986,7 +987,7 @@ float localShadowed(int s,float kind,vec3 delta,vec3 N){
 export function materialPrograms(backend) {
   const caches = [new WeakMap(), new WeakMap(), new WeakMap()],
     variants = new Map();
-  return (material, renderer, d, copies = Plain, morph = null, fog = null) => {
+  return (material, renderer, d, copies = Plain, morph = null, fog = null, clip = null) => {
     // One material can cover plain meshes and copies at the same time.
     const cache = caches[copies];
     let entry = cache.get(material);
@@ -1009,6 +1010,7 @@ export function materialPrograms(backend) {
     if (material.alphaHash) lobes.push("hashed");
     if (material.dithering) lobes.push("dither");
     if (useFog) lobes.push("FOG");
+    if (clip) lobes.push("clip_"+clip.key+(material.alphaToCoverage ? "_aa" : ""));
     if (renderer._lightFeatures) lobes.push("lights_"+renderer._lightFeatures);
     if (cascades) lobes.push("CASCADE_" + cascades);
     // Image-based lighting compiles in only while the scene has an environment.
@@ -1140,6 +1142,12 @@ export function materialPrograms(backend) {
           !/vec3\s+inverseTransformDirection\s*\(/.test(shader.fragmentShader))
         shader.fragmentShader = "vec3 inverseTransformDirection(vec3 d,mat4 m){return normalize((vec4(d,0.)*m).xyz);}" +
           "\n" + shader.fragmentShader;
+      for (const stage of ["vertexShader","fragmentShader"]) {
+        shader[stage] = shader[stage]
+          .replace(/#include\s*<clipping_planes_(?:pars_)?(?:vertex|fragment)>/g,"")
+          .replace(/\bNUM_CLIPPING_PLANES\b/g,String(clip?.count ?? 0))
+          .replace(/\bUNION_CLIPPING_PLANES\b/g,String(clip?.union ?? 0));
+      }
       if (material.isShaderMaterial) shaderInterface(material,shader);
       let units;
       if (
@@ -1259,6 +1267,7 @@ void main(){`,
    }`,
           );
       }
+      if (clip) ({vs,fs} = clipShader(vs,fs,clip,material.alphaToCoverage));
       const key = vs + "\n" + fs;
       let id = variants.get(key);
       if (id === undefined) {

@@ -28,6 +28,7 @@ export class ShaderMaterial extends Material {
     super({
       uniforms: {},
       uniformsGroups: [],
+      clipping: false,
       defines: {},
       vertexShader:
         "void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",

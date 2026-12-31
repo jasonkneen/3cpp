@@ -588,7 +588,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       if (atlas) setTexture(10, atlas);
       if (weights) setTexture(9, weights);
     },
-    uniforms(key, values, camera, renderer, shared, morph) {
+    uniforms(key, values, camera, renderer, shared, morph, clip) {
       if (!eye) {
         eye = true;
         const world = camera.matrixWorld.elements;
@@ -608,7 +608,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       }
       const { params, data } = programs.get(key);
       for (const { name, offset, size } of params) {
-        const v = morph?.[name]?.value ?? shared?.[name]?.value ?? values[name]?.value;
+        const v = clip?.[name]?.value ?? morph?.[name]?.value ?? shared?.[name]?.value ?? values[name]?.value;
         if (v != null) flatten(v, data, offset, size);
       }
     },
