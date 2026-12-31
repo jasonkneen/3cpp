@@ -5,6 +5,8 @@ export * from "./core.js";
 export * as TSL from "./tsl.js";
 export * from "./storage-attributes.js";
 export * from "./node-frame.js";
+export { NodeMaterialInstance } from "./node-material-instance.js";
+export { NodeMaterialObserver } from "./tsl-observer.js";
 export { RendererUtils } from "./renderer-utils.js";
 export * from "./storage-texture.js";
 export {

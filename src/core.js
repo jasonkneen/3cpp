@@ -1,4 +1,5 @@
 import { Texture } from "./render-target.js";
+import { NodeMaterialObserver } from "./tsl-observer.js";
 import { serializeMaterial, serializeObject } from "./serialize.js";
 export { Texture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
   LinearMipmapLinearFilter, UVMapping, ClampToEdgeWrapping } from "./render-target.js";
@@ -1614,12 +1615,26 @@ const withNodes = (Base) =>
       super(opts);
       for (const key of nodeSlots) this[key] ??= null;
     }
+    setupObserver(builder) { return new NodeMaterialObserver(builder); }
+    build(builder) { return this.setup(builder); }
+    setup(builder) {
+      // Compile only inputs for the current shader stage. The draw pipeline
+      // also supplies template assignments and MRT output locations.
+      const outputs={};
+      const vertex=["positionNode","vertexNode","sizeNode","scaleNode","rotationNode"];
+      for (const key of Object.keys(this)) {
+        if (!key.endsWith("Node") || !this[key]?.isNode || this[key].isOutputStructNode ||
+            vertex.includes(key)!==(builder.shaderStage==="vertex")) continue;
+        outputs[key]=builder.build(this[key]);
+      }
+      return outputs;
+    }
   };
 export class NodeMaterial extends withNodes(Material) {
   type = "NodeMaterial";
   constructor(opts) { super({ lights:false, ...opts }); }
   static [Symbol.hasInstance](value) {
-    return this === NodeMaterial ? !!value?.isNodeMaterial : super[Symbol.hasInstance](value);
+    return this === NodeMaterial ? !!value?.isNodeMaterial && !value.isNodeMaterialInstance : super[Symbol.hasInstance](value);
   }
 }
 export class MeshBasicNodeMaterial extends withNodes(MeshBasicMaterial) {

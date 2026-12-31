@@ -1399,6 +1399,14 @@
       "status": "supported"
     },
     {
+      "name": "NodeMaterialInstance",
+      "status": "supported"
+    },
+    {
+      "name": "NodeMaterialObserver",
+      "status": "supported"
+    },
+    {
       "name": "NodeShaderStage",
       "status": "supported"
     },
@@ -2774,6 +2782,7 @@
     "NodeBuilder",
     "NodeError",
     "NodeMaterial",
+    "NodeMaterialObserver",
     "NodeShaderStage",
     "NodeType",
     "NodeUpdateType",
