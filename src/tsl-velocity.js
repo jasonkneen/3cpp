@@ -1,10 +1,11 @@
 import { Matrix4 } from "./math.js";
-import { Node, uniform, varying, renderGroup } from "./tsl-core.js";
+import { Node, uniform, varying, renderGroup, batchIndirectIndex } from "./tsl-core.js";
 
 // Keep the two clip positions homogeneous until the fragment stage. Dividing
 // before interpolation introduces false motion on triangles with depth.
 export const positionPrevious=varying(new Node("vec3",[],s=>{
   s.link.previous=true;
+  if (s.object?.isInstancedMesh) s.link.previousIndex=s.build(batchIndirectIndex);
   return "nodePreviousLocal";
 },true),"positionPrevious");
 

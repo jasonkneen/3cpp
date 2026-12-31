@@ -10,3 +10,8 @@ await compareScenes("velocity",{
 await compareScenes("velocity",{
   color:[64,128,191],initial:[128,128,64],moved:[64,159,64],still:[128,128,64],
 },{...options,measure:"attachments"});
+const zero=[128,128,64],idle=[...zero,...zero],moving=[159,159,64,80,191,64];
+await compareScenes("velocity",{
+  first:idle,moved:moving,rest:idle,parent:[128,96,64,128,96,64],batch:idle,
+  reorder:moving,settled:idle,bind:zero,bones:[96,175,64],posed:zero,reset:[159,80,64],
+},{...options,measure:"streams"});

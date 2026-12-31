@@ -16,6 +16,7 @@ import { cascadeShader } from "./cascade-shader.js";
 import { mappedFragment, vertexMaps } from "./material-maps.js";
 import { clipShader } from "./clipping.js";
 import { morphVertex } from "./morph.js";
+import { previousVertex } from "./previous-pose.js";
 import { Vector4 } from "./spatial.js";
 import {
   ShaderChunk, BufferAttribute, InstancedBufferAttribute, InterleavedBuffer,
@@ -939,6 +940,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
     shader.uniforms[name] = node;
   }
   shader.nodeUpdates = [...link.updateNodes];
+  const previous=link.previous && previousVertex(shader,object,link.previousIndex);
   shader.geometryInputs = link.geometryInputs;
   shader.pipelineEvents = link.pipelineEvents;
   textures.forEach((node, i) => {
@@ -974,7 +976,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
       .replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\n" +
-          (link.previous ? "vec3 nodePreviousLocal=position;\n" : "") +
+          (previous ? "vec3 nodePreviousLocal="+previous+";\n" : "") +
           vert.body +
           (vert.results.positionNode && !material.isSpriteMaterial
             ? "\ntransformed=" + vert.results.positionNode + ";"
@@ -1080,7 +1082,7 @@ export function materialPrograms(backend) {
     const indexedPoints = backend.isWebGPUBackend && object?.isPoints &&
       (object.geometry.index || object.geometry.isInstancedBufferGeometry);
     if (indexedPoints) lobes.push("INDEXED_POINTS");
-    if (object?._batchOwner && material.isNodeMaterial) lobes.push("BATCH");
+    if (object?._batchOwner) lobes.push("BATCH");
     const cascades = renderer._cascades?.count ?? 0;
     const target = renderer.getRenderTarget();
     const mrt = target && !material.isShaderMaterial ? renderer.getMRT() : null;

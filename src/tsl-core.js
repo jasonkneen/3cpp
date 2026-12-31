@@ -1344,6 +1344,7 @@ export class NodeBuilder {
     this.count = 0;
   }
   get shaderStage() { return this.compute ? "compute" : this.vertex ? "vertex" : "fragment"; }
+  needsPreviousData() { return !!this.link.previous || !!this.renderer?.getMRT?.()?.has("velocity"); }
   getVertexIndex() { return "uint(gl_VertexID)"; }
   getInstanceIndex() { return this.compute ? "nodeIndex" : "(uint(gl_InstanceID)+uint(extra[2].x))"; }
   getDrawIndex() {
@@ -1912,7 +1913,7 @@ export const invocationLocalIndex = new IndexNode(IndexNode.INVOCATION_LOCAL);
 export const instanceColor = input("vec3","instanceColor","cpp3InstanceTint");
 const batchInfo = referenceAttribute("_batchInfo","vec2");
 export const batchIndirectIndex = new Node("uint",[],s=>
-  s.build(s.object?._batchOwner ? uint(batchInfo.x) : instanceIndex),true);
+  s.object?._batchOwner ? "uint("+s.build(batchInfo)+".x)" : s.build(instanceIndex),true);
 export const batchColor = new Node("vec4",[],s=>
   s.build(vec4(instanceColor,s.object?._batchOwner ? batchInfo.y : 1)),true);
 export const diffuseColor = input("vec4","diffuseColor","diffuseColor","materialColor");

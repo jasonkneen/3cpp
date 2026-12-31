@@ -10,6 +10,8 @@ export class Bone extends Object3D {
 export class Skeleton {
   uuid = MathUtils.generateUUID();
   boneTexture = null;
+  previousBoneTexture = null;
+  previousBoneMatrices = null;
   constructor(bones = [], inverses = []) {
     this.bones = bones.slice();
     this.boneInverses = inverses.length
@@ -46,7 +48,7 @@ export class Skeleton {
   }
   dispose() {
     this.boneTexture?.dispose();
-    this.boneTexture = null;
+    this.boneTexture = this.previousBoneTexture = this.previousBoneMatrices = null;
   }
   toJSON() {
     return {

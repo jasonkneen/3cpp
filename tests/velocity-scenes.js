@@ -95,3 +95,76 @@ export async function attachments(T,backend) {
   close();
   return result;
 }
+
+export async function streams(T,backend) {
+  const {S,r,scene,m,g,result,draw,close}=await start(T,backend);
+  const {read,release}=await targets(T,r,S);
+  const set=(o,i,x,y,z=0)=>o.setMatrixAt(i,new T.Matrix4().makeTranslation(x,y,z));
+  const pair=async key=>{
+    draw();
+    result[key]=[...await read(16),...await read(48)];
+  };
+  g.scale(.55,.75,1);
+  const instances=new T.InstancedMesh(g,m,2);
+  instances.frustumCulled=false;
+  set(instances,0,-.5,0);
+  set(instances,1,.5,0);
+  instances.instanceMatrix.needsUpdate=true;
+  scene.add(instances);
+  await pair("first");
+  set(instances,0,-.375,.125);
+  set(instances,1,.3125,.25);
+  instances.instanceMatrix.needsUpdate=true;
+  await pair("moved");
+  await pair("rest");
+  instances.position.y=-.125;
+  await pair("parent");
+  scene.remove(instances);
+  instances.dispose();
+  const batch=new T.BatchedMesh(4,32,48,m);
+  const gi=batch.addGeometry(g);
+  const l=batch.addInstance(gi),h=batch.addInstance(gi);
+  set(batch,l,-.5,0,.5);
+  set(batch,h,.5,0,0);
+  scene.add(batch);
+  await pair("batch");
+  set(batch,l,-.375,.125,0);
+  set(batch,h,.3125,.25,.5);
+  await pair("reorder");
+  await pair("settled");
+  scene.remove(batch);
+  batch.dispose();
+
+  const indices=[],weights=[];
+  for (let i=0;i<g.attributes.position.count;i++) {
+    indices.push(0,1,0,0);
+    weights.push(.25,.75,0,0);
+  }
+  g.setAttribute("skinIndex",new T.Uint16BufferAttribute(indices,4));
+  g.setAttribute("skinWeight",new T.Float32BufferAttribute(weights,4));
+  const root=new T.Bone(),joint=new T.Bone();
+  root.add(joint);
+  const skeleton=new T.Skeleton([root,joint]);
+  const skinned=new T.SkinnedMesh(g,m);
+  skinned.add(root);
+  skinned.bind(skeleton);
+  skinned.frustumCulled=false;
+  scene.add(skinned);
+  draw();
+  draw();
+  result.bind=await read(32);
+  joint.position.y=.25;
+  root.position.x=-.125;
+  draw();
+  result.bones=await read(32);
+  draw();
+  result.posed=await read(32);
+  joint.position.y=0;
+  root.position.x=0;
+  draw();
+  result.reset=await read(32);
+  skeleton.dispose();
+  release();
+  close();
+  return result;
+}

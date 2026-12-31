@@ -16,6 +16,7 @@ struct Mesh {
   GLuint vao = 0, vbo = 0, ibo = 0;
   unsigned count = 0;
   GLuint extra[12]{};
+  bool copiesBound = false;
 };
 // Matrices for every copy, then optional colours, in one buffer.
 struct Batch {
@@ -967,12 +968,27 @@ API void adoptTexture(unsigned id, GLuint name, bool cube) {
       name, GLenum(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D), false};
 }
 
+// The VAO outlives an InstancedMesh that shares its geometry. WebGL
+// validates enabled arrays even when the next shader ignores their inputs.
+// Clear the five copy slots on transition, before custom inputs reclaim them.
+static void unbindCopies(Mesh &m) {
+  if (!m.copiesBound)
+    return;
+  for (unsigned slot = 11; slot <= 15; ++slot) {
+    glDisableVertexAttribArray(slot);
+    glVertexAttribDivisor(slot, 0);
+  }
+  m.copiesBound = false;
+}
+
 API bool attribute(unsigned id, unsigned slot, unsigned width,
                    const float *data, unsigned count, unsigned divisor) {
   if (slot >= 12 || width < 1 || width > 4 || !current->meshes.count(id))
     return false;
   auto &m = current->meshes.at(id);
   useArray(m.vao);
+  if (slot >= 7)
+    unbindCopies(m);
   auto &vbo = m.extra[slot];
   if (!data) {
     glDisableVertexAttribArray(4 + slot);
@@ -1171,8 +1187,12 @@ API void draw(Call *call) {
   }
   glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(Draw), &call->draw);
   useArray(m.vao);
-  if (batch)
+  if (batch) {
     bindCopies(*batch);
+    m.copiesBound = true;
+  } else if (m.copiesBound) {
+    unbindCopies(m);
+  }
   setState(call->flags | (flip ? Flip : 0), call->raster);
   auto *offset = (void *)(call->first * sizeof(unsigned));
   if (batch || call->copies != 1)

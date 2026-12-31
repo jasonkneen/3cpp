@@ -146,5 +146,8 @@ mat4 bonePose(float index){
  normal=mat3(skinTransform)*normal;
 `;
   }
+  // Velocity uses the bind-space input before this frame's morph and skin.
+  if (inputs.has("position")) source=source.replace(/vec3 nodePreviousLocal=[^;]+;/,line=>
+    line.replace(/\bposition\b/g,"base_position"));
   return source.replace(/void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/, defs + "void main(){\n" + start);
 }
