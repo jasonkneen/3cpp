@@ -1,4 +1,5 @@
-import { NodeBuilder } from "./tsl-core.js";
+import { NodeBuilder, TextureNode } from "./tsl-core.js";
+import { pboTexture, texelRead } from "./storage-pbo.js";
 import { compileCompute } from "./compute.js";
 import { GLSLNodeParser, lowerWGSL } from "./shader-function.js";
 import { IntType } from "./constants.js";
@@ -125,6 +126,26 @@ export class GLSLNodeBuilder extends ProgramBuilder {
   isAvailable(name) {
     if (name==="float32Filterable") return !!this.renderer.extensions?.has("OES_texture_float_linear");
     return super.isAvailable(name);
+  }
+  setupPBO(node) {
+    const sampler=pboTexture(node,TextureNode);
+    if (this.renderer?.backend?.has?.(node.value))
+      this.renderer.backend.get(node.value).pbo=sampler.value;
+    return this.getUniformFromNode(sampler,"texture",this.shaderStage,this.context.nodeName);
+  }
+  generatePBO(element) {
+    const {node}=element,entry=this.getDataFromNode(element);
+    if (entry.propertyName) return entry.propertyName;
+    const texture=this.getPropertyName(this.setupPBO(node));
+    const property=this.getPropertyName(this.getVarFromNode(element));
+    const data=this.getDataFromNode(node);
+    if (!data.propertySizeName) {
+      data.propertySizeName=this.getVarFromNode(node,property+"Size","uint").name;
+      this.addLineFlowCode(data.propertySizeName+" = uint(textureSize("+texture+",0).x)");
+    }
+    this.increaseUsage(element.indexNode);
+    this.addLineFlowCode(property+" = "+texelRead(this,element,texture,data.propertySizeName));
+    return entry.propertyName=property;
   }
   getVertexIndex() { return "uint( gl_VertexID )"; }
   getInstanceIndex() { return "uint( gl_InstanceID )"; }

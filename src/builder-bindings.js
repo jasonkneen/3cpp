@@ -38,7 +38,7 @@ function bindGroup(builder,name,bindings) {
 function samplerType(builder,u) {
   const {node}=u,t=node.value;
   const compare=t.compareFunction!=null && (t.isCubeTexture || node.isSampleCompare?.());
-  const component=builder.getComponentTypeFromTexture(t);
+  const component=t.pboComponent ?? builder.getComponentTypeFromTexture(t);
   const dimension=t.isCubeTexture ? "Cube" : volume(t) ? "3D" : array(t) ? "2DArray" : "2D";
   return (component==="float" ? "" : component[0])+"sampler"+dimension+(compare ? "Shadow" : "");
 }

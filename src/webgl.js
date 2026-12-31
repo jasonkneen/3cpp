@@ -553,7 +553,7 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         t.format===RedFormat ? 1 : t.format===RGFormat ? 2 : t.format===RGBFormat ? 3 : 4;
       if (![1, 2, 3, 4].includes(channels))
         throw Error("Unsupported channel count " + channels);
-      const kind = !data ? (t.type===HalfFloatType ? 1 : t.type===FloatType ? 2 : 0) :
+      const kind = t.isPBOTexture ? t.pboKind : !data ? (t.type===HalfFloatType ? 1 : t.type===FloatType ? 2 : 0) :
         data instanceof Uint16Array ? 1 : data instanceof Float32Array ? 2 : 0;
       // An author-filtered environment or LUT keeps its own levels, the same
       // way texture() preserves a cutout mask's mips below: upload each one

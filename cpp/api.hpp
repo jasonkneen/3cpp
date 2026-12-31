@@ -95,6 +95,8 @@ static void findSamplers(const std::string &source, std::string &list) {
       type = source.find_first_not_of(space, type + precision.size());
       if (type == std::string::npos) continue;
     }
+    // Signed and unsigned integer samplers take the same texture units.
+    if (source[type] == 'i' || source[type] == 'u') ++type;
     size_t typeLen = 9;
     if (!source.compare(type, 14, "sampler2DArray"))
       typeLen = 14;

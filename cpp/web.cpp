@@ -631,10 +631,28 @@ API void textureLevel(unsigned id, int level, int w, int h, const void *bytes,
                GL_RGBA, GL_UNSIGNED_BYTE, bytes);
 }
 // The GLES3 format, pixel type and stored (sized internal) format for a data
-// texture's channel count and kind (0 bytes, 1 half floats, 2 floats).
+// texture's channel count and kind (0 bytes, 1 half floats, 2 floats,
+// 3..8 signed/unsigned 32-, 16- and 8-bit texels used for indexed reads).
 // Shared between dataTexture and dataTextureLevel so the two never drift.
 static void dataFormats(unsigned channels, unsigned kind, GLenum &format,
                         GLenum &type, GLenum &stored) {
+  if (kind >= 3) {
+    static constexpr GLenum integer[] = {GL_RED_INTEGER, GL_RG_INTEGER,
+                                         GL_RGB_INTEGER, GL_RGBA_INTEGER};
+    static constexpr GLenum scalar[] = {GL_INT, GL_UNSIGNED_INT, GL_SHORT,
+                                         GL_UNSIGNED_SHORT, GL_BYTE, GL_UNSIGNED_BYTE};
+    static constexpr GLenum layout[][4] = {
+        {GL_R32I, GL_RG32I, GL_RGB32I, GL_RGBA32I},
+        {GL_R32UI, GL_RG32UI, GL_RGB32UI, GL_RGBA32UI},
+        {GL_R16I, GL_RG16I, GL_RGB16I, GL_RGBA16I},
+        {GL_R16UI, GL_RG16UI, GL_RGB16UI, GL_RGBA16UI},
+        {GL_R8I, GL_RG8I, GL_RGB8I, GL_RGBA8I},
+        {GL_R8UI, GL_RG8UI, GL_RGB8UI, GL_RGBA8UI}};
+    format = integer[channels - 1];
+    type = scalar[kind - 3];
+    stored = layout[kind - 3][channels - 1];
+    return;
+  }
   static constexpr GLenum f[] = {GL_RED, GL_RG, GL_RGB, GL_RGBA},
                           t[] = {GL_UNSIGNED_BYTE, GL_HALF_FLOAT, GL_FLOAT},
                           s[][4] = {{GL_R8, GL_RG8, GL_RGB8, GL_RGBA8},

@@ -222,6 +222,41 @@ export class Texture extends Events {
     this.source.version = (this.source.version ?? 0) + 1;
   }
 }
+export class DataTexture extends Texture {
+  unpackAlignment = 1;
+  minFilter = NearestFilter;
+  magFilter = NearestFilter;
+  generateMipmaps = false;
+  flipY = false;
+  isDataTexture = true;
+  constructor(
+    data,
+    width,
+    height,
+    format,
+    type,
+    mapping,
+    wrapS,
+    wrapT,
+    magFilter,
+    minFilter,
+    anisotropy,
+    colorSpace,
+  ) {
+    super({ data, width, height });
+    this._take({
+      format,
+      type,
+      mapping,
+      wrapS,
+      wrapT,
+      magFilter,
+      minFilter,
+      anisotropy,
+      colorSpace,
+    });
+  }
+}
 // Six distinct images, one per cube face, in three's +X,-X,+Y,-Y,+Z,-Z
 // order - not the atlas WebGLCubeRenderTarget captures into (resources.js).
 export class CubeTexture extends Texture {

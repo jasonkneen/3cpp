@@ -5,6 +5,7 @@ import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
 import { FunctionBuilder, functionLayout, functionArgs } from "./builder-functions.js";
+import { pboTexture, texelRead } from "./storage-pbo.js";
 import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
 import { BlendMode, Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
@@ -1094,6 +1095,7 @@ export class BufferNode extends UniformNode {
     if (type.isStructTypeNode) this.structTypeNode = type;
   }
   getInputType() { return "buffer"; }
+  getArrayCount() { return null; }
   getElementType() { return this.nodeType; }
   addUpdateRange(start,count) { this.updateRanges.push({start,count}); }
   clearUpdateRanges() { this.updateRanges.length = 0; }
@@ -1117,7 +1119,6 @@ export class UniformArrayNode extends BufferNode {
       return s.parameter(this);
     };
   }
-  getArrayCount() { return null; }
   getElementType() { return this.elementType; }
   getPaddedType(builder) { return paddedType(this.elementType,!!builder?.renderer?.backend?.isWebGLBackend); }
   generateNodeType(builder) { return this.getPaddedType(builder); }
@@ -2672,11 +2673,13 @@ export class StorageArrayElementNode extends ArrayElementNode {
     this.emit = s => {
       if (s.compute) return s.build(node) + "[CPP3_ACTIVE ? uint(" + s.build(index) + ") : 0u]";
       if (s.renderer?.backend?.storageId) return drawBuffer(s,node,index);
-      if (index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex)) {
+      if (!node.isPBO && index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex)) {
         const stream=node.getAttributeData();
         return s.build(s.vertex ? stream.attribute : stream.varying);
       }
-      throw Error("This storage index requires a compute shader");
+      if (s.generatePBO) return s.generatePBO(this);
+      const tex=pboTexture(node,TextureNode);
+      return texelRead(s,this,s.sampler(tex),tex.value.image.width+"u");
     };
   }
 }

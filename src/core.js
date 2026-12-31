@@ -1,7 +1,7 @@
-import { Texture, NearestFilter } from "./render-target.js";
+import { Texture, DataTexture } from "./render-target.js";
 import { withNodes, withPointNodes } from "./node-mixin.js";
 import { serializeMaterial, serializeObject } from "./serialize.js";
-export { Texture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
+export { Texture, DataTexture, Source, TextureSource, RGBAFormat, UnsignedByteType, LinearFilter,
   LinearMipmapLinearFilter, LinearMipmapNearestFilter, NearestFilter, NearestMipmapNearestFilter,
   NearestMipmapLinearFilter, UVMapping, ClampToEdgeWrapping } from "./render-target.js";
 import { Box3, Sphere, Layers, Vector4, baseRaycast, meshRaycast } from "./spatial.js";
@@ -1897,41 +1897,6 @@ export class InstancedMesh extends Mesh {
       );
     }
     this.boundingSphere = new Sphere(new Vector3(), radius);
-  }
-}
-export class DataTexture extends Texture {
-  unpackAlignment = 1;
-  minFilter = NearestFilter;
-  magFilter = NearestFilter;
-  generateMipmaps = false;
-  flipY = false;
-  isDataTexture = true;
-  constructor(
-    data,
-    width,
-    height,
-    format,
-    type,
-    mapping,
-    wrapS,
-    wrapT,
-    magFilter,
-    minFilter,
-    anisotropy,
-    colorSpace,
-  ) {
-    super({ data, width, height });
-    this._take({
-      format,
-      type,
-      mapping,
-      wrapS,
-      wrapT,
-      magFilter,
-      minFilter,
-      anisotropy,
-      colorSpace,
-    });
   }
 }
 export class CanvasTexture extends Texture {

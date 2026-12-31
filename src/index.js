@@ -1,6 +1,7 @@
 import { wasm } from "./native.js";
 import { makeRenderer } from "./renderer.js";
 import { connect } from "./webgl.js";
+import { connectGPU, nativeGPU } from "#webgpu";
 export * from "./core.js";
 export * as TSL from "./tsl-runtime.js";
 export { ReflectorNode } from "./tsl-reflector.js";
@@ -42,7 +43,7 @@ export {
   UniformGroupNode, UniformNode, UserDataNode, VarNode, VaryingNode,
 } from "./tsl.js";
 export { GLSLNodeParser, NodeFunctionInput } from "./shader-function.js";
-export const WebGLRenderer = makeRenderer(connect);
+export const WebGLRenderer = makeRenderer(nativeGPU ? connectGPU : connect);
 export { GLSLNodeBuilder, WGSLNodeBuilder } from "./node-builders.js";
 export { Backend, WebGLCapabilities, WebGLBackend, WebGPUBackend, Renderer, WebGPURenderer } from "./backend.js";
 export * from "./constants.js";

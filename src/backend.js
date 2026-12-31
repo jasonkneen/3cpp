@@ -160,7 +160,7 @@ export class WebGLBackend extends Backend {
   async init(renderer) {
     await super.init(renderer);
     if (this.activate) return;
-    this._install(connect(this.getDomElement(),this.parameters));
+    this._install((nativeGPU ? connectGPU : connect)(this.getDomElement(),this.parameters));
     this.gl=this.parameters.context ?? this.domElement.getContext?.("webgl2") ?? null;
     this.extensions=renderer.extensions;
     this.disjoint=this.gl?.getExtension?.("EXT_disjoint_timer_query_webgl2") ?? null;
