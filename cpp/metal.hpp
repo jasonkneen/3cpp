@@ -49,7 +49,14 @@ struct Program {
   std::string samplers;
   std::map<std::array<unsigned, 26>, id<MTLRenderPipelineState>> pipelines;
 };
+struct Visibility {
+  id<MTLBuffer> flags = nil;
+  id<MTLCommandBuffer> commands = nil;
+};
 struct Context {
+  std::map<unsigned,Visibility> queries;
+  id<MTLBuffer> visibility = nil;
+  std::vector<id<MTLBuffer>> freeQueries;
   int width = 0, height = 0;
   bool alpha = false, preserve = false, drawn = false, stencil = false;
   unsigned samples = 1;
@@ -303,6 +310,7 @@ static void open(const Clear *clear = nullptr) {
     d.stencilAttachment.storeAction = MTLStoreActionStore;
     d.stencilAttachment.clearStencil = clear ? clear->stencilValue : 0;
   }
+  d.visibilityResultBuffer = c.visibility;
   pass = [working() renderCommandEncoderWithDescriptor:d];
   need(pass, "Metal could not start a pass");
   if (!c.target)
@@ -1149,6 +1157,50 @@ API void draw(Call *call) {
                   indexBuffer:m.indices
             indexBufferOffset:size_t(call->first) * 4
                 instanceCount:call->copies];
+}
+API void beginOcclusion(unsigned key, unsigned index, unsigned capacity) {
+  auto &c = *current;
+  auto &q = c.queries[key];
+  if (!index) {
+    const NSUInteger bytes = sizeof(uint64_t)*capacity;
+    if (!c.freeQueries.empty()) {
+      q.flags = c.freeQueries.back();
+      c.freeQueries.pop_back();
+    }
+    if (q.flags.length<bytes)
+      q.flags = [gpu newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    need(q.flags,"Cannot allocate visibility results");
+    std::memset(q.flags.contents,0,bytes);
+  }
+  if (q.flags!=c.visibility) {
+    endPass();
+    c.visibility = q.flags;
+  }
+  open();
+  [pass setVisibilityResultMode:MTLVisibilityResultModeBoolean offset:sizeof(uint64_t)*index];
+}
+API void endOcclusion() {
+  [pass setVisibilityResultMode:MTLVisibilityResultModeDisabled offset:0];
+}
+API void resolveOcclusion(unsigned key, unsigned) {
+  auto &c = *current;
+  auto &q = c.queries.at(key);
+  endPass();
+  c.visibility = nil;
+  // The queue is ordered even if intervening nested passes have submitted.
+  q.commands = working();
+  submit();
+}
+API bool pollOcclusion(unsigned key,unsigned count,unsigned *out) {
+  auto &c = *current;
+  const auto &q = c.queries.at(key);
+  if (q.commands.status < MTLCommandBufferStatusCompleted) return false;
+  const auto data = static_cast<const uint64_t *>(q.flags.contents);
+  for (unsigned i=0;i<count;++i)
+    out[i] = q.commands.status==MTLCommandBufferStatusError || data[i]!=0;
+  c.freeQueries.push_back(q.flags);
+  c.queries.erase(key);
+  return true;
 }
 API void finish() {}
 API bool copyImage(unsigned src, unsigned dst, const TextureCopy *box) {

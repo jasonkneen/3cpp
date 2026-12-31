@@ -7,6 +7,7 @@ import { InspectorBase } from "./tsl-inspect.js";
 import { NodeFrame } from "./node-frame.js";
 import { engine, indices, values } from "./engine.js";
 import { clippingContext } from "./clipping.js";
+import { OcclusionQueries } from "./occlusion.js";
 import { textureCopy } from "./texture-copy.js";
 import { rasterFlags } from "./raster.js";
 import { writeLight } from "./lights.js";
@@ -853,6 +854,12 @@ export function makeRenderer(connect) {
     setOpaqueSort(fn) { this._opaqueSort = fn; }
     setTransparentSort(fn) { this._transparentSort = fn; }
     setRenderObjectFunction(fn) { this._renderObjectFunction = fn ?? null; }
+    isOccluded(object) {
+      if (!this._visibility || !object?.occlusionTest) return false;
+      this._visibility.poll();
+      const view=this._currentRenderContext ?? this._visibility.last;
+      return !!view?.data.occluded?.has(object);
+    }
     getRenderObjectFunction() { return this._renderObjectFunction; }
     renderObject(object,scene,camera,geometry,material,group,lightsNode,clippingContext,passId) {
       if (!this._submitObject) throw Error("renderObject requires an active render pass");
@@ -896,6 +903,7 @@ export function makeRenderer(connect) {
       this._probes?.dispose();
       this.lighting.dispose();
       this.drawingPipeline.dispose();
+      this._visibility?.dispose();
       for (const target of this.targets.values()) target.free();
       for (const entry of this.resources.values()) entry.free();
       for (const canvas of this._canvasTargets) canvas.removeEventListener("dispose",this._onCanvasDispose);
@@ -1320,7 +1328,7 @@ export function makeRenderer(connect) {
       const custom=!scene.shadowView && !standardDrawing(this.drawingPipeline);
       const projected=custom ? [] : null;
       const bundlePass=!scene.shadowView && !!this.backend.beginBundle;
-      let hasGroupOrder=false, hasBundles=bundlePass && custom;
+      let hasGroupOrder=false, hasBundles=bundlePass && custom, queryCount=0;
       const collect=(o,entry)=>{
         clipping.register(o);
         if (bundlePass && o.isBundleGroup) hasBundles=true;
@@ -1503,6 +1511,7 @@ export function makeRenderer(connect) {
             m.isShaderMaterial
           ))
             throw Error("Unsupported 3cpp material: " + m.type);
+          if (!scene.shadowView && (o._batchOwner ?? o).occlusionTest) queryCount++;
           const at = 5 * queue.length;
           keys = fit(keys, at + 5);
           keys[at] = +translucent(m);
@@ -1621,6 +1630,10 @@ export function makeRenderer(connect) {
           backend.lights(lights);
         }
       }
+      const previousContext=this._currentRenderContext;
+      if (queryCount) this._visibility ??= new OcclusionQueries(backend);
+      const context=this._visibility?.context(this.target ?? this._canvasTarget,camera);
+      const queries=this._visibility?.start(context,queryCount);
       const mask = this._maskMode();
       backend.begin(
         this.domElement.width,
@@ -1633,6 +1646,7 @@ export function makeRenderer(connect) {
         mask,
         !!scene.shadowView,
       );
+      this._currentRenderContext=context;
       depth++;
       try {
         if (!this._white) {
@@ -1884,6 +1898,8 @@ export function makeRenderer(connect) {
           const bones = morph?.skeleton && this._map(morph.skeleton.boneTexture);
           const atlas = morph?.atlas && this._map(morph.atlas.texture);
           const weights = morph?.weights && this._map(morph.weights);
+          const watch=queries && owner.occlusionTest && draws>0;
+          if (watch) queries.begin(owner);
           d[105] = o._batchFirst ?? 0;
           for (let i = 0; i < draws; i++) {
             // Preserve the logical instance when a shader needs separate draws.
@@ -1937,12 +1953,13 @@ export function makeRenderer(connect) {
               if (mode === 0) stats.triangles += (size / 3) * copies;
             }
           }
+          if (watch) queries.end();
           backend.drawn?.();
           if (nodeUpdates?.length) this.nodeFrame.after(nodeUpdates);
           hook(o, after, g, m, group);
         };
         const override = !scene.shadowView && this._renderObjectFunction;
-        if (!override && hasBundles) {
+        if (!override && hasBundles && !queries) {
           // Keep normal sorting, including transparent draws between two
           // parts of a bundle. Replaying must never reorder those draws.
           let active=null;
@@ -1987,7 +2004,8 @@ export function makeRenderer(connect) {
           this.updateRenderTargetMipmap(this.target);
       } finally {
         depth--;
-        backend.end();
+        this._currentRenderContext=previousContext;
+        try { queries?.finish(); } finally { backend.end(); }
       }
       if (scene.isScene) scene.onAfterRender(this,scene,camera);
       if (pipelineCallbacks) for (const event of pipelineCallbacks)

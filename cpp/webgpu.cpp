@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <memory>
 #include "render-bundles.hpp"
 
 constexpr unsigned backdropUnit = 12;
@@ -93,7 +94,17 @@ struct CanvasSurface {
   int width = 0, height = 0;
   wgpu::Texture sampled, depth;
 };
+struct Visibility {
+  wgpu::QuerySet set;
+  wgpu::Buffer resolved, read;
+  unsigned capacity = 0;
+  bool ready = false;
+  std::vector<uint64_t> values;
+};
 struct Context : CanvasSurface {
+  std::map<unsigned,std::shared_ptr<Visibility>> queries;
+  std::vector<std::shared_ptr<Visibility>> freeQueries;
+  wgpu::QuerySet visibility;
   wgpu::Device device;
   wgpu::Queue queue;
   unsigned canvas = 0;
@@ -568,6 +579,7 @@ static bool open() {
     }
     d.depthStencilAttachment = &depth;
   }
+  d.occlusionQuerySet = c.visibility;
   c.pass = recording().BeginRenderPass(&d);
   c.pipeline = nullptr;
   c.vertices = c.indices = nullptr;
@@ -1734,6 +1746,67 @@ API void draw(Call *call) {
     c.indices = m.indices.Get();
   }
   c.pass.DrawIndexed(call->size, call->copies, call->first);
+}
+// Reuse a query set and its two buffers only after the device has finished
+// writing them. No synchronous readback or polling of individual pixels.
+API void beginOcclusion(unsigned key, unsigned index, unsigned capacity) {
+  auto &c = *current;
+  auto &q = c.queries[key];
+  if (!index) {
+    if (c.freeQueries.empty()) q = std::make_shared<Visibility>();
+    else {
+      q = std::move(c.freeQueries.back());
+      c.freeQueries.pop_back();
+    }
+    q->ready = false;
+    if (q->capacity<capacity) {
+      q->capacity = capacity;
+      wgpu::QuerySetDescriptor d;
+      d.type = wgpu::QueryType::Occlusion;
+      d.count = capacity;
+      q->set = c.device.CreateQuerySet(&d);
+      using U = wgpu::BufferUsage;
+      const auto bytes = capacity*sizeof(uint64_t);
+      q->resolved = buffer(nullptr,bytes,U::QueryResolve|U::CopySrc);
+      q->read = buffer(nullptr,bytes,U::MapRead);
+    }
+  }
+  if (c.visibility.Get()!=q->set.Get()) {
+    if (c.pass) endPass();
+    c.visibility = q->set;
+  }
+  if (open()) c.pass.BeginOcclusionQuery(index);
+}
+API void endOcclusion() {
+  if (current->pass) current->pass.EndOcclusionQuery();
+}
+API void resolveOcclusion(unsigned key, unsigned count) {
+  auto &c = *current;
+  const auto q = c.queries.at(key);
+  endPass();
+  c.visibility = nullptr;
+  const auto bytes = count*sizeof(uint64_t);
+  recording().ResolveQuerySet(q->set,0,count,q->resolved,0);
+  recording().CopyBufferToBuffer(q->resolved,0,q->read,0,bytes);
+  submit();
+  q->read.MapAsync(wgpu::MapMode::Read,0,bytes,wgpu::CallbackMode::AllowSpontaneous,
+    [q,count,bytes](wgpu::MapAsyncStatus status,wgpu::StringView) {
+      q->values.assign(count,1);
+      if (status==wgpu::MapAsyncStatus::Success) {
+        q->read.ReadMappedRange(0,q->values.data(),bytes);
+        q->read.Unmap();
+      }
+      q->ready = true;
+    });
+}
+API bool pollOcclusion(unsigned key,unsigned count,unsigned *out) {
+  auto &c = *current;
+  const auto &q = c.queries.at(key);
+  if (!q->ready || q->values.size()!=count) return false;
+  for (unsigned i=0;i<count;++i) out[i] = q->values[i]!=0;
+  c.freeQueries.push_back(q);
+  c.queries.erase(key);
+  return true;
 }
 // The canvas has to be drawn before the browser takes it to show.
 API void finish() { submit(); }

@@ -99,6 +99,16 @@ export class Backend {
   updateScissor() { this.renderer._applyViewport(); }
   setScissorTest(value) { this.renderer.setScissorTest(value); }
   destroyCanvasTarget(target) { this.removeCanvas?.(target.domElement);this.delete(target); }
+  getOcclusionData(context) {
+    const views=this.get(context).occlusionData ??= new WeakMap();
+    if (!views.has(context.camera)) views.set(context.camera,{});
+    return views.get(context.camera);
+  }
+  isOccluded(context,object) {
+    this.renderer?._visibility?.poll();
+    return !!this.getOcclusionData(context).occluded?.has(object);
+  }
+  async resolveOccludedAsync(context) { await this.renderer?._visibility?.resolve(context); }
   copyTextureToTexture(...args) { return this.renderer.copyTextureToTexture(...args); }
   copyFramebufferToTexture(...args) { return this.renderer.copyFramebufferToTexture(...args); }
   generateMipmaps(texture) {

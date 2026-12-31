@@ -777,6 +777,19 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       u32.set(words, p + at.values);
       wasm._draw(p << 2);
     },
+    beginOcclusion(key,index,count) {
+      use();
+      wasm._beginOcclusion(key,index,count);
+    },
+    endOcclusion() { wasm._endOcclusion(); },
+    resolveOcclusion(key,count) {
+      use();
+      wasm._resolveOcclusion(key,count);
+    },
+    pollOcclusion(key,values) {
+      use();
+      return run("pollOcclusion",[key,values.length,values],1);
+    },
     // Clears what the last object asked for, ready for the next one.
     drawn: clearCall,
     end() {

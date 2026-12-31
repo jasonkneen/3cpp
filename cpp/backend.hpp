@@ -69,6 +69,12 @@ API bool copyFramebuffer(unsigned id, int x, int y, int w, int h, int width,
 // The program's own values follow the Call in memory.
 API void draw(Call *call);
 API bool filterProbe(unsigned src, unsigned dst, int size, int levels, float blur, bool flipX);
+// One visibility flag per submitted object or material group. Pending batches
+// stay on the device until pollOcclusion can collect them without waiting.
+API void beginOcclusion(unsigned key, unsigned index, unsigned capacity);
+API void endOcclusion();
+API void resolveOcclusion(unsigned key, unsigned count);
+API bool pollOcclusion(unsigned key, unsigned count, unsigned *out);
 API void finish();
 // Image-based lighting draws its own full-screen passes with these ops, so
 // it is included last, once Call/API/owned above are all in scope.

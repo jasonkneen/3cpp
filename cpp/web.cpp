@@ -73,6 +73,8 @@ struct Program {
   unsigned localSerial = 0;
 };
 struct Context {
+  std::unordered_map<unsigned,std::vector<GLuint>> queries;
+  std::vector<GLuint> freeQueries;
   GLint maxAnisotropy = -1;
   EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = 0;
   GLuint ubo = 0, lights = 0, localSampler = 0;
@@ -1238,6 +1240,37 @@ API void draw(Call *call) {
   else
     glDrawElements(modes[call->mode], call->size, GL_UNSIGNED_INT, offset);
 }
+API void beginOcclusion(unsigned key, unsigned index, unsigned capacity) {
+  auto &c = *current;
+  auto &slots = c.queries[key];
+  if (!index) slots.reserve(capacity);
+  GLuint name;
+  if (c.freeQueries.empty()) glGenQueries(1,&name);
+  else {
+    name = c.freeQueries.back();
+    c.freeQueries.pop_back();
+  }
+  slots.push_back(name);
+  glBeginQuery(GL_ANY_SAMPLES_PASSED,name);
+}
+API void endOcclusion() { glEndQuery(GL_ANY_SAMPLES_PASSED); }
+API void resolveOcclusion(unsigned, unsigned) {
+  // Make progress even for a render target that won't be presented.
+  glFlush();
+}
+API bool pollOcclusion(unsigned key,unsigned count,unsigned *out) {
+  auto &c = *current;
+  const auto &slots = c.queries.at(key);
+  if (slots.size()!=count) return false;
+  GLuint ready = 0;
+  glGetQueryObjectuiv(slots.back(),GL_QUERY_RESULT_AVAILABLE,&ready);
+  if (!ready) return false;
+  for (unsigned i=0;i<count;++i)
+    glGetQueryObjectuiv(slots[i],GL_QUERY_RESULT,out+i);
+  c.freeQueries.insert(c.freeQueries.end(),slots.begin(),slots.end());
+  c.queries.erase(key);
+  return true;
+}
 API void finish() {
   compareLocal(false);
   setClipDistances(0);
@@ -1503,6 +1536,10 @@ API void destroy(int id) {
     dropTarget(current->targets.begin()->first);
   while (!current->textures.empty())
     release(current->textures.begin()->first, 1);
+  for (auto &[_,slots] : current->queries)
+    glDeleteQueries(slots.size(),slots.data());
+  if (!current->freeQueries.empty())
+    glDeleteQueries(current->freeQueries.size(),current->freeQueries.data());
   glDeleteBuffers(1, &current->ubo);
   glDeleteBuffers(1, &current->lights);
   glDeleteFramebuffers(1, &current->copyFrame);

@@ -4,6 +4,7 @@
 #pragma once
 #define SHARED_BINDINGS(BIND) \
   BIND(activate) BIND(area) BIND(arrangeItems) BIND(attachment)               \
+  BIND(beginOcclusion) BIND(endOcclusion) BIND(resolveOcclusion) BIND(pollOcclusion) \
   BIND(blockTexture) BIND(blockLevel)                                         \
   BIND(attribute) BIND(backdrop) BIND(bindTarget) BIND(clearFrame)            \
   BIND(clipDrop) BIND(clipKeep) BIND(clipSample) BIND(compileProbe)           \
