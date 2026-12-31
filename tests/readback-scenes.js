@@ -74,3 +74,44 @@ export async function compact(T,backend) {
   target.dispose();
   return result;
 }
+
+export async function updateRanges(T,backend) {
+  const S=T.TSL,r=new T[backend]();
+  await r.init();
+  const records=S.attributeArray(5,"vec3");
+  const words=S.attributeArray(5,"uint");
+  const a=records.value,b=words.value;
+  const k=S.Fn(()=>{
+    const i=S.instanceIndex;
+    records.element(i).assign(S.vec3(1,2,3).add(S.float(i).mul(3)));
+    words.element(i).assign(i.add(S.uint(100)));
+  })().compute(5);
+  r.compute(k);
+  // The CPU mirror contains zeros everywhere except the changed words.
+  a.array.set([42,43],2);
+  a.array.set([98,99],11);
+  a.addUpdateRange(12,1);
+  a.addUpdateRange(2,2);
+  a.addUpdateRange(11,2);
+  a.needsUpdate=true;
+  b.array.set([202,203],2);
+  b.addUpdateRange(2,2);
+  b.needsUpdate=true;
+  const vectors=Array.from(new Float32Array(await r.getArrayBufferAsync(a)));
+  const scalars=Array.from(new Uint32Array(await r.getArrayBufferAsync(b)));
+  const cleared=[a.updateRanges.length,b.updateRanges.length];
+  r.compute(k);
+  a.array[0]=66;
+  a.addUpdateRange(0,1);
+  a.addUpdateRange(14,2);
+  a.needsUpdate=true;
+  let rejected=0;
+  try { await r.getArrayBufferAsync(a); }
+  catch (err) { if (err instanceof RangeError) rejected++;else throw err; }
+  a.clearUpdateRanges();
+  a.array[14]=77;
+  a.addUpdateRange(14,1);
+  const retry=Array.from(new Float32Array(await r.getArrayBufferAsync(a)));
+  k.dispose();a.dispose();b.dispose();r.dispose();
+  return {vectors,scalars,cleared,rejected:[rejected],retry};
+}

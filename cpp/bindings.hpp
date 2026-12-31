@@ -50,4 +50,4 @@
   BIND(attachStorage) BIND(detachStorage) BIND(storageStream) BIND(setStorageInput) \
   BIND(storageImage) BIND(makeKernel) BIND(freeKernel) BIND(dispatchKernel)   \
   BIND(startTimestamp) BIND(stopTimestamp) BIND(readTimestamps)               \
-  BIND(readStorage) BIND(waitStorage)
+  BIND(readStorage) BIND(writeStorage) BIND(waitStorage)

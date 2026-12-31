@@ -10,6 +10,23 @@ API void attachStorage(unsigned key, const void *data, size_t bytes) {
   current->storage[key] = value;
 }
 API void detachStorage(unsigned key) { current->storage.erase(key); }
+// A CPU edit may follow a compute dispatch in the same frame. Preserve that
+// ordering and all untouched GPU-written words without a host readback.
+API bool writeStorage(unsigned key, size_t offset, const void *data, size_t bytes) {
+  const auto found = current->storage.find(key);
+  if (found == current->storage.end() || !data || offset % 4 || bytes % 4)
+    return false;
+  const auto target = found->second;
+  if (offset > target.length || bytes > target.length - offset) return false;
+  if (bytes) {
+    endPass();
+    const auto blit = [working() blitCommandEncoder];
+    [blit copyFromBuffer:buffer(data, bytes) sourceOffset:0
+                toBuffer:target destinationOffset:offset size:bytes];
+    [blit endEncoding];
+  }
+  return true;
+}
 API bool setStorageInput(unsigned slot, unsigned id) {
   if (slot >= DrawStorage::count || !current->storage.count(id)) return false;
   current->storageInputs[slot] = id;

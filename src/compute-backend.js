@@ -1,3 +1,4 @@
+import { bufferRanges } from "./buffer-ranges.js";
 import { storageReadbacks } from "./readback.js";
 import { compileCompute } from "./compute.js";
 import { storageFormat } from "./storage-format.js";
@@ -26,12 +27,20 @@ function dispatch(kernel, size, limits) {
 
 // A vec3[] in std430 has a spare fourth word. Keep that padding out of
 // BufferAttribute.array, and out of the public readback byte ranges.
-function packed(a) {
-  const src = a.array;
-  if (a.itemSize !== 3 || a.isStructBuffer) return src;
-  const data = new src.constructor(a.count * 4);
-  for (let i = 0; i < a.count; ++i)
-    data.set(src.subarray(i*3,i*3+3),i*4);
+function storageOffset(word,pad) { return pad ? word+Math.floor(word/3) : word; }
+function packed(a,start,end,pad) {
+  const src=a.array;
+  if (!pad) return src.subarray(start,end);
+  // Subranges can start and finish in the middle of a vec3. Do not
+  // overwrite a neighbouring component that was last written on the GPU.
+  const base=storageOffset(start,true);
+  const size=end===src.length ? a.count*4 : storageOffset(end-1,true)+1;
+  const data=new src.constructor(size-base);
+  for (let i=start;i<end;) {
+    const next=Math.min(end,i+3-i%3);
+    data.set(src.subarray(i,next),storageOffset(i,true)-base);
+    i=next;
+  }
   return data;
 }
 
@@ -47,44 +56,55 @@ export function computeBackend(device, engine, activate) {
 
   const readbacks=storageReadbacks(device,engine,()=>serial++,limits);
 
-  function storage(a) {
-    let saved = buffers.get(a);
-    if (saved && a.version === saved.version) return saved;
+  function storage(a,force=false) {
+    let saved=buffers.get(a);
+    if (!force && saved && a.version===saved.version) return saved;
     if (![Float32Array,Int32Array,Uint32Array].includes(a.array?.constructor) ||
-        !Number.isInteger(a.count) || a.count <= 0)
+        !Number.isInteger(a.count) || a.count<=0 || a.array.length!==a.count*a.itemSize)
       throw TypeError("Expected a nonempty 32-bit storage attribute");
-    const data = packed(a);
-    if (saved && (!device || saved.buffer.size !== data.byteLength)) {
+    const pad=a.itemSize===3 && !a.isStructBuffer;
+    const bytes=pad ? a.count*16 : a.array.byteLength;
+    const ranges=a.updateRanges?.length ? bufferRanges(a.updateRanges,a.array.length) : null;
+    if (saved && (saved.buffer.size!==bytes || saved.pad!==pad)) {
       saved.release();
-      saved = null;
+      saved=null;
     }
     if (!saved) {
-      const id = serial++;
+      const id=serial++,data=packed(a,0,a.array.length,pad);
       let buffer;
       if (device) {
-        const U = GPUBufferUsage;
-        buffer = device.createBuffer({
-          size:data.byteLength,
-          usage:U.STORAGE | U.VERTEX | U.COPY_SRC | U.COPY_DST |
+        const U=GPUBufferUsage;
+        buffer=device.createBuffer({
+          size:bytes,
+          usage:U.STORAGE | U.VERTEX | U.INDEX | U.COPY_SRC | U.COPY_DST |
             (a.isIndirectStorageBufferAttribute ? U.INDIRECT : 0),
         });
-        wasm._attachStorage(id, wasm.WebGPU.importJsBuffer(buffer));
+        wasm._attachStorage(id,wasm.WebGPU.importJsBuffer(buffer));
+        device.queue.writeBuffer(buffer,0,data);
       } else {
-        buffer = {size:data.byteLength};
-        run("attachStorage", [id,data,data.byteLength]);
+        buffer={size:bytes};
+        run("attachStorage",[id,data,bytes]);
       }
-      const release = () => {
+      const release=()=>{
         activate();
-        a.removeEventListener("dispose", release);
+        a.removeEventListener("dispose",release);
         wasm._detachStorage(id);
         buffer.destroy?.();
         buffers.delete(a);
       };
-      buffers.set(a, saved = {id, buffer, release});
-      a.addEventListener("dispose", release);
+      buffers.set(a,saved={id,buffer,pad,release});
+      a.addEventListener("dispose",release);
+    } else {
+      if (device) wasm._finish();
+      for (const [start,end] of ranges ?? [[0,a.array.length]]) {
+        const data=packed(a,start,end,pad),offset=storageOffset(start,pad)*4;
+        if (device) device.queue.writeBuffer(saved.buffer,offset,data);
+        else if (!run("writeStorage",[saved.id,offset,data,data.byteLength]))
+          throw Error("Failed to update Metal storage buffer");
+      }
     }
-    device?.queue.writeBuffer(saved.buffer, 0, data);
-    saved.version = a.version;
+    if (ranges) a.clearUpdateRanges();
+    saved.version=a.version;
     return saved;
   }
 
@@ -117,6 +137,8 @@ export function computeBackend(device, engine, activate) {
 
   return {
     storageId(attribute) { return storage(attribute).id; },
+    storageResource(attribute,force) { activate();return storage(attribute,force); },
+    releaseStorage(attribute) { buffers.get(attribute)?.release(); },
     storageTexture(id, texture) {
       const {width, height, depth} = texture.image;
       pendingMips.delete(texture);
