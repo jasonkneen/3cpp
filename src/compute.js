@@ -1,4 +1,5 @@
 import { NodeBuilder } from "./tsl.js";
+import { subgroupExtensions } from "./subgroup-extensions.js";
 import { storageFormats, storageFormat } from "./storage-format.js";
 
 // One 16-byte column per value, including scalars. Use typed columns so
@@ -159,16 +160,19 @@ class ComputeBuilder extends NodeBuilder {
     }
   }
 }
-export function compileCompute(kernel, webgpu = false) {
+export function compileCompute(kernel, webgpu = false, subgroupsAvailable = true) {
   const s = new ComputeBuilder();
   s.webgpu = webgpu;
+  s.subgroupsAvailable = subgroupsAvailable;
   s.build(kernel.computeNode);
-  if (s.hasReturn && s.hasBarrier) throw Error("Early return can skip a compute barrier");
+  const synchronized = s.hasBarrier || s.link.subgroups;
+  if (s.hasReturn && synchronized) throw Error("Early return can skip a compute barrier or subgroup operation");
   s.sampledTextures();
   const uniforms = parameters(s.parameters);
   const [x,y,z] = kernel.workgroupSize;
   const source = [
     "#version 450",
+    s.link.subgroups && !webgpu ? subgroupExtensions : "",
     "layout(local_size_x=" + x + ",local_size_y=" + y + ",local_size_z=" + z + ") in;",
     uniforms.source, ...s.structs.values(), ...s.layout, s.helpers(false),
     "void main() {",
@@ -176,7 +180,7 @@ export function compileCompute(kernel, webgpu = false) {
     " (gl_GlobalInvocationID.y + " + y + "u * gl_NumWorkGroups.y * gl_GlobalInvocationID.z);",
     // Every lane must reach synchronization points, including padded lanes.
     // Guard their side effects instead of exiting a partial group early.
-    s.hasBarrier ? "#define CPP3_ACTIVE (nodeIndex < run.x)" :
+    synchronized ? "#define CPP3_ACTIVE (nodeIndex < run.x)" :
       "#define CPP3_ACTIVE true\nif (nodeIndex >= run.x) return;",
     ...s.lines, "}",
   ].join("\n");

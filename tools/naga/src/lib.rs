@@ -1,6 +1,7 @@
 //! Translates the GLSL 3cpp writes for WebGL into WGSL for WebGPU.
 //! The host passes UTF-8 through linear memory; no JavaScript glue is needed.
 mod compute;
+mod subgroup;
 use naga::{back::wgsl, front::glsl, valid, ShaderStage};
 
 static mut OUTPUT: Vec<u8> = Vec::new();
@@ -31,10 +32,22 @@ fn run(source: &str, stage: u32) -> Result<String, String> {
     if stage == ShaderStage::Compute {
         compute::lower(&mut module)?;
     }
-    let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
+    let subgroups = source.contains("cpp3sg_") || source.contains("cpp3Subgroup");
+    let enabled = subgroups && subgroup::lower(&mut module)?;
+    let caps = if enabled {
+        valid::Capabilities::SUBGROUP
+    } else {
+        valid::Capabilities::empty()
+    };
+    let info = valid::Validator::new(valid::ValidationFlags::all(), caps)
         .validate(&module)
         .map_err(|e| e.emit_to_string(source))?;
-    wgsl::write_string(&module, &info, wgsl::WriterFlags::empty()).map_err(|e| e.to_string())
+    let mut output =
+        wgsl::write_string(&module, &info, wgsl::WriterFlags::empty()).map_err(|e| e.to_string())?;
+    if enabled {
+        output.insert_str(0, "enable subgroups;\n");
+    }
+    Ok(output)
 }
 
 /// Returns 1 with WGSL in the output, or 0 with the diagnostics there.

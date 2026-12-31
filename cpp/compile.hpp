@@ -6,6 +6,7 @@
 #include <shaderc/shaderc.hpp>
 #include <spirv_cross/spirv_msl.hpp>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -29,8 +30,9 @@ translate(std::string source, bool vertex,
           std::unordered_map<std::string, unsigned> &varyings,
           const std::vector<std::pair<std::string, int>> &units) {
   static const std::string was = "#version 300 es";
+  const bool subgroups = source.find("GL_KHR_shader_subgroup_") != std::string::npos;
   if (!source.compare(0, was.size(), was))
-    source.replace(0, was.size(), "#version 310 es");
+    source.replace(0, was.size(), subgroups ? "#version 450" : "#version 310 es");
   // Rows are stored bottom first, as in WebGL, but Metal counts points down.
   static const std::string point = "gl_PointCoord",
                            turned = "vec2(gl_PointCoord.x,1.-gl_PointCoord.y)";
@@ -40,6 +42,8 @@ translate(std::string source, bool vertex,
   static shaderc::Compiler compiler;
   shaderc::CompileOptions options;
   // Gathers loose uniforms into a block, as Vulkan and Metal need them.
+  if (subgroups)
+    options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
   options.SetVulkanRulesRelaxed(true);
   options.SetAutoBindUniforms(true);
   options.SetAutoMapLocations(true);

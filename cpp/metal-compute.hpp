@@ -53,8 +53,14 @@ API bool storageImage(unsigned key, unsigned w, unsigned h, unsigned depth,
 
 API void makeKernel(unsigned key, const char *source, size_t length, size_t) {
   static shaderc::Compiler compiler;
+  shaderc::CompileOptions target;
+  // Subgroup operations require SPIR-V 1.3. Keep ordinary kernels on the
+  // original baseline so they don't take a newer shader path unnecessarily.
+  if (std::string_view(source, length).find("GL_KHR_shader_subgroup_") !=
+      std::string_view::npos)
+    target.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
   const auto result = compiler.CompileGlslToSpv(
-      source, length, shaderc_compute_shader, "node.comp");
+      source, length, shaderc_compute_shader, "node.comp", target);
   need(result.GetCompilationStatus() == shaderc_compilation_status_success,
        result.GetErrorMessage());
   spirv_cross::CompilerMSL msl(result.cbegin(),

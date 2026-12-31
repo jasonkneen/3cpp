@@ -20,7 +20,7 @@ export {
   ViewportTextureNode, ViewportSharedTextureNode, ViewportDepthTextureNode,
   EventNode, ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
   ArrayNode, BufferNode, MemberNode, StructNode, StructTypeNode,
-  AtomicFunctionNode, BarrierNode, WorkgroupInfoNode,
+  AtomicFunctionNode, BarrierNode, WorkgroupInfoNode, SubgroupFunctionNode,
   ComputeNode, ComputeBuiltinNode, StorageBufferNode, StorageArrayElementNode,
   StorageTextureNode, StorageTexture3DNode,
   Node, NodeBuilder, ArrayElementNode, AssignNode, AttributeNode, BufferAttributeNode,

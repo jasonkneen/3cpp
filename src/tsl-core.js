@@ -1349,6 +1349,28 @@ export class NodeBuilder {
   getDrawIndex() {
     return this.object?._batchOwner ? "("+this.getInstanceIndex()+"+uint(extra[2].y))" : "0u";
   }
+  enableSubGroups() {
+    if (this.shaderStage==="vertex") throw Error("Subgroups cannot run in the vertex stage");
+    const backend=this.renderer?.backend;
+    const webgpu=this.webgpu ?? backend?.isWebGPUBackend;
+    if (this.compute ? this.subgroupsAvailable===false : webgpu ?
+        backend?.device?.features.has("subgroups")===false :
+        !backend?.isMetalBackend && backend?.name!=="Metal")
+      throw Error("This shader requires a device with subgroup support");
+    this.link.subgroups=true;
+    return webgpu;
+  }
+  subgroupInput(name,builtin) {
+    if (!this.enableSubGroups()) return builtin;
+    this.functions.add({code:"uint "+name+";"});
+    return name;
+  }
+  getSubgroupSize() { return this.subgroupInput("cpp3SubgroupSize","gl_SubgroupSize"); }
+  getInvocationSubgroupIndex() { return this.subgroupInput("cpp3SubgroupLane","gl_SubgroupInvocationID"); }
+  getSubgroupIndex() {
+    if (!this.compute) throw Error("subgroupIndex requires a compute shader");
+    return this.subgroupInput("cpp3SubgroupId","gl_SubgroupID");
+  }
   getInvocationLocalIndex() {
     if (!this.compute) throw Error("invocationLocalIndex requires a compute shader");
     return "gl_LocalInvocationIndex";
@@ -1874,7 +1896,7 @@ export class IndexNode extends Node {
     const name=this.scope;
     const key="get"+name[0].toUpperCase()+name.slice(1)+"Index";
     if (typeof builder[key]!=="function") throw Error("Unsupported index scope "+name);
-    if (builder.shaderStage==="fragment")
+    if (builder.shaderStage==="fragment" && name!==IndexNode.INVOCATION_SUBGROUP)
       return builder.build(this._varying ??= varying(this));
     return builder[key]();
   }
@@ -1882,6 +1904,8 @@ export class IndexNode extends Node {
 export const vertexIndex = new IndexNode(IndexNode.VERTEX);
 export const instanceIndex = new IndexNode(IndexNode.INSTANCE);
 export const drawIndex = new IndexNode(IndexNode.DRAW);
+export const subgroupIndex = new IndexNode(IndexNode.SUBGROUP);
+export const invocationSubgroupIndex = new IndexNode(IndexNode.INVOCATION_SUBGROUP);
 export const invocationLocalIndex = new IndexNode(IndexNode.INVOCATION_LOCAL);
 export const instanceColor = input("vec3","instanceColor","cpp3InstanceTint");
 const batchInfo = referenceAttribute("_batchInfo","vec2");

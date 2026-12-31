@@ -2,6 +2,7 @@ import coverage from "./shaders/coverage.glsl";
 import panelLight from "./shaders/area-light.glsl";
 import probeLight from "./shaders/probe-light.glsl";
 import toneFunctions from "./shaders/tonemapping.glsl";
+import { subgroupExtensions } from "./subgroup-extensions.js";
 import { toneName } from "./tone-functions.js";
 // One shader template for every backend. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
@@ -891,6 +892,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object) {
       output += (i ? key : "nodeOutput") + "=" + final.results[key] + ";";
     output += "outgoingLight=nodeOutput.rgb;diffuseColor.a=nodeOutput.a;}";
   }
+  shader.subgroups = link.subgroups && !renderer.backend.isWebGPUBackend;
   shader.fragmentShader =
     declarations.join("\n") + "\n" + shared +
     final.functions +
@@ -1275,6 +1277,7 @@ void main(){`,
           );
       }
       if (clip) ({vs,fs} = clipShader(vs,fs,clip,material.alphaToCoverage));
+      if (shader.subgroups) fs = fs.replace("#version 300 es", "#version 300 es\n"+subgroupExtensions);
       if (indexedPoints) vs = vs.replace("#version 300 es", "#version 300 es\n#define CPP3_INDEXED_POINTS");
       const key = vs + "\n" + fs;
       let id = variants.get(key);

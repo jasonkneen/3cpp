@@ -91,7 +91,7 @@ export function computeBackend(device, engine, activate) {
     state?.release();
     node.onInitFunction?.({renderer});
     activate();
-    const {source, uniforms, resources, updates} = compileCompute(node, !!device);
+    const {source, uniforms, resources, updates} = compileCompute(node, !!device, !device || device.features.has("subgroups"));
     const id = serial++, text = typeof TextEncoder !== "undefined"
       ? new TextEncoder().encode(source) : Uint8Array.from(source, c => c.charCodeAt(0));
     try {
