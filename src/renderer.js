@@ -1419,7 +1419,7 @@ export function makeRenderer(connect) {
           d[59] = m.metalness ?? 0;
           d[67] = m.isMeshToonMaterial
             ? 3
-            : m.isMeshLambertMaterial
+            : m.isMeshLambertMaterial || m.isMeshPhongMaterial
               ? 2
               : +(o.isMesh && !m.isMeshBasicMaterial && !m.isMeshMatcapMaterial &&
                   !m.isMeshNormalMaterial && !(m.isNodeMaterial && m.lights === false));
@@ -1437,7 +1437,6 @@ export function makeRenderer(connect) {
             attributes,
             nodeAttributes,
             nodeUpdates,
-            units,
             values,
             together: batched,
           } = this.program(m, this, d, this._copies(o, batch), morph, fog, clip);
@@ -1476,7 +1475,6 @@ export function makeRenderer(connect) {
               lit.info[2],
               (m.envMap ? m.envMapIntensity : scene.environmentIntensity) ?? 1,
             ]);
-          if (units) backend.maps(program, m, units, (t) => this._map(t));
           const bindings = attributes.map(({ name, size }, slot) => {
             const a = nodeAttributes?.get(name) ?? g.attributes[name] ?? absent(g, name, size);
             if (a?.itemSize !== size)

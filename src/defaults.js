@@ -193,8 +193,6 @@ Object.defineProperty(MeshPhysicalMaterial.prototype, "reflectivity", {
 });
 
 defineDefault(MeshBasicMaterial, "reflectivity", 1);
-defineDefault(MeshPhongMaterial, "shininess", 30);
-defineLazyObject(MeshPhongMaterial, "specular", () => new Color(0x111111));
 defineDefault(LineBasicMaterial, "linewidth", 1);
 defineDefaults(PointsMaterial, { size: 1, sizeAttenuation: true });
 

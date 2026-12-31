@@ -32,6 +32,21 @@ assert.equal(got?.type, "x");
 class MyDispatcher extends EventDispatcher {}
 new MyDispatcher().addEventListener("z", () => {}); // must not throw
 
+// Removing multiple children detaches each only once and preserves event order.
+{
+  const a = new Object3D(), b = new Object3D(), c = new Object3D();
+  const parent = new Object3D().add(a,b,c);
+  const events = [];
+  for (const node of [a,b,c]) node.addEventListener("removed",()=>{
+    assert.equal(node.parent,null);
+    events.push(node.id);
+  });
+  parent.addEventListener("childremoved",e=>events.push(-e.child.id));
+  assert.equal(parent.remove(c,c,a),parent);
+  assert.deepEqual(parent.children,[b]);
+  assert.deepEqual(events,[c.id,-c.id,a.id,-a.id]);
+}
+
 // setRotationFrom* match Quaternion's own equivalent conversions.
 {
   const o = new Object3D();

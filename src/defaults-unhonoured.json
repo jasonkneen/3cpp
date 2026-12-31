@@ -2,7 +2,6 @@
   "Material.bumpScale",
   "Material.fog",
   "Material.reflectivity",
-  "Material.shininess",
   "Material.linewidth",
   "Material.precision",
   "Material.alphaToCoverage",

@@ -136,11 +136,6 @@ static Samplers findUnits(const char *vertex, const char *fragment) {
     s.units.push_back({"morphAtlas", 10});
   if (std::strstr(vertex, "highp sampler2D morphWeights;"))
     s.units.push_back({"morphWeights", 9});
-  for (int i = 1; i < 6; ++i) {
-    const auto name = "detailMap" + std::to_string(i);
-    if (std::strstr(fragment, ("uniform highp sampler2D " + name + ";").c_str()))
-      s.units.push_back({name, i});
-  }
   // The engine lights a shader that declares its sampler exactly as below. In
   // any other shader the same names are the material's own.
   const auto lit = [&](const char *declaration, const char *name, int i) {

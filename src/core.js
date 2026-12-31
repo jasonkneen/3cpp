@@ -786,9 +786,10 @@ export class Object3D extends Events {
     }
     return this;
   }
-  remove(node) {
-    const i = this.children.indexOf(node);
-    if (i >= 0) {
+  remove(...nodes) {
+    for (const node of nodes) {
+      const i = this.children.indexOf(node);
+      if (i < 0) continue;
       this.children.splice(i, 1);
       node.parent = null;
       native.wasm._nodeDetach(node._id);
@@ -1648,6 +1649,11 @@ export class MeshLambertMaterial extends Material {
 export class MeshPhongMaterial extends Material {
   type = "MeshPhongMaterial";
   isMeshPhongMaterial = true;
+  constructor({ specular = 0x111111, shininess = 30, ...opts } = {}) {
+    super(opts);
+    this.specular = new Color(specular);
+    this.shininess = shininess;
+  }
 }
 export class LineBasicMaterial extends Material {
   type = "LineBasicMaterial";
@@ -1664,6 +1670,11 @@ export class MeshLambertNodeMaterial extends withNodes(MeshLambertMaterial) {
 export class MeshPhongNodeMaterial extends withNodes(MeshPhongMaterial) {
   type = "MeshPhongNodeMaterial";
   isMeshPhongNodeMaterial = true;
+  constructor(opts) {
+    super(opts);
+    this.specularNode ??= null;
+    this.shininessNode ??= null;
+  }
 }
 export class LineBasicNodeMaterial extends withNodes(LineBasicMaterial) {
   type = "LineBasicNodeMaterial";

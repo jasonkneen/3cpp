@@ -58,9 +58,13 @@ vec3 specularBRDF(vec3 f0,float rough,float nl,float nv,float nh,float vh){
  vec3 fresnel=mix(f0,vec3(1.),fresnelWeight(vh));
  return fresnel*visibility*distribution;
 }
-// Surface state shared by every light. Mode 2 is Lambert and 3 is toon.
+// Surface state shared by every light. Mode 2 uses Lambert diffuse, optionally with Phong highlights. Mode 3 is toon.
 vec3 sN,sV,sAlbedo,sF0,sSpecular,sScatter;
 float sRough,sF90,sNV,sMode;
+#ifdef USE_PHONG
+vec3 sPhong;
+float sShininess,sStrength;
+#endif
 vec3 lightDiffuse=vec3(0.),lightSpecular=vec3(0.);
 #ifdef USE_CLEARCOAT
 vec3 sCoatN,lightCoat=vec3(0.);
@@ -134,7 +138,17 @@ void shade(vec3 L,vec3 radiance){
  }
  float nl=clamp(dot(sN,L),0.,1.);
  vec3 irradiance=nl*radiance;
- if(sMode==2.){lightDiffuse+=irradiance*sAlbedo;return;}
+ if(sMode==2.){
+  lightDiffuse+=irradiance*sAlbedo;
+#ifdef USE_PHONG
+  vec3 halfway=normalize(L+sV);
+  float cosH=clamp(dot(sN,halfway),0.,1.);
+  float weight=fresnelWeight(clamp(dot(sV,halfway),0.,1.));
+  float lobe=(.5*sShininess+1.)*pow(cosH,sShininess);
+  lightSpecular+=irradiance*mix(sPhong,vec3(1.),weight)*(.25*sStrength*lobe);
+#endif
+  return;
+ }
  vec3 H=normalize(L+sV);
  float nh=clamp(dot(sN,H),0.,1.),vh=clamp(dot(sV,H),0.,1.);
 #ifdef USE_SHEEN
@@ -191,7 +205,10 @@ void main(){
  #include <emissivemap_fragment>
  vec3 rgb=diffuseColor.rgb;
  if(direction.w>.5){
-   vec3 V=normalize(vViewPosition),L=direction.xyz,H=normalize(V+L);
+   vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition),L=direction.xyz,H=normalize(V+L);
+#ifdef USE_PHONG
+   sShininess=max(sShininess,.0001);
+#endif
    float nl=max(dot(normal,L),0.),nv=max(dot(normal,V),0.);
    float nh=max(dot(normal,H),0.),vh=max(dot(V,H),0.);
    vec3 gradient=max(abs(dFdx(geometryNormal)),abs(dFdy(geometryNormal)));
@@ -554,45 +571,59 @@ layout(std140) uniform Draw {
   return { vs, fs, attributes };
 }
 
-// WebGL map variants. A shared occlusion/roughness/metalness atlas is
-// fetched once, including when two rather than all three slots alias it.
-export const mapSlots = [
-  "map",
-  "roughnessMap",
-  "metalnessMap",
-  "aoMap",
-  "normalMap",
-  "specularGlossinessMap",
-];
-function mappedFragment(source, units, flat) {
-  let header = "uniform highp vec3 mapStrength;\n",
-    sample = "";
-  units.forEach((unit, i) => {
-    if (unit !== i) return;
+// Share the UV transform and sample across channels of packed textures.
+// Samplers are assigned by the same program reflection as node and hook
+// textures, leaving room for skin, morph, environment and shadow bindings.
+function mappedFragment(shader, m) {
+  let source = shader.fragmentShader, header = "", sample = "", shading = "";
+  const textures = new Map();
+  function register(key) {
+    const t = m[key];
+    if (!t) return;
+    if (textures.has(t)) return textures.get(t);
+    const i = textures.size;
+    textures.set(t,i);
     header += "uniform mat3 uvTransform" + i + ";\n";
-    if (i) header += "uniform highp sampler2D detailMap" + i + ";\n";
-    sample +=
-      "vec2 coord" + i + "=(uvTransform" + i + "*vec3(baseUV,1.)).xy;\n";
-    if (i)
-      sample +=
-        "vec4 texel" + i + "=texture(detailMap" + i + ",coord" + i + ");\n";
-  });
-  let shading = "";
-  if (flat)
-    shading +=
-      "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
-  if (units[5] >= 0)
-    shading +=
-      "specularFactor*=texel" +
-      units[5] +
-      ".rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel" +
-      units[5] +
-      ".a;\n";
-  if (units[1] >= 0) shading += "roughnessFactor*=texel" + units[1] + ".g;\n";
-  if (units[2] >= 0) shading += "metalnessFactor*=texel" + units[2] + ".b;\n";
-  if (units[3] >= 0)
-    shading += "indirectAO=mix(1.,texel" + units[3] + ".r,mapStrength.z);\n";
-  const n = units[4];
+    shader.uniforms["uvTransform"+i] = {
+      get value() {
+        const texture = m[key];
+        if (texture.matrixAutoUpdate) texture.updateMatrix();
+        return texture.matrix;
+      },
+    };
+    sample += "vec2 coord" + i + "=(uvTransform" + i + "*vec3(baseUV,1.)).xy;\n";
+    let name = "baseMap";
+    if (key !== "map") {
+      name = "detailMap" + i;
+      header += "uniform highp sampler2D " + name + ";\n";
+      shader.uniforms[name] = {get value(){return m[key];}};
+    }
+    sample += "vec4 texel" + i + "=texture(" + name + ",coord" + i + ");\n";
+    return i;
+  }
+  if (m.map) {
+    register("map");
+    source = source.replaceAll("texture(baseMap,baseUV)", "texel0");
+  }
+  if (m.flatShading)
+    shading += "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
+  if (m.isSpecularGlossiness && m.specularGlossinessMap) {
+    const i = register("specularGlossinessMap");
+    shading += `specularFactor*=texel${i}.rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel${i}.a;\n`;
+  }
+  if (m.roughnessMap) shading += "roughnessFactor*=texel" + register("roughnessMap") + ".g;\n";
+  if (m.metalnessMap) shading += "metalnessFactor*=texel" + register("metalnessMap") + ".b;\n";
+  if (m.aoMap || m.normalMap) {
+    header += "uniform highp vec3 mapStrength;\n";
+    shader.uniforms.mapStrength = {
+      get value() { return [m.normalScale?.x ?? 1,m.normalScale?.y ?? 1,m.aoMapIntensity ?? 1]; },
+    };
+  }
+  if (m.aoMap) shading += "indirectAO=mix(1.,texel" + register("aoMap") + ".r,mapStrength.z);\n";
+  if (m.emissiveMap) shading += "totalEmissiveRadiance*=texel" + register("emissiveMap") + ".rgb;\n";
+  if (m.alphaMap) shading += "diffuseColor.a*=texel" + register("alphaMap") + ".g;\n";
+  if (m.isMeshPhongMaterial && m.specularMap) shading += "sStrength=texel" + register("specularMap") + ".r;\n";
+  const n = register("normalMap");
   if (n >= 0)
     shading += `
  // Cotangent frame from screen-space derivatives, including mirrored charts.
@@ -607,11 +638,6 @@ function mappedFragment(source, units, flat) {
    normal=normalize(tangent*perturb.x+bitangent*perturb.y+normal*perturb.z);
  }
  `;
-  if (units[0] === 0)
-    source = source.replace(
-      "texture(baseMap,baseUV)",
-      "texture(baseMap,coord0)",
-    );
   return (
     header +
     source
@@ -626,6 +652,7 @@ function features(m) {
   const list = ["clearcoat", "sheen", "iridescence", "anisotropy"]
     .filter(on)
     .map((key) => key.toUpperCase());
+  if (m.isMeshPhongMaterial) list.push("PHONG");
   const tint = m.specularColor;
   if (
     m.isMeshPhysicalMaterial &&
@@ -679,6 +706,13 @@ function physicalInputs(m, shader, list) {
     };
     header += "uniform vec4 " + name + ";\n";
   };
+  if (list.includes("PHONG")) {
+    bind("phongSurface", () => {
+      const c = m.specular;
+      return [c.r, c.g, c.b, m.shininess];
+    });
+    inputs += "sPhong=phongSurface.rgb;sShininess=phongSurface.w;sStrength=1.;";
+  }
   if (list.includes("SHEEN")) {
     bind("physicalSheen", () => {
       const c = m.sheenColor ?? { r: 0, g: 0, b: 0 },
@@ -754,6 +788,8 @@ const nodeTypes = {
   opacityNode: "float",
   alphaTestNode: "float",
   normalNode: "vec3",
+  shininessNode: "float",
+  specularNode: "vec3",
   roughnessNode: "float",
   metalnessNode: "float",
   emissiveNode: "vec3",
@@ -772,6 +808,8 @@ const nodeTypes = {
   thicknessNode: "float",
 };
 const nodeTargets = {
+  shininessNode: "sShininess",
+  specularNode: "sPhong",
   roughnessNode: "roughnessFactor",
   metalnessNode: "metalnessFactor",
   emissiveNode: "totalEmissiveRadiance",
@@ -1147,22 +1185,8 @@ export function materialPrograms(backend) {
           .replace(/\bUNION_CLIPPING_PLANES\b/g,String(clip?.union ?? 0));
       }
       if (material.isShaderMaterial) shaderInterface(material,shader);
-      let units;
-      if (
-        backend.maps &&
-        !shader.custom &&
-        (material.map || material.isMeshStandardMaterial || material.isMeshNormalMaterial || material.isMeshMatcapMaterial)
-      ) {
-        const maps = mapSlots.map((key) => material[key]);
-        units = maps.map((t, i) => (t ? (i ? maps.indexOf(t, 1) : 0) : -1));
-        if (units.some((i) => i >= 0) || material.flatShading)
-          shader.fragmentShader = mappedFragment(
-            shader.fragmentShader,
-            units,
-            material.flatShading,
-          );
-        else units = undefined;
-      }
+      if (backend.bindSamplers && !shader.custom)
+        shader.fragmentShader = mappedFragment(shader, material);
       let made = sources(shader, copies),
         together = copies === AllCopies;
       // Fragments only receive a copy's colour, and copies need five of the
@@ -1297,7 +1321,6 @@ void main(){`,
         attributes,
         nodeAttributes: shader.nodeAttributes,
         nodeUpdates: shader.nodeUpdates,
-        units,
         values: shader.uniforms,
       };
       Object.assign(renderer.properties.get(material), {

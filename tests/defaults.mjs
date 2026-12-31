@@ -157,6 +157,15 @@ assert.equal(
 assert.equal(new MeshBasicMaterial().reflectivity, 1);
 assert.equal(new MeshLambertMaterial().reflectivity, 1);
 assert.equal(new MeshPhongMaterial().reflectivity, 1);
+{
+  const m = new MeshPhongMaterial({specular:0x893214, shininess:9});
+  assert.equal(m.specular.getHex(),0x893214);
+  const copy = m.clone();
+  copy.specular.set(0);
+  assert.equal(m.toJSON().specular,0x893214);
+  assert.equal(m.toJSON().shininess,9);
+  assert.equal(new MeshPhongMaterial().fromJSON(m.toJSON()).specular.getHex(),0x893214);
+}
 
 assert.equal(new PointsMaterial().size, 1);
 assert.equal(new PointsMaterial().sizeAttenuation, true);

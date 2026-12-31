@@ -13,7 +13,7 @@ import {
   LinearMipmapLinearFilter,
   RepeatWrapping,
 } from "./core.js";
-import { drawFloats, mapSlots } from "./materials.js";
+import { drawFloats } from "./materials.js";
 import { native } from "./native.js";
 // Where each part of a draw sits, in words. It matches Call in cpp/web.cpp.
 const at = {
@@ -652,33 +652,6 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         );
       });
     },
-    maps(key, material, units, resolve) {
-      const { data, named } = programs.get(key);
-      const put = (name, v) => {
-        const param = named.get(name);
-        if (param) flatten(v, data, param.offset, param.size);
-      };
-      put("mapStrength", [
-        material.normalScale?.x ?? 1,
-        material.normalScale?.y ?? 1,
-        material.aoMapIntensity ?? 1,
-      ]);
-      for (let i = 0; i < units.length; i++) {
-        if (units[i] !== i) continue;
-        const texture = material[mapSlots[i]];
-        if (texture.matrixAutoUpdate) texture.updateMatrix();
-        put("uvTransform" + i, texture.matrix);
-        if (i)
-          setTexture(
-            i,
-            textureId(
-              texture.isExternalTexture
-                ? texture.sourceTexture
-                : resolve(texture),
-            ),
-          );
-      }
-    },
     compile(id, vs, fs) {
       const a = wasm.stringToNewUTF8(vs),
         b = wasm.stringToNewUTF8(fs);
@@ -708,7 +681,6 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
       programs.set(id, {
         samplers,
         params,
-        named: new Map(params.map((p) => [p.name, p])),
         data, words:new Uint32Array(data.buffer),
       });
       if (length > widest) {
