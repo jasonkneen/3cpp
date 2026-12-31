@@ -326,7 +326,12 @@ inline void struck(Hit *out) { std::copy(hits.begin(), hits.end(), out); }
 struct Track {
   unsigned keys, width, kind;
 };
-enum { Linear, Step, Turn };
+enum { Linear, Step, Turn, Bezier };
+// Bezier payloads append two (time, value) tangent pairs per component.
+// This keeps the track descriptor and the result stride unchanged.
+inline size_t trackSize(const Track &track) {
+  return size_t(track.keys) * track.width * (track.kind == Bezier ? 5 : 1);
+}
 struct Clip {
   std::vector<double> times, values;
   std::vector<Track> tracks;
@@ -338,7 +343,7 @@ inline unsigned keepClip(const double *times, const double *values,
   size_t keys = 0, size = 0;
   for (unsigned i = 0; i < count; ++i) {
     keys += tracks[i].keys;
-    size += size_t(tracks[i].keys) * tracks[i].width;
+    size += trackSize(tracks[i]);
   }
   clips[++serial] = {{times, times + keys},
                      {values, values + size},
@@ -360,11 +365,28 @@ inline void slerp(double *out, const double *a, const double *b, double t) {
   for (int i = 0; i < 4; ++i)
     out[i] = from * a[i] + to * sign * b[i];
 }
+inline double cubicValue(double u, double a, double b, double c, double d) {
+  const double v = 1-u;
+  return v*v*v*a + 3*u*v*v*b + 3*u*u*v*c + u*u*u*d;
+}
+inline double bezierParameter(double time, double begin, double left,
+                              double right, double end, double u) {
+  for (int i=0; i<8; ++i) {
+    const double error = cubicValue(u,begin,left,right,end)-time;
+    if (std::abs(error)<1e-10) break;
+    const double v = 1-u;
+    const double derivative = 3*(v*v*(left-begin) + 2*u*v*(right-left) + u*u*(end-right));
+    if (std::abs(derivative)<1e-10) break;
+    u = std::clamp(u-error/derivative,0.,1.);
+  }
+  return u;
+}
 // Writes the value of every track at one moment, one after another.
 inline void sampleClip(unsigned id, double time, double *out) {
   const auto &clip = clips.at(id);
   const double *times = clip.times.data(), *values = clip.values.data();
-  for (const auto &[keys, width, kind] : clip.tracks) {
+  for (const auto &track : clip.tracks) {
+    const auto [keys, width, kind] = track;
     const auto after = std::upper_bound(times, times + keys, time) - times;
     const unsigned i = after ? after - 1 : 0;
     const double *a = values + size_t(i) * width, *b = a + width;
@@ -374,13 +396,21 @@ inline void sampleClip(unsigned id, double time, double *out) {
       const double t = (time - times[i]) / (times[i + 1] - times[i]);
       if (kind == Turn)
         slerp(out, a, b, t);
-      else
+      else if (kind == Bezier) {
+        const size_t count = size_t(keys)*width;
+        const double *in = values+count+2*size_t(i+1)*width;
+        const double *outgoing = values+3*count+2*size_t(i)*width;
+        for (unsigned j=0; j<width; ++j) {
+          const double u = bezierParameter(time,times[i],outgoing[j*2],in[j*2],times[i+1],t);
+          out[j] = cubicValue(u,a[j],outgoing[j*2+1],in[j*2+1],b[j]);
+        }
+      } else
         for (unsigned j = 0; j < width; ++j)
           out[j] = a[j] + (b[j] - a[j]) * t;
     }
     out += width;
     times += keys;
-    values += size_t(keys) * width;
+    values += trackSize(track);
   }
 }
 inline void dropClip(unsigned id) { clips.erase(id); }

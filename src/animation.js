@@ -1,3 +1,6 @@
+import { Interpolant } from "./interpolant.js";
+import { BezierInterpolant } from "./bezier-interpolant.js";
+export { Interpolant };
 import { Events } from "./geometry.js";
 import { engine } from "./engine.js";
 import { Quaternion, MathUtils } from "./math.js";
@@ -9,6 +12,7 @@ import {
   InterpolateDiscrete,
   InterpolateLinear,
   InterpolateSmooth,
+  InterpolateBezier,
   ZeroCurvatureEnding,
   ZeroSlopeEnding,
   WrapAroundEnding,
@@ -163,104 +167,6 @@ export class AnimationUtils {
     targetClip.blendMode = AdditiveAnimationBlendMode;
     return targetClip;
   }
-}
-// Abstract base of every Interpolant: it finds the keyframe interval around
-// `t` and hands the actual blend to a subclass's interpolate_.
-export class Interpolant {
-  _cachedIndex = 0;
-  settings = null;
-  DefaultSettings_ = {};
-  constructor(parameterPositions, sampleValues, sampleSize, resultBuffer) {
-    this.parameterPositions = parameterPositions;
-    this.sampleValues = sampleValues;
-    this.valueSize = sampleSize;
-    this.resultBuffer =
-      resultBuffer ?? new sampleValues.constructor(sampleSize);
-  }
-  evaluate(t) {
-    const pp = this.parameterPositions;
-    let i1 = this._cachedIndex,
-      t1 = pp[i1],
-      t0 = pp[i1 - 1];
-    if (!(t < t1) && t1 !== undefined) {
-      // scan forward, falling back to a binary search past two steps
-      for (let give = i1 + 2; i1 !== give;) {
-        if (t1 === undefined) {
-          if (t < t0) break;
-          this._cachedIndex = pp.length;
-          return this.copySampleValue_(pp.length - 1);
-        }
-        t0 = t1;
-        t1 = pp[++i1];
-        if (t < t1) {
-          this._cachedIndex = i1;
-          this.intervalChanged_(i1, t0, t1);
-          return this.interpolate_(i1, t0, t, t1);
-        }
-      }
-      let right = pp.length;
-      while (i1 < right) {
-        const mid = (i1 + right) >>> 1;
-        if (t < pp[mid]) right = mid;
-        else i1 = mid + 1;
-      }
-      t1 = pp[i1];
-      t0 = pp[i1 - 1];
-    } else if (!(t >= t0) || t0 === undefined) {
-      if (t < pp[1]) {
-        i1 = 2;
-        t0 = pp[1];
-      }
-      for (let give = i1 - 2; i1 !== give;) {
-        if (t0 === undefined) {
-          this._cachedIndex = 0;
-          return this.copySampleValue_(0);
-        }
-        t1 = t0;
-        t0 = pp[--i1 - 1];
-        if (t >= t0) {
-          this._cachedIndex = i1;
-          this.intervalChanged_(i1, t0, t1);
-          return this.interpolate_(i1, t0, t, t1);
-        }
-      }
-      let right = i1;
-      i1 = 0;
-      while (i1 < right) {
-        const mid = (i1 + right) >>> 1;
-        if (t < pp[mid]) right = mid;
-        else i1 = mid + 1;
-      }
-      t1 = pp[i1];
-      t0 = pp[i1 - 1];
-    }
-    if (t0 === undefined) {
-      this._cachedIndex = 0;
-      return this.copySampleValue_(0);
-    }
-    if (t1 === undefined) {
-      this._cachedIndex = pp.length;
-      return this.copySampleValue_(pp.length - 1);
-    }
-    this._cachedIndex = i1;
-    this.intervalChanged_(i1, t0, t1);
-    return this.interpolate_(i1, t0, t, t1);
-  }
-  getSettings_() {
-    return this.settings ?? this.DefaultSettings_;
-  }
-  copySampleValue_(index) {
-    const result = this.resultBuffer,
-      values = this.sampleValues,
-      stride = this.valueSize,
-      offset = index * stride;
-    for (let i = 0; i !== stride; ++i) result[i] = values[offset + i];
-    return result;
-  }
-  interpolate_() {
-    throw Error("Interpolant: call to abstract method");
-  }
-  intervalChanged_() {}
 }
 export class DiscreteInterpolant extends Interpolant {
   interpolate_(i1) {
@@ -450,11 +356,20 @@ export class KeyframeTrack {
       result,
     );
   }
+  InterpolantFactoryMethodBezier(result) {
+    const curve = new BezierInterpolant(this.times,this.values,this.getValueSize(),result);
+    if (this.settings) {
+      curve.inTangents = this.settings.inTangents;
+      curve.outTangents = this.settings.outTangents;
+    }
+    return curve;
+  }
   setInterpolation(interpolation) {
     const factory = {
       [InterpolateDiscrete]: this.InterpolantFactoryMethodDiscrete,
       [InterpolateLinear]: this.InterpolantFactoryMethodLinear,
       [InterpolateSmooth]: this.InterpolantFactoryMethodSmooth,
+      [InterpolateBezier]: this.InterpolantFactoryMethodBezier,
     }[interpolation];
     if (!factory) {
       if (this.createInterpolant === undefined) {
@@ -485,19 +400,24 @@ export class KeyframeTrack {
       return InterpolateLinear;
     if (this.createInterpolant === this.InterpolantFactoryMethodSmooth)
       return InterpolateSmooth;
+    if (this.createInterpolant === this.InterpolantFactoryMethodBezier)
+      return InterpolateBezier;
   }
   getValueSize() {
     return this.values.length / this.times.length;
   }
-  shift(timeOffset) {
-    if (timeOffset)
-      for (let i = 0; i < this.times.length; ++i) this.times[i] += timeOffset;
+  _retime(scale,offset) {
+    for (let i=0; i<this.times.length; ++i) this.times[i] = this.times[i]*scale+offset;
+    if (AnimationUtils.hasTangents(this.settings))
+      for (const a of [this.settings.inTangents,this.settings.outTangents])
+        for (let i=0; i<a.length; i+=2) a[i] = a[i]*scale+offset;
     return this;
   }
+  shift(timeOffset) {
+    return timeOffset ? this._retime(1,timeOffset) : this;
+  }
   scale(timeScale) {
-    if (timeScale !== 1)
-      for (let i = 0; i < this.times.length; ++i) this.times[i] *= timeScale;
-    return this;
+    return timeScale!==1 ? this._retime(timeScale,0) : this;
   }
   trim(startTime, endTime) {
     const times = this.times,
@@ -515,6 +435,9 @@ export class KeyframeTrack {
       const stride = this.getValueSize();
       this.times = times.slice(from, to);
       this.values = this.values.slice(from * stride, to * stride);
+      if (AnimationUtils.hasTangents(this.settings))
+        for (const key of ["inTangents","outTangents"])
+          this.settings[key] = this.settings[key].slice(2*from*stride,2*to*stride);
     }
     return this;
   }
@@ -560,6 +483,9 @@ export class KeyframeTrack {
     return valid;
   }
   optimize() {
+    // Equal values can still enclose a curve with nonzero handles.
+    if (this.getInterpolation()===InterpolateBezier && AnimationUtils.hasTangents(this.settings))
+      return this;
     const times = this.times.slice(),
       values = this.values.slice(),
       stride = this.getValueSize(),
@@ -893,67 +819,110 @@ export class AnimationClip {
     return clip;
   }
 }
-// A root standing in for several identical objects, so one AnimationMixer
-// can drive all of them with the same clip. Simpler than three's own (no
-// per-path stats/caching), but the same public shape: construct with the
-// objects, add/remove/uncache them, and use it as a mixer's/clipAction's
-// root. A path resolves directly against each member (no node-name search:
-// every object plays the same track names).
+// Keep cached objects at the beginning and active objects at the end. A
+// subscription holds the same array across add, remove and uncache calls.
 export class AnimationObjectGroup {
   isAnimationObjectGroup = true;
+  nCachedObjects_ = 0;
+  _objects = [];
+  _indices = new Map();
+  _subscriptions = new Map();
   constructor(...objects) {
     this.uuid = MathUtils.generateUUID();
-    this._objects = objects.slice();
-    this._bindings = new Map();
+    const group = this;
+    this.stats = {
+      objects:{
+        get total(){return group._objects.length;},
+        get inUse(){return group._objects.length-group.nCachedObjects_;},
+      },
+      get bindingsPerObject(){return group._subscriptions.size;},
+    };
+    this.add(...objects);
   }
-  _bindingsFor(path) {
-    let list = this._bindings.get(path);
-    if (!list)
-      this._bindings.set(
-        path,
-        (list = this._objects.map((o) => new PropertyBinding(o, path))),
-      );
-    return list;
+  subscribe_(path,parsedPath) {
+    let entry = this._subscriptions.get(path);
+    if (!entry) {
+      const bindings = new Array(this._objects.length);
+      parsedPath ??= PropertyBinding.parseTrackName(path);
+      for (let i=this.nCachedObjects_; i<bindings.length; ++i)
+        bindings[i] = new PropertyBinding(this._objects[i],path,parsedPath);
+      this._subscriptions.set(path,entry={bindings,parsedPath});
+    }
+    return entry.bindings;
   }
-  getValue(path, array, offset) {
-    this._bindingsFor(path)[0]?.getValue(array, offset);
+  unsubscribe_(path) {
+    this._subscriptions.delete(path);
   }
-  setValue(path, array, offset) {
-    for (const b of this._bindingsFor(path)) b.setValue(array, offset);
+  getValue(path,array,offset) {
+    this.subscribe_(path)[this.nCachedObjects_]?.getValue(array,offset);
+  }
+  setValue(path,array,offset) {
+    const bindings = this.subscribe_(path);
+    for (let i=this.nCachedObjects_; i<bindings.length; ++i) bindings[i].setValue(array,offset);
+  }
+  _swap(a,b) {
+    if (a===b) return;
+    const objects = this._objects;
+    [objects[a],objects[b]] = [objects[b],objects[a]];
+    this._indices.set(objects[a].uuid,a);
+    this._indices.set(objects[b].uuid,b);
+    for (const {bindings} of this._subscriptions.values())
+      [bindings[a],bindings[b]] = [bindings[b],bindings[a]];
   }
   add(...objects) {
-    for (const o of objects)
-      if (!this._objects.includes(o)) this._objects.push(o);
-    this._bindings.clear();
+    for (const o of objects) {
+      let i = this._indices.get(o.uuid);
+      if (i===undefined) {
+        i = this._objects.length;
+        this._objects.push(o);
+        this._indices.set(o.uuid,i);
+      } else if (i<this.nCachedObjects_) {
+        this._swap(i,--this.nCachedObjects_);
+        i = this.nCachedObjects_;
+      } else continue;
+      for (const [path,{bindings,parsedPath}] of this._subscriptions)
+        bindings[i] ??= new PropertyBinding(o,path,parsedPath);
+    }
   }
   remove(...objects) {
-    this._objects = this._objects.filter((o) => !objects.includes(o));
-    this._bindings.clear();
+    for (const o of objects) {
+      const i = this._indices.get(o.uuid);
+      if (i!==undefined && i>=this.nCachedObjects_) this._swap(i,this.nCachedObjects_++);
+    }
   }
   uncache(...objects) {
-    if (objects.length) this.remove(...objects);
-    else this._bindings.clear();
+    for (const o of objects) {
+      let i = this._indices.get(o.uuid);
+      if (i===undefined) continue;
+      if (i<this.nCachedObjects_) {
+        this._swap(i,--this.nCachedObjects_);
+        i = this.nCachedObjects_;
+      }
+      this._swap(i,this._objects.length-1);
+      this._indices.delete(o.uuid);
+      this._objects.pop();
+      for (const {bindings} of this._subscriptions.values()) bindings.pop();
+    }
   }
 }
-// Wraps an AnimationObjectGroup the same way three's real Composite does,
-// for code (three-stdlib's GLTFLoader among it) that constructs or checks
-// for PropertyBinding.Composite directly instead of going through
-// PropertyBinding.create(). AnimationObjectGroup already does its own
-// per-path binding/caching, so this just forwards into it - no separate
-// per-binding bind()/unbind() bookkeeping needed, unlike three's version.
 class Composite {
-  constructor(targetGroup, path) {
-    this._group = targetGroup;
-    this._path = path;
+  constructor(targetGroup,path,parsedPath) {
+    this._targetGroup = targetGroup;
+    this._bindings = targetGroup.subscribe_(path,parsedPath);
   }
-  getValue(array, offset) {
-    this._group.getValue(this._path, array, offset);
+  getValue(array,offset) {
+    this._bindings[this._targetGroup.nCachedObjects_]?.getValue(array,offset);
   }
-  setValue(array, offset) {
-    this._group.setValue(this._path, array, offset);
+  setValue(array,offset) {
+    for (let i=this._targetGroup.nCachedObjects_; i<this._bindings.length; ++i)
+      this._bindings[i].setValue(array,offset);
   }
-  bind() {}
-  unbind() {}
+  bind() {
+    for (let i=this._targetGroup.nCachedObjects_; i<this._bindings.length; ++i) this._bindings[i].bind();
+  }
+  unbind() {
+    for (let i=this._targetGroup.nCachedObjects_; i<this._bindings.length; ++i) this._bindings[i].unbind();
+  }
 }
 export class PropertyBinding {
   // Matches three exactly: space -> underscore, then drop the characters
@@ -992,15 +961,17 @@ export class PropertyBinding {
     });
     return match;
   }
-  constructor(root, path) {
+  constructor(root, path, parsedPath) {
+    this.rootNode = root;
+    this.path = path;
+    this.parsedPath = parsedPath ?? PropertyBinding.parseTrackName(path);
     if (root?.isAnimationObjectGroup) {
       this.isGroup = true;
       this.target = root;
-      this.path = path;
       return;
     }
-    const p = PropertyBinding.parseTrackName(path);
-    let o = PropertyBinding.findNode(root, p.nodeName);
+    const p = this.parsedPath;
+    let o = this.node = PropertyBinding.findNode(root, p.nodeName);
     if (p.objectName === "bones") o = o?.skeleton?.getBoneByName(p.objectIndex);
     else if (p.objectName) {
       o = o?.[p.objectName];
@@ -1040,24 +1011,15 @@ export class PropertyBinding {
   unbind() {}
 }
 PropertyBinding.Composite = Composite;
-// Whether a track is one the engine can sample itself: a plain gltf.js
-// track (no class, just STEP/LINEAR/CUBICSPLINE strings - never seen here,
-// since CUBICSPLINE ones already set createInterpolant), or a KeyframeTrack
-// left at its class's own default/discrete/slerp interpolant. Anything a
-// user retuned - Smooth, Bezier, a subclassed factory or interpolate_ - must
-// run its own Interpolant instead.
-// Whether a track is one the engine can sample itself: a plain gltf.js
-// track (no class, just STEP/LINEAR/CUBICSPLINE strings - never seen here,
-// since CUBICSPLINE ones already set createInterpolant), or a KeyframeTrack
-// left at its class's own default/discrete/slerp interpolant. Anything a
-// user retuned - Smooth, Bezier, a subclassed factory or interpolate_ - must
-// run its own Interpolant instead.
+// Only built-in numeric interpolants are eligible for C++ batch sampling.
+// A custom factory or a glTF spline must still get its own interpolant.
 const standard = (track) => {
   const f = track.createInterpolant;
   return (
     f === undefined ||
     f === KeyframeTrack.prototype.InterpolantFactoryMethodDiscrete ||
     f === KeyframeTrack.prototype.InterpolantFactoryMethodLinear ||
+    f === KeyframeTrack.prototype.InterpolantFactoryMethodBezier ||
     f === QuaternionKeyframeTrack.prototype.InterpolantFactoryMethodLinear
   );
 };
@@ -1067,6 +1029,8 @@ const kind = (track, width) => {
   if (f === KeyframeTrack.prototype.InterpolantFactoryMethodDiscrete) return 1;
   if (f === QuaternionKeyframeTrack.prototype.InterpolantFactoryMethodLinear)
     return 2;
+  if (f === KeyframeTrack.prototype.InterpolantFactoryMethodBezier &&
+      AnimationUtils.hasTangents(track.settings)) return 3;
   if (f !== undefined) return 0;
   return track.interpolation === "STEP"
     ? 1
@@ -1321,28 +1285,35 @@ export class AnimationAction {
   _load() {
     const tracks = this.clip.tracks.filter((_, i) => !this.tracks[i].sample),
       widths = tracks.map((t) => t.values.length / t.times.length);
-    const joined = (key) =>
-      Float64Array.from(tracks.flatMap((t) => [...t[key]]));
+    const kinds = tracks.map((t,i)=>kind(t,widths[i]));
+    const times = new Float64Array(tracks.reduce((sum,t)=>sum+t.times.length,0));
+    const values = new Float64Array(tracks.reduce(
+      (sum,t,i)=>sum+t.values.length*(kinds[i]===3 ? 5 : 1),0));
+    const descriptors = new Uint32Array(3*tracks.length);
+    let timeAt=0, valueAt=0;
+    for (const [i,track] of tracks.entries()) {
+      descriptors.set([track.times.length,widths[i],kinds[i]],3*i);
+      times.set(track.times,timeAt);
+      timeAt += track.times.length;
+      values.set(track.values,valueAt);
+      valueAt += track.values.length;
+      if (kinds[i]===3)
+        for (const handle of [track.settings.inTangents,track.settings.outTangents]) {
+          if (handle?.length!==2*track.values.length)
+            throw RangeError("Expected a time and value for each Bezier handle");
+          values.set(handle,valueAt);
+          valueAt += handle.length;
+        }
+    }
     this._unload();
-    this.id = engine.keepClip(
-      joined("times"),
-      joined("values"),
-      Uint32Array.from(
-        tracks.flatMap((t, i) => [
-          t.times.length,
-          widths[i],
-          kind(t, widths[i]),
-        ]),
-      ),
-      tracks.length,
-    );
+    this.id = engine.keepClip(times,values,descriptors,tracks.length);
     dropped.register(this, this.id, this);
     this.values = new Float64Array(widths.reduce((sum, n) => sum + n, 0));
     let at = 0;
     for (const t of this.tracks)
       if (!t.sample) {
         t.at = at;
-        at += widths.shift();
+        at += t.width;
       }
   }
   _unload() {
@@ -1523,6 +1494,7 @@ export class AnimationAction {
   }
 }
 export class AnimationMixer extends Events {
+  getRoot() { return this.root; }
   time = 0;
   timeScale = 1;
   actions = new Set();
@@ -1539,7 +1511,7 @@ export class AnimationMixer extends Events {
     if (!b) {
       const binding = new PropertyBinding(root, path),
         // Every member of a group has the same kind of value, so ask the first.
-        one = binding.isGroup ? root._bindingsFor(path)[0] : binding,
+        one = binding.isGroup ? root.subscribe_(path,binding.parsedPath)[root.nCachedObjects_] : binding,
         v = one?.target?.[one.key],
         typeName = v?.isQuaternion
           ? "quaternion"

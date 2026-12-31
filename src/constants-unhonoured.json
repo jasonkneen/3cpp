@@ -15,7 +15,6 @@
   "GreaterCompare",
   "GreaterEqualCompare",
   "IntType",
-  "InterpolateBezier",
   "InterpolateDiscrete",
   "InterpolateSmooth",
   "LessCompare",

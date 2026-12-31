@@ -1,8 +1,5 @@
-// BezierInterpolant from three 0.188's src/math/interpolants/BezierInterpolant.js:
-// a cubic-Bezier keyframe interpolant for COLLADA/Maya-style explicit
-// in/out tangents. Kept out of math-extra.js (which only touches math.js's
-// classes) because it extends animation.js's Interpolant instead.
-import { Interpolant } from "./animation.js";
+// Time and value handles are interleaved per component.
+import { Interpolant } from "./interpolant.js";
 
 function cubicBezier(s, p0, p1, p2, p3) {
   const k = 1 - s;

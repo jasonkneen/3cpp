@@ -853,8 +853,7 @@
     },
     {
       "name": "InterpolateBezier",
-      "status": "partial",
-      "caveat": "exported but not yet honoured by the renderer"
+      "status": "supported"
     },
     {
       "name": "InterpolateDiscrete",
