@@ -664,3 +664,59 @@ export async function cubeVertex(T,backend,grab) {
   result.center=pixels.slice((8*16+8)*4,(8*16+8)*4+4);
   return end();
 }
+
+// Hooks guard their own samples with Three's feature macros and read its map
+// names. Each keeps the include, so the engine still samples the map as well.
+export async function mapNames(T,backend,grab) {
+  const {scene,render,end}=await start(T,backend);
+  const light=new T.DirectionalLight(0xffffff,2);
+  light.position.set(.6,.4,1);
+  scene.add(light);
+  // The transform picks the second texel. Without it hooks see the first.
+  const pack=(...pixels)=>{
+    const t=new T.DataTexture(new Uint8Array(pixels.flatMap(p=>[...p,255])),2,2);
+    t.repeat.set(.1,.1);
+    t.offset.set(.6,.1);
+    t.needsUpdate=true;
+    return t;
+  };
+  const other=[255,255,255];
+  const map=pack([0,0,0],[204,128,51],other,other);
+  const add=(chunk,text,head="")=>shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("void main() {",head+"\nvoid main() {")
+      .replace("#include <"+chunk+">","#include <"+chunk+">\n"+text);
+  };
+  const basic=new T.MeshBasicMaterial({map});
+  basic.onBeforeCompile=add("color_fragment",
+    "#ifdef USE_MAP\ndiffuseColor.rgb*=texture2D( map, vMapUv ).gbr;\n#endif");
+  basic.customProgramCacheKey=()=>"map";
+  render("map",basic,grab);
+  const helper=new T.MeshBasicMaterial({map});
+  helper.onBeforeCompile=add("color_fragment","diffuseColor.rgb=mapped().brg;","vec3 mapped(){return texture2D( map, vMapUv ).rgb;}");
+  helper.customProgramCacheKey=()=>"helper";
+  render("helper",helper,grab);
+  const plain=new T.MeshBasicMaterial({color:0x336699});
+  plain.onBeforeCompile=add("color_fragment","#ifdef USE_MAP\ndiffuseColor.rgb=vec3(1.);\n#endif");
+  render("plain",plain,grab);
+  const lit=new T.MeshStandardMaterial({color:0x000000,emissive:0xffffff,
+    emissiveMap:pack([0,0,0],[102,51,26],other,other),
+    roughnessMap:pack([0,0,0],[0,128,0],other,other),metalnessMap:pack([0,0,0],[0,0,204],other,other),
+    aoMap:pack([0,0,0],[77,0,0],other,other),alphaMap:pack([0,0,0],[0,230,0],other,other),
+    normalMap:pack([0,0,0],[128,128,255],other,other)});
+  lit.onBeforeCompile=add("emissivemap_fragment",`
+#ifdef USE_EMISSIVEMAP
+  totalEmissiveRadiance+=texture2D( emissiveMap, vEmissiveMapUv ).gbr;
+#endif
+#if defined( USE_ROUGHNESSMAP ) && defined( USE_METALNESSMAP )
+  totalEmissiveRadiance.r+=.25*texture2D( roughnessMap, vRoughnessMapUv ).g;
+  totalEmissiveRadiance.g+=.25*texture2D( metalnessMap, vMetalnessMapUv ).b;
+#endif
+#if defined( USE_AOMAP ) && defined( USE_ALPHAMAP )
+  totalEmissiveRadiance.b+=.5*texture2D( aoMap, vAoMapUv ).r*texture2D( alphaMap, vAlphaMapUv ).g;
+#endif
+#if defined( USE_NORMALMAP ) && defined( USE_NORMALMAP_TANGENTSPACE )
+  totalEmissiveRadiance.b+=.25*texture2D( normalMap, vNormalMapUv ).b;
+#endif`);
+  render("lit",lit,grab);
+  return end();
+}

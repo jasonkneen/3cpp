@@ -1534,7 +1534,10 @@ export function materialPrograms(backend, inspect=false) {
       shader.vertexShader = shader.vertexShader
         .replace("#include <begin_vertex>", "vec3 transformed=position;")
         .replace("#include <beginnormal_vertex>", "vec3 objectNormal=normal;");
-      if (!material.isShaderMaterial) shader.replacedMaps = replacedMaps(unhookedFragment, shader.fragmentShader);
+      if (!material.isShaderMaterial) {
+        shader.hookedFragment = shader.fragmentShader !== unhookedFragment;
+        shader.replacedMaps = replacedMaps(unhookedFragment, shader.fragmentShader);
+      }
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <map_fragment>", "")
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor=metalness;")

@@ -78,3 +78,6 @@ await compareScenes("material-hooks",{
   atlas:[113,62,24,255],dropped:[128,128,128,255],mixed:[129,109,92,255],
 },{measure:"chunkHooks",print,tolerance:2});
 await compareScenes("material-hooks",{corner:[55,199,51,255],center:[135,120,0,255]},{measure:"cubeVertex",print,tolerance:2});
+await compareScenes("material-hooks",{
+  map:[102,26,41,255],helper:[51,204,128,255],plain:[8,34,81,255],lit:[190,133,231,255],
+},{measure:"mapNames",print,tolerance:2});

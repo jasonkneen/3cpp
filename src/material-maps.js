@@ -15,6 +15,9 @@ export function classicEnvironment(m) {
 // Maps whose include a hook replaced. The engine leaves sampling them to it.
 const mapChunks={map:"map_fragment",roughnessMap:"roughnessmap_fragment",
   metalnessMap:"metalnessmap_fragment",normalMap:"normal_fragment_maps"};
+// Maps whose macro, sampler and coordinate hooks can use by Three's names.
+const namedMaps=["map","alphaMap","aoMap","lightMap","emissiveMap","roughnessMap","metalnessMap",
+  "normalMap","bumpMap","specularMap"];
 export function replacedMaps(before,after) {
   const has=(source,key)=>source.includes("#include <"+mapChunks[key]+">");
   return new Set(Object.keys(mapChunks).filter(key=>has(before,key) && !has(after,key)));
@@ -62,7 +65,10 @@ export function mappedFragment(shader, m, lobes) {
         return texture.matrix;
       },
     };
-    sample += "vec2 coord" + i + "=(uvTransform" + i + "*vec3("+coordinates(t.channel)+",1.)).xy;\n";
+    // A hook may read the coordinates in a function of its own.
+    if (shader.hookedFragment) header += "vec2 coord" + i + ";\n";
+    sample += (shader.hookedFragment ? "" : "vec2 ") + "coord" + i + "=(uvTransform" + i +
+      "*vec3("+coordinates(t.channel)+",1.)).xy;\n";
     let name = "baseMap";
     if (key !== "map") {
       name = "detailMap" + i;
@@ -77,17 +83,15 @@ export function mappedFragment(shader, m, lobes) {
   if (replaced?.has("map")) source = source.replace("*texture(baseMap,baseUV)", "");
   if (m.map) {
     register("map");
-    source = source.replaceAll("texture(baseMap,baseUV)", "texel0");
-    if (replaced?.has("map")) header += "#define USE_MAP\n";
+    source = source.replaceAll("texture(baseMap,baseUV)", "texel0").replace(/\bvMapUv\b/g, "coord0");
   }
-  // A replacement may still sample the map by Three's names.
-  function own(key) {
-    if (!replaced?.has(key)) return false;
+  if (shader.hookedFragment) for (const key of namedMaps) if (m[key]) {
     const i = register(key), name = key[0].toUpperCase()+key.slice(1);
-    header += "#define USE_"+(key!=="normalMap" ? key.toUpperCase() :
-      m.normalMapType===ObjectSpaceNormalMap ? "NORMALMAP_OBJECTSPACE" : "NORMALMAP_TANGENTSPACE")+"\n"+
-      "#define "+key+" "+samplers[i]+"\n#define v"+name+"Uv coord"+i+"\n";
-    return true;
+    header += "#define USE_"+key.toUpperCase()+"\n";
+    if (key==="normalMap") header += "#define USE_NORMALMAP_"+
+      (m.normalMapType===ObjectSpaceNormalMap ? "OBJECTSPACE" : "TANGENTSPACE")+"\n";
+    // The shared template already renames the base map.
+    if (key!=="map") header += "#define "+key+" "+samplers[i]+"\n#define v"+name+"Uv coord"+i+"\n";
   }
   if (m.flatShading)
     shading += "normal=geometryNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));\n";
@@ -95,8 +99,8 @@ export function mappedFragment(shader, m, lobes) {
     const i = register("specularGlossinessMap");
     shading += `specularFactor*=texel${i}.rgb;roughnessFactor=1.-(1.-roughnessFactor)*texel${i}.a;\n`;
   }
-  if (m.roughnessMap && !own("roughnessMap")) shading += "roughnessFactor*=texel" + register("roughnessMap") + ".g;\n";
-  if (m.metalnessMap && !own("metalnessMap")) shading += "metalnessFactor*=texel" + register("metalnessMap") + ".b;\n";
+  if (m.roughnessMap && !replaced?.has("roughnessMap")) shading += "roughnessFactor*=texel" + register("roughnessMap") + ".g;\n";
+  if (m.metalnessMap && !replaced?.has("metalnessMap")) shading += "metalnessFactor*=texel" + register("metalnessMap") + ".b;\n";
   if (m.aoMap || m.normalMap) {
     header += "uniform highp vec3 mapStrength;\n";
     shader.uniforms.mapStrength = {
@@ -190,7 +194,7 @@ export function mappedFragment(shader, m, lobes) {
   if (m.normalMap) {
     const n = register("normalMap");
     const rg = [RGFormat,RG11_EAC_Format,RED_GREEN_RGTC2_Format].includes(m.normalMap.format);
-    if (own("normalMap")) {
+    if (replaced?.has("normalMap")) {
       header += "#define normalScale mapStrength.xy\n" + (rg ? "#define USE_PACKED_NORMALMAP\n" : "");
       shading += `mat3 tbn=mat3(vec3(0.),vec3(0.),normal);
         ${frame("normal",n,"tbn[0]=tangent*basisScale;tbn[1]=bitangent*basisScale;")}`;
