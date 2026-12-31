@@ -54,7 +54,7 @@ export class BuilderTypes extends TextureBuilder {
   getIntegerType(type) { return this.isInteger(type) ? type : this.changeComponentType(type,"int"); }
   getMethod(method) { return method; }
   getPropertyName(value) { return value.name; }
-  getDeclarationName(value) { return this.getPropertyName(value); }
+  getDeclarationName(value,stage) { return this.getPropertyName(value,stage); }
   getFloatPackingMethod(encoding,layout="2x16") { return this.getMethod("floatpack_"+encoding+"_"+layout); }
   getFloatUnpackingMethod(encoding,layout="2x16") { return this.getMethod("floatunpack_"+encoding+"_"+layout); }
   getTernary(cond,a,b) { return cond+" ? "+a+" : "+b; }

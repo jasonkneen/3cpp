@@ -245,6 +245,7 @@ export function makeRenderer(connect) {
         },
         remove: (key) => properties.delete(key),
       };
+      this.debug={diagnostics:{keywords:false}};
       this.info = {
         programs: [],
         autoReset: true,

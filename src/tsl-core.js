@@ -1624,10 +1624,17 @@ export class NodeBuilder extends BuilderFlow {
     }
     return attrs.get(name);
   }
-  getAttributesArray() { return Array.from(this._inputAttrs?.values() ?? []); }
+  getAttributesArray() { return [...(this._inputAttrs?.values() ?? []),...this.bufferAttributes]; }
   getUniformFromNode(node,type,stage=this.shaderStage,name=null) {
-    const data=this.getDataFromNode(node,stage);
-    return data.uniform ??= new NodeUniform(name ?? this.parameter(node),type,node);
+    const data=this.getDataFromNode(node,stage,this.globalCache);
+    if (!data.uniform) {
+      const index=this._declarationIndex++;
+      const binding=new NodeUniform(name ?? "nodeUniform"+index,type,node);
+      this.registerDeclaration(binding,stage);
+      (this.uniforms[stage] ??= []).push(binding);
+      data.uniform=binding;
+    }
+    return data.uniform;
   }
   getNodeUniform(uniform,type=uniform.type) {
     const width=this.getTypeLength(type),matrix=this.isMatrix(type);
@@ -1651,10 +1658,25 @@ export class NodeBuilder extends BuilderFlow {
     }
     const varying=new NodeVarying(name ?? this.varying(node),type,interpolation,sampling);
     if (name && node.isVaryingNode) this.link.namedVaryings.set(name,varying);
+    this._varyingList.push(varying);
     return data.varying=varying;
   }
   getVarFromNode(node,name=null,type=node.getNodeType(this),stage=this.shaderStage,readOnly=false,local=false,key="variable") {
-    return this.getDataFromNode(node,stage)[key] ??= new NodeVar(name ?? this.unique("var"),type,readOnly,null,local);
+    const data=this.getDataFromNode(node,stage);
+    const property=this.getSubBuildProperty(key);
+    if (!data[property]) {
+      if (name==null) {
+        const sequence=readOnly ? "nodeConst" : "nodeVar";
+        const index=this.vars[sequence] ?? 0;
+        this.vars[sequence]=index+1;
+        name=sequence+index;
+      }
+      const value=new NodeVar(this.getSubBuildProperty(name),type,readOnly,node.getArrayCount?.(this),local);
+      this.registerDeclaration(value,stage);
+      if (!readOnly && !local) (this.vars[stage] ??= []).push(value);
+      data[property]=value;
+    }
+    return data[property];
   }
   getCodeFromNode(node,type,stage=this.shaderStage) {
     const data=this.getDataFromNode(node,stage);

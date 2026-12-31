@@ -2,7 +2,7 @@ import { NodeBuilder } from "./tsl-core.js";
 import { compileCompute } from "./compute.js";
 import { GLSLNodeParser, lowerWGSL } from "./shader-function.js";
 import { IntType } from "./constants.js";
-import { NodeUniform } from "./node-frame.js";
+import { NodeCache, NodeUniform } from "./node-frame.js";
 import { wgslTextures } from "./wgsl-textures.js";
 
 function packing(method,gpu) {
@@ -24,7 +24,6 @@ class ProgramBuilder extends NodeBuilder {
     this.scene=this.camera=null;
     this.vertexShader=this.fragmentShader=this.computeShader=null;
     this.buildStage=null;
-    this.uniforms={vertex:[],fragment:[],compute:[]};
     this.nodes=[];
     this.updateBeforeNodes=[];
     this.updateAfterNodes=[];
@@ -44,7 +43,8 @@ class ProgramBuilder extends NodeBuilder {
     this.updateBeforeNodes=[];
     this.updateAfterNodes=[];
     this.resources=[];
-    this.uniforms={vertex:[],fragment:[],compute:[]};
+    this.globalCache=this.cache=new NodeCache();
+    this.resetDeclarations();
   }
   buildCode() {
     const {renderer,compute,webgpu}=this,{backend}=renderer;
@@ -98,8 +98,6 @@ class ProgramBuilder extends NodeBuilder {
     this.buildCode();
     return this;
   }
-  getUniformBufferLimit() { return this.renderer.backend.capabilities.getUniformBufferLimit(); }
-  getSignature() { return "// 3cpp node system\n"; }
 }
 
 export class GLSLNodeBuilder extends ProgramBuilder {
@@ -108,17 +106,15 @@ export class GLSLNodeBuilder extends ProgramBuilder {
     this.webgpu=false;
     this.extensions={};
     this.transforms=[];
+    this.builtins={vertex:[],fragment:[],compute:[]};
   }
   isFlipY() { return true; }
   isAvailable(name) {
     if (name==="float32Filterable") return !!this.renderer.extensions?.has("OES_texture_float_linear");
     return super.isAvailable(name);
   }
-  getOutputStructName() { return ""; }
   getVertexIndex() { return "uint( gl_VertexID )"; }
   getInstanceIndex() { return "uint( gl_InstanceID )"; }
-  getFrontFacing() { return "gl_FrontFacing"; }
-  getFragCoord() { return "gl_FragCoord.xy"; }
   getFragDepth() { return "gl_FragDepth"; }
   getTypeFromAttribute(attribute) {
     const type=super.getTypeFromAttribute(attribute);
@@ -137,7 +133,20 @@ export class GLSLNodeBuilder extends ProgramBuilder {
       bitcast_uint_float:"uintBitsToFloat",bitcast_int_float:"intBitsToFloat"};
     return names[method] ?? packing(method,false);
   }
-  needsToWorkingColorSpace(texture) { return !!texture.isVideoTexture && !!texture.colorSpace; }
+  registerTransform(varyingName,attributeNode) {
+    this.transforms.push({varyingName,attributeNode});
+  }
+  getTransforms() {
+    return this.transforms.map(t=>{
+      const name=this.getPropertyName(t.attributeNode);
+      return name ? t.varyingName+" = "+name+";\n\t" : "";
+    }).join("");
+  }
+  enableMultiview() {
+    for (const stage of ["vertex","fragment"]) this.enableExtension("GL_OVR_multiview2","require",stage);
+    const views="layout(num_views = 2) in";
+    if (!this.builtins.vertex.includes(views)) this.builtins.vertex.push(views);
+  }
   enableExtension(name,behavior,stage=this.shaderStage) {
     const values=this.extensions[stage] ??= new Map();
     if (!values.has(name)) values.set(name,behavior);
@@ -177,6 +186,80 @@ export class WGSLNodeBuilder extends wgslTextures(ProgramBuilder) {
   getBitcastMethod(type) { return "bitcast<"+this.getType(type)+">"; }
   getTernary(condition,a,b) { return "select( "+b+", "+a+", "+condition+" )"; }
   getVectorSelect(...args) { return this.getTernary(...args); }
+  getPropertyName(node,stage=this.shaderStage) {
+    if (node.isNodeVarying && node.needsInterpolation && stage==="vertex") return "varyings."+node.name;
+    if (node.isNodeUniform) {
+      if (["buffer","storageBuffer","indirectStorageBuffer"].includes(node.type)) return node.name+".value";
+      if (!/texture/i.test(node.type) && node.groupNode) return node.groupNode.name+"."+node.name;
+    }
+    return node.name;
+  }
+  getDeclarationName(node,stage=this.shaderStage) {
+    return node.isNodeUniform && /buffer$/i.test(node.type) ? node.name : this.getPropertyName(node,stage);
+  }
+  getScopedArray(name,scope,bufferType,bufferCount,isAtomic=false) {
+    if (!this.scopedArrays.has(name))
+      this.scopedArrays.set(name,{name,scope,bufferType,bufferCount,isAtomic});
+    return name;
+  }
+  getScopedArrays(stage=this.shaderStage) {
+    if (stage!=="compute") return;
+    return Array.from(this.scopedArrays.values(),a=>{
+      const type=this.getType(a.bufferType);
+      const value=a.isAtomic ? "atomic<"+type+">" : type;
+      return "var<"+a.scope+"> "+a.name+": array< "+value+", "+a.bufferCount+" >;";
+    }).join("\n");
+  }
+  getAttributes(stage=this.shaderStage) {
+    if (stage!=="compute" && stage!=="vertex") return "";
+    if (stage==="compute") {
+      for (const [name,key] of [["global_invocation_id","globalId"],["workgroup_id","workgroupId"],
+        ["local_invocation_id","localId"],["num_workgroups","numWorkgroups"]])
+        this.getBuiltin(name,key,"vec3<u32>","attribute");
+      if (this.renderer?.hasFeature("subgroups")) {
+        this.enableDirective("subgroups",stage);
+        this.getBuiltin("subgroup_size","subgroupSize","u32","attribute");
+      }
+    }
+    const attrs=this.getAttributesArray().map((a,i)=>"@location( "+i+" ) "+a.name+" : "+this.getType(a.type));
+    return [this.getBuiltins("attribute"),...attrs].filter(Boolean).join(",\n\t");
+  }
+  getVars(stage=this.shaderStage,global=false) {
+    const list=(this.vars[stage] ?? []).map(v=>this.getVar(v.type,v.name,v.count,global ? "<private>" : "")+";");
+    return global ? list.join("\n") : "\n\t"+list.join("\n\t")+"\n";
+  }
+  getStructMembers(type) {
+    const fields=type.members.map((member,i)=>{
+      const prefix=type.output ? "@location( "+(member.index ?? i)+" ) " : "";
+      const name=this.getType(member.type);
+      return "\t"+prefix+member.name+" : "+(member.atomic ? "atomic< "+name+" >" : name);
+    });
+    if (type.output) fields.push("\t"+this.getBuiltins("output"));
+    return fields.join(",\n");
+  }
+  getStructs(stage=this.shaderStage) {
+    const types=this._structTypes[stage] ?? [];
+    return types.length ? "\n"+types.map(t=>"struct "+t.name+" {\n"+this.getStructMembers(t)+"\n};").join("\n\n")+"\n" : "";
+  }
+  getVaryings(stage=this.shaderStage) {
+    if (stage==="vertex") this.getBuiltin("position","builtinClipSpace","vec4<f32>","vertex");
+    const fields=[];
+    for (const v of this._varyingList) {
+      if (!v.needsInterpolation) {
+        if (stage==="vertex" && !this.vars.vertex.includes(v)) this.vars.vertex.push(v);
+        continue;
+      }
+      let prefix="@location( "+fields.length+" )";
+      if (v.interpolationType) prefix+=" @interpolate( "+v.interpolationType+
+        (v.interpolationSampling ? ", "+v.interpolationSampling : "")+" )";
+      else if (this.isInteger(v.type)) prefix+=" @interpolate(flat, either)";
+      fields.push(prefix+" "+v.name+" : "+this.getType(v.type));
+    }
+    const builtins=this.getBuiltins(stage);
+    if (builtins) fields.push(builtins);
+    const list=fields.join(",\n\t");
+    return stage==="vertex" ? "\nstruct VaryingsStruct {\n\t"+list+"\n};" : list;
+  }
   getBuiltin(name,property,type,stage=this.shaderStage) {
     const values=this.builtins[stage] ??= new Map();
     if (!values.has(name)) values.set(name,{name,property,type});

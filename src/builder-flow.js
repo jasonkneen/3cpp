@@ -1,9 +1,9 @@
-import { BuilderTypes } from "./builder-types.js";
+import { BuilderDeclarations } from "./builder-declarations.js";
 import { NodeCache } from "./node-frame.js";
 
 // Expressions compiled by the engine and statements emitted by user nodes
 // use the same instruction stream. Capture a private stream for nested flows.
-export class BuilderFlow extends BuilderTypes {
+export class BuilderFlow extends BuilderDeclarations {
   constructor() {
     super();
     this.hashNodes=Object.create(null);
