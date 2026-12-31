@@ -1,5 +1,9 @@
-export async function measure(T,backend,grab) {
-  const r = new T[backend]({preserveDrawingBuffer:true});
+// The WebGL and WebGPU renderers default to different canvas alpha modes.
+// Compare all backends on opaque canvases, then check WebGPU defaults separately.
+export const measure=(T,backend,grab)=>render(T,backend,grab,{alpha:false});
+export const defaultAlpha=(T,backend,grab)=>render(T,backend,grab,{});
+async function render(T,backend,grab,options) {
+  const r = new T[backend]({preserveDrawingBuffer:true,...options});
   await r.init?.();
   r.outputColorSpace = T.LinearSRGBColorSpace;
   const size = 64, result = {};
