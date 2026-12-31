@@ -43,7 +43,7 @@ export {
 } from "./tsl.js";
 export { GLSLNodeParser, NodeFunctionInput } from "./shader-function.js";
 export const WebGLRenderer = makeRenderer(connect);
-export { WebGPURenderer } from "#webgpu";
+export { Backend, WebGLCapabilities, WebGLBackend, WebGPUBackend, Renderer, WebGPURenderer } from "./backend.js";
 export * from "./constants.js";
 export * from "./math-extra.js";
 export * from "./spatial.js";

@@ -417,8 +417,8 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         color,
         depth,
         stencil,
-        ...renderer._clearValue(renderer._clearColor, renderer.alpha).toArray(),
-        renderer.alpha,
+        ...renderer._clearValue(renderer._clearColor, renderer.getClearAlpha()).toArray(),
+        renderer.getClearAlpha(),
       );
       wasm._finish();
     },

@@ -150,6 +150,10 @@
       "status": "supported"
     },
     {
+      "name": "Backend",
+      "status": "supported"
+    },
+    {
       "name": "BarrierNode",
       "status": "supported"
     },
@@ -2136,6 +2140,10 @@
       "status": "supported"
     },
     {
+      "name": "Renderer",
+      "status": "supported"
+    },
+    {
       "name": "RendererReferenceNode",
       "status": "supported"
     },
@@ -2741,6 +2749,14 @@
       "status": "supported"
     },
     {
+      "name": "WebGLBackend",
+      "status": "supported"
+    },
+    {
+      "name": "WebGLCapabilities",
+      "status": "supported"
+    },
+    {
       "name": "WebGLCoordinateSystem",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -2759,6 +2775,10 @@
     },
     {
       "name": "WebGLUtils",
+      "status": "supported"
+    },
+    {
+      "name": "WebGPUBackend",
       "status": "supported"
     },
     {

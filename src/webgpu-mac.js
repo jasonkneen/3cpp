@@ -1,12 +1,12 @@
 // On macOS, both public renderer classes drive the native Metal device.
 // Linux and Windows use this build condition too, with GLES-only bindings.
 import { open } from "#engine";
-import { makeRenderer, webgpu } from "./renderer.js";
 import { drive } from "./webgl.js";
 import { native } from "./native.js";
 import { computeBackend } from "./compute-backend.js";
 
-function connect(canvas, opts) {
+export const nativeGPU=true;
+export function connectGPU(canvas, opts) {
   const context = open(canvas,opts);
   if (!native.wasm._makeKernel) return drive(native,context,canvas);
   const backend = drive(native,{
@@ -21,4 +21,3 @@ function connect(canvas, opts) {
     },
   });
 }
-export const WebGPURenderer = webgpu(makeRenderer(connect));

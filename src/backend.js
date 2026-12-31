@@ -1,0 +1,181 @@
+import { makeRenderer, webgpu } from "./renderer.js";
+import { connect } from "./webgl.js";
+import { connectGPU, nativeGPU } from "#webgpu";
+import { WebGLCoordinateSystem, WebGPUCoordinateSystem } from "./constants.js";
+import { Color4 } from "./tsl-utils.js";
+
+const glFeatures={
+  "texture-compression-astc":"WEBGL_compressed_texture_astc",
+  "texture-compression-etc2":"WEBGL_compressed_texture_etc",
+  "texture-compression-etc1":"WEBGL_compressed_texture_etc1",
+  "texture-compression-pvrtc":"WEBGL_compressed_texture_pvrtc",
+  "texture-compression-s3tc":"WEBGL_compressed_texture_s3tc",
+  "texture-compression-bc":"EXT_texture_compression_bptc",
+  "timestamp-query":"EXT_disjoint_timer_query_webgl2",
+  "clip-distances":"WEBGL_clip_cull_distance",
+};
+const gpuFeatures={
+  "texture-compression-s3tc":"texture-compression-bc",
+  "texture-compression-etc1":"texture-compression-etc2",
+};
+
+export class WebGLCapabilities {
+  constructor(backend) {
+    this.backend=backend;
+    this.maxAnisotropy=this.maxUniformBlockSize=null;
+  }
+  getMaxAnisotropy() {
+    if (this.maxAnisotropy!==null) return this.maxAnisotropy;
+    const {gl,extensions}=this.backend;
+    const name="EXT_texture_filter_anisotropic";
+    return this.maxAnisotropy=extensions.has(name) ?
+      gl.getParameter(extensions.get(name).MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 0;
+  }
+  getUniformBufferLimit() {
+    const gl=this.backend.gl;
+    return this.maxUniformBlockSize ??= gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE);
+  }
+}
+
+// Renderer-independent metadata lives as long as the backend. The driver
+// methods are installed on this same object once the C++ device is ready.
+export class Backend {
+  constructor(parameters={}) {
+    this.parameters={...parameters};
+    this.domElement=this.renderer=null;
+    this.data=new WeakMap();
+    this.trackTimestamp=parameters.trackTimestamp===true;
+    this.timestampQueryPool={render:null,compute:null};
+  }
+  getDomElement() {
+    return this.domElement ??= this.parameters.canvas ?? this.parameters.context?.canvas ??
+      document.createElement("canvas");
+  }
+  async init(renderer) {
+    if (this.disposed) throw Error("Backend is disposed");
+    if (this.renderer && this.renderer!==renderer) throw Error("Backend already has a renderer");
+    this.renderer=renderer;
+    this.domElement ??= renderer.domElement;
+  }
+  _install(driver) {
+    if (this.disposed) {
+      driver.dispose();
+      throw Error("Backend was disposed during initialization");
+    }
+    const {dispose,...calls}=driver;
+    this._release=()=>dispose.call(driver);
+    Object.assign(this,calls);
+  }
+  set(key,value) { this.data.set(key,value); }
+  get(key) {
+    let value=this.data.get(key);
+    if (value===undefined) this.set(key,value={});
+    return value;
+  }
+  has(key) { return this.data.has(key); }
+  delete(key) { this.data.delete(key); }
+  getBufferAttribute(attr) { return attr.isInterleavedBufferAttribute ? attr.data : attr; }
+  getDrawingBufferSize() { return this.renderer.getDrawingBufferSize(); }
+  getClearColor() {
+    const color=this.renderer.getClearColor(new Color4());
+    color.a=this.renderer.getClearAlpha();
+    if (this.isWebGLBackend || this.renderer.alpha) color.multiplyScalar(color.a);
+    return color;
+  }
+  async hasFeatureAsync(name) {
+    if (!this.renderer?.hasInitialized()) await this.renderer?.init();
+    return this.hasFeature(name);
+  }
+  hasFeature(name) { return !!this.device?.features.has(name); }
+  hasCompatibility(name) { return name==="depthTextureCompare" && !!this.activate; }
+  initRenderTarget(target) { return this.renderer.initRenderTarget(target); }
+  resetState() { return this.renderer.resetState(); }
+  updateViewport() { this.renderer._applyViewport(); }
+  updateScissor() { this.renderer._applyViewport(); }
+  setScissorTest(value) { this.renderer.setScissorTest(value); }
+  destroyCanvasTarget(target) { this.removeCanvas?.(target.domElement);this.delete(target); }
+  copyFramebufferToTexture(...args) { return this.renderer.copyFramebufferToTexture(...args); }
+  generateMipmaps(texture) {
+    if (!texture.renderTarget) throw Error("Only render targets support explicit mipmap generation");
+    this.renderer.updateRenderTargetMipmap(texture.renderTarget);
+  }
+  async dispose() {
+    if (this.disposed) return;
+    this.disposed=true;
+    this._release?.();
+    this.data=new WeakMap();
+    for (const pool of Object.values(this.timestampQueryPool)) await pool?.dispose();
+  }
+}
+
+export class WebGLBackend extends Backend {
+  isWebGLBackend=true;
+  gl=null;
+  get coordinateSystem() { return WebGLCoordinateSystem; }
+  async init(renderer) {
+    await super.init(renderer);
+    if (this.activate) return;
+    this._install(connect(this.getDomElement(),this.parameters));
+    this.gl=this.parameters.context ?? this.domElement.getContext?.("webgl2") ?? null;
+    this.extensions=renderer.extensions;
+    this.capabilities=new WebGLCapabilities(this);
+  }
+  getContext() { return this.gl; }
+  hasFeature(name) { return !!this.extensions?.has(glFeatures[name] ?? name); }
+  async makeXRCompatible() { await this.gl?.makeXRCompatible?.(); }
+}
+
+export class WebGPUBackend extends Backend {
+  constructor(options={}) {
+    super(options);
+    this.parameters.alpha ??= true;
+    this.parameters.requiredLimits ??= {};
+    this.device=null;
+    this.compatibilityMode=null;
+    this.isWebGPUBackend=!nativeGPU;
+    this.capabilities={
+      getMaxAnisotropy:()=>16,
+      getUniformBufferLimit:()=>this.device?.limits.maxUniformBufferBindingSize,
+    };
+  }
+  get coordinateSystem() { return WebGPUCoordinateSystem; }
+  get context() {
+    if (nativeGPU) return null;
+    const target=this.renderer?.getCanvasTarget();
+    const canvas=target?.domElement ?? this.getDomElement();
+    if (canvas===this.domElement && this.parameters.context) return this.parameters.context;
+    return canvas.getContext("webgpu");
+  }
+  getContext() { return this.context; }
+  async init(renderer) {
+    await super.init(renderer);
+    if (this.activate) return;
+    this._install(await connectGPU(renderer.domElement,this.parameters));
+    this.compatibilityMode=this.device ? !this.device.features.has("core-features-and-limits") : false;
+  }
+  hasFeature(name) { return super.hasFeature(gpuFeatures[name] ?? name); }
+  hasCompatibility(name) {
+    return super.hasCompatibility(name) && !/Android/.test(globalThis.navigator?.userAgent ?? "");
+  }
+}
+
+export class Renderer extends webgpu(makeRenderer((canvas,options)=>options.backend)) {
+  constructor(backend,parameters={}) {
+    const options={alpha:true,...backend.parameters,...parameters};
+    options.antialias=options.samples>0 || !!options.antialias;
+    Object.assign(backend.parameters,options);
+    super({...options,backend,canvas:backend.getDomElement()});
+    this._getFallback=options.getFallback;
+  }
+}
+export class WebGPURenderer extends Renderer {
+  constructor(parameters={}) {
+    const {forceWebGL, ...options}=parameters;
+    const backend=forceWebGL ? new WebGLBackend(options) : new WebGPUBackend(options);
+    if (!forceWebGL && !nativeGPU && !options.device && !options.context && !options.getFallback) {
+      options.getFallback=()=>new WebGLBackend({...options,alpha:options.alpha ?? true,canvas:backend.getDomElement()});
+    }
+    super(backend,options);
+    this.isWebGPURenderer=true;
+  }
+}

@@ -19,7 +19,7 @@ import {
 } from "./resources.js";
 import { CanvasTarget } from "./canvas-target.js";
 import {
-  NoToneMapping, PCFShadowMap, VSMShadowMap,
+  ColorManagement, NoToneMapping, PCFShadowMap, VSMShadowMap,
   EquirectangularReflectionMapping,
   HalfFloatType,
   FloatType,
@@ -201,7 +201,7 @@ function renderProjection(camera) {
 
 export function makeRenderer(connect) {
   return class WebGLRenderer {
-    coordinateSystem = 2000;
+    get coordinateSystem() { return this.backend.coordinateSystem ?? 2000; }
     constructor(opts = {}) {
       this._canvasTarget=this._defaultCanvasTarget=new CanvasTarget(opts.canvas ?? document.createElement("canvas"));
       this._defaultCanvasTarget.isDefaultCanvasTarget=true;
@@ -250,7 +250,8 @@ export function makeRenderer(connect) {
         memory: { geometries: 0, textures: 0 },
       };
       this._clearColor = new Color(0);
-      this.alpha = opts.alpha ? 0 : 1;
+      this.alpha = !!opts.alpha;
+      this._clearAlpha = opts.alpha ? 0 : 1;
       this.resources = new Map();
       this.attributes = new WeakMap();
       this.serial = 1;
@@ -263,7 +264,7 @@ export function makeRenderer(connect) {
             // For code that makes its own GL calls. Draws and clears here set
             // what they need, so the engine must not trust what it last set.
             setMask: (write) => {
-              this.getContext()?.depthMask(write);
+              this.getContext()?.depthMask?.(write);
               this.backend.forget?.();
             },
           },
@@ -282,8 +283,8 @@ export function makeRenderer(connect) {
       this.target = null;
       this.targets = new Map();
       this.extensions = {
-        get: (name) => this.getContext()?.getExtension(name) ?? null,
-        has: (name) => !!this.getContext()?.getExtension(name),
+        get: (name) => this.getContext()?.getExtension?.(name) ?? null,
+        has: (name) => !!this.getContext()?.getExtension?.(name),
       };
       this.capabilities = {
         logarithmicDepthBuffer: !!opts.logarithmicDepthBuffer,
@@ -404,8 +405,8 @@ export function makeRenderer(connect) {
       const {id} = this._resource(texture,"capture",texture.version,()=>{});
       // WebGPU rectangles count from the top. Preserve the native
       // WebGL origin for callers of WebGLRenderer.
-      const row = this.isWebGPURenderer ? source.height-y-h : y;
-      this.backend.copyFramebuffer(id,x,row,w,h,texture,this.isWebGPURenderer ? height-h : 0);
+      const row = this.isRenderer ? source.height-y-h : y;
+      this.backend.copyFramebuffer(id,x,row,w,h,texture,this.isRenderer ? height-h : 0);
       this.inspector.copyFramebufferToTexture(texture);
     }
     _map(t) {
@@ -744,7 +745,7 @@ export function makeRenderer(connect) {
       t.addEventListener("dispose", free);
     }
     getContext() {
-      return this.domElement.getContext("webgl2");
+      return this.backend.getContext ? this.backend.getContext() : this.domElement.getContext("webgl2");
     }
     // Rows come bottom first. `out` is bytes, or half floats for a target that
     // holds them.
@@ -790,16 +791,16 @@ export function makeRenderer(connect) {
     setSize(w,h,style=true) { this._canvasTarget.setSize(w,h,style); }
     setClearColor(c, a = 1) {
       this._clearColor.set(c);
-      this.alpha = a;
+      this._clearAlpha = a;
     }
     getClearColor(c = new Color()) {
       return c.copy(this._clearColor);
     }
     getClearAlpha() {
-      return this.alpha;
+      return this._clearAlpha;
     }
     setClearAlpha(a) {
-      this.alpha = a;
+      this._clearAlpha = a;
     }
     setOpaqueSort(fn) { this._opaqueSort = fn; }
     setTransparentSort(fn) { this._transparentSort = fn; }
@@ -1502,7 +1503,7 @@ export function makeRenderer(connect) {
           .clone()
           .multiplyScalar(sun.intensity / Math.PI)
           .toArray(d, 60);
-      const alpha = scene.background ? 1 : this.alpha,
+      const alpha = scene.background ? 1 : this._clearAlpha,
         bg = this._clearValue(
           scene.background?.isColor ? scene.background : this._clearColor,
           alpha,
@@ -1944,27 +1945,65 @@ export function makeRenderer(connect) {
 }
 // What Three's WebGPU renderer adds to the one above.
 export const webgpu = (Base) =>
-  class WebGPURenderer extends Base {
+  class extends Base {
     constructor(opts) {
       super(opts);
-      this.isWebGLRenderer = false;
-      this.isWebGPURenderer = true;
-      this.coordinateSystem = 2001;
-      this.info.compute = { calls:0 };
+      this.isRenderer=true;
+      this.isWebGLRenderer=false;
+      this.depth=opts.depth ?? true;
+      this.stencil=!!opts.stencil;
+      this.logarithmicDepthBuffer=!!opts.logarithmicDepthBuffer;
+      this._outputBufferType=opts.outputBufferType ?? HalfFloatType;
+      this.info.compute={calls:0};
       Object.assign(this.info.memory,{readbackBuffers:0,readbackBuffersSize:0});
+    }
+    async _initBackend() {
+      try {
+        await this.backend.init(this);
+      } catch (error) {
+        if (this.disposed || !this._getFallback) throw error;
+        const next=this._getFallback(error);
+        if (!next) throw error;
+        await this.backend.dispose();
+        next.domElement=this.domElement;
+        this.backend=next;
+        this.program=materialPrograms(next);
+        this.capabilities.isWebGL2=!!next.isWebGLBackend;
+        await next.init(this);
+      }
+      if (this.disposed) throw Error("Renderer is disposed");
+      this._applyViewport();
+      this._initialized=true;
+      return this;
     }
     async init() {
       if (this.disposed) throw Error("Renderer is disposed");
-      if (!this._initializing) {
-        this._initializing = Promise.resolve(this.backend.init?.()).then(() => {
-          this._applyViewport();
-          return this;
-        }).catch(error => { this._initializing = null; throw error; });
-      }
-      return this._initializing;
+      return this._initializing ??= this._initBackend().catch(error=>{
+        this._initializing=null;
+        throw error;
+      });
     }
-    hasInitialized() { return !!this.backend.activate && !this.disposed; }
-    hasFeature(name) { return !!this.backend.device?.features.has(name); }
+    get initialized() { return !!this._initialized && !this.disposed; }
+    hasInitialized() { return this.initialized; }
+    getMaxAnisotropy() { return this.backend.capabilities.getMaxAnisotropy(); }
+    getOutputBufferType() { return this._outputBufferType; }
+    getColorBufferType() { return this.getOutputBufferType(); }
+    get samples() { return this._defaultSamples; }
+    get currentToneMapping() { return this.isOutputTarget ? this.toneMapping : NoToneMapping; }
+    get currentColorSpace() { return this.isOutputTarget ? this.outputColorSpace : ColorManagement.workingColorSpace; }
+    get needsFrameBufferTarget() {
+      return this.currentToneMapping!==NoToneMapping || this.currentColorSpace!==ColorManagement.workingColorSpace;
+    }
+    async initTextureAsync(t) { await this.init(); return this.initTexture(t); }
+    async clearAsync(...args) { await this.init(); this.clear(...args); }
+    async clearColorAsync() { await this.clearAsync(true,false,false); }
+    async clearDepthAsync() { await this.clearAsync(false,true,false); }
+    async clearStencilAsync() { await this.clearAsync(false,false,true); }
+    hasCompatibility(name) {
+      if (!this.initialized) throw Error("Call init() before querying backend compatibility");
+      return this.backend.hasCompatibility(name);
+    }
+    hasFeature(name) { return this.backend.hasFeature(name); }
     async hasFeatureAsync(name) { await this.init(); return this.hasFeature(name); }
     compute(nodes, size) {
       if (!this.hasInitialized()) return this.computeAsync(nodes, size);
