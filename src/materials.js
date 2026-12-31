@@ -780,13 +780,13 @@ const nodeTargets = {
   thicknessNode: "thickness",
 };
 // Lowers a material's node graph into the template at Three's anchors.
-function applyNodes(material, shader, renderer, mrt, instanced) {
+function applyNodes(material, shader, renderer, mrt, instanced, object) {
   const outputs = {};
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
     if (material[key] != null && !(struct && key === "fragmentNode"))
       outputs[key] = { node: material[key], type };
-  const textures = [], link = { material,renderer,instanced };
+  const textures = [], link = { material,renderer,instanced,object };
   const frag = compileNodes(outputs, false, textures, link);
   const last = {};
   if (material.outputNode) last.outputNode = {node:material.outputNode, type:"vec4"};
@@ -868,6 +868,7 @@ function applyNodes(material, shader, renderer, mrt, instanced) {
     shader.uniforms[name] = node;
   }
   shader.nodeUpdates = [...link.updateNodes];
+  shader.geometryInputs = link.geometryInputs;
   shader.pipelineEvents = link.pipelineEvents;
   textures.forEach((node, i) => {
     shared += `uniform ${node.samplerType} nodeTexture${i};\n`;
@@ -976,10 +977,19 @@ float localShadowed(int s,float kind,vec3 delta,vec3 N){
 export function materialPrograms(backend) {
   const caches = [new WeakMap(), new WeakMap(), new WeakMap()],
     variants = new Map();
-  return (material, renderer, d, copies = Plain, morph = null, fog = null, clip = null) => {
+  // Specialize only for attributes the graph actually queries. A material
+  // shared by meshes with and without tangents can reuse both variants.
+  function layout(inputs,object) {
+    let key="";
+    for (const name of inputs) key+=(object?.geometry?.attributes[name]?.itemSize ?? 0)+",";
+    return key;
+  }
+  return (material, renderer, d, copies = Plain, morph = null, fog = null, clip = null, object = null) => {
     // One material can cover plain meshes and copies at the same time.
     const cache = caches[copies];
-    let entry = cache.get(material);
+    const saved = cache.get(material);
+    const layouts = saved?.layouts;
+    let entry = layouts ? layouts.get(layout(saved.inputs,object)) : saved;
     // Transmission reads the frame behind it, which a backend must provide.
     const lobes = features(material).filter(
       (name) => name !== "TRANSMISSION" || backend.backdrop,
@@ -1090,7 +1100,7 @@ export function materialPrograms(backend) {
           shader.fragmentShader.replace("#include <fog_fragment>",
             "#include <fog_fragment>\nrgb="+toneName[toneMapping]+"(rgb);");
       if (!material.fragmentShader) physicalInputs(material, shader, lobes);
-      if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies);
+      if (material.isNodeMaterial || mrt) applyNodes(material, shader, renderer, mrt, copies === AllCopies, object);
       // Expose the upstream spelling at the hook boundary. A number of
       // hooks insert locals by matching the entire main declaration.
       if (!material.isShaderMaterial) {
@@ -1281,7 +1291,15 @@ void main(){`,
         currentProgram: renderer.info.programs[id],
         uniforms: shader.uniforms,
       });
-      cache.set(material, entry);
+      if (shader.geometryInputs?.size) {
+        const same=layouts && saved.version===material.version &&
+          shader.geometryInputs.size===saved.inputs.size &&
+          [...shader.geometryInputs].every(name=>saved.inputs.has(name));
+        const inputs=same ? saved.inputs : shader.geometryInputs;
+        const variants=same ? layouts : new Map();
+        variants.set(layout(inputs,object),entry);
+        cache.set(material,{layouts:variants,inputs,version:material.version});
+      } else cache.set(material, entry);
     }
     return entry;
   };

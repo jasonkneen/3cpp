@@ -3,7 +3,7 @@ import {ObjectSpaceNormalMap} from "./constants.js";
 import {
   Node, TempNode, uniform, nodeObject, materialReference, texture, bumpMap, float, vec2, vec3,
   normalView, modelNormalMatrix, TBNViewMatrix, mix, diffuseColor, metalness,
-  roughness,
+  roughness, positionViewDirection, cameraWorldMatrix, transformDirection, refract,
 } from "./tsl-core.js";
 
 export class NormalMapNode extends TempNode {
@@ -240,3 +240,10 @@ export const specularColor = ior.sub(1).div(ior.add(1)).pow2().mul(materialSpecu
   .min(1).mul(materialSpecularIntensity);
 export const specularColorBlended = mix(specularColor,diffuseColor.rgb,metalness);
 export const specularF90 = mix(materialSpecularIntensity,1,metalness);
+
+export const reflectView=positionViewDirection.negate().reflect(normalView);
+export const refractView=refract(positionViewDirection.negate(),normalView,materialRefractionRatio);
+export const reflectVector=transformDirection(cameraWorldMatrix,reflectView);
+export const refractVector=transformDirection(cameraWorldMatrix,refractView);
+const bent=anisotropyB.cross(positionViewDirection).cross(anisotropyB).normalize();
+export const bentNormalView=mix(bent,normalView,anisotropy.mul(roughness.oneMinus()).oneMinus().pow2().pow2()).normalize();

@@ -77,3 +77,20 @@ for (const [name,fn] of Object.entries({
   packNormalToRGB,unpackRGBToNormal,unpackNormal,directionToColor,colorToDirection,
   hash,rand,interleavedGradientNoise,parabola,gain,pcurve,sinc,oscSine,oscTriangle,oscSquare,oscSawtooth,
 })) addMethodChaining(name,fn);
+
+// Four octaves of triangle waves with a time-varying domain offset.
+// Keep this as node math so the same expression runs in compute kernels.
+export function triNoise3D(position,speed,clock) {
+  const tri=x=>x.fract().sub(.5).abs();
+  const delta=float(clock).mul(float(speed).mul(.1));
+  let p=vec3(position), domain=p, sum=float(0), weight=1.4;
+  for (let i=0;i<4;i++) {
+    const q=domain.mul(2), x=tri(q.x), y=tri(q.y);
+    const shift=vec3(tri(q.z.add(y)),tri(q.z.add(x)),tri(q.y.add(x)));
+    p=p.add(shift.add(delta)).mul(1.2);
+    domain=domain.mul(1.8).add(.14);
+    weight*=1.5;
+    sum=sum.add(tri(p.z.add(tri(p.x.add(tri(p.y))))).div(weight));
+  }
+  return sum;
+}

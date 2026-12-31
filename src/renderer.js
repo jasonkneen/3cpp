@@ -324,7 +324,7 @@ export function makeRenderer(connect) {
               this._copies(o, this.backend.copies),
               morphInputs(o),
               scene.fog,
-              clipping.planes(o,m),
+              clipping.planes(o,m), o,
             );
             done.add(m);
           }
@@ -1272,7 +1272,7 @@ export function makeRenderer(connect) {
       try {
         for (const {o,m,clip} of ordered) {
           if (!m.isNodeMaterial) continue;
-          const {nodePasses,pipelineEvents} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip);
+          const {nodePasses,pipelineEvents} = this.program(m,this,d,this._copies(o,backend.copies),morphInputs(o),fog,clip,o);
           if (pipelineEvents && o._renderPipeline) {
             pipelineCallbacks = pipelineEvents;
             for (const event of pipelineEvents)
@@ -1463,7 +1463,7 @@ export function makeRenderer(connect) {
             nodeUpdates,
             values,
             together: batched,
-          } = this.program(m, this, d, this._copies(o, batch), morph, fog, clip);
+          } = this.program(m, this, d, this._copies(o, batch), morph, fog, clip, o);
           // One draw covers every copy, rather than one each.
           const together = !!backend.copies && (!o.isInstancedMesh || batched);
           if (nodeUpdates?.length) {

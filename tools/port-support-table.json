@@ -701,6 +701,10 @@
       "status": "supported"
     },
     {
+      "name": "FrontFacingNode",
+      "status": "supported"
+    },
+    {
       "name": "FrontSide",
       "status": "supported"
     },
@@ -2446,6 +2450,10 @@
       "status": "supported"
     },
     {
+      "name": "VertexColorNode",
+      "status": "supported"
+    },
+    {
       "name": "VideoFrameTexture",
       "status": "supported"
     },
@@ -2693,6 +2701,7 @@
     "F_Schlick",
     "FlipNode",
     "Fn",
+    "FrontFacingNode",
     "FunctionCallNode",
     "FunctionNode",
     "FunctionOverloadingNode",
@@ -2783,6 +2792,7 @@
     "Var",
     "VarNode",
     "VaryingNode",
+    "VertexColorNode",
     "ViewportDepthNode",
     "ViewportDepthTextureNode",
     "ViewportSharedTextureNode",
@@ -2830,11 +2840,17 @@
     "backgroundIntensity",
     "backgroundRotation",
     "batchIndirectIndex",
+    "bentNormalView",
     "billboarding",
     "bitAnd",
     "bitNot",
     "bitOr",
     "bitXor",
+    "bitangentGeometry",
+    "bitangentLocal",
+    "bitangentView",
+    "bitangentViewFrame",
+    "bitangentWorld",
     "bitcast",
     "blendBurn",
     "blendColor",
@@ -3140,6 +3156,7 @@
     "nodeProxy",
     "nodeProxyAssignable",
     "nodeProxyConstructor",
+    "normalFlat",
     "normalGeometry",
     "normalLocal",
     "normalMap",
@@ -3181,6 +3198,8 @@
     "packUnorm2x16",
     "packUnorm4x8",
     "parabola",
+    "parallaxDirection",
+    "parallaxUV",
     "parameter",
     "pass",
     "passTexture",
@@ -3209,7 +3228,11 @@
     "referenceAttribute",
     "referenceBuffer",
     "reflect",
+    "reflectVector",
+    "reflectView",
     "refract",
+    "refractVector",
+    "refractView",
     "reinhardToneMapping",
     "remap",
     "remapClamp",
@@ -3270,7 +3293,10 @@
     "sub",
     "subBuild",
     "tan",
+    "tangentGeometry",
+    "tangentLocal",
     "tangentView",
+    "tangentViewFrame",
     "tangentWorld",
     "tanh",
     "texture",
@@ -3295,6 +3321,7 @@
     "transformNormalToView",
     "transmission",
     "transpose",
+    "triNoise3D",
     "triplanarTexture",
     "triplanarTextures",
     "trunc",

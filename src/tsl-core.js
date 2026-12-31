@@ -888,14 +888,6 @@ export const objectDirection = object => new Object3DNode("direction",object);
 export const objectRadius = object => new Object3DNode("radius",object);
 export const modelWorldMatrix = new ModelNode("worldMatrix");
 export const modelWorldMatrixInverse = matrix(4, s => "inverse("+s.build(modelWorldMatrix)+")");
-// Tangent frame from screen-space derivatives of the first UV set, as Three
-// builds it for geometry without a tangent attribute.
-const frame = (s) => {
-  s.functions.add("frame");
-  return "nodeTangentFrame(geometryNormal,baseUV)";
-};
-export const TBNViewMatrix = matrix(3, frame);
-export const tangentView = new Node("vec3", [], (s) => frame(s) + "[0]");
 export class MemberNode extends Node {
   constructor(structNode,property) {
     const type = structNode.structTypeNode.getMemberType(null,property);
@@ -1223,6 +1215,13 @@ export class NodeBuilder {
   get shaderStage() { return this.compute ? "compute" : this.vertex ? "vertex" : "fragment"; }
   get renderer() { return this.link.renderer; }
   get material() { return this.link.material; }
+  get object() { return this.link.object; }
+  get geometry() { return this.object?.geometry; }
+  getGeometryAttribute(name) {
+    (this.link.geometryInputs ??= new Set()).add(name);
+    return this.geometry?.attributes[name];
+  }
+  hasGeometryAttribute(name) { return !!this.getGeometryAttribute(name); }
   getSubBuild() { return this.subBuild; }
   getCache() { return this.cache; }
   setCache(cache) { this.cache = cache; }
@@ -1675,10 +1674,38 @@ export const modelViewPosition = new ModelNode("viewPosition");
 export const modelScale = new ModelNode("scale");
 export const modelDirection = new ModelNode("direction");
 export const modelRadius = new ModelNode("radius");
-export const frontFacing = input("bool", "frontFacing", "gl_FrontFacing", "true");
-export const faceDirection = input("float","faceDirection","faceDirection","1.");
-export const vertexColor = (index = 0) => index ? attribute("color"+index,"vec4") :
-  input("vec3","vertexColor","vertexTint","tint");
+export class FrontFacingNode extends Node {
+  isFrontFacingNode = true;
+  constructor() { super("bool",[],s=>this.generate(s),true); }
+  isCacheable() { return false; }
+  generate(s) {
+    if (s.shaderStage!=="fragment") return "true";
+    return s.material?.side===1 ? "false" : "gl_FrontFacing";
+  }
+}
+export const frontFacing = new FrontFacingNode();
+export const faceDirection = float(frontFacing).mul(2).sub(1);
+export class VertexColorNode extends AttributeNode {
+  isVertexColorNode = true;
+  constructor(index=0) {
+    super(index ? "color"+index : "color","vec4");
+    this.index=index;
+    this.emit=s=>this.generate(s);
+  }
+  getAttributeName() { return this.attributeName; }
+  generate(s) {
+    const name=this.getAttributeName(), a=s.getGeometryAttribute(name);
+    if (!a) return "vec4(1.)";
+    // RGB is already in the interleaved vertex stream even when the
+    // material's automatic vertex-color multiplication is disabled.
+    if (!this.index && a.itemSize===3) return s.build(rgbAttribute);
+    const type=a.itemSize===4 ? "vec4" : "vec3";
+    s.attributes.set(name,type);
+    return cast(s.vertex ? name : "nodeAttribute_"+name,type,"vec4");
+  }
+}
+const rgbAttribute=varying(new Node("vec4",[],()=>"vec4(tint,1.)",true));
+export const vertexColor = (index=0)=>new VertexColorNode(index);
 export const vertexIndex = varying(input("uint","vertexIndex","","uint(gl_VertexID)"));
 const renderInstance = varying(input("uint","instanceIndex","","uint(gl_InstanceID)"));
 export const instanceIndex = new Node("uint", [], s => s.compute ? "nodeIndex" : s.build(renderInstance), true);
@@ -1691,14 +1718,37 @@ for (const type of ["int","uint","float","bool","vec2","vec3","vec4","ivec2","iv
   Node.prototype["to"+type[0].toUpperCase()+type.slice(1)] = function(){return construct(type,this);};
 }
 
-// Three interpolates the world tangent from the tangent attribute, so
-// geometry without one has no tangent here either.
-const tangentAttribute = attribute("tangent", "vec4");
-export const tangentWorld = new Node(
-  "vec3",
-  [tangentAttribute],
-  (s) => "normalize(mat3(modelMatrix)*" + s.build(tangentAttribute) + ".xyz)",
-);
+// Authored tangents are transformed per vertex. Without one, the
+// fragment derivatives of position and UV determine the cotangent frame.
+export const tangentGeometry=attribute("tangent","vec4");
+export const tangentLocal=tangentGeometry.xyz;
+const localBitangent=normalGeometry.cross(tangentLocal).mul(tangentGeometry.w);
+export const bitangentGeometry=varying(localBitangent).normalize();
+export const bitangentLocal=varying(normalLocal.cross(tangentLocal).mul(tangentGeometry.w)).normalize();
+const viewTangent=varying(modelViewMatrix.mul(vec4(tangentLocal,0)).xyz);
+const viewBitangent=varying(normalView.cross(viewTangent).mul(tangentGeometry.w));
+const derivativeFrame=new Node("mat3",[],s=>{
+  if (s.vertex) throw Error("UV derivatives require a fragment shader");
+  s.functions.add("frame");
+  return "nodeTangentFrame(geometryNormal,baseUV)";
+});
+export const tangentViewFrame=derivativeFrame.element(0);
+export const bitangentViewFrame=derivativeFrame.element(1);
+function axisInView(axis,derived) {
+  return new Node("vec3",[],s=>{
+    const value=s.vertex || s.hasGeometryAttribute("tangent") ? axis.normalize() : derived;
+    return s.build(s.vertex || s.material?.flatShading ? value : value.mul(faceDirection));
+  });
+}
+export const tangentView=axisInView(viewTangent,tangentViewFrame);
+export const bitangentView=axisInView(viewBitangent,bitangentViewFrame);
+export const tangentWorld=transformDirection(cameraWorldMatrix,tangentView);
+export const bitangentWorld=transformDirection(cameraWorldMatrix,bitangentView);
+export const TBNViewMatrix=new Node("mat3",[tangentView,bitangentView,normalView],s=>
+  "mat3("+[tangentView,bitangentView,normalView].map(node=>s.build(node)).join(",")+")");
+export const normalFlat=positionView.dFdx().cross(positionView.dFdy()).normalize();
+export const parallaxDirection=positionViewDirection.mul(TBNViewMatrix);
+export const parallaxUV=(at,scale)=>nodeObject(at).sub(parallaxDirection.mul(scale));
 
 // Storage is shared by compute and rendering. Direct indexing by instance or
 // vertex in a draw can use an ordinary vertex stream without a readback.
