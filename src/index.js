@@ -44,6 +44,7 @@ export * from "./spatial.js";
 export * from "./animation.js";
 export * from "./objects.js";
 export * from "./tsl-light-sources.js";
+export { PhysicalLightingModel } from "./tsl-physical-light.js";
 export { LightsNode, LightingContextNode, Lighting, LightingModel, PhongLightingModel } from "./tsl-light-graph.js";
 export { LightProbe, RectAreaLight } from "./lights.js";
 export * from "./resources.js";

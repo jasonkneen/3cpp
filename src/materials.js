@@ -634,6 +634,7 @@ function features(m) {
     .filter(on)
     .map((key) => key.toUpperCase());
   if (m.isMeshPhongMaterial) list.push("PHONG");
+  if (on("retroreflectivity")) list.push("RETROREFLECTION");
   const environment=classicEnvironment(m);
   if (environment) list.push(environment);
   if (m.thicknessColorNode) list.push("SSS");
@@ -854,7 +855,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const last = {};
   const surface=material.nodeMaterial ?? material;
   const selective=material.lightsNode && !material.fragmentNode && surface.setupLightingModel &&
-    (material.isMeshBasicMaterial || material.isMeshLambertMaterial || material.isMeshPhongMaterial);
+    (material.isMeshBasicMaterial || material.isMeshLambertMaterial || material.isMeshPhongMaterial || material.isMeshStandardMaterial);
   if (selective) {
     // Evaluate after assigning the surface inputs. Keep the result available
     // for a subsequent outputNode or MRT attachment in the same scope.

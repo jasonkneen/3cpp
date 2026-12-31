@@ -1,3 +1,4 @@
+import { PhysicalLightingModel } from "./tsl-physical-light.js";
 import { BasicLightingModel, PhongLightingModel, lightingContext } from "./tsl-light-graph.js";
 import { AONode, IrradianceNode, BasicLightMapNode } from "./tsl-light-sources.js";
 import { materialAO, ambientOcclusion, materialLightMap } from "./tsl-material.js";
@@ -52,6 +53,11 @@ export const withNodes = (Base) =>
       for (const key of nodeSlots) this[key] ??= null;
     }
     setupLightingModel() {
+      if (this.isMeshStandardMaterial) {
+        const uses=name=>this[name]>0 || this[name+"Node"]!=null;
+        return new PhysicalLightingModel(...["clearcoat","sheen","iridescence","anisotropy",
+          "transmission","dispersion","retroreflectivity","diffuseRoughness"].map(uses));
+      }
       if (this.isMeshBasicMaterial) return new BasicLightingModel();
       if (this.isMeshLambertMaterial || this.isMeshPhongMaterial) return new PhongLightingModel(!!this.isMeshPhongMaterial);
       return null;
