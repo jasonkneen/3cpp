@@ -624,17 +624,17 @@ export class GLTFLoader extends Loader {
         });
       materials.push(...ready);
       const resolvedMaterials = await Promise.all(ready.map((_, i) => parser.getDependency("material", i)));
-      const compressed = new Map(), decoding=[];
-      for (const mesh of json.meshes ?? [])
-        for (const p of mesh.primitives) {
-          const ext = p.extensions?.KHR_draco_mesh_compression;
-          if (!ext) continue;
-          if (!this.dracoLoader)
-            throw Error("A DRACOLoader is required for compressed geometry");
-          decoding.push(decodeCompressed(this.dracoLoader,bytes(ext.bufferView),ext,p,json.accessors)
-            .then(result=>compressed.set(p,result)));
-        }
-      await Promise.all(decoding);
+      const compressed = new Map();
+      const primitives=(json.meshes ?? []).flatMap(mesh=>mesh.primitives)
+        .filter(p=>p.extensions?.KHR_draco_mesh_compression);
+      if (primitives.length && !this.dracoLoader)
+        throw Error("A DRACOLoader is required for compressed geometry");
+      // Include view validation in each task so all rejections are observed
+      // even when a later bufferView is malformed.
+      await Promise.all(primitives.map(async p=>{
+        const ext=p.extensions.KHR_draco_mesh_compression;
+        compressed.set(p,await decodeCompressed(this.dracoLoader,bytes(ext.bufferView),ext,p,json.accessors));
+      }));
       const meshes = (json.meshes ?? []).map((m) =>
         m.primitives.map((p) => {
           const mode = p.mode ?? 4;

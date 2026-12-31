@@ -38,6 +38,10 @@ await build({
   format: "esm",
 });
 await import("./tsl-entry.mjs");
+// Keep the normal build usable from a fresh checkout. Applications import
+// the loaders through dist/addons, including the decoder configuration.
+for (const file of ["tools/port-addons.mjs","tools/port-libs.mjs"])
+  execFileSync(process.execPath,[file],{stdio:"inherit"});
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("tools/licenses/ltc.LICENSE", "dist/ltc.LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");

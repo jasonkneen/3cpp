@@ -38,9 +38,6 @@ try {
     page.on("request",r=>requests.push(r.url()));
     await page.route("**/batch.glb",route=>route.fulfill({body:Buffer.from(batch)}));
     await page.route("**/mesh.drc",route=>route.fulfill({path:resolve("node_modules/draco3dgltf/bunny.drc")}));
-    await page.route("**/addons/loaders/*.js",route=>route.fulfill({
-      contentType:"text/javascript",path:resolve("dist"+new URL(route.request().url()).pathname),
-    }));
     await page.goto(origin+"/gl-matrix.LICENSE");
     const out=await page.evaluate(async blocked=>{
       const T=await import("/3cpp.js");

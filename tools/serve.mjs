@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { addonMap, knownMissingAddons, vendorLibs } from "./port-notes.mjs";
 const js = "text/javascript",
   html = "text/html",
   wasm = "application/wasm",
@@ -18,6 +19,8 @@ const files = new Map([
   ["/gl-matrix.LICENSE", text],
   ["/earcut.LICENSE", text],
 ]);
+for (const name of [...Object.keys(addonMap),...Object.keys(vendorLibs),...knownMissingAddons])
+  files.set("/addons/"+name+".js",js);
 const types = { html, js, jpg: "image/jpeg" };
 export function serve(port = 0) {
   const server = createServer(async (req, res) => {
