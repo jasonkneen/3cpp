@@ -3,6 +3,7 @@ import { ColorManagement, LinearSRGBColorSpace } from "./constants.js";
 import { FileLoader, Loader } from "./loaders.js";
 import { native, wasm } from "./native.js";
 import { createDracoDecoder } from "./draco-runtime.js";
+import { DracoPool } from "./draco-pool.js";
 
 const named={POSITION:0,NORMAL:1,COLOR:2,TEX_COORD:3,GENERIC:4};
 const formats={Int8Array:5120,Uint8Array:5121,Int16Array:5122,Uint16Array:5123,
@@ -65,6 +66,7 @@ export class DRACOLoader extends Loader {
   setWorkerLimit(limit) {
     if (!Number.isInteger(limit) || limit<1) throw RangeError("Invalid Draco worker limit");
     this.workerLimit=limit;
+    this.pool?.setLimit(limit);
     return this;
   }
   preload() {
@@ -76,7 +78,8 @@ export class DRACOLoader extends Loader {
     return this;
   }
   dispose() {
-    this.pending=this.decoder=null;
+    this.pool?.dispose();
+    this.pool=this.pending=this.decoder=null;
     return this;
   }
   load(url,onLoad,onProgress,onError) {
@@ -101,12 +104,18 @@ export class DRACOLoader extends Loader {
   async _decode(data,fields) {
     const bytes=ArrayBuffer.isView(data)
       ? new Uint8Array(data.buffer,data.byteOffset,data.byteLength) : new Uint8Array(data);
-    if (!this.decoder) {
-      this.preload();
-      const module=await this.pending;
-      this.decoder ??= wasm._dracoOpen ? nativeDecoder() : createDracoDecoder(module);
+    if (wasm._dracoOpen) {
+      this.decoder ??= nativeDecoder();
+      return this.decoder(bytes,fields);
     }
-    return this.decoder(bytes,fields);
+    if (!this.pool && !this.decoder) {
+      const pending=this.preload().pending;
+      const module=await pending;
+      if (pending!==this.pending) throw Error("Draco loader disposed");
+      if (typeof Worker==="function") this.pool ??= new DracoPool(module,this.workerLimit);
+      else this.decoder ??= createDracoDecoder(module);
+    }
+    return this.pool ? this.pool.decode(bytes,fields) : this.decoder(bytes,fields);
   }
   async decodeGeometry(buffer,config={}) {
     const ids=config.attributeIDs ?? this.defaultAttributeIDs;
