@@ -28,6 +28,11 @@ const expected = {
   cell3:[64,74,200], cells:[161,162,126], fbm2:[154,135,66], fbm3:[135,142,66],
   worley2:[12,172,236], worley3:[78,203,240], worleyMetric:[18,209,255], worleyStyle:[64,74,200],
   worleyFloat:[8,162,163], unified2:[152,161,37], unified3:[126,162,163], unifiedFractal:[149,126,185],
+  lambert:[21,42,58], ggxFactors:[114,124,197], anisotropicVisibility:[130,130,130],
+  fresnel:[80,107,143], inverseFresnel:[55,126,177], ggx:[4,14,27], eon:[64,134,188],
+  eonSmooth:[63,127,173], eonAlbedo:[61,126,176], dfg:[212,2,65], environmentBRDF:[15,47,89],
+  attenuation:[168,41,0], pointDirection:[179,36,179], pointColor:[29,58,80],
+  roughnessFloor:[11,0,138], harmonics:[41,52,44],
 };
 const server = serve(), failures = [];
 await once(server,"listening");

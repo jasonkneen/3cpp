@@ -1548,6 +1548,7 @@ export class MeshPhysicalMaterial extends MeshStandardMaterial {
   set iridescenceThicknessMaximum(value) { this.iridescenceThicknessRange[1] = value; }
   constructor({ sheenColor, specularColor, attenuationColor, ...opts } = {}) {
     super({
+      diffuseRoughness: 0,
       clearcoat: 0,
       clearcoatRoughness: 0,
       ior: 1.5,
@@ -1588,6 +1589,7 @@ const nodeSlots = [
   "positionNode",
   "emissiveNode",
   "roughnessNode",
+  "diffuseRoughnessNode",
   "metalnessNode",
   "iorNode",
   "clearcoatNode",

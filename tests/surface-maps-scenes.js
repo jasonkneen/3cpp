@@ -26,6 +26,8 @@ export async function measure(T,backend,grab) {
   }
   const physical = opts=>new T.MeshPhysicalMaterial({color:0x9b8255,metalness:.05,roughness:.48,...opts});
   sample("reference",physical());
+  sample("roughDiffuse",physical({diffuseRoughness:.85}));
+  sample("roughPacked",physical({diffuseRoughness:.95,diffuseRoughnessMap:shared}));
   sample("coating",physical({clearcoat:1,clearcoatRoughness:.8,clearcoatMap:shared,clearcoatRoughnessMap:shared}));
   sample("coatNormal",physical({clearcoat:1,clearcoatRoughness:.42,clearcoatNormalMap:incline,
     clearcoatNormalScale:new T.Vector2(.55,.8)}));

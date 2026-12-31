@@ -6,6 +6,7 @@ import { toneName } from "./tone-functions.js";
 // One shader template for every backend. Preserve Three's insertion points so
 // game materials can inject code and retain live references to their uniforms.
 import dfg from "./shaders/dfg.glsl";
+import eon from "./shaders/eon.glsl";
 import { radiancePars } from "./environment.js";
 import { compileNodes } from "./tsl.js";
 import { shaderInterface } from "./shader-interface.js";
@@ -61,6 +62,11 @@ vec3 specularBRDF(vec3 f0,float rough,float nl,float nv,float nh,float vh){
 }
 // Surface state shared by every light. Mode 2 uses Lambert diffuse, optionally with Phong highlights. Mode 3 is toon.
 vec3 sN,sV,sAlbedo,sF0,sSpecular,sScatter;
+#ifdef USE_DIFFUSEROUGHNESS
+float sDiffuseRoughness;
+vec3 sBase;
+float sDiffuseAmount;
+#endif
 float sRough,sF90,sNV,sMode;
 #ifdef USE_PHONG
 vec3 sPhong;
@@ -183,7 +189,11 @@ void shade(vec3 L,vec3 radiance){
  float distribution=a2/(denominator*denominator);
  float visibility=.5/max(1.e-6,nl*sqrt(sNV*sNV*(1.-a2)+a2)+sNV*sqrt(nl*nl*(1.-a2)+a2));
 #endif
- lightDiffuse+=irradiance*sAlbedo*(1.-(sSpecular*(1.-w)+sF90*w));
+ vec3 diffuseLobe=sAlbedo;
+#ifdef USE_DIFFUSEROUGHNESS
+ diffuseLobe=sDiffuseAmount*eonReflectance(sBase,sDiffuseRoughness,sNV,nl,dot(L,sV),false);
+#endif
+ lightDiffuse+=irradiance*diffuseLobe*(1.-(sSpecular*(1.-w)+sF90*w));
  lightSpecular+=irradiance*F*visibility*distribution*sScatter;
 }
 void main(){
@@ -228,6 +238,11 @@ void main(){
    float Ess=dfg.x+dfg.y;
    sN=normal;sV=V;sF0=f0;sSpecular=specularColor;sF90=specularF90;sRough=rough;sNV=nv;sMode=direction.w;
    sAlbedo=sMode==3.?rgb:albedo;
+#ifdef USE_DIFFUSEROUGHNESS
+   sDiffuseRoughness=clamp(sDiffuseRoughness,0.,1.);
+   sBase=rgb;sDiffuseAmount=1.-metalnessFactor;
+   sAlbedo=albedo=sDiffuseAmount*eonReflectance(rgb,sDiffuseRoughness,nv,0.,0.,true);
+#endif
    sScatter=1.+f0*(1./Ess-1.);
    vec3 scatterF0=specularColor;
    // The metal's reflectance and the normal environment reflections bend to.
@@ -576,7 +591,7 @@ layout(std140) uniform Draw {
 // Optional lobes compile in only for materials that use them.
 function features(m) {
   const on = (key) => (m[key] ?? 0) > 0 || !!m[key + "Node"];
-  const list = ["clearcoat", "sheen", "iridescence", "anisotropy"]
+  const list = ["clearcoat", "sheen", "iridescence", "anisotropy", "diffuseRoughness"]
     .filter(on)
     .map((key) => key.toUpperCase());
   if (m.isMeshPhongMaterial) list.push("PHONG");
@@ -634,6 +649,11 @@ function physicalInputs(m, shader, list) {
     };
     header += "uniform vec4 " + name + ";\n";
   };
+  if (list.includes("DIFFUSEROUGHNESS")) {
+    shader.uniforms.diffuseSigma = {get value() { return m.diffuseRoughness ?? 0; }};
+    header += eon + "\nuniform float diffuseSigma;\n";
+    inputs += "sDiffuseRoughness=diffuseSigma;";
+  }
   if (list.includes("PHONG")) {
     bind("phongSurface", () => {
       const c = m.specular;
@@ -719,6 +739,7 @@ const nodeTypes = {
   shininessNode: "float",
   specularNode: "vec3",
   roughnessNode: "float",
+  diffuseRoughnessNode: "float",
   metalnessNode: "float",
   emissiveNode: "vec3",
   iorNode: "float",
@@ -739,6 +760,7 @@ const nodeTargets = {
   shininessNode: "sShininess",
   specularNode: "sPhong",
   roughnessNode: "roughnessFactor",
+  diffuseRoughnessNode: "sDiffuseRoughness",
   metalnessNode: "metalnessFactor",
   emissiveNode: "totalEmissiveRadiance",
   iorNode: "ior",

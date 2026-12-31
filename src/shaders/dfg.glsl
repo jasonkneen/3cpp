@@ -1,3 +1,5 @@
+#ifndef CPP_DFG_LOOKUP
+#define CPP_DFG_LOOKUP
 // Split-sum scale and bias for GGX, 16 by 16, indexed by roughness then by
 // the cosine of the view angle. Values are the Three.js r185 DFG table.
 const vec2 DFG_TABLE[256]=vec2[256](
@@ -24,3 +26,4 @@ vec2 DFGLUT(float roughness,float dotNV){
  int x=int(cell.x),y=int(cell.y);
  return mix(mix(dfgTexel(x,y),dfgTexel(x+1,y),w.x),mix(dfgTexel(x,y+1),dfgTexel(x+1,y+1),w.x),w.y);
 }
+#endif

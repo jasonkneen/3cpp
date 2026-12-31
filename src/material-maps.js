@@ -87,6 +87,7 @@ export function mappedFragment(shader, m, lobes) {
   const multiply = (slot,field,mask) => {
     if (m[slot]) shading += field + "*=texel" + register(slot) + "." + mask + ";\n";
   };
+  if (lobes.includes("DIFFUSEROUGHNESS")) multiply("diffuseRoughnessMap","sDiffuseRoughness","r");
   if (lobes.includes("SPECULAR")) {
     multiply("specularColorMap","specularTint","rgb");
     multiply("specularIntensityMap","specularIntensity","a");
