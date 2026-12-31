@@ -1104,6 +1104,14 @@ export function makeRenderer(connect) {
             }
           }
         } else if (o.isLight) throw Error("Unsupported 3cpp object: " + o.type);
+        else if (o.isBatchedMesh) {
+          if (!o.material.visible) return;
+          const m = o.material.allowOverride === false ? o.material : scene.overrideMaterial ?? o.material;
+          for (const stream of o._prepare(camera,m)) {
+            record(stream,found.length,false);
+            found.push(stream);
+          }
+        }
         else if (o.isMesh || o.isLine || o.isPoints) {
           record(o, found.length, !o.isSkinnedMesh && !o.morphTargetInfluences?.some(Boolean) &&
             !o.morphTexture && o.frustumCulled);
@@ -1172,7 +1180,7 @@ export function makeRenderer(connect) {
           keys[at + 1] = o.renderOrder;
           keys[at + 2] = z;
           keys[at + 3] = queue.length;
-          queue.push({ o, m, group, item, clip:clipping.planes(o,scene.shadowView ? own : m) });
+          queue.push({ o, m, group, item, clip:clipping.planes(o._batchOwner ?? o,scene.shadowView ? own : m) });
         }
       });
       this.backend.sort(keys, queue.length);
@@ -1264,6 +1272,11 @@ export function makeRenderer(connect) {
         const after = scene.shadowView ? "onAfterShadow" : "onAfterRender";
         const radiance = this._radiance;
         const hook = (o, name, ...rest) => {
+          if (o._batchOwner) {
+            const draws = o._batchOwner._draws;
+            if (o !== (name === before ? draws[0] : draws.at(-1))) return;
+            o = o._batchOwner;
+          }
           if (o[name] === Object3D.prototype[name]) return;
           const { frame } = stats;
           if (scene.shadowView) o[name](this, o, scene.shadowView, camera, ...rest);
@@ -1283,14 +1296,15 @@ export function makeRenderer(connect) {
           const g = o.geometry,
             wire = !!m.wireframe;
           // Hooks can read these, move the object, or draw something else.
+          const owner = o._batchOwner ?? o;
           if (
-            o[before] !== Object3D.prototype[before] ||
-            o[after] !== Object3D.prototype[after]
+            owner[before] !== Object3D.prototype[before] ||
+            owner[after] !== Object3D.prototype[after]
           ) {
-            o.modelViewMatrix.multiplyMatrices(view, o.matrixWorld);
-            o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
+            owner.modelViewMatrix.multiplyMatrices(view, owner.matrixWorld);
+            owner.normalMatrix.getNormalMatrix(owner.modelViewMatrix);
             hook(o, before, g, m, group);
-            backend.replace(level, item, o.matrixWorld.elements);
+            backend.replace(level, item, owner.matrixWorld.elements);
           }
           // Shadow proxies can cast through a separate depth material while
           // deliberately writing nothing to the camera's framebuffer.
@@ -1347,10 +1361,11 @@ export function makeRenderer(connect) {
             m.map ??
             (m.envMap?.mapping === 303 ? m.envMap : null);
           const texture = this._map(t);
-          const start = Math.max(0, g.drawRange.start, group?.start ?? 0);
+          const range = o._batchRange ?? group;
+          const start = Math.max(0, g.drawRange.start, range?.start ?? 0);
           const end = Math.min(
             g.drawRange.start + g.drawRange.count,
-            group ? group.start + group.count : Infinity,
+            range ? range.start + range.count : Infinity,
           );
           const first = start * (wire ? 2 : 1),
             size = Math.min(mesh.count, end * (wire ? 2 : 1)) - first;

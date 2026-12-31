@@ -11,7 +11,6 @@ import {
   LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
-  Material,
   Color,
   Vector3,
   Vector2,
@@ -21,9 +20,7 @@ import {
   Float32BufferAttribute,
   BufferGeometry,
   EdgesGeometry,
-  Matrix4,
 } from "./core.js";
-import { Box3, Sphere } from "./spatial.js";
 const lines = (p, color) =>
   new LineSegments(
     new BufferGeometry().setAttribute(
@@ -162,97 +159,4 @@ export class ArrowHelper extends Group {
     super.dispose();
   }
 }
-// Child meshes provide the same placement API while hardware multi-draw is pending.
-export class BatchedMesh extends Group {
-  type = "Mesh";
-  isBatchedMesh = true;
-  geometries = [];
-  instances = [];
-  vertices = 0;
-  indices = 0;
-  constructor(
-    maxInstanceCount,
-    maxVertexCount,
-    maxIndexCount = maxVertexCount * 2,
-    material = new MeshBasicMaterial(),
-  ) {
-    super();
-    Object.assign(this, {
-      maxInstanceCount,
-      maxVertexCount,
-      maxIndexCount,
-      material,
-    });
-  }
-  addGeometry(g) {
-    const v = g.attributes.position.count,
-      i = g.index?.count ?? 0;
-    if (
-      this.vertices + v > this.maxVertexCount ||
-      this.indices + i > this.maxIndexCount
-    )
-      throw RangeError("Batch geometry capacity exceeded");
-    this.vertices += v;
-    this.indices += i;
-    return this.geometries.push(g) - 1;
-  }
-  addInstance(id) {
-    if (!this.geometries[id] || this.instances.length >= this.maxInstanceCount)
-      throw RangeError("Invalid batch instance");
-    const mesh = new Mesh(this.geometries[id], this.material);
-    mesh.matrixAutoUpdate = false;
-    this.add(mesh);
-    return this.instances.push(mesh) - 1;
-  }
-  setMatrixAt(i, m) {
-    this.instances[i].matrix.copy(m);
-    return this;
-  }
-  getMatrixAt(i, m) {
-    return m.copy(this.instances[i].matrix);
-  }
-  setVisibleAt(i, v) {
-    this.instances[i].visible = v;
-    return this;
-  }
-  getBoundingSphereAt(id, out) {
-    const g = this.geometries[id];
-    if (!g.boundingSphere) g.computeBoundingSphere();
-    return out.copy(g.boundingSphere);
-  }
-  getBoundingBoxAt(id, out) {
-    const g = this.geometries[id];
-    if (!g.boundingBox) g.computeBoundingBox();
-    return out.copy(g.boundingBox);
-  }
-  getVisibleAt(i) {
-    return this.instances[i].visible;
-  }
-  setColorAt(i, c) {
-    const mesh = this.instances[i];
-    if (mesh.material === this.material) mesh.material = this.material.clone();
-    mesh.material.color.copy(c);
-    return this;
-  }
-  computeBoundingBox() {
-    this.boundingBox = new Box3();
-    for (const o of this.instances) {
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      this.boundingBox.union(
-        new Box3().copy(o.geometry.boundingBox).applyMatrix4(o.matrix),
-      );
-    }
-  }
-  computeBoundingSphere() {
-    this.computeBoundingBox();
-    this.boundingSphere = this.boundingBox.getBoundingSphere(new Sphere());
-  }
-  dispose() {
-    for (const mesh of this.instances)
-      if (mesh.material !== this.material) mesh.material.dispose();
-    this.clear();
-    this.instances = [];
-    this.geometries = [];
-    super.dispose();
-  }
-}
+export { BatchedMesh } from "./batched-mesh.js";

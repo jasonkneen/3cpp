@@ -109,12 +109,8 @@ inline bool visible(const Item &item, const double (*planes)[4]) {
       return false;
   return true;
 }
-inline void arrange(Frame &frame, const Item *items, unsigned count,
-                    const View &view, Order *order) {
-  frame.view = view;
-  frame.items.assign(items, items + count);
-  frame.placed.resize(count);
-  double clip[16], planes[6][4];
+inline void frustumPlanes(const View &view, double (&planes)[6][4]) {
+  double clip[16];
   multiply(clip, view.projection, view.view);
   for (int i = 0; i < 6; ++i) {
     for (int j = 0; j < 4; ++j)
@@ -123,6 +119,14 @@ inline void arrange(Frame &frame, const Item *items, unsigned count,
     for (double &x : planes[i])
       x /= length;
   }
+}
+inline void arrange(Frame &frame, const Item *items, unsigned count,
+                    const View &view, Order *order) {
+  frame.view = view;
+  frame.items.assign(items, items + count);
+  frame.placed.resize(count);
+  double planes[6][4];
+  frustumPlanes(view, planes);
   const double *v = view.view;
   for (unsigned i = 0; i < count; ++i) {
     const double *w = items[i].world;

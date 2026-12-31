@@ -251,8 +251,8 @@ export class Box3 {
     root.updateWorldMatrix(true, true);
     root.traverse((o) => {
       if (!o.geometry) return;
-      const g = o.isInstancedMesh ? o : o.geometry;
-      if (precise && !o.isInstancedMesh && g.attributes.position) {
+      const g = o.isInstancedMesh || o.isBatchedMesh ? o : o.geometry;
+      if (precise && g !== o && g.attributes.position) {
         const p = g.attributes.position,
           v = new V();
         for (let i = 0; i < p.count; i++)

@@ -13,7 +13,7 @@
   BIND(filterProbe) BIND(findNormals) BIND(findPalette) BIND(finish)          \
   BIND(forget) BIND(fromHalf) BIND(gltfAccessor) BIND(gltfBounds)             \
   BIND(hdrDecode) BIND(lights) BIND(makeTarget) BIND(measure)                \
-  BIND(measureSkin) BIND(movePoints)                                          \
+  BIND(measureSkin) BIND(movePoints) BIND(orderInstances)                      \
   BIND(packPlanes) BIND(placeItemCopy) BIND(prefilterEquirect)                \
   BIND(prefilterPlan) BIND(programInputs) BIND(radianceFilter)                \
   BIND(radianceFilterCube)                                                    \

@@ -116,6 +116,7 @@ export function reach(wasm) {
 }
 export const native = reach(wasm);
 const calls = {
+  batchOrder: ["orderInstances", 1],
   bounds: ["measure", 1],
   skinBounds: ["measureSkin", 1],
   normals: ["findNormals", 1],

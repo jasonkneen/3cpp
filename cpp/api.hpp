@@ -222,6 +222,60 @@ static int mirrors(const float *matrices, unsigned count) {
   return mirrored ? 1 + plain : 0;
 }
 
+// BatchedMesh uses the same GPU instance streams as InstancedMesh. Compute
+// the order in batch-local space so a camera change never transforms vertices
+// or rebuilds geometry. A negative geometry id denotes a hidden or empty slot.
+struct BatchItem {
+  double index, key, z;
+};
+static_assert(sizeof(BatchItem) == sizeof(double) * 3);
+API unsigned orderInstances(unsigned count, const int *ids, const float *matrices,
+                            unsigned geometries, const double *spheres,
+                            const View *view, unsigned flags, BatchItem *out) {
+  const bool cull = flags & 1, sort = flags & 2, transparent = flags & 4;
+  double planes[6][4];
+  if (cull)
+    frustumPlanes(*view, planes);
+  unsigned size = 0;
+  const auto *v = view->view;
+  for (unsigned i = 0; i < count; ++i) {
+    const unsigned geometry = unsigned(ids[i]);
+    if (geometry >= geometries)
+      continue;
+    const auto *m = matrices + 16 * size_t(i);
+    const auto *s = spheres + 4 * size_t(geometry);
+    double center[3], scale = 0;
+    for (int j = 0; j < 3; ++j) {
+      center[j] = m[j]*s[0] + m[4+j]*s[1] + m[8+j]*s[2] + m[12+j];
+      const float *a = m + 4*j;
+      scale = std::max(scale, double(a[0])*a[0]+double(a[1])*a[1]+double(a[2])*a[2]);
+    }
+    if (cull) {
+      const double radius = s[3] * std::sqrt(scale);
+      bool skip = false;
+      for (const auto &p : planes)
+        if (dot(p,center) + p[3] < -radius) {
+          skip = true;
+          break;
+        }
+      if (skip)
+        continue;
+    }
+    const double z = -(v[2]*center[0] + v[6]*center[1] + v[10]*center[2] + v[14]);
+    // Winding is fixed for a hardware draw. Split opposite handedness instead
+    // of falling back to an individual draw for every mirrored copy.
+    out[size++] = {double(i), 2.0 * geometry + mirrors(m, 1), z};
+  }
+  if (sort)
+    std::stable_sort(out, out + size, [transparent](const auto &a, const auto &b) {
+      // Preserve painter's order for transparency. Opaque draws can group
+      // by geometry first and sort front to back within each group.
+      if (!transparent && a.key != b.key) return a.key < b.key;
+      return transparent ? a.z > b.z : a.z < b.z;
+    });
+  return size;
+}
+
 API void upload(unsigned id, const Vertex *v, unsigned nv, const unsigned *ix,
                 unsigned ni);
 API void arrangeItems(unsigned depth, const Item *items, unsigned count,
