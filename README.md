@@ -29,6 +29,8 @@ Lower is better. Glasshouse took 2.4% longer on WebGL. These historical results 
 
 JavaScript keeps the scene graph and the Three.js interface. C++ culls and sorts, owns GPU resources and drawing, and does the maths for shapes, picking, skinning and animation. The [WebGL](cpp/web.cpp), [WebGPU](cpp/webgpu.cpp) and [Metal](cpp/metal.hpp) engines take the same calls, [memory layout](cpp/abi.hpp) and shaders, and share [what is not specific to one](cpp/api.hpp). WebGL compiles GLSL ES directly. For WebGPU, C++ [rewrites it](cpp/vulkan.hpp) and naga translates it to WGSL. On macOS shaderc compiles it to SPIR-V and SPIRV-Cross generates Metal shading language. Material variants compile on first use and stay cached for the renderer lifetime.
 
+The `three/tsl` entry shares node identities, materials and native scene handles with `three` and `three/webgpu`. Tools that only construct shader graphs can import `3cpp/tsl/graph` without starting the renderer or loading WebAssembly.
+
 ## Run
 
 Use Node 22 or newer, npm, Rust with Cargo (run `rustup target add wasm32-unknown-unknown`) and an activated Emscripten SDK with `em++` on PATH. The first build downloads Emscripten's WebGPU headers into `.local/emcache`. To install a local SDK if needed, run these commands from the project root.

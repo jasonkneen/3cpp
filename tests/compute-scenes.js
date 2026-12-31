@@ -1,9 +1,10 @@
-// Import the public standalone node entry. It must interoperate with the
-// renderer even when it is a separate bundle.
+// The public node entry must share the renderer’s shader and scene state.
 const entry = "/3cpp-tsl.js";
 
 export async function measure(T, backend, grab) {
-  const S = globalThis.__metal ? T.TSL : await import(entry);
+  const S = globalThis.__metal ? globalThis.__publicTSL : await import(entry);
+  if (S.NodeMaterial!==T.NodeMaterial || S.Node!==T.Node)
+    throw Error("TSL and the renderer must share constructors");
   const r = new T[backend]();
   const n = 257, delta = S.uniform(3);
   const data = new T.StorageBufferAttribute(n+1,1);
@@ -250,6 +251,18 @@ export async function measure(T, backend, grab) {
   panel.material = new T.MeshBasicNodeMaterial();
   panel.material.colorNode = S.textureLoad(atlas,S.ivec3(0,0,S.uv().x.mul(2))).rgb;
   result.layers = pixels(panel);
+  // Every scene-backed TSL class must use the same C++ handle space.
+  const quad=new S.QuadMesh(new S.NodeMaterial({fragmentNode:S.vec4(0,1,0,1)}));
+  const target=new S.CubeRenderTarget(4);
+  r.setRenderTarget(target,3);
+  quad.render(r);
+  const pixel=await r.readRenderTargetPixelsAsync(target,2,2,1,1,0,3);
+  result.publicTSL=[+(quad instanceof T.Mesh),+(target instanceof T.CubeRenderTarget),
+    ...pixel.slice(0,3)];
+  r.setRenderTarget(null);
+  quad.material.dispose();
+  quad.dispose();
+  target.dispose();
   await r.waitForGPU();
   atlas.dispose();
   fillLayers.dispose();

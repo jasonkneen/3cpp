@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import * as T from "../dist/3cpp.js";
 import * as S from "../dist/3cpp-tsl.js";
+import * as graphOnly from "../dist/3cpp-tsl-graph.js";
 
 function graph(A) {
   const factor = A.float(.25);
@@ -30,6 +31,15 @@ function graph(A) {
   };
 }
 assert.deepEqual(graph(T.TSL),graph(S));
+assert.deepEqual(graph(graphOnly),graph(S));
+assert.notEqual(graphOnly.Node,S.Node);
+for (const key of Object.keys(T.TSL)) assert.equal(S[key],T.TSL[key],key);
+for (const key of ["CubeRenderTarget","NodeMaterial","PMREMGenerator","QuadMesh"])
+  assert.equal(S[key],T[key],key);
+const fullscreen=new S.QuadMesh(new S.NodeMaterial({fragmentNode:S.vec4(1)}));
+assert(fullscreen instanceof T.Mesh);
+assert(fullscreen.material instanceof T.NodeMaterial);
+fullscreen.dispose();
 assert.deepEqual(graph(S).mix,[.1,.9,.25]);
 assert.deepEqual(graph(S).matrix,[1,4,7,2,5,8,3,6,9]);
 assert.deepEqual(graph(S).texture,["float","vec2","vec3","vec4"]);

@@ -1,6 +1,6 @@
 // Run the standalone TSL bundle against a separate renderer bundle in the
 // browser. Native uses the very same graph in the embedded JavaScriptCore VM.
-const entry="/3cpp-tsl.js";
+const entry="/3cpp-tsl-graph.js";
 export async function measure(T,backend,grab) {
   const S=globalThis.__metal ? T.TSL : await import(entry);
   const r=new T[backend]({antialias:false,preserveDrawingBuffer:true});

@@ -98,11 +98,11 @@ test("the packed tarball works from a clean install: check and one build", { tim
       [
         "import { Scene } from 'three';",
         "import { WebGPURenderer } from 'three/webgpu';",
-        "import { color } from 'three/tsl';",
+        "import { color, NodeMaterial, QuadMesh, PMREMGenerator, CubeRenderTarget } from 'three/tsl';",
         "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
         "import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';",
         "import { Mesh } from 'needs-three';",
-        "console.log(Scene, WebGPURenderer, color, OrbitControls, GLTFLoader, Mesh);",
+        "console.log(Scene, WebGPURenderer, color, NodeMaterial, QuadMesh, PMREMGenerator, CubeRenderTarget, OrbitControls, GLTFLoader, Mesh);",
       ].join("\n"),
     );
     writeFileSync(
@@ -127,6 +127,7 @@ test("the packed tarball works from a clean install: check and one build", { tim
       { cwd: installDir },
     ).toString().trim();
     const installedDistDir = dirname(distDirOut);
+    assert.ok(existsSync(join(installedDistDir, "3cpp-tsl-graph.js")), "the standalone graph bundle shipped");
     assert.ok(existsSync(join(installedDistDir, "3cpp-webpack4.js")), "the webpack4 bundle actually shipped in the tarball");
     assert.ok(existsSync(join(installedDistDir, "3cpp-tsl-webpack4.js")), "the webpack4 tsl bundle actually shipped in the tarball");
 

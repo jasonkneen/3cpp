@@ -14,7 +14,7 @@ try {
   const k = [0,0,0], r = [255,0,0], g = [0,255,0], b = [0,0,255];
   assert.deepEqual(failures,[]);
   const expected = {
-    inspection:[1,2,4,3,2,4],backend:"webgpu", init:1, length:258, guard:-1, wrong:-1, partial:[512,514],
+    publicTSL:[1,1,0,255,0],inspection:[1,2,4,3,2,4],backend:"webgpu", init:1, length:258, guard:-1, wrong:-1, partial:[512,514],
     left:[r,k], right:[k,r], hostUnchanged:true, positions:true, range:true,
     functions:[1,3,5,7], noise:[152,161,37],
     timing:[true,1,1,1,2,3,4,3,4,1,2,3,4],
@@ -30,7 +30,9 @@ try {
   assert.deepEqual(result,expected);
   console.log("WebGPU compute passed. Buffer writes, bounds, draw streams, readback and storage images.");
   if (process.platform === "darwin" && !process.env.WEB_ONLY) {
-    const native = await onMac("compute",`import * as T from "three";
+    const native = await onMac("compute",`import * as T from "three/webgpu";
+      import * as S from "three/tsl";
+      globalThis.__publicTSL=S;
       import { measure } from "./tests/compute-scenes.js";
       ${grab}
       measure(T,"WebGPURenderer",grab).then(report, e => report(String(e) + "\\n" + e.stack));`);

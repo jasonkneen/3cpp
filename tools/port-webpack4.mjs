@@ -1,7 +1,7 @@
-// Generates dist/3cpp-webpack4.js and dist/3cpp-tsl-webpack4.js: downleveled
-// copies of 3cpp's two entry bundles that webpack 4's own parser (acorn,
-// below the version that added optional-chaining support, with no
-// `import.meta` support at all) can actually parse.
+// Generates dist/3cpp-webpack4.js, a downleveled copy of the renderer that
+// the TSL wrapper shares. webpack 4's own parser (acorn,
+// below the version that added optional-chaining support) cannot parse
+// `import.meta` or optional chaining.
 //
 // Emscripten's generated glue code emits optional chaining (`a?.b`, fixed by
 // an es2019 esbuild target) and `import.meta.url` (used to locate
@@ -44,4 +44,4 @@ function downlevel(src, out) {
 }
 
 downlevel("dist/3cpp.js", "dist/3cpp-webpack4.js");
-downlevel("dist/3cpp-tsl.js", "dist/3cpp-tsl-webpack4.js");
+await import("./tsl-entry.mjs");

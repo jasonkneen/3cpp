@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import demos from "../examples/demos.mjs";
-import { resolve } from "node:path";
+import { sceneAliases } from "./scene-aliases.mjs";
 const run = (file) => execFileSync("bash", [file], { stdio: "inherit" });
 run("tools/wasm.sh");
 run("tools/naga.sh");
@@ -29,13 +29,14 @@ await build({
   outfile: "dist/3cpp.js",
   format: "esm",
 });
-// The node functions stand alone, so the "three/tsl" entry needs no engine.
+// Keep the graph-only entry independent of the WASM engine.
 await build({
   ...bundle,
   entryPoints: ["src/tsl.js"],
-  outfile: "dist/3cpp-tsl.js",
+  outfile: "dist/3cpp-tsl-graph.js",
   format: "esm",
 });
+await import("./tsl-entry.mjs");
 copyFileSync("THREE-LICENSE", "dist/THREE-LICENSE");
 copyFileSync("node_modules/gl-matrix/LICENSE.md", "dist/gl-matrix.LICENSE");
 copyFileSync("cpp/earcut.LICENSE", "dist/earcut.LICENSE");
@@ -91,7 +92,7 @@ if (process.platform === "darwin" && !process.env.WEB_ONLY) {
     entryPoints: [entry],
     outfile: "dist/scene.js",
     format: "iife",
-    alias: { three: resolve("src/index.js") },
+    alias: sceneAliases,
     conditions: ["metal"],
     define: { "import.meta.url": "document.baseURI" },
     external: ["node:fs"],

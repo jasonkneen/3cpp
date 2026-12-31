@@ -14,6 +14,7 @@
     ".": "./dist/3cpp.js",
     "./webgpu": "./dist/3cpp.js",
     "./tsl": "./dist/3cpp-tsl.js",
+    "./tsl/graph": "./dist/3cpp-tsl-graph.js",
     "./addons/*.js": "./dist/addons/*.js",
     "./addons/*": "./dist/addons/*.js",
     "./examples/jsm/*.js": "./dist/addons/*.js",
@@ -79,6 +80,7 @@
   "files": [
     "dist/3cpp.js",
     "dist/3cpp-tsl.js",
+    "dist/3cpp-tsl-graph.js",
     "dist/3cpp-webpack4.js",
     "dist/3cpp-tsl-webpack4.js",
     "dist/webgpu.mjs",
