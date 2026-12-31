@@ -10,6 +10,11 @@ API void attachStorage(unsigned key, const void *data, size_t bytes) {
   current->storage[key] = value;
 }
 API void detachStorage(unsigned key) { current->storage.erase(key); }
+API bool setStorageInput(unsigned slot, unsigned id) {
+  if (slot >= DrawStorage::count || !current->storage.count(id)) return false;
+  current->storageInputs[slot] = id;
+  return true;
+}
 API bool storageStream(unsigned key, unsigned slot, unsigned storage,
                        unsigned width, unsigned count, bool copies) {
   auto &c = *current;

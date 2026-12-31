@@ -1841,6 +1841,7 @@ export function makeRenderer(connect) {
             id: program,
             attributes,
             nodeAttributes,
+            storageReads,
             graphLighting,
             nodeUpdates,
             values,
@@ -1869,6 +1870,7 @@ export function makeRenderer(connect) {
             this._map(t),
           );
           backend.bindSamplers?.(program, values, (t) => this._map(t));
+          if (storageReads) backend.bindStorage(storageReads);
           // material.envMap overrides scene.environment with its own atlas
           // (the same one scene-wide lighting uses - see _envLighting),
           // not a separate cube path, so it gets its own cache entry and

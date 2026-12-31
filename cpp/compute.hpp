@@ -8,6 +8,11 @@ API void detachStorage(unsigned id) {
   submit();
   current->storage.erase(id);
 }
+API bool setStorageInput(unsigned slot, unsigned id) {
+  if (slot >= DrawStorage::count || !current->storage.count(id)) return false;
+  current->storageInputs[slot] = id;
+  return true;
+}
 API bool storageStream(unsigned id, unsigned slot, unsigned storage,
                        unsigned width, unsigned count, bool copies) {
   auto &c = *current;

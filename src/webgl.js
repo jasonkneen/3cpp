@@ -680,6 +680,13 @@ export function drive(engine, { id, alpha, adopt, storageId, device }, canvas) {
         if (v != null) flatten(v, whole ? words : data, offset, size);
       }
     },
+    bindStorage(attributes) {
+      use();
+      attributes.forEach((attribute,slot)=>{
+        if (!storageId || !wasm._setStorageInput(slot,storageId(attribute)))
+          throw Error("Unable to bind draw storage buffer "+slot);
+      });
+    },
     bindSamplers(key, uniforms, resolve) {
       programs.get(key).samplers.forEach(({ name, unit }) => {
         const value = uniforms[name]?.value;

@@ -47,7 +47,7 @@
 // The native Metal backend accepts the same kernels as WebGPU. GLES builds
 // have no compute bindings.
 #define METAL_COMPUTE_BINDINGS(BIND)                                         \
-  BIND(attachStorage) BIND(detachStorage) BIND(storageStream)                 \
+  BIND(attachStorage) BIND(detachStorage) BIND(storageStream) BIND(setStorageInput) \
   BIND(storageImage) BIND(makeKernel) BIND(freeKernel) BIND(dispatchKernel)   \
   BIND(startTimestamp) BIND(stopTimestamp) BIND(readTimestamps)               \
   BIND(readStorage) BIND(waitStorage)

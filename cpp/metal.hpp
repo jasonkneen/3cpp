@@ -78,6 +78,7 @@ struct Context {
   };
   std::unordered_map<unsigned, Kernel> kernels;
   std::unordered_map<unsigned, id<MTLBuffer>> storage;
+  DrawStorage::Inputs storageInputs{};
   std::unordered_map<unsigned, Program> programs;
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, Batch> batches;
@@ -1162,6 +1163,10 @@ API void draw(Call *call) {
     setBlock(i, &call->draw, sizeof(Draw), DrawData);
   [pass setVertexBuffer:c.lights offset:0 atIndex:LightData];
   [pass setFragmentBuffer:c.lights offset:0 atIndex:LightData];
+  for (const auto slot : p.stages[0].storage)
+    [pass setVertexBuffer:c.storage.at(c.storageInputs[slot]) offset:0 atIndex:DrawStorage::metal + slot];
+  for (const auto slot : p.stages[1].storage)
+    [pass setFragmentBuffer:c.storage.at(c.storageInputs[slot]) offset:0 atIndex:DrawStorage::metal + slot];
   bindLoose(*call, p);
   bindTextures(*call, p);
   for (const unsigned at : p.stages[0].inputs) {

@@ -4,6 +4,7 @@
 #include <emscripten.h>
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 #include "point-input.hpp"
+#include "draw-storage.hpp"
 #include "backend.hpp"
 #include "passes.hpp"
 #include <array>
@@ -71,6 +72,7 @@ struct Input {
 struct Program {
   wgpu::ShaderModule vertex, fragment;
   bool indexedPoints = false;
+  std::vector<DrawStorage::Slot> reads;
   wgpu::BindGroupLayout pointLayout;
   Interface shape;
   std::vector<unsigned> units;
@@ -143,6 +145,7 @@ struct Context : CanvasSurface {
   };
   std::unordered_map<unsigned, Kernel> kernels;
   std::unordered_map<unsigned, wgpu::Buffer> storage;
+  DrawStorage::Inputs storageInputs{};
   std::unordered_map<unsigned, Mesh> meshes;
   std::unordered_map<unsigned, Batch> batches;
   std::unordered_map<unsigned, Texture> textures;
@@ -918,6 +921,7 @@ programText(Program &p, const std::string &vs, const std::string &fs) {
   std::vector<std::string> varyings;
   if (fs.find("gl_PointCoord") != std::string::npos)
     varyings.push_back("gl_PointCoord");
+  p.reads = DrawStorage::find(vs, fs);
   p.indexedPoints = vs.find("#define CPP3_INDEXED_POINTS") != std::string::npos;
   auto input = vs;
   if (p.indexedPoints) {
@@ -1441,6 +1445,13 @@ static unsigned layoutFor(Program &p, const std::string &kinds) {
                        : kind == 'u' ? wgpu::SamplerBindingType::NonFiltering
                                      : wgpu::SamplerBindingType::Filtering;
   }
+  for (const auto &[slot, stages] : p.reads) {
+    auto &entry = entries.emplace_back();
+    entry.binding = DrawStorage::first + slot;
+    if (stages & 1) entry.visibility |= wgpu::ShaderStage::Vertex;
+    if (stages & 2) entry.visibility |= wgpu::ShaderStage::Fragment;
+    entry.buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
+  }
   wgpu::BindGroupLayoutDescriptor g;
   g.entryCount = entries.size();
   g.entries = entries.data();
@@ -1702,6 +1713,14 @@ API void draw(Call *call) {
   key = {unsigned(c.chunk), layout};
   for (const auto *t : textures)
     key.push_back(t->serial);
+  for (const auto &read : p.reads) {
+    const auto id = c.storageInputs[read.index];
+    if (!c.storage.count(id)) {
+      fail("Missing storage buffer for draw");
+      return;
+    }
+    key.push_back(id);
+  }
   if (p.groups.size() > 256 && !p.groups.contains(key)) p.groups.clear();
   auto &bound = p.groups[key];
   if (!bound) {
@@ -1716,6 +1735,10 @@ API void draw(Call *call) {
                                         : kinds[i] == 'u'
                                             ? sampler(NearMin | NearMag, false)
                                             : sampler(t.how, t.mips)));
+    }
+    for (const auto &read : p.reads) {
+      const auto &buffer = c.storage.at(c.storageInputs[read.index]);
+      entries.push_back(bind(DrawStorage::first + read.index, buffer, buffer.GetSize()));
     }
     bound = group(p.layouts[layout].group, entries);
   }

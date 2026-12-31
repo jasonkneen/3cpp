@@ -2642,6 +2642,28 @@ export class StorageBufferNode extends BufferNode {
     return this.attributeNode ??= new BufferAttributeNode(this.value, this.bufferType);
   }
 }
+// Draw-time reads address the existing std430 allocation. An attribute can
+// appear in both shader stages and through multiple StorageBufferNodes.
+function drawBuffer(s,node,index) {
+  const attr=node.value;
+  const type=node.structTypeNode ? node.structTypeNode.declare(s) : node.bufferType;
+  const width=attr.itemSize, array=attr.array;
+  if (node.structTypeNode ? width!==node.structTypeNode.getLength() :
+      type!==(width===16 && array instanceof Float32Array ? "mat4" :
+        width<=4 ? s.getTypeFromLength(width,s.getTypeFromArray(array)) : null))
+    throw TypeError("Storage element layout does not match "+type);
+  const reads=s.link.storageReads ??= new Map();
+  if (!reads.has(attr)) {
+    if (reads.size>=8) throw RangeError("A material can read up to eight storage buffers");
+    reads.set(attr,{slot:reads.size,node,type});
+  }
+  const entry=reads.get(attr);
+  if (entry.type!==type) throw TypeError("Conflicting storage element layouts");
+  const slot=entry.slot,name="cpp3Read"+slot;
+  s.structs.set(name,"layout(std430,binding="+(80+slot)+") readonly buffer CPP3Storage"+slot+
+    " { "+type+" "+name+"[]; };");
+  return name+"[uint("+s.build(index)+")]";
+}
 export class StorageArrayElementNode extends ArrayElementNode {
   constructor(node, index) {
     super(node, index);
@@ -2649,6 +2671,7 @@ export class StorageArrayElementNode extends ArrayElementNode {
     this.isStorageArrayElementNode = true;
     this.emit = s => {
       if (s.compute) return s.build(node) + "[CPP3_ACTIVE ? uint(" + s.build(index) + ") : 0u]";
+      if (s.renderer?.backend?.storageId) return drawBuffer(s,node,index);
       if (index === (node.value.isInstancedBufferAttribute ? instanceIndex : vertexIndex)) {
         const stream=node.getAttributeData();
         return s.build(s.vertex ? stream.attribute : stream.varying);

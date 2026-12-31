@@ -76,6 +76,11 @@ class ProgramBuilder extends NodeBuilder {
       this.varyings=new Map(link.varyings);
       this.parameters=new Map(link.parameters);
       this.nodes=[...link.nodes];
+      for (const {slot,node} of link.storageReads?.values() ?? []) {
+        const name="cpp3Read"+slot;
+        if (vs.includes(name)) this.getUniformFromNode(node,node.getInputType(),"vertex",name);
+        if (fs.includes(name)) this.getUniformFromNode(node,node.getInputType(),"fragment",name);
+      }
     }
     for (const [name,node] of Object.entries(shader.uniforms)) {
       if (!node?.isNode) continue;

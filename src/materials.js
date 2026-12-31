@@ -1118,6 +1118,7 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     varyings.push([v.nodeType,name,weight ? "("+expr+")*gl_Position.w" : expr,mode?.qualifier]);
   }
   const attributes = new Map([...interpolated, ...vert.attributes]);
+  shader.storageReads=link.storageReads ? Array.from(link.storageReads.keys()) : null;
   shader.nodeAttributes = new Map();
   for (const [node,name] of link.buffers) {
     if (node.resolveAttribute) {
@@ -1640,6 +1641,7 @@ void main(){`,
         together,
         attributes,
         nodeAttributes: shader.nodeAttributes,
+        storageReads: shader.storageReads,
         nodeUpdates: shader.nodeUpdates,
         values: shader.uniforms,
       };

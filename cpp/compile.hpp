@@ -2,6 +2,7 @@
 // their uniforms.
 #pragma once
 #include "loose.hpp"
+#include "draw-storage.hpp"
 #include <algorithm>
 #include <shaderc/shaderc.hpp>
 #include <spirv_cross/spirv_msl.hpp>
@@ -19,7 +20,7 @@ struct Stage {
   std::vector<Member> members;
   unsigned size = 0;
   std::vector<Sampled> samplers;
-  std::vector<unsigned> inputs;
+  std::vector<unsigned> inputs, storage;
 };
 enum Buffers : unsigned { VertexData, DrawData, LightData, LooseData };
 
@@ -69,6 +70,13 @@ translate(std::string source, bool vertex,
   msl.set_msl_options(metal);
   Stage stage;
   const auto resources = msl.get_shader_resources();
+  for (const auto &block : resources.storage_buffers) {
+    const auto slot = msl.get_decoration(block.id, spv::DecorationBinding) - DrawStorage::first;
+    if (slot >= DrawStorage::count)
+      throw std::runtime_error("Unsupported draw storage binding " + block.name);
+    msl.set_decoration(block.id, spv::DecorationBinding, DrawStorage::metal + slot);
+    stage.storage.push_back(slot);
+  }
   for (const auto &block : resources.uniform_buffers) {
     const bool draw = block.name == "Draw", light = block.name == "LocalLights";
     if (!draw && !light && block.name != "gl_DefaultUniformBlock")
