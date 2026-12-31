@@ -411,7 +411,31 @@ export const DoubleSide = 2,
   SRGBColorSpace = "srgb",
   RepeatWrapping = 1000,
   NoColorSpace = "";
+const colorInterface = `
+#if defined(USE_COLOR) || defined(USE_COLOR_ALPHA) || defined(USE_INSTANCING_COLOR)
+varying vec4 vColor;
+#endif
+`;
 export const ShaderChunk = {
+  color_pars_vertex: colorInterface,
+  color_pars_fragment: colorInterface,
+  color_vertex: `
+#if defined(USE_COLOR_ALPHA)
+  vColor = color;
+#elif defined(USE_COLOR)
+  vColor = vec4(color,1.);
+#elif defined(USE_INSTANCING_COLOR)
+  vColor = vec4(1.);
+#endif
+#ifdef USE_INSTANCING_COLOR
+  vColor.rgb = instanceColor * vColor.rgb;
+#endif
+`,
+  color_fragment: `
+#if defined(USE_COLOR_ALPHA) || defined(USE_COLOR)
+  diffuseColor = vColor * diffuseColor;
+#endif
+`,
   shadowmap_vertex: "shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias",
   lights_fragment_begin: "",
   metalnessmap_fragment: `

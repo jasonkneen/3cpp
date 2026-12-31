@@ -29,9 +29,11 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in vec2 uv;
 #include <fog_pars_vertex>
+#include <color_pars_vertex>
 #include <common>
 void main(){
  vertexTint=mix(vec3(1.),tint,mod(sun.w,2.));
+ #include <color_vertex>
  #include <beginnormal_vertex>
  #include <uv_vertex>
  #include <begin_vertex>
@@ -47,6 +49,7 @@ const volumeScale =
   "vec3 scale=vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));";
 const fragment = `
 #include <common>
+#include <color_pars_fragment>
 layout(location=0) out vec4 resultColor;
 vec3 toSRGB(vec3 x){
  x=max(x,vec3(0.));
@@ -477,6 +480,10 @@ layout(std140) uniform Draw {
 };\n` + (copies ? "#define USE_INSTANCING\n" : "");
   const attributes = [];
   function stage(text, vert) {
+    // Built-ins have already combined geometry and copy tints. Keep their
+    // hook anchors available, and expand the chunks for user shaders.
+    text = text.replace(/#include\s*<(color_(?:pars_)?(?:vertex|fragment))>/g,
+      (_,key) => shader.custom ? ShaderChunk[key] : "");
     const io = vert ? "out" : "in";
     const varying = (type, name) => `${io} ${type} ${name};`;
     if (!shader.custom)
@@ -570,7 +577,7 @@ layout(std140) uniform Draw {
     if (shader.custom) {
       const prefix = vert
         ? vertex.slice(0, vertex.indexOf("#include")).replace(
-            "in vec3 tint;", shader.vertexColors ? "in vec3 color;" : "in vec3 tint;",
+            "in vec3 tint;", shader.vertexColors && !shader.rgbaAttribute ? "in vec3 color;" : "in vec3 tint;",
           )
         : shader.declaresOutput ? "" : "layout(location=0) out vec4 resultColor;\n";
       const defines = Object.entries(shader.defines ?? {})
@@ -610,6 +617,11 @@ layout(std140) uniform Draw {
       header +
       (all ? allCopies[vert ? "vertex" : "fragment"] : "") +
       (vert && copies ? "#define cpp3InstanceTransform instanceMatrix\n" : "") +
+      (vert && shader.instanceColor ? "#define USE_INSTANCING_COLOR\n#define instanceColor " +
+        (all ? "copyColor" : "(extra[1].yzw)") + "\n" : "") +
+      (shader.rgbaAttribute ? "#define USE_COLOR_ALPHA\n" : "") +
+      ((!vert && shader.instanceColor || shader.vertexColors) && !shader.defines?.USE_COLOR
+        ? "#define USE_COLOR 1\n" : "") +
       (vert && shader.localInstances ? "#define cpp3BaseView " +
         (all ? "meshModelView" : "(viewMatrix*objectToWorld)")+"\n#define cpp3BaseNormal "+
         (all ? "mat3(meshNormalMatrix)" : "(mat3(normalMatrix)*transpose(mat3(instanceMatrix)))")+"\n" : "") +
@@ -1276,7 +1288,9 @@ export function materialPrograms(backend, inspect=false) {
     const opaque=!material.transparent && material.blending===NormalBlending && !material.alphaToCoverage;
     if (opaque) lobes.push("OPAQUE");
     const tint=material.vertexColors && !material.isShaderMaterial;
-    const rgbaAttribute=tint && object?.geometry?.attributes.color?.itemSize===4;
+    const rgbaAttribute=material.vertexColors && object?.geometry?.attributes.color?.itemSize===4;
+    const instanceColor=!!(copies && object?.instanceColor && !material.isRawShaderMaterial);
+    if (instanceColor) lobes.push("instanceColor");
     const tintTargets=tint && morph?.atlas && object.geometry.morphAttributes.color?.length ?
       object.geometry.morphAttributes.color : null;
     const vertexAlpha=rgbaAttribute || (material.isNodeMaterial && tintTargets?.[0].itemSize===4);
@@ -1366,9 +1380,8 @@ export function materialPrograms(backend, inspect=false) {
       const shader = {
         inspect, nodeDepth, useFog, fogNode, outputHooks, toneMapping, customTone, direct, premultiplied:material.premultipliedAlpha,
         uniforms: depthPass || inspect ? {...material.uniforms} : material.uniforms ?? {},
-        vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute,
-        defines: material.vertexColors
-          ? { USE_COLOR: 1, ...material.defines } : material.defines,
+        vertexColors: material.vertexColors, vertexAlpha, rgbaAttribute, instanceColor,
+        defines: material.defines,
         vertexShader: material.vertexShader ?? (material.isShaderMaterial
           ? shaderDefaults.vertexShader : (material.map ? "#define USE_MAP\n" : "") + vertex),
         fragmentShader: material.fragmentShader ?? (material.isShaderMaterial

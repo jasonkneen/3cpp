@@ -24,7 +24,8 @@ function declarations(source,vertex,shader) {
     const attrs = /\b(?:layout\s*\(\s*location\s*=\s*\d+\s*\)\s*)?(?:attribute|in)\s+(?:(?:low|medium|high)p\s+)?(float|vec[234])\s+([\w,\s]+);/g;
     text = text.replace(attrs,(_,type,names) => names.split(",").map(n => {
       const name = n.trim();
-      if (fixed[name] === type || (name === "color" && shader.vertexColors && type === "vec3")) return "";
+      if (fixed[name] === type || (name === "color" && shader.vertexColors && type === "vec3") ||
+          (name === "instanceColor" && shader.instanceColor && type === "vec3")) return "";
       return "attribute " + type + " " + name + ";";
     }).join("\n"));
   } else {
@@ -72,4 +73,6 @@ export function shaderInterface(material,shader) {
     const source = groups(shader[key],shader,material.uniformsGroups);
     shader[key] = declarations(source,key === "vertexShader",shader);
   }
+  if (shader.rgbaAttribute && !/attribute\s+vec4\s+color\s*;/.test(shader.vertexShader))
+    shader.vertexShader = "attribute vec4 color;\n" + shader.vertexShader;
 }
