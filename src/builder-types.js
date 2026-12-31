@@ -1,4 +1,4 @@
-import { SIZE, scalarType, vectorType } from "./tsl-types.js";
+import { SIZE, scalarType, vectorType, promotedComponent } from "./tsl-types.js";
 import { NodeUtils } from "./tsl-utils.js";
 import { NormalBlending } from "./constants.js";
 import { TextureBuilder } from "./tsl-sampling.js";
@@ -25,6 +25,7 @@ export class BuilderTypes extends TextureBuilder {
   isReference(type) { return references.has(type); }
   getType(type) { return type==="color" ? "vec3" : type; }
   getVectorType(type) { return type==="color" ? "vec3" : textures.has(type) ? "vec4" : type; }
+  getPromotedComponentType(...nodes) { return promotedComponent(nodes,this); }
   getComponentType(type) {
     const name=this.getVectorType(type);
     if (SIZE[name]) return scalarType(name);
@@ -62,6 +63,14 @@ export class BuilderTypes extends TextureBuilder {
     const values=Array.from("xyzw".slice(0,this.getTypeLength(type)),c=>
       this.getTernary("("+cond+")."+c,"("+a+")."+c,"("+b+")."+c));
     return this.getType(type)+"( "+values.join(", ")+" )";
+  }
+  generateArray(type,count,values=null) {
+    const parts=Array.from({length:count},(_,i)=>values?.[i]?.build(this,type) ?? this.generateConst(type));
+    return this.generateArrayDeclaration(type,count)+"( "+parts.join(", ")+" )";
+  }
+  generateStruct(type,layout,values=null) {
+    const fields=layout.map(({type,name})=>values?.[name]?.build?.(this,type) ?? this.generateConst(type));
+    return type+"( "+fields.join(", ")+" )";
   }
   generateArrayDeclaration(type,count) { return this.getType(type)+"[ "+count+" ]"; }
   getVar(type,name,count=null) {

@@ -17,7 +17,7 @@ import { BufferAttribute, InstancedBufferAttribute, InterleavedBuffer, Instanced
   InterleavedBufferAttribute } from "./geometry.js";
 export { StorageBufferAttribute, StorageInstancedBufferAttribute };
 
-import { SIZE, scalarType, vectorType, VECTOR, isInteger } from "./tsl-types.js";
+import { SIZE, scalarType, vectorType, VECTOR, isInteger, promotedComponent } from "./tsl-types.js";
 const AXES = { r: "x", g: "y", b: "z", a: "w", s: "x", t: "y", p: "z", q: "w" };
 
 const modifiers=/^(set|flip)([XYZW]{1,4}|[RGBA]{1,4}|[STPQ]{1,4})$/;
@@ -338,16 +338,20 @@ export class ConstNode extends InputNode {
       return type+"("+Array.from(values,x=>literal(scalarType(type),x)).join(",")+")";
     }, true);
     this.isConstNode = true;
+    this.isWeak = false;
     this.assignable = true;
     this.readOnly = true;
   }
 }
 const constant = (type, value) => new ConstNode(value, type);
 
-export function nodeObject(value, hint = "float") {
+export function nodeObject(value, hint = null) {
   if (value?.isNode) return value;
-  if (typeof value === "number")
-    return constant(isInteger(hint) ? hint : "float", value);
+  if (typeof value === "number") {
+    const node=constant(isInteger(hint) ? hint : "float",value);
+    node.isWeak=typeof hint!=="string";
+    return node;
+  }
   if (typeof value === "boolean") return constant("bool", value);
   if (Array.isArray(value) || ArrayBuffer.isView(value)) return construct(VECTOR[value.length], ...value);
   if (value?.isMatrix2 || value?.isMatrix3 || value?.isMatrix4) return new ConstNode(value);
@@ -422,8 +426,7 @@ const VECTOR_COMPARE = {
   ">=":"greaterThanEqual", "==":"equal", "!=":"notEqual",
 };
 function commonType(a,b) {
-  const sa = scalarType(a.nodeType), sb = scalarType(b.nodeType);
-  const base = sa === sb || (isInteger(sa) && isInteger(sb)) ? sa : "float";
+  const base=promotedComponent([a,b]);
   return vectorType(base,Math.max(SIZE[a.nodeType],SIZE[b.nodeType]));
 }
 export class OperatorNode extends TempNode {
@@ -433,11 +436,11 @@ export class OperatorNode extends TempNode {
       a = new OperatorNode(op,a,second,...rest.slice(0,-1));
       second = rest.at(-1);
     }
-    const b = second == null ? null : nodeObject(second,scalarType(a.nodeType));
+    const shift = op === "<<" || op === ">>";
+    const b = second == null ? null : nodeObject(second,shift ? scalarType(a.nodeType) : null);
     const comparison = VECTOR_COMPARE[op], logical = ["&&","||","^^","!"].includes(op);
     const matrix = [a,b].find(n=>n?.nodeType.startsWith("mat"));
     const other = matrix === a ? b : a;
-    const shift = op === "<<" || op === ">>";
     const type = matrix ? (other?.nodeType.startsWith("vec") ? "vec"+matrix.nodeType.at(-1) : matrix.nodeType) :
       b && !shift ? commonType(a,b) : a.nodeType;
     if (["&","|","^","~","<<",">>"].includes(op) && !isInteger(scalarType(type)))
@@ -448,6 +451,10 @@ export class OperatorNode extends TempNode {
         if (matrix) return node.nodeType.startsWith("vec") ?
           cast(s.build(node),node.nodeType,"vec"+matrix.nodeType.at(-1)) : s.build(node);
         if (shift && node === b) return s.build(node);
+        if (node.isWeak && isInteger(scalarType(type))) {
+          const scalar=scalarType(type);
+          return cast(literal(scalar,node.value),scalar,type);
+        }
         return cast(s.build(node),node.nodeType,logical ? "bool" : type);
       };
       const left = term(a);

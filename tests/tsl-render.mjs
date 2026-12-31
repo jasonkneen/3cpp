@@ -7,6 +7,7 @@ import { grab, onMac } from "./mac.mjs";
 
 // Captured in a separate browser context with Three.js r187 WebGPURenderer.
 const expected = {
+  promotion:[64,128,191],
   chainedInt:[64,128,191],chainedUint:[191,64,0],chainedBool:[0,255,0],
   chainedColor:[64,128,191],chainedArray:[64,191,128],chainedRange:[64,96,191],
   chainedRefraction:[0,0,255],chainedAssign:[64,128,191],

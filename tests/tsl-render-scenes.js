@@ -19,6 +19,10 @@ export async function measure(T,backend,grab) {
   const samples = [];
   function check(name,v) { samples.push([name,S.vec4(v,1)]); }
   const a = S.float(.3), b = S.float(.8);
+  check("promotion",S.vec3(
+    S.uint(1).add(-3).lessThan(0).select(.25,0),
+    S.uint(3).add(S.int(-5)).lessThan(0).select(.5,0),
+    S.add(2,S.uint(1)).bitAnd(3).toFloat().div(4)));
   check("chainedInt",S.vec3(1.8,2.5,3.1).toIVec3().toVec3().div(4));
   check("chainedUint",S.vec3(3.7,1.5,.08).toUVec3().toVec3().div(4));
   check("chainedBool",S.vec3(0,1,0).toBVec3().toVec3());

@@ -25,6 +25,14 @@ function surface(T,gl) {
     b.generateConst("vec3",new T.Vector3(1,2,3)),b.generateConst("float",-2.5),b.generateConst("uint",3),
     b.getTernary("valid","x","y"),b.getBitcastMethod("uvec3","vec3"),b.getBitcastMethod("float","int"),
     b.getFloatPackingMethod("float16"),b.getFloatUnpackingMethod("snorm","2x16")];
+  const S=T.TSL;
+  result.promoted=[
+    [S.uint(2),S.int(1)],[S.uvec3(1),S.nodeObject(-1)],[S.nodeObject(1),S.uint(2)],
+    [S.ivec4(3),S.nodeObject(0x80000000)],[S.uint(3),S.nodeObject(0xffffffff)],
+    [S.uint(1),S.nodeObject(0x100000000)],[S.bool(true),S.nodeObject(1)],
+    [S.uint(2),S.float(1)],[S.bool(false),null],[null],
+  ].map(args=>b.getPromotedComponentType(...args));
+  result.aggregates=[b.generateArray("uint",3),b.generateStruct("Light",[{name:"color",type:"vec3"},{name:"power",type:"float"}])];
   result.flags=[b.isOpaque(),b.isFlatShading(),b.isFlipY(),b.getOutputStructName(),b.getMethod("dFdx")];
   b.setShaderStage("fragment");
   result.fragment=[b.getFrontFacing(),b.getFragCoord(),b.getFragDepth()];
@@ -33,6 +41,7 @@ function surface(T,gl) {
   return result;
 }
 const gl=surface(T,true),gpu=surface(T,false);
+assert.deepEqual(gl.promoted,["int","int","uint","float","uint","float","float","float","bool","float"]);
 assert.equal(gl.vec3[0],"vec3");
 assert.equal(gpu.vec3[0],"vec3<f32>");
 assert.deepEqual(gl.flags.slice(0,3),[true,false,true]);
