@@ -90,3 +90,39 @@ export async function kernels(T,backend) {
     return result;
   } finally { restore();k.dispose();data.dispose();r.dispose(); }
 }
+
+export async function targets(T,backend) {
+  const r=new T[backend]({antialias:false});
+  await r.init?.();
+  r.setSize(8,8);
+  const mesh=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicNodeMaterial());
+  const b=r.backend.createNodeBuilder?.(mesh,r) ?? new T.NodeBuilder(mesh,r);
+  const plane=b.createRenderTarget(5,3,{depthBuffer:false});
+  const cube=b.createCubeRenderTarget(8,{generateMipmaps:false,depthBuffer:false});
+  const colors=[0xff0000,0x00ff00,0x0000ff,0xffff00,0x00ffff,0xff00ff];
+  const draw=(t,face,color)=>{
+    r.setRenderTarget(t,face);
+    r.setClearColor(color,1);
+    r.clear();
+  };
+  async function read(t,face=0) {
+    const bytes=r.isWebGPURenderer ? await r.readRenderTargetPixelsAsync(t,2,1,1,1,0,face) :
+      await r.readRenderTargetPixelsAsync(t,2,1,1,1,new Uint8Array(4),face);
+    return Array.from(bytes.slice(0,4));
+  }
+  draw(plane,0,0xffffff);
+  for (const [i,color] of colors.entries()) draw(cube,i,color);
+  r.setRenderTarget(null);
+  const result={plane:await read(plane),faces:[]};
+  for (let i=0;i<6;i++) result.faces.push(...await read(cube,i));
+  cube.setSize(4);
+  draw(cube,5,0xff0000);
+  r.setRenderTarget(null);
+  result.resized=await read(cube,5);
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  plane.dispose();
+  cube.dispose();
+  r.dispose();
+  return result;
+}

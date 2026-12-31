@@ -10,7 +10,7 @@ import { BlendMode, Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureTyp
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { flipped, textureExpression } from "./tsl-sampling.js";
-import { WebGLRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
+import { WebGLRenderTarget, CubeRenderTarget, DepthTexture, Texture, CubeTexture, Source } from "./render-target.js";
 import { DynamicDrawUsage, HalfFloatType, MaterialBlending, NoBlending, StaticDrawUsage } from "./constants.js";
 import { StorageBufferAttribute, StorageInstancedBufferAttribute } from "./storage-attributes.js";
 import { BufferAttribute, InstancedBufferAttribute, InterleavedBuffer, InstancedInterleavedBuffer,
@@ -1718,6 +1718,8 @@ export class NodeBuilder extends BuilderFlow {
     if (!this.compute) throw Error("invocationLocalIndex requires a compute shader");
     return "gl_LocalInvocationIndex";
   }
+  createRenderTarget(width,height,options) { return new WebGLRenderTarget(width,height,options); }
+  createCubeRenderTarget(size,options) { return new CubeRenderTarget(size,options); }
   get renderer() { return this.link.renderer; }
   get material() { return this.link.material; }
   set material(value) { this.link.material=value; }

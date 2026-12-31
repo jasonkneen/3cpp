@@ -25,6 +25,12 @@ function surface(T,gl) {
     b.generateConst("vec3",new T.Vector3(1,2,3)),b.generateConst("float",-2.5),b.generateConst("uint",3),
     b.getTernary("valid","x","y"),b.getBitcastMethod("uvec3","vec3"),b.getBitcastMethod("float","int"),
     b.getFloatPackingMethod("float16"),b.getFloatUnpackingMethod("snorm","2x16")];
+  const flat=b.createRenderTarget(11,7,{count:2,depthBuffer:false});
+  const cube=b.createCubeRenderTarget(6,{type:T.HalfFloatType});
+  result.targets=[flat instanceof T.RenderTarget,flat.width,flat.height,flat.textures.length,flat.depthBuffer,
+    cube instanceof T.CubeRenderTarget,cube.texture.isCubeTexture,cube.texture.image.length,cube.texture.type,cube.width];
+  flat.dispose();
+  cube.dispose();
   const S=T.TSL;
   result.promoted=[
     [S.uint(2),S.int(1)],[S.uvec3(1),S.nodeObject(-1)],[S.nodeObject(1),S.uint(2)],
@@ -42,6 +48,7 @@ function surface(T,gl) {
 }
 const gl=surface(T,true),gpu=surface(T,false);
 assert.deepEqual(gl.promoted,["int","int","uint","float","uint","float","float","float","bool","float"]);
+assert.deepEqual(gpu.targets,[true,11,7,2,false,true,true,6,T.HalfFloatType,6]);
 assert.equal(gl.vec3[0],"vec3");
 assert.equal(gpu.vec3[0],"vec3<f32>");
 assert.deepEqual(gl.flags.slice(0,3),[true,false,true]);
@@ -69,3 +76,7 @@ await compareScenes("builder",shaders,{webgpuOnly:true,reference:false,tolerance
 await compareScenes("builder",{
   source:[1,1,1,0,0],compiled:[1,1,0,-7,-7,-7,-7],executed:[1,1,2,3,4,5],
 },{compute:true,reference:false,measure:"kernels",tolerance:0});
+await compareScenes("builder",{
+  plane:[255,255,255,255],resized:[255,0,0,255],
+  faces:[255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255,0,255,255,255,255,0,255,255],
+},{reference:"WebGPURenderer",measure:"targets",tolerance:0});

@@ -345,3 +345,44 @@ export class WebGLRenderTarget extends Events {
     this.dispose();
   }
 }
+
+export class WebGLCubeRenderTarget extends WebGLRenderTarget {
+  isWebGLCubeRenderTarget = true;
+  constructor(size = 1, options = {}) {
+    super(size, size, options);
+    Object.assign(this.texture, {
+      isCubeTexture: true,
+      mapping: CubeReflectionMapping,
+      image: Array.from({ length: 6 }, () => ({ width: size, height: size })),
+    });
+  }
+  clear(renderer, color = true, depth = true, stencil = true) {
+    const old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+    try {
+      for (let i = 0; i < 6; ++i) {
+        renderer.setRenderTarget(this,i);
+        renderer.clear(color,depth,stencil);
+      }
+    } finally {
+      renderer.setRenderTarget(old,face,mip);
+    }
+  }
+  fromEquirectangularTexture(renderer, texture) {
+    const changed = this.texture.type !== texture.type;
+    this.texture.type = texture.type;
+    this.texture.colorSpace = texture.colorSpace;
+    this.texture.minFilter = texture.minFilter;
+    this.texture.magFilter = texture.magFilter;
+    if (changed) this.dispose();
+    renderer._captureCubeBackground(this,texture);
+    return this;
+  }
+  setSize(size) {
+    super.setSize(size, size);
+    for (const face of this.texture.image)
+      Object.assign(face, { width: size, height: size });
+  }
+}
+export class CubeRenderTarget extends WebGLCubeRenderTarget {
+  isCubeRenderTarget = true;
+}

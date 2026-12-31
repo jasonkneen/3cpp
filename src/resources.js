@@ -1,6 +1,6 @@
 import packing from "./shaders/packing.glsl";
-import { WebGLRenderTarget } from "./render-target.js";
-export { DepthTexture, WebGLRenderTarget } from "./render-target.js";
+import { WebGLRenderTarget, WebGLCubeRenderTarget } from "./render-target.js";
+export { DepthTexture, WebGLRenderTarget, WebGLCubeRenderTarget, CubeRenderTarget } from "./render-target.js";
 import {
   DataTexture,
   Texture,
@@ -172,48 +172,6 @@ function targetFromLevels(levels) {
 // Enough triples (offset, width, height) for the 8-level chain a 128x64 top
 // level produces, plus the trailing total-byte-count entry prefilterPlan writes.
 const PLAN_SIZE = 30;
-export class WebGLCubeRenderTarget extends WebGLRenderTarget {
-  isWebGLCubeRenderTarget = true;
-  constructor(size = 1, options = {}) {
-    super(size, size, options);
-    Object.assign(this.texture, {
-      isCubeTexture: true,
-      mapping: 301,
-      image: Array.from({ length: 6 }, () => ({ width: size, height: size })),
-    });
-  }
-  clear(renderer, color = true, depth = true, stencil = true) {
-    const old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
-    try {
-      for (let i = 0; i < 6; ++i) {
-        renderer.setRenderTarget(this,i);
-        renderer.clear(color,depth,stencil);
-      }
-    } finally {
-      renderer.setRenderTarget(old,face,mip);
-    }
-  }
-  fromEquirectangularTexture(renderer, texture) {
-    const scene = new Scene();
-    scene.background = texture;
-    const changed = this.texture.type !== texture.type;
-    this.texture.type = texture.type;
-    this.texture.colorSpace = texture.colorSpace;
-    this.texture.minFilter = texture.minFilter;
-    this.texture.magFilter = texture.magFilter;
-    if (changed) this.dispose();
-    new CubeCamera(.1,10,this).update(renderer,scene);
-    return this;
-  }
-  setSize(size) {
-    super.setSize(size, size);
-    for (const face of this.texture.image)
-      Object.assign(face, { width: size, height: size });
-  }
-}
-export class CubeRenderTarget extends WebGLCubeRenderTarget {
-  isCubeRenderTarget = true;
-}
 // Captures a scene's six faces into a WebGLCubeRenderTarget, the way
 // PMREMGenerator.fromScene feeds PMREMGenerator.fromCubemap's GPU filter
 // (filterProbe, already in C++) instead of the coarse CPU raycast fallback.

@@ -17,6 +17,7 @@ import {
   ShaderMaterial,
   MeshDepthMaterial,
   ShaderLib,
+  CubeCamera,
   WebGLRenderTarget,
   DepthTexture,
 } from "./resources.js";
@@ -42,6 +43,7 @@ import {
 } from "./materials.js";
 import { EnvironmentProbes } from "./environment-probes.js";
 import { radiance, radianceFromCube } from "./environment.js";
+import { Scene } from "./core.js";
 import { BufferAttribute } from "./geometry.js";
 import { XRManager } from "./xr.js";
 
@@ -356,6 +358,11 @@ export function makeRenderer(connect) {
         if (scene) this.lighting.finishRender(scene);
         Object.assign(frame,saved);
       }
+    }
+    _captureCubeBackground(target,texture) {
+      const scene=new Scene();
+      scene.background=texture;
+      new CubeCamera(.1,10,target).update(this,scene);
     }
     compile(scene, camera) {
       if (!camera?.isCamera) throw TypeError("Expected a camera");
