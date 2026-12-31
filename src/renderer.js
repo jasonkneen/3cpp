@@ -570,6 +570,15 @@ export function makeRenderer(connect) {
     generateCubeMipmaps(t) {
       this.backend.cubeMipmaps(this.targets.get(t).color);
     }
+    updateRenderTargetMipmap(t) {
+      const data = this.targets.get(t);
+      if (!data || (t.width===1 && t.height===1 && (!t.isRenderTarget3D || t.depth===1))) return;
+      for (let i=0;i<t.textures.length;i++) {
+        const tex=t.textures[i];
+        if (tex.generateMipmaps && !tex.mipmaps?.length)
+          this.backend.cubeMipmaps(i ? data.extra[i-1] : data.color);
+      }
+    }
     // The bindTarget id and the colour attachment's own id, for code (the
     // post-processing chain) that moves between a render target's roles as
     // a draw destination and a texture to sample, outside a Material.
@@ -1653,6 +1662,8 @@ export function makeRenderer(connect) {
           if (nodeUpdates?.length) this.nodeFrame.after(nodeUpdates);
           hook(o, after, g, m, group);
         }
+        if (this.target && !this.mipmapLevel && this.target!==this._cubeCapture)
+          this.updateRenderTargetMipmap(this.target);
       } finally {
         depth--;
         backend.end();

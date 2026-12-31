@@ -282,8 +282,9 @@ static wgpu::CommandEncoder &recording() {
   return c.commands;
 }
 static wgpu::RenderPassEncoder
-beginPass(const wgpu::TextureView &color, wgpu::LoadOp load) {
+beginPass(const wgpu::TextureView &color, wgpu::LoadOp load, int slice = -1) {
   wgpu::RenderPassColorAttachment to;
+  if (slice >= 0) to.depthSlice = unsigned(slice);
   to.view = color;
   to.loadOp = load;
   to.storeOp = wgpu::StoreOp::Store;
@@ -622,8 +623,48 @@ static wgpu::RenderPipeline cover(const wgpu::ShaderModule &vertex,
   d.fragment = &f;
   return current->device.CreateRenderPipeline(&d);
 }
+// A 3D texture is one volume, not a stack of independent array layers.
+// One attachment slice receives a trilinear sample at its voxel centres.
+// The instance id carries the destination plane without per-slice uniforms.
+static void shrinkVolume(const wgpu::Texture &t, wgpu::TextureFormat format) {
+  auto &made = current->shrinkers[unsigned(format) | (1u << 31)];
+  if (!made) {
+    const auto shader = module(R"(
+struct V {
+ @builtin(position) position:vec4f,
+ @location(0) @interpolate(flat) slice:u32,
+}
+@vertex fn v(@builtin(vertex_index) i:u32,@builtin(instance_index) z:u32)->V {
+ return V(vec4f(f32(i32(i&1u)*4-1),f32(i32(i>>1u)*4-1),0.,1.),z);
+}
+@group(0) @binding(0) var t:texture_3d<f32>;
+@group(0) @binding(1) var s:sampler;
+@fragment fn f(v:V)->@location(0) vec4f {
+ let size=vec3f(max(vec3u(1u),textureDimensions(t)/2u));
+ return textureSampleLevel(t,s,vec3f(v.position.xy,f32(v.slice)+0.5)/size,0.);
+})");
+    made = cover(shader,shader,format);
+  }
+  endPass();
+  for (unsigned level=1; level<t.GetMipLevelCount(); ++level) {
+    const auto dst = viewOf(t,level);
+    const auto src = group(made.GetBindGroupLayout(0),
+                           {bind(0,viewOf(t,level-1)),bind(1,sampler(0,false))});
+    const unsigned slices = std::max(1u,t.GetDepthOrArrayLayers() >> level);
+    for (unsigned slice=0; slice<slices; ++slice) {
+      const auto pass = beginPass(dst,wgpu::LoadOp::Clear,slice);
+      pass.SetPipeline(made);
+      pass.SetBindGroup(0,src);
+      pass.Draw(3,1,0,slice);
+      pass.End();
+    }
+  }
+}
 // WebGPU makes no mips of its own. Each level is drawn from the one above it.
 static void shrink(const wgpu::Texture &t, wgpu::TextureFormat format) {
+  if (t.GetMipLevelCount() < 2) return;
+  if (t.GetDimension() == wgpu::TextureDimension::e3D)
+    return shrinkVolume(t,format);
   auto &made = current->shrinkers[unsigned(format)];
   if (!made) {
     const auto both = module(R"(

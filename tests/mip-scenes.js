@@ -107,3 +107,65 @@ export async function measure(T,backend,grab) {
   copy.dispose(); quad.dispose(); mat.dispose(); r.dispose();
   return values;
 }
+
+export async function generated(T,backend,grab) {
+  const r=new T[backend]({preserveDrawingBuffer:true,antialias:false});
+  await r.init?.();
+  r.setSize(16,16);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const view=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  view.position.z=2;
+  const values={};
+  const geometry=new T.PlaneGeometry(2,2);
+  const vertexShader="varying vec2 st;void main(){st=uv;gl_Position=vec4(position,1.);}";
+  const write=new T.ShaderMaterial({vertexShader,uniforms:{phase:{value:0}},
+    fragmentShader:`varying vec2 st; uniform float phase;
+      void main(){float b=step(.5,st.x);gl_FragColor=vec4(1.-b,phase,b*(1.-phase),1.);}`});
+  const read=new T.ShaderMaterial({vertexShader,uniforms:{src:{value:null}},
+    fragmentShader:"varying vec2 st;uniform sampler2D src;void main(){gl_FragColor=textureLod(src,st,3.);}"});
+  const mesh=new T.Mesh(geometry,write), scene=new T.Scene().add(mesh);
+  for (const samples of [0,4]) {
+    const target=new T.WebGLRenderTarget(8,8,{samples,minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true});
+    read.uniforms.src.value=target.texture;
+    for (const phase of [0,1]) {
+      r.setRenderTarget(target);
+      mesh.material=write;
+      write.uniforms.phase.value=phase;
+      r.render(scene,view);
+      r.setRenderTarget(null);
+      mesh.material=read;
+      r.render(scene,view);
+      const data=grab(r,16);
+      for (const x of [2,13]) {
+        const offset=4*(8*16+x);
+        values["frame"+samples+"_"+phase+"_"+x]=data.slice(offset,offset+3);
+      }
+    }
+    target.dispose();
+  }
+  read.dispose();write.dispose();geometry.dispose();r.dispose();
+  return values;
+}
+export async function generatedLayers(T,backend) {
+  const r=new T[backend]({preserveDrawingBuffer:true,antialias:false});
+  await r.init?.();
+  r.setSize(8,8);
+  r.outputColorSpace=T.LinearSRGBColorSpace;
+  const values={}, scene=new T.Scene(), view=new T.PerspectiveCamera();
+  for (const [key,Ctor] of [["volume",T.RenderTarget3D],["array",T.WebGLArrayRenderTarget]]) {
+    const target=new Ctor(4,4,4,{minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true});
+    for (let face=0;face<4;face++) {
+      r.setRenderTarget(target,face);
+      scene.background=new T.Color([0xff0000,0x00ff00,0x0000ff,0xffffff][face]);
+      r.render(scene,view);
+    }
+    for (const [level,face] of [[1,0],[1,1],[2,0]]) {
+      const out=r.isWebGPURenderer ? await r.readRenderTargetPixelsAsync(target,0,0,1,1,0,face,level) :
+        await r.readRenderTargetPixelsAsync(target,0,0,1,1,new Uint8Array(4),face,0,level);
+      values[key+level+face]=Array.from(out.slice(0,3));
+    }
+    target.dispose();
+  }
+  r.dispose();
+  return values;
+}

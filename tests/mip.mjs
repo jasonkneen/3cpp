@@ -8,3 +8,11 @@ await compareScenes("mip",{
   slice:[1],volumeBase:cyan,volume1:yellow,volume2:red,
   mrt0:green,mrt1:red,mrtBase:purple,disposed:[1,0],resized:cyan,
 },{reference:false,print:!!process.env.PRINT_MIP,tolerance:1});
+const generated={};
+for (const samples of [0,4]) for (const phase of [0,1]) for (const x of [2,13])
+  generated["frame"+samples+"_"+phase+"_"+x]=phase ? [128,255,0] : [128,0,128];
+await compareScenes("mip",generated,{measure:"generated",print:!!process.env.PRINT_MIP,tolerance:1});
+await compareScenes("mip",{
+  volume10:[128,128,0],volume11:[128,128,255],volume20:[128,128,128],
+  array10:red,array11:green,array20:red,
+},{measure:"generatedLayers",reference:false,print:!!process.env.PRINT_MIP,tolerance:1});

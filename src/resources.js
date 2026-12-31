@@ -243,8 +243,9 @@ export class CubeCamera extends Object3D {
       this.coordinateSystem = cs;
       this.updateCoordinateSystem();
     }
-    const previous = renderer.getRenderTarget(),
+    const previous = renderer.getRenderTarget(), capture = renderer._cubeCapture,
       face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+    renderer._cubeCapture = this.renderTarget;
     try {
       this.updateWorldMatrix(true, true);
       for (let i = 0; i < 6; i++) {
@@ -264,6 +265,7 @@ export class CubeCamera extends Object3D {
         renderer.generateCubeMipmaps(this.renderTarget);
       this.renderTarget.texture.needsPMREMUpdate = true;
     } finally {
+      renderer._cubeCapture = capture;
       renderer.setRenderTarget(previous, face, mip);
     }
   }

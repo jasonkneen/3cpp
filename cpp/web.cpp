@@ -748,12 +748,16 @@ static void addLevels(unsigned id) {
   sample(t.target,t.how);
   t.levels = true;
 }
+static GLuint resolve();
 API void cubeMipmaps(unsigned id) {
+  // The colour texture of an MSAA target only contains resolved draws.
+  const GLuint many = resolve();
   auto &t = current->textures.at(id);
   textureAt(id, t.target);
   glGenerateMipmap(t.target);
   sample(t.target,t.target == GL_TEXTURE_CUBE_MAP ? t.how | MipLinear : t.how);
   t.levels = true;
+  if (many) glBindFramebuffer(GL_FRAMEBUFFER, many);
 }
 // Loaded faces arrive in +X, -X, +Y, -Y, +Z, -Z order. Build the mip
 // chain only when all six have been uploaded.
