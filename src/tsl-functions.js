@@ -1,6 +1,7 @@
 import {
-  Node, TempNode, nodeObject, nodeProxyConstructor, append, texture, addMethodChaining,
+  Node, NodeBuilder, TempNode, nodeObject, nodeProxyConstructor, append, texture, addMethodChaining,
 } from "./tsl-core.js";
+import { registerFunctionNodes } from "./builder-functions.js";
 import { GLSLNodeParser, lowerWGSL } from "./shader-function.js";
 import { SIZE, scalarType } from "./tsl-types.js";
 
@@ -28,6 +29,7 @@ export class CodeNode extends Node {
     } finally { active.delete(this); }
   }
   _source() {
+    if (this._portable?.original===this.code) return {code:this._portable.code,samplers:[]};
     if (this.language === "js") throw TypeError("JavaScript code cannot be linked into a GPU shader");
     return this.language === "wgsl" ? lowerWGSL(this.code) : {code:this.code,samplers:[]};
   }
@@ -212,4 +214,6 @@ export class FunctionOverloadingNode extends TempNode {
   getCandidateFn() { return this.candidateFn; }
 }
 export const overloadingFn = candidates => (...args) => new FunctionOverloadingNode(candidates,...args);
+// Install after Node is initialized. The graph-only bundle also uses this path.
+registerFunctionNodes({NodeBuilder,ParameterNode,FunctionNode,CodeNode});
 addMethodChaining("call",call);

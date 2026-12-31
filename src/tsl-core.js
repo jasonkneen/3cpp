@@ -4,7 +4,7 @@
 import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
-import { BuilderFlow } from "./builder-flow.js";
+import { FunctionBuilder, functionLayout, functionArgs } from "./builder-functions.js";
 import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
 import { BlendMode, Color4, NodeAccess, NodeUtils, NodeUpdateType, getTextureType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
@@ -1550,7 +1550,7 @@ vec3 nodePerturbNormal(vec3 surfaceNormal,vec2 dHdxy){
 }`,
 };
 
-export class NodeBuilder extends BuilderFlow {
+export class NodeBuilder extends FunctionBuilder {
   constructor(vertex = false, textures = [], link = {}) {
     super();
     // Public builders take (object, renderer, parser). The internal stage
@@ -2346,24 +2346,74 @@ export const incrementBefore = v => change(v,"+=",true);
 export const decrementBefore = v => change(v,"-=",true);
 for (const [name,fn] of Object.entries({increment,decrement,incrementBefore,decrementBefore}))
   addMethodChaining(name,fn);
-export function Fn(fn, layout = null) {
-  function invoke(...values) {
-    const keyed = values.length === 1 && values[0]?.constructor === Object && !values[0].isNode;
-    // Named inputs can carry resources and configuration (for instance a
-    // LightShadow) in addition to the values lowered to shader expressions.
-    const argument=v=>v==null || typeof v==="function" || (typeof v==="object" &&
-      !Array.isArray(v) && !ArrayBuffer.isView(v) && !NodeUtils.getValueType(v)) ? v : nodeObject(v);
-    const args = keyed ? Object.fromEntries(Object.entries(values[0]).map(([name,v]) => [name,argument(v)])) :
-      values.map(v => nodeObject(v));
-    const body = capture(() => fn(args));
-    const result = body.value == null ? null : nodeObject(body.value);
-    body.outputNode = result;
-    if (!result && block) append(body);
+class LayoutShader extends Node {
+  constructor(fn,type) {
+    super(type);
+    this.jsFunc=fn;
+    this.global=true;
+    this.layout=null;
+    this.once=false;
+  }
+  setLayout(spec) {
+    this.layout=functionLayout(spec,this.nodeType);
+    if (this.layout) this.nodeType=this.layout.type;
+    return this;
+  }
+  getLayout() { return this.layout; }
+  call(args) {
+    const body=capture(()=>this.jsFunc(args));
+    body.outputNode=body.value==null ? null : nodeObject(body.value);
     return body;
   }
-  invoke.isFn = true;
-  invoke.layout = layout;
-  invoke.setLayout = spec => { invoke.layout = spec; return invoke; };
+}
+export function Fn(fn, layout = null) {
+  const shader=new LayoutShader(fn,typeof layout==="string" ? layout : null).setLayout(layout);
+  let once;
+  function invoke(...values) {
+    const spec=shader.layout;
+    const keyed = values.length===1 && values[0]?.constructor===Object && !values[0].isNode;
+    if (spec) {
+      const nodes=spec.inputs.map(({name,type},i)=>{
+        const v=keyed ? values[0][name] : values[i];
+        if (v===undefined) return undefined;
+        const n=nodeObject(v,scalarType(type));
+        return n.nodeType===type ? n : convert(n,type);
+      });
+      // A JS default can depend on preceding arguments or caller resources.
+      // Expand just that invocation inline so the default sees the call site.
+      if (nodes.includes(undefined)) {
+        const body=shader.call(functionArgs(spec,nodes));
+        if (spec.type==="void") return append(body);
+        return body.nodeType===spec.type ? body : convert(body,spec.type);
+      }
+      const call=new Node(spec.type,nodes,s=>{
+        const helper=s.buildFunctionNode(shader);
+        s.addInclude(helper);
+        const name=s.build(helper);
+        const code=name+"("+nodes.map(n=>s.build(n)).join(",")+")";
+        if (spec.type!=="void") return code;
+        s.lines.push(code+";");
+        return "";
+      });
+      call.shaderNode=shader;
+      return spec.type==="void" ? append(call) : call;
+    }
+    if (shader.once && once) return once;
+    // Named inputs may carry resources and configuration as well as values.
+    const argument=v=>v==null || typeof v==="function" || (typeof v==="object" &&
+      !Array.isArray(v) && !ArrayBuffer.isView(v) && !NodeUtils.getValueType(v)) ? v : nodeObject(v);
+    const args=keyed ? Object.fromEntries(Object.entries(values[0]).map(([name,v])=>[name,argument(v)])) :
+      values.map(v=>nodeObject(v));
+    const body=shader.call(args);
+    if (!body.outputNode && block) append(body);
+    if (shader.once) once=body;
+    return body;
+  }
+  invoke.isFn=true;
+  invoke.shaderNode=shader;
+  Object.defineProperty(invoke,"layout",{get:()=>shader.layout,set:spec=>shader.setLayout(spec)});
+  invoke.setLayout=spec=>{ shader.setLayout(spec);return invoke; };
+  invoke.once=(subBuilds=null)=>{ shader.once=true;shader.subBuilds=subBuilds;return invoke; };
   return invoke;
 }
 export const ShaderNode = Fn;

@@ -162,6 +162,7 @@ export class WGSLNodeBuilder extends wgslTextures(ProgramBuilder) {
     const parser=new GLSLNodeParser();
     super(object,renderer,{parseFunction:source=>parser.parseFunction(lowerWGSL(source).code)});
     this.webgpu=true;
+    this.wgslFunctions=true;
     this.directives={};
     this.builtins={};
     this.scopedArrays=new Map();
