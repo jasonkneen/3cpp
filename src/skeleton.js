@@ -182,17 +182,20 @@ export class SkinnedMesh extends Mesh {
     engine.palette(this.#matrices(), n, matrices);
     return matrices;
   }
+  // From world space back to the mesh, wherever it was moved since binding.
+  // A detached mesh stays where it was bound, whatever its own transform.
+  #unbind() {
+    return this.bindMatrixInverse
+      .copy(this.bindMode === "detached" ? this.bindMatrix : this.matrixWorld)
+      .invert();
+  }
   // The mesh's own two matrices, then each bone's, as cpp/maths.hpp's palette()
   // takes them.
   #matrices() {
     const { bones, boneInverses } = this.skeleton;
     const n = bones.length,
       given = new Float64Array(32 * (n + 1));
-    // A detached mesh stays where it was bound, whatever its own transform.
-    this.bindMatrixInverse
-      .copy(this.bindMode === "detached" ? this.bindMatrix : this.matrixWorld)
-      .invert();
-    given.set(this.bindMatrixInverse.elements);
+    given.set(this.#unbind().elements);
     given.set(this.bindMatrix.elements, 16);
     // Copied by hand: filling from ordinary arrays is quicker this way.
     for (let i = 0, at = 32; i < n; i++, at += 32) {
@@ -243,7 +246,7 @@ export class SkinnedMesh extends Mesh {
     sum.w = base.w; // the homogeneous coordinate must survive the blend unchanged
     return target
       .set(sum.x, sum.y, sum.z, sum.w)
-      .applyMatrix4(this.bindMatrixInverse);
+      .applyMatrix4(this.#unbind());
   }
 }
 

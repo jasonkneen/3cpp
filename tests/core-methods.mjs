@@ -146,6 +146,61 @@ function exercise(T) {
     result.lines.push(sq,...u.toArray(),...w.toArray());
   }
   result.fog = [new T.Fog(0x123456),new T.FogExp2(0x123456)].map(f=>f.clone().toJSON());
+  result.boxes = objectBounds(T);
+  return result;
+}
+// Box3.expandByObject measures an object that keeps its own box by that box.
+// A rig exported in centimetres puts a factor of 100 on its bones alone.
+function objectBounds(T) {
+  const result = {};
+  const read = (o,precise)=>{
+    const b = new T.Box3().setFromObject(o,precise);
+    return [...b.min.toArray(),...b.max.toArray()];
+  };
+  const near = (actual,expected)=>expected.forEach((x,i)=>assert.ok(Math.abs(actual[i]-x)<1e-6,actual+" expected "+expected));
+  const g = new T.BufferGeometry();
+  g.setAttribute("position",new T.Float32BufferAttribute([-.01,0,0,.01,0,0,0,.02,.01],3));
+  g.setAttribute("skinIndex",new T.Uint16BufferAttribute(new Array(12).fill(0),4));
+  g.setAttribute("skinWeight",new T.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0],4));
+  const bone = new T.Bone(), body = new T.SkinnedMesh(g,new T.MeshBasicMaterial()), model = new T.Group();
+  model.add(bone,body);
+  body.bind(new T.Skeleton([bone],[new T.Matrix4()]),new T.Matrix4());
+  bone.scale.setScalar(100);
+  model.position.x = 5;
+  model.updateMatrixWorld(true);
+  result.skinnedPrecise = read(model,true);
+  near(result.skinnedPrecise,[4,0,0,6,2,1]);
+  result.skinned = read(model);
+  near(result.skinned,[4,0,0,6,2,1]);
+  // The box is only computed once. The application refreshes it on demand.
+  bone.scale.setScalar(200);
+  model.updateMatrixWorld(true);
+  result.kept = read(model);
+  near(result.kept,[4,0,0,6,2,1]);
+  body.computeBoundingBox();
+  result.refreshed = read(model);
+  near(result.refreshed,[3,0,0,7,4,2]);
+  const copies = new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),2);
+  assert.equal(copies.boundingBox,null);
+  copies.setMatrixAt(1,new T.Matrix4().makeTranslation(3,0,0));
+  result.copies = [...read(copies),...read(copies.clone(),true)];
+  near(result.copies,[-.5,-.5,-.5,3.5,.5,.5,-.5,-.5,-.5,3.5,.5,.5]);
+  const shaped = new T.BufferGeometry();
+  shaped.setAttribute("position",new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));
+  shaped.morphAttributes.position = [new T.Float32BufferAttribute([0,0,0,3,0,0,0,1,0],3)];
+  const morphed = new T.Mesh(shaped);
+  morphed.morphTargetInfluences[0] = .5;
+  result.morphed = read(morphed,true);
+  near(result.morphed,[0,0,0,2,1,0]);
+  // Each object updates its own matrix but trusts the one its parent has.
+  const parent = new T.Group(), child = new T.Mesh(new T.BoxGeometry());
+  parent.add(child);
+  parent.position.x = 10;
+  child.position.y = 1;
+  result.stale = read(child);
+  near(result.stale,[-.5,.5,-.5,.5,1.5,.5]);
+  result.current = read(parent,true);
+  near(result.current,[9.5,.5,-.5,10.5,1.5,.5]);
   return result;
 }
 const actual = exercise(A);

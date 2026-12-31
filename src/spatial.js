@@ -253,23 +253,28 @@ export class Box3 {
   setFromObject(o, precise = false) {
     return this.makeEmpty().expandByObject(o, precise);
   }
-  expandByObject(root, precise = false) {
-    root.updateWorldMatrix(true, true);
-    root.traverse((o) => {
-      if (!o.geometry) return;
-      const g = o.isInstancedMesh || o.isBatchedMesh ? o : o.geometry;
-      if (precise && g !== o && g.attributes.position) {
-        const p = g.attributes.position,
-          v = new V();
-        for (let i = 0; i < p.count; i++)
-          this.expandByPoint(
-            v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld),
-          );
+  // Each object places itself on the parent matrix as it stands, like Three.
+  expandByObject(o, precise = false) {
+    o.updateWorldMatrix(false, false);
+    const g = o.geometry;
+    if (g) {
+      const p = g.attributes.position;
+      if (precise && p && !o.isInstancedMesh && !o.isBatchedMesh) {
+        const v = new V();
+        for (let i = 0; i < p.count; i++) {
+          if (o.isMesh) o.getVertexPosition(i, v);
+          else v.fromBufferAttribute(p, i);
+          this.expandByPoint(v.applyMatrix4(o.matrixWorld));
+        }
       } else {
-        if (!g.boundingBox) g.computeBoundingBox();
-        this.union(new Box3().copy(g.boundingBox).applyMatrix4(o.matrixWorld));
+        // A skinned, instanced or batched mesh keeps a box of its own, which
+        // covers its bones or copies. Its geometry only knows the bind pose.
+        const owner = o.boundingBox === undefined ? g : o;
+        if (!owner.boundingBox) owner.computeBoundingBox();
+        this.union(new Box3().copy(owner.boundingBox).applyMatrix4(o.matrixWorld));
       }
-    });
+    }
+    for (const child of o.children) this.expandByObject(child, precise);
     return this;
   }
   getCenter(out) {

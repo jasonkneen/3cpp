@@ -1823,8 +1823,12 @@ export class LineSegments extends Line {
   isLineSegments = true;
 }
 export class InstancedMesh extends Mesh {
+  // Around every copy when last asked for. Call computeBoundingBox() again
+  // after moving them.
+  boundingBox = null;
   copy(source, recursive = true) {
     super.copy(source, recursive);
+    this.boundingBox = source.boundingBox?.clone() ?? null;
     this.count = source.count;
     this.instanceMatrix = source.instanceMatrix.clone();
     this.instanceColor = source.instanceColor?.clone() ?? null;
