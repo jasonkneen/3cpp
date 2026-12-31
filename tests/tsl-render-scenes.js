@@ -59,6 +59,25 @@ export async function measure(T,backend,grab) {
   })());
   const table = S.buffer(new Float32Array([.15,.45,.7,1,.4,.1,.55,1]),"vec4",2);
   check("buffer",table.element(S.int(1)).rgb);
+  check("switch",S.Fn(()=>{
+    const c = S.vec3(0).toVar();
+    S.Switch(S.int(2))
+      .Case(0,1,()=>{c.assign(S.vec3(.5,0,0));})
+      .Case(2,3,()=>{c.assign(S.vec3(0,.6,0));})
+      .Default(()=>{c.assign(S.vec3(0,0,.7));});
+    return c;
+  })());
+  check("loop",S.Fn(()=>{
+    const total = S.int(0).toVar();
+    S.Loop({start:4},({i})=>{total.addAssign(i);});
+    return S.vec3(S.float(total).div(10));
+  })());
+  const original = S.uniform(.25);
+  const triple = S.vec3(original,original.mul(.5),original.add(.125));
+  check("override",S.overrideNode(original,()=>original.mul(2),triple));
+  check("isolate",S.isolate(triple));
+  check("nestedOverride",S.overrideNodes([[original,S.float(.75)]],
+    S.overrideNode(original,S.float(.125),triple)));
   // Compile eight independent columns together. They share a shader and
   // uniforms but have separate pixel checks, including on the reference GPU.
   const columns = 8, width = size / columns;

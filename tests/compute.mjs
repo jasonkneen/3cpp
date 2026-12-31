@@ -18,7 +18,7 @@ try {
     left:[r,k], right:[k,r], hostUnchanged:true, positions:true, range:true,
     functions:[1,3,5,7],
     records:[3,6,1,12,2,4,0,4,9,12,2,28,6,8,1,4,15,18,3,52,10,12,2,4],
-    changedBuffer:9,
+    changedBuffer:9, control:[6,6,10,9,3,0],
     swaps:[8,7,6,5,4,3,2,1,0,0,0,13,12,0,0,0],
     totals:[36,55,13],
     atomics:[7,7,-5,-8,17,25,9,10,52],

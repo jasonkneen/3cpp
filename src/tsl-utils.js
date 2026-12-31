@@ -14,9 +14,6 @@ export const shaderStages = [...defaultShaderStages,"compute"];
 export const vectorComponents = [..."xyzw"];
 export const getTypeFromLength = n => ({1:"float",2:"vec2",3:"vec3",4:"vec4",9:"mat3",16:"mat4"})[n];
 export const isArrayAsParameter = v => v[0] != null && (!!v[0].isNode || Object.getPrototypeOf(v[0]) !== Object.prototype);
-export function mergeContext(parent,child) {
-  return {...parent,...child};
-}
 export function getTextureType(texture) {
   if (texture.isDepthTexture) return "float";
   const format = texture.format;
@@ -144,4 +141,11 @@ export class StackTrace {
   constructor() { this.stack = new Error().stack; }
   getLocation() { return this.stack?.split("\n")[2]?.trim() ?? ""; }
   toString() { return this.stack ?? ""; }
+}
+
+export function mergeContext(base,value) {
+  const merged = {...base,...value};
+  if (base?.overrideNodes && value?.overrideNodes)
+    merged.overrideNodes = new Map([...base.overrideNodes,...value.overrideNodes]);
+  return merged;
 }

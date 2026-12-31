@@ -164,6 +164,7 @@ export function compileCompute(kernel, webgpu = false) {
   const s = new ComputeBuilder();
   s.webgpu = webgpu;
   s.build(kernel.computeNode);
+  if (s.hasReturn && s.hasBarrier) throw Error("Early return can skip a compute barrier");
   s.sampledTextures();
   const uniforms = parameters(s.parameters);
   const [x,y,z] = kernel.workgroupSize;

@@ -224,6 +224,10 @@
       "status": "supported"
     },
     {
+      "name": "BypassNode",
+      "status": "supported"
+    },
+    {
       "name": "ByteType",
       "status": "partial",
       "caveat": "exported but not yet honoured by the renderer"
@@ -357,6 +361,10 @@
       "status": "supported"
     },
     {
+      "name": "ContextNode",
+      "status": "supported"
+    },
+    {
       "name": "Controls",
       "status": "supported"
     },
@@ -485,6 +493,10 @@
     },
     {
       "name": "DataUtils",
+      "status": "supported"
+    },
+    {
+      "name": "DebugNode",
       "status": "supported"
     },
     {
@@ -898,6 +910,10 @@
       "status": "supported"
     },
     {
+      "name": "IsolateNode",
+      "status": "supported"
+    },
+    {
       "name": "JoinNode",
       "status": "supported"
     },
@@ -1064,6 +1080,10 @@
     },
     {
       "name": "LoadingManager",
+      "status": "supported"
+    },
+    {
+      "name": "LoopNode",
       "status": "supported"
     },
     {
@@ -1437,6 +1457,10 @@
     },
     {
       "name": "OutputStructNode",
+      "status": "supported"
+    },
+    {
+      "name": "OverrideContextNode",
       "status": "supported"
     },
     {
@@ -2121,6 +2145,10 @@
       "status": "supported"
     },
     {
+      "name": "SubBuildNode",
+      "status": "supported"
+    },
+    {
       "name": "SubtractEquation",
       "status": "supported"
     },
@@ -2555,6 +2583,7 @@
     "Break",
     "BufferAttributeNode",
     "BufferNode",
+    "BypassNode",
     "ChainMap",
     "CodeNode",
     "Color4",
@@ -2564,9 +2593,11 @@
     "ConditionalNode",
     "Const",
     "ConstNode",
+    "ContextNode",
     "Continue",
     "ConvertNode",
     "CubeTextureNode",
+    "DebugNode",
     "Discard",
     "EPSILON",
     "ExpressionNode",
@@ -2579,8 +2610,10 @@
     "INFINITY",
     "If",
     "InputNode",
+    "IsolateNode",
     "JoinNode",
     "Loop",
+    "LoopNode",
     "MRTNode",
     "MaterialReferenceNode",
     "MathNode",
@@ -2595,6 +2628,7 @@
     "NodeUtils",
     "OperatorNode",
     "OutputStructNode",
+    "OverrideContextNode",
     "PI",
     "PI2",
     "PackFloatNode",
@@ -2606,10 +2640,12 @@
     "ReferenceNode",
     "RenderOutputNode",
     "RendererReferenceNode",
+    "Return",
     "RotateNode",
     "SetNode",
     "ShaderNode",
     "SplitNode",
+    "Stack",
     "StackNode",
     "StackTrace",
     "StorageArrayElementNode",
@@ -2620,6 +2656,8 @@
     "StorageTextureNode",
     "StructNode",
     "StructTypeNode",
+    "SubBuildNode",
+    "Switch",
     "TBNViewMatrix",
     "TWO_PI",
     "TempNode",
@@ -2686,6 +2724,8 @@
     "bvec2",
     "bvec3",
     "bvec4",
+    "bypass",
+    "cache",
     "call",
     "cameraFar",
     "cameraNear",
@@ -2707,6 +2747,7 @@
     "compileNodes",
     "compute",
     "computeKernel",
+    "context",
     "convert",
     "convertColorSpace",
     "cos",
@@ -2718,6 +2759,9 @@
     "cubeTexture",
     "dFdx",
     "dFdy",
+    "debug",
+    "decrement",
+    "decrementBefore",
     "defaultBuildStages",
     "defaultShaderStages",
     "defined",
@@ -2754,6 +2798,7 @@
     "fwidth",
     "gain",
     "getConstNodeType",
+    "getCurrentStack",
     "getTextureType",
     "getTypeFromLength",
     "globalId",
@@ -2768,6 +2813,8 @@
     "highpModelNormalViewMatrix",
     "highpModelViewMatrix",
     "hue",
+    "increment",
+    "incrementBefore",
     "instanceIndex",
     "instancedArray",
     "instancedBufferAttribute",
@@ -2780,10 +2827,12 @@
     "inversesqrt",
     "invocationLocalIndex",
     "isArrayAsParameter",
+    "isolate",
     "ivec2",
     "ivec3",
     "ivec4",
     "js",
+    "label",
     "length",
     "lengthSq",
     "lessThan",
@@ -2860,6 +2909,8 @@
     "output",
     "outputStruct",
     "overloadingFn",
+    "overrideNode",
+    "overrideNodes",
     "pack4xI8",
     "pack4xI8Clamp",
     "pack4xU8",
@@ -2917,6 +2968,8 @@
     "screenSize",
     "screenUV",
     "select",
+    "setCurrentStack",
+    "setName",
     "shaderStages",
     "shapeCircle",
     "sharedUniformGroup",
@@ -2932,6 +2985,7 @@
     "split",
     "spritesheetUV",
     "sqrt",
+    "stack",
     "step",
     "stepElement",
     "storage",
@@ -2941,6 +2995,7 @@
     "storageTexture3D",
     "struct",
     "sub",
+    "subBuild",
     "tan",
     "tangentView",
     "tangentWorld",
@@ -2967,6 +3022,7 @@
     "uintBitsToFloat",
     "uniform",
     "uniformArray",
+    "uniformFlow",
     "uniformGroup",
     "unpack4xI8",
     "unpack4xU8",

@@ -13,13 +13,14 @@ export {
   BlendMode, NodeAccess, NodeType, NodeShaderStage, NodeUpdateType, NodeUtils, NodeError, StackTrace,
   defaultBuildStages, defaultShaderStages, shaderStages, vectorComponents,
   RTTNode, PassNode, OutputStructNode, MRTNode,
+  ContextNode, OverrideContextNode, BypassNode, DebugNode, IsolateNode, SubBuildNode,
   ArrayNode, BufferNode, MemberNode, StructNode, StructTypeNode,
   AtomicFunctionNode, BarrierNode, WorkgroupInfoNode,
   ComputeNode, ComputeBuiltinNode, StorageBufferNode, StorageArrayElementNode,
   StorageTextureNode, StorageTexture3DNode,
   Node, NodeBuilder, ArrayElementNode, AssignNode, AttributeNode, BufferAttributeNode,
   ConstNode, CubeTextureNode, InputNode, MaterialReferenceNode, PropertyNode, ReferenceNode,
-  StackNode, Texture3DNode, TextureNode, TextureSizeNode, UniformArrayNode,
+  LoopNode, StackNode, Texture3DNode, TextureNode, TextureSizeNode, UniformArrayNode,
   UniformGroupNode, UniformNode, UserDataNode, VarNode, VaryingNode,
 } from "./tsl.js";
 export { GLSLNodeParser, NodeFunctionInput } from "./shader-function.js";

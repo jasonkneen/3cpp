@@ -51,6 +51,26 @@ assert.throws(()=>S.struct({x:"float"},"struct Test{}"),/Invalid shader name/);
 assert.throws(()=>S.atomicAdd(S.attributeArray(1,"float").toAtomic().element(0),1),TypeError);
 assert(S.float(1).add(2).isOperatorNode);
 assert(S.float(.2).sin().isMathNode);
+const stack = S.stack();
+assert.equal(S.getCurrentStack(),null);
+S.setCurrentStack(stack);
+const local = S.float(.25).toVar();
+local.mulAssign(.5);
+stack.outputNode = local;
+S.setCurrentStack(null);
+assert.equal(stack.nodes.length,2);
+assert.match(S.compileNodes({x:{node:stack}}).body,/\*=/);
+assert.throws(()=>S.Fn(()=>{throw Error("test");})(),/test/);
+assert.equal(S.getCurrentStack(),null);
+const probe = S.uniform(.2);
+let trace;
+const traced = S.subBuild(S.debug(S.context(probe.add(.1),{a:2}),(s,value)=>{
+  trace=[s.shaderStage,s.getSubBuild(),value];
+}),"trace");
+const built = S.compileNodes({x:{node:traced}});
+assert.deepEqual(trace,["fragment","trace",built.results.x]);
+assert.equal(S.mergeContext({overrideNodes:new Map([[local,1]])},
+  {overrideNodes:new Map([[probe,2]])}).overrideNodes.size,2);
 const u = S.uniform(1);
 const n = S.vec3(u,u,u).mul(2);
 let reads = 0;

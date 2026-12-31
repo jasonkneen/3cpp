@@ -118,6 +118,35 @@ export async function measure(T, backend, grab) {
   r.compute(makeRecords);
   result.changedBuffer = new Float32Array(await r.getArrayBufferAsync(records.value))[0];
   for (const v of [makeRecords,mutate,records.value]) v.dispose();
+  const control = S.attributeArray(6,"int");
+  const branch = S.Fn(()=>{
+    S.If(i.equal(S.uint(5)),()=>{ S.Return(); });
+    const total = S.int(0).toVar();
+    S.Switch(i)
+      .Case(0,1,()=>{ S.Loop({start:4},({i})=>{total.addAssign(i);}); })
+      .Case(2,()=>{
+        S.Loop({end:8,update:({i})=>i.addAssign(2)},({i})=>{
+          S.If(i.equal(2),()=>{S.Continue();});
+          total.addAssign(i);
+        });
+      })
+      .Case(3,()=>{
+        S.Loop(total.lessThan(5),()=>{total.increment();});
+        const prev = S.decrement(total);
+        total.addAssign(prev);
+      })
+      .Default(()=>{
+        S.Loop(()=>{
+          const next = S.incrementBefore(total);
+          S.If(next.greaterThan(2),()=>{S.Break();});
+        });
+      });
+    control.element(i).assign(total);
+  })().compute(6);
+  r.compute(branch);
+  result.control = Array.from(new Int32Array(await r.getArrayBufferAsync(control.value)));
+  control.value.dispose();
+  branch.dispose();
   const size = 48;
   r.setSize(size,size);
   const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);

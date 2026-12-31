@@ -1,7 +1,7 @@
 // Node graphs for 3cpp materials. Callers build expressions with the same
 // surface as Three's shading language and the material pipeline lowers them
 // to GLSL ES 3.00 statements inside the shared fragment template.
-import { NodeUtils, NodeUpdateType } from "./tsl-utils.js";
+import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
 import { WebGLRenderTarget, DepthTexture, Source } from "./render-target.js";
@@ -130,6 +130,7 @@ export class Node {
   toVarying(name) { return varying(this, name); }
   element(index) { return new ArrayElementNode(this, nodeObject(index,"int")); }
   append() { append(this); return this; }
+  toStack() { return append(this); }
   convert(types) {
     const wanted = types.split("|");
     if (wanted.includes(this.nodeType)) return this;
@@ -1102,9 +1103,14 @@ export class NodeBuilder {
     this.parameters = link.parameters ??= new Map();
     this.varyings = link.varyings ??= new Map();
     this.buffers = link.buffers ??= new Map();
-    this.context = {};
+    this.context = mergeContext(link.renderer?.contextNode?.getFlowContextData?.(),
+      link.material?.contextNode?.getFlowContextData?.());
     this.count = 0;
   }
+  get shaderStage() { return this.compute ? "compute" : this.vertex ? "vertex" : "fragment"; }
+  get renderer() { return this.link.renderer; }
+  get material() { return this.link.material; }
+  getSubBuild() { return this.subBuild; }
   unique(prefix) {
     return "node_" + prefix + (this.vertex ? "_v" : "_f") + this.count++;
   }
@@ -1136,6 +1142,15 @@ export class NodeBuilder {
       const [node, ready] = stack.pop();
       if (done.has(node)) continue;
       if (!ready) {
+        const override = this.context.overrideNodes?.get(node);
+        if (override) {
+          // An override may derive its output from the original value.
+          // Cancel only this callback while compiling its replacement.
+          const value = nodeObject(override(this));
+          const expr = this.isolated({overrideNodes:new Map([[node,null]])},value);
+          done.set(node,cast(expr,value.nodeType,node.nodeType));
+          continue;
+        }
         stack.push([node, true]);
         for (const dep of node.deps)
           if (!done.has(dep)) stack.push([dep, false]);
@@ -1153,11 +1168,16 @@ export class NodeBuilder {
   }
   // Rebuilds a subgraph under another context with its own statements, so
   // nothing built outside can observe the override.
-  isolated(context, root) {
+  isolated(context, root, inherit=false) {
     const names = this.names,
       previous = this.context;
-    this.names = new Map();
-    this.context = { ...previous, ...context };
+    this.names = inherit ? new Map(names) : new Map();
+    if (!inherit) for (const [node,id] of names) {
+      // Context changes must not redeclare mutable variables.
+      if ((node.isVarNode || node.isPropertyNode || node.isAtomicFunctionNode) &&
+          !context.overrideNodes?.has(node)) this.names.set(node,id);
+    }
+    this.context = mergeContext(previous,context);
     try {
       return this.build(root);
     } finally {
@@ -1192,28 +1212,63 @@ export function compileNodes(outputs, vertex = false, textures = [], link = {}) 
 // Statement graphs. A function records a fresh block on each invocation.
 // Evaluation stays in the shader, including conditional texture reads.
 let block = null;
-function capture(fn) {
+export const getCurrentStack = () => block;
+export function setCurrentStack(stack) { block = stack; }
+function withStack(stack,fn) {
   const parent = block;
-  block = [];
-  try {
-    const value = fn();
-    return { statements:block, value };
-  } finally { block = parent; }
+  block = stack;
+  try { return fn(); }
+  finally { block = parent; }
+}
+function capture(fn) {
+  const body = new StackNode(block);
+  body.value = withStack(body,fn);
+  return body;
 }
 function statement(emit) {
   if (!block) throw Error("A shader statement needs a Fn() block");
-  block.push(emit);
+  const n = new Node("void",[],s=>{ emit(s); return ""; },true);
+  return append(n);
 }
 function emitBlock(s, body, nested = false) {
   const names = s.names;
   if (nested) s.names = new Map(names);
-  try { for (const write of body.statements) write(s); }
+  try { for (const node of body.nodes) s.build(node); }
   finally { s.names = names; }
 }
 export function append(value) {
-  if (block) statement(s => { s.build(value); });
+  if (block) block.addToStack(value);
   return value;
 }
+export const Stack = append;
+export class StackNode extends Node {
+  constructor(parent = null) {
+    super("void",[],s=>{
+      emitBlock(s,this);
+      return this.outputNode ? s.build(this.outputNode) : "";
+    },true);
+    this.parent = parent;
+    this.nodes = [];
+    this.outputNode = null;
+    this.isStackNode = true;
+  }
+  get outputNode() { return this._output; }
+  set outputNode(value) { this._output = value; this.nodeType = value?.nodeType ?? "void"; }
+  addToStack(node,index=-1) {
+    if (!node?.isNode) throw TypeError("Expected a shader node");
+    if (index < 0) this.nodes.push(node);
+    else this.nodes.splice(index,0,node);
+    return this;
+  }
+  addToStackBefore(node,before=null) { return this.addToStack(node,before ? this.nodes.indexOf(before) : 0); }
+  If(test,action) { this.branch = withStack(this,()=>If(test,action)); return this; }
+  ElseIf(test,action) { withStack(this,()=>this.branch.ElseIf(test,action)); return this; }
+  Else(action) { withStack(this,()=>this.branch.Else(action)); return this; }
+  Switch(value) { this.branch = Switch(value); return this; }
+  Case(...args) { withStack(this,()=>this.branch.Case(...args)); return this; }
+  Default(action) { withStack(this,()=>this.branch.Default(action)); return this; }
+}
+export const stack = parent => new StackNode(parent);
 export class VarNode extends Node {
   constructor(value, name = null, readOnly = false) {
     const node = nodeObject(value);
@@ -1307,6 +1362,26 @@ export function If(condition, yes) {
   });
   return chain;
 }
+export function Switch(value) {
+  const target = nodeObject(value);
+  let branches;
+  return {
+    Case(...args) {
+      const fn = args.pop();
+      if (!args.length || typeof fn !== "function") throw TypeError("Case needs values and a function");
+      const test = args.map(v=>target.equal(nodeObject(v,target.nodeType))).reduce((a,b)=>a.or(b));
+      if (branches) branches.ElseIf(test,fn);
+      else branches = If(test,fn);
+      return this;
+    },
+    Default(fn) {
+      if (!branches) throw Error("Default needs a preceding Case");
+      branches.Else(fn);
+      return this;
+    },
+  };
+}
+export const Return = () => statement(s=>{s.hasReturn=true; s.lines.push("return;");});
 export function Discard(condition) {
   const discard = () => statement(s => s.lines.push("discard;"));
   if (condition === undefined) discard();
@@ -1315,44 +1390,95 @@ export function Discard(condition) {
 Node.prototype.discard = function() { Discard(this); return this; };
 export const Break = () => statement(s => s.lines.push("break;"));
 export const Continue = () => statement(s => s.lines.push("continue;"));
-export function Loop(...args) {
-  const callback = args.pop();
-  const variables = {};
-  const loops = args.map((options,i) => {
-    const o = options?.isNode || typeof options === "number" ? {end:options} : options;
-    const type = o.type ?? "int";
-    const counter = new Node(type, [], s => s.unique("iterator"), true);
-    variables[o.name ?? "ijkl"[i]] = counter;
-    const start = nodeObject(o.start ?? 0,type), end = nodeObject(o.end ?? 0,type);
-    const condition = o.condition ?? (o.end == null ? ">=" : "<");
-    if (!["<", ">", "<=", ">=", "!="].includes(condition)) throw Error("Invalid loop comparison");
-    const increment = o.update ?? (condition.startsWith(">") ? "--" : "++");
-    return {counter,type,start,end,condition,increment};
-  });
-  const body = capture(() => callback(variables));
-  statement(s => {
-    for (const {counter,type,start,end,condition,increment} of loops) {
-      const k=s.build(counter), a=s.build(start), b=s.build(end);
-      const step = increment === "++" || increment === "--" ? increment :
-        "+=" + cast(s.build(nodeObject(increment,type)),nodeObject(increment,type).nodeType,type);
-      s.lines.push("for("+type+" "+k+"="+cast(a,start.nodeType,type)+";"+k+condition+cast(b,end.nodeType,type)+";"+k+step+"){");
-    }
-    emitBlock(s,body,true);
-    for (const _ of loops) s.lines.push("}");
-  });
-  return body.value;
-}
-export class StackNode extends Node {
-  constructor(body, result) {
-    super(result?.nodeType ?? "void", [], s => {
-      emitBlock(s,body);
-      return result ? s.build(result) : "";
-    }, true);
-    this.statements = body.statements;
-    this.outputNode = result;
-    this.isStackNode = true;
+export class LoopNode extends Node {
+  constructor(params) {
+    super("void",[],s=>this.generate(s),true);
+    const callback = params.at(-1);
+    if (typeof callback !== "function") throw TypeError("Loop needs a callback");
+    this.params = params;
+    this.isLoopNode = true;
+    const variables = {};
+    const bounds = params.length === 1 ? [true] : params.slice(0,-1);
+    this.loops = bounds.map((options,i) => {
+      if (typeof options === "boolean" || options?.nodeType === "bool")
+        return {test:nodeObject(options)};
+      const o = options?.isNode || typeof options === "number" ? {end:options} : options;
+      const type = o.type ?? "int";
+      if (!["int","uint","float"].includes(type)) throw TypeError("Invalid loop counter type");
+      const counter = new Node(type, [], s => s.unique("iterator"), true);
+      variables[o.name ?? this.getVarName(i)] = counter;
+      const reverse = o.end == null;
+      const start = nodeObject(o.start ?? 0,type), end = nodeObject(o.end ?? 0,type);
+      const condition = o.condition ?? (reverse || o.start > o.end ? ">=" : "<");
+      if (!["<", ">", "<=", ">=", "!="].includes(condition)) throw Error("Invalid loop comparison");
+      return {counter,type,start,end,condition,reverse,update:o.update};
+    });
+    for (const loop of this.loops) if (typeof loop.update === "function")
+      loop.step = capture(()=>loop.update(variables));
+    this.body = capture(() => callback(variables));
+  }
+  getVarName(i) { return String.fromCharCode(105+i); }
+  generate(s) {
+    const names = s.names;
+    s.names = new Map(names);
+    try {
+      for (const {test,counter,type,start,end,condition,reverse,update,step} of this.loops) {
+        if (test) {
+          s.lines.push("while(true){");
+          // Evaluate the condition inside each iteration so it can observe
+          // earlier assignments to loop variables.
+          if (!test.isVarNode && !test.isPropertyNode) s.names.delete(test);
+          s.lines.push("if(!("+s.build(test)+")) break;");
+          continue;
+        }
+        const k = s.build(counter);
+        const initial = start.build(s,type) + (reverse ? "-"+type+"(1)" : "");
+        const limit = end.build(s,type);
+        const descending = condition.startsWith(">");
+        if (step) {
+          // Place a custom update before the next test so continue still
+          // executes it, and skip it on the first iteration.
+          const first = s.unique("first");
+          s.lines.push(type+" "+k+"="+initial+";bool "+first+"=true;while(true){if(!"+first+"){");
+          emitBlock(s,step,true);
+          s.lines.push("}"+first+"=false;if(!("+k+condition+limit+")) break;");
+          continue;
+        }
+        let delta;
+        if (typeof update === "string") {
+          if (!/^(?:\+\+|--|[-+*/]=\s*\d+(?:\.\d*)?u?)$/.test(update))
+            throw Error("Invalid loop step");
+          delta = update;
+        } else delta = (descending ? "-=" : "+=") + nodeObject(update ?? 1,type).build(s,type);
+        const guard = type==="uint" && descending && condition===">=" ? "&&"+k+"!=0xffffffffu" : "";
+        s.lines.push("for("+type+" "+k+"="+initial+";"+k+condition+limit+guard+";"+k+delta+"){");
+      }
+      emitBlock(s,this.body,true);
+      for (const _ of this.loops) s.lines.push("}");
+    } finally { s.names = names; }
+    return "";
   }
 }
+export const Loop = (...args) => append(new LoopNode(args));
+function change(value,op,before) {
+  const target = nodeObject(value);
+  return append(new Node(before ? target.nodeType : "int", [target],s=>{
+    if (target.readOnly) throw Error("Cannot modify a shader constant");
+    const id = s.unique("step"), name = s.build(target);
+    if (!before) s.lines.push("int "+id+"=int("+name+");");
+    const one = target.nodeType+"(1)";
+    if (s.compute) s.assign(target,name,op,one);
+    else s.lines.push(name+op+one+";");
+    if (before) s.lines.push(target.nodeType+" "+id+"="+name+";");
+    return id;
+  },true));
+}
+export const increment = v => change(v,"+=",false);
+export const decrement = v => change(v,"-=",false);
+export const incrementBefore = v => change(v,"+=",true);
+export const decrementBefore = v => change(v,"-=",true);
+for (const [name,fn] of Object.entries({increment,decrement,incrementBefore,decrementBefore}))
+  addMethodChaining(name,fn);
 export function Fn(fn, layout = null) {
   function invoke(...values) {
     const keyed = values.length === 1 && values[0]?.constructor === Object && !values[0].isNode;
@@ -1360,9 +1486,9 @@ export function Fn(fn, layout = null) {
       values.map(v => nodeObject(v));
     const body = capture(() => fn(args));
     const result = body.value == null ? null : nodeObject(body.value);
-    const node = new StackNode(body,result);
-    if (!result && block) append(node);
-    return node;
+    body.outputNode = result;
+    if (!result && block) append(body);
+    return body;
   }
   invoke.isFn = true;
   invoke.layout = layout;

@@ -16,6 +16,8 @@ const expected = {
   linear:[24,138,255], reinhard:[22,89,174], cineon:[28,133,212], acesFilmic:[82,151,230],
   agx:[70,130,211], neutral:[42,86,246], exposure:[27,103,186], output:[119,155,176],
   localArray:[178,140,102], struct:[26,51,77], buffer:[102,26,140],
+  switch:[0,153,0], loop:[153,153,153], override:[128,64,159],
+  isolate:[64,32,96], nestedOverride:[32,16,64],
 };
 const server = serve(), failures = [];
 await once(server,"listening");
