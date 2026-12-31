@@ -5,6 +5,7 @@ import { nodeJSON, writeNode, readInputs } from "./node-document.js";
 import { clipDriver } from "./clipping.js";
 import { NodeCache, NodeAttribute, NodeUniform, NodeVarying, NodeCode, NodeVar } from "./node-frame.js";
 import { BuilderFlow } from "./builder-flow.js";
+import { paddedType, uniformArrayData, unpackUniform } from "./uniform-array.js";
 import { NodeUtils, NodeUpdateType, mergeContext } from "./tsl-utils.js";
 import { Color, MathUtils, Vector3 } from "./math.js";
 import noise from "./shaders/mx_noise.glsl";
@@ -784,8 +785,11 @@ export class ReferenceBaseNode extends UniformNode {
     if (!this.node) this.setNodeType(this.uniformType);
     const value=this.getValueFromReference();
     this.value=value;
-    this.node.value=value ?? this.fallback;
-    if (this.node.isUniformArrayNode) this.node.array=value;
+    if (this.node.isUniformArrayNode) {
+      this.node.array=value;
+      // A reference may switch objects several times in the same draw pass.
+      this.node.updateType="object";
+    } else this.node.value=value ?? this.fallback;
   }
   sample(...args) { return this.setup().sample(...args); }
   load(...args) { return this.setup().load(...args); }
@@ -807,20 +811,15 @@ export const reference = (...args) => new ReferenceNode(...args);
 export const materialReference = (...args) => new MaterialReferenceNode(...args);
 export const userData = (...args) => new UserDataNode(...args);
 export const referenceBuffer = (name, type, count, object) => reference(name, type, object, count);
-export class UniformArrayNode extends UniformNode {
-  constructor(array, type) {
-    super(array, inferType(array[0], type));
-    this.array = array;
-    this.count = array.length;
-    this.isUniformArrayNode = true;
-  }
-}
-export const uniformArray = (...args) => new UniformArrayNode(...args);
 export class ArrayElementNode extends Node {
   constructor(node, index) {
     const type = node.count != null || node.isBufferNode ? node.nodeType :
       node.nodeType.startsWith("mat") ? "vec" + node.nodeType.at(-1) : scalarType(node.nodeType);
-    super(type, [node, index], s => s.build(node) + "[int(" + s.build(index) + ")]", true);
+    super(type,[node,index],s=>{
+      const expr=s.build(node)+"[int("+s.build(index)+")]";
+      const buffer=node.isReferenceNode ? node.node : node;
+      return buffer?.isUniformArrayNode ? unpackUniform(buffer,expr) : expr;
+    },true);
     this.node = node;
     this.indexNode = index;
     this.isArrayElementNode = true;
@@ -1090,6 +1089,38 @@ export class BufferNode extends UniformNode {
   clearUpdateRanges() { this.updateRanges.length = 0; }
 }
 export const buffer = (...args) => new BufferNode(...args);
+export class UniformArrayNode extends BufferNode {
+  constructor(array,type=null) {
+    const element=type ?? NodeUtils.getValueType(array[0]) ?? inferType(array[0]);
+    const logical=inferType(array[0],element);
+    if (!SIZE[logical]) throw TypeError("Invalid uniform array element type "+element);
+    super(array,logical,Math.max(array.length,1));
+    this.array=array;
+    this.value=null;
+    this.elementType=element;
+    this.bufferCount=0;
+    this.bufferType=paddedType(element,false);
+    this.updateType="render";
+    this.isUniformArrayNode=true;
+    this.emit=s=>{
+      this.setup(s);
+      return s.parameter(this);
+    };
+  }
+  getArrayCount() { return null; }
+  getElementType() { return this.elementType; }
+  getPaddedType(builder) { return paddedType(this.elementType,!!builder?.renderer?.backend?.isWebGLBackend); }
+  generateNodeType(builder) { return this.getPaddedType(builder); }
+  updateBuffer() { uniformArrayData(this); }
+  update() { this.updateBuffer(); }
+  setup(builder) {
+    this.bufferType=this.getPaddedType(builder);
+    this.count=Math.max(1,this.array.length);
+    this.updateBuffer();
+    return super.setup(builder);
+  }
+}
+export const uniformArray = (...args) => new UniformArrayNode(...args);
 export const time = uniform(0).setGroup(renderGroup).onRenderUpdate(frame=>frame.time);
 export const deltaTime = uniform(0).setGroup(renderGroup).onRenderUpdate(frame=>frame.deltaTime);
 export const frameId = uniform(0,"uint").setGroup(renderGroup).onRenderUpdate(frame=>frame.frameId);

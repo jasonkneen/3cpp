@@ -1010,7 +1010,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
     shared += (/^(?:int|uint|[iu]vec)/.test(type) ? "flat " : "") + `varying ${type} ${name};\n`;
   const precision=node=>/^(?:low|medium|high)$/.test(node.precision) ? node.precision+"p " : "";
   for (const [node, name] of link.parameters) {
-    shared += "uniform " + precision(node) + node.nodeType + " " + name + (node.count ? "[" + node.count + "]" : "") + ";\n";
+    const type=node.isUniformArrayNode ? node.bufferType : node.nodeType;
+    shared += "uniform " + precision(node) + type + " " + name + (node.count ? "[" + node.count + "]" : "") + ";\n";
     shader.uniforms[name] = node;
   }
   shader.nodeUpdates = [...link.updateNodes];

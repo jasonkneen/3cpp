@@ -8,7 +8,7 @@ function parameters(nodes) {
   const layout = ["uvec4 run;"], names = [], updates = [];
   let slots = 1;
   for (const [node, name] of nodes) {
-    const t = node.nodeType, matrix = t.startsWith("mat");
+    const t = node.isUniformArrayNode ? node.bufferType : node.nodeType, matrix = t.startsWith("mat");
     const n = Number(t.at(-1)) || 1;
     const integer = /^(int|ivec)/.test(t), unsigned = /^(uint|uvec|bool|bvec)/.test(t);
     const type = integer ? "ivec4" : unsigned ? "uvec4" : "vec4";
