@@ -67,3 +67,20 @@ export async function measure(T,backend,grab) {
   coat.dispose();
   return finish();
 }
+
+export async function volume(T,backend,grab) {
+  const {scene,mesh,read,finish}=await setup(T,backend,grab);
+  T.RectAreaLightNode.setLTC(await tables(T));
+  const panel=new T.RectAreaLight(new T.Color(1,.5,.25),18,2.5,1.5);
+  panel.position.set(.3,0,3);
+  scene.add(panel);
+  const box=mesh.geometry=new T.BoxGeometry(2,2,2);
+  const fog=mesh.material=new T.VolumeNodeMaterial({steps:18});
+  read("fog");
+  panel.width=1;
+  read("narrow",fog,false);
+  panel.rotation.y=Math.PI;
+  read("rotated",fog,false);
+  box.dispose();
+  return finish();
+}

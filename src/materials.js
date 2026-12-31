@@ -840,6 +840,8 @@ const nodeTargets = {
 };
 // Lowers a material's node graph into the template at Three's anchors.
 export function selectedLights(material,renderer,object) {
+  if (material.isVolumeNodeMaterial && !material.fragmentNode)
+    return material.lightsNode ?? renderer.lighting.getNode(renderer.nodeFrame.scene);
   if (material.fragmentShader || material.fragmentNode ||
       !(material.isMeshBasicMaterial || material.isShadowMaterial || material.isMeshLambertMaterial ||
         material.isMeshPhongMaterial || material.isMeshStandardMaterial)) return null;
@@ -855,7 +857,8 @@ function applyNodes(material, shader, renderer, mrt, instanced, object, clipping
   const outputs = {};
   const struct = material.fragmentNode?.isOutputStructNode ? material.fragmentNode : null;
   for (const [key, type] of Object.entries(nodeTypes))
-    if (material[key] != null && !(struct && key === "fragmentNode"))
+    if (material[key] != null && !(struct && key === "fragmentNode") &&
+        !(material.isVolumeNodeMaterial && key==="depthNode"))
       outputs[key] = { node: material[key], type };
   if (material.thicknessColorNode)
     for (const key of Object.keys(scatterInputs))

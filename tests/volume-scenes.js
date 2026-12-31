@@ -1,0 +1,46 @@
+import { setup } from "./lighting-scenes.js";
+export async function measure(T,backend,grab) {
+  const {S,mesh,scene,view,read,finish}=await setup(T,backend,grab);
+  const volume=new T.VolumeNodeMaterial();
+  const flags=[+volume.isNodeMaterial,+volume.isVolumeNodeMaterial,volume.steps,+volume.lights,
+    +volume.transparent,+volume.depthTest,+volume.depthWrite,+(volume.side===T.BackSide)];
+  const box=mesh.geometry=new T.BoxGeometry(2,2,2);
+  mesh.material=volume;
+  const light=new T.PointLight(new T.Color(1,.5,.25),10,0,0);
+  light.position.set(1,0,2);
+  scene.add(light);
+  read("outside");
+  volume.steps=1;
+  read("one",volume,false);
+  volume.steps=16;
+  read("many",volume,false);
+  volume.scatteringNode=S.Fn(({positionRay})=>S.vec3(positionRay.z.add(1).mul(.2),.3,1));
+  read("density");
+  volume.offsetNode=S.float(.75);
+  read("jitter");
+  volume.scatteringEmissiveNode=S.Fn(({positionRay})=>S.vec3(2,positionRay.z.max(0),4));
+  read("emission");
+  light.intensity=0;
+  read("unlit",volume,false);
+  light.intensity=14;
+  light.decay=2;
+  read("attenuated",volume,false);
+  view.position.z=1.5;
+  read("reverse",volume,false);
+  view.position.z=4;
+  volume.scatteringEmissiveNode=volume.scatteringNode=volume.offsetNode=null;
+  volume.depthNode=S.float(.96);
+  read("depth");
+  volume.depthNode=null;
+  scene.remove(light);
+  const sun=new T.DirectionalLight(0xffffff,5);
+  scene.add(sun,new T.AmbientLight(0xffffff,2));
+  read("distant");
+  const spot=new T.SpotLight(0xff8040,12,0,.6,.25,0);
+  spot.position.set(0,0,3);
+  scene.add(spot);
+  read("spot");
+  scene.remove(spot);
+  box.dispose();
+  return {flags,...finish()};
+}
